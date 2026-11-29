@@ -179,7 +179,8 @@ struct D3D12Visual2DRenderer::Impl
 
     struct CanvasTarget
     {
-        ID3D12GraphicsCommandList& commands;
+        // The frame's command list and what it has bound; every batch binds through it.
+        D3D12Detail::GraphicsBindings& bindings;
         std::uint32_t frameIndex;
         std::uint32_t width;
         std::uint32_t height;
@@ -333,6 +334,7 @@ struct D3D12Visual2DRenderer::Impl
         TextRenderingBackend::Initialize(
             textureTextRendering,
             *device,
+            meshes.Textures(),
             DXGI_FORMAT_R8G8B8A8_UNORM);
         textureFont = textureTextRendering.LoadSystemFont(L"Segoe UI");
         CreateRectanglePipeline(depthStencilFormat);
@@ -908,7 +910,8 @@ struct D3D12Visual2DRenderer::Impl
         {
             return;
         }
-        auto& commandList = target.commands;
+        auto& bindings = target.bindings;
+        auto& commandList = bindings.Commands();
         std::size_t firstInstance = 0;
         FrameBufferPage& page = AllocateUploadRange(
             rectangleArenas[target.frameIndex],
@@ -922,12 +925,9 @@ struct D3D12Visual2DRenderer::Impl
             rectangles.data(),
             rectangles.size() * sizeof(RectangleInstance));
 
-        commandList.SetGraphicsRootSignature(
-            rectangleRootSignature.Get());
-        commandList.SetPipelineState(
-            (target.screen ? screenRectanglePipeline : rectanglePipeline).Get());
-        commandList.IASetPrimitiveTopology(
-            D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        bindings.RootSignature(*rectangleRootSignature.Get());
+        bindings.Pipeline(*(target.screen ? screenRectanglePipeline : rectanglePipeline).Get());
+        bindings.Topology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         commandList.SetGraphicsRootShaderResourceView(
             0,
             page.resource->GetGPUVirtualAddress() +
@@ -969,7 +969,8 @@ struct D3D12Visual2DRenderer::Impl
         {
             return;
         }
-        auto& commandList = target.commands;
+        auto& bindings = target.bindings;
+        auto& commandList = bindings.Commands();
         std::size_t firstInstance = 0;
         FrameBufferPage& page = AllocateUploadRange(
             visualArenas[target.frameIndex],
@@ -983,14 +984,12 @@ struct D3D12Visual2DRenderer::Impl
             visuals.data(),
             visuals.size() * sizeof(VisualInstance));
 
-        ID3D12DescriptorHeap* descriptorHeaps[]{
-            TextureRenderingBackend::DescriptorHeap(meshRendering->Textures())};
-        commandList.SetDescriptorHeaps(1, descriptorHeaps);
-        commandList.SetGraphicsRootSignature(visualRootSignature.Get());
-        commandList.SetPipelineState(
-            (target.screen ? screenImagePipeline : visualPipeline).Get());
-        commandList.IASetPrimitiveTopology(
-            D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        // Images, glyphs and meshes share the texture heap, so it is bound once for the frame. Root
+        // signature, pipeline and table reach the list only when they change from the previous batch.
+        bindings.DescriptorHeap(*TextureRenderingBackend::DescriptorHeap(meshRendering->Textures()));
+        bindings.RootSignature(*visualRootSignature.Get());
+        bindings.Pipeline(*(target.screen ? screenImagePipeline : visualPipeline).Get());
+        bindings.Topology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         commandList.SetGraphicsRootShaderResourceView(
             0,
             page.resource->GetGPUVirtualAddress() +
@@ -1003,9 +1002,7 @@ struct D3D12Visual2DRenderer::Impl
             static_cast<UINT>(constants.size()),
             constants.data(),
             0);
-        commandList.SetGraphicsRootDescriptorTable(
-            2,
-            TextureRenderingBackend::GpuDescriptorStart(meshRendering->Textures(), textures));
+        bindings.Table(2, TextureRenderingBackend::GpuDescriptorStart(meshRendering->Textures(), textures));
         D3D12Detail::MarkGpuDraw(static_cast<std::uint32_t>(D3D12Detail::RecordedDrawCalls()));
         commandList.DrawInstanced(
             6,
@@ -1053,7 +1050,7 @@ struct D3D12Visual2DRenderer::Impl
                 {
                     TextRenderingBackend::DrawCanvasBatch(
                         *screenTextRendering,
-                        target.commands, target.width, target.height, text);
+                        target.bindings, target.width, target.height, text);
                 }
                 else
                 {
@@ -1062,7 +1059,7 @@ struct D3D12Visual2DRenderer::Impl
                     {
                         textureTextRendering.Submit(draw.layout, draw.command);
                     }
-                    TextRenderingBackend::Flush(textureTextRendering, target.commands, target.width, target.height);
+                    TextRenderingBackend::Flush(textureTextRendering, target.bindings, target.width, target.height);
                 }
                 text.clear();
                 break;
@@ -1314,7 +1311,7 @@ void D3D12Visual2DRenderer::SubmitScreen(
 }
 
 void D3D12Visual2DRenderer::DrawScreen(
-    ID3D12GraphicsCommandList& commands,
+    D3D12Detail::GraphicsBindings& bindings,
     const std::uint32_t frameIndex,
     const std::uint32_t width,
     const std::uint32_t height)
@@ -1327,7 +1324,7 @@ void D3D12Visual2DRenderer::DrawScreen(
         [](const auto& left, const auto& right) { return left.zOrder < right.zOrder; });
     if (!state.screenCanvases.empty())
     {
-        state.RecordCanvases({commands, frameIndex, width, height, state.screenRenderIndex, true},
+        state.RecordCanvases({bindings, frameIndex, width, height, state.screenRenderIndex, true},
             state.screenCanvases);
         state.screenCanvases.clear();
     }
@@ -1413,7 +1410,7 @@ void D3D12Visual2DRenderer::RecordCanvasTexture(
     Impl& state = *implementation_;
     const auto* frame = RenderFrameContext::Find(context);
     if (!IsInitialized() || target == nullptr || frame == nullptr ||
-        frame->commandList == nullptr ||
+        frame->bindings == nullptr ||
         context.frameIndex >= D3D12Detail::FrameCount)
     {
         throw std::invalid_argument(
@@ -1432,7 +1429,8 @@ void D3D12Visual2DRenderer::RecordCanvasTexture(
     }
     retainedTargets.targets.push_back(target);
 
-    ID3D12GraphicsCommandList& commandList = *frame->commandList;
+    D3D12Detail::GraphicsBindings& bindings = *frame->bindings;
+    ID3D12GraphicsCommandList& commandList = bindings.Commands();
     TextureManager& textureManager = state.meshRendering->Textures();
     TextureRenderingBackend::BeginRenderTargetPass(
         textureManager, commandList,
@@ -1444,7 +1442,7 @@ void D3D12Visual2DRenderer::RecordCanvasTexture(
     const Impl::CanvasDrawing drawing{canvasSize, {},
         static_cast<float>(targetWidth) / canvasSize.width,
         static_cast<float>(targetHeight) / canvasSize.height, 0, std::move(commands)};
-    state.RecordCanvases({commandList, context.frameIndex, targetWidth, targetHeight, context.renderIndex, false, flattenDepth},
+    state.RecordCanvases({bindings, context.frameIndex, targetWidth, targetHeight, context.renderIndex, false, flattenDepth},
         std::span{&drawing, 1});
 
     TextureRenderingBackend::EndRenderTargetPass(textureManager, commandList, target);

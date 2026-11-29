@@ -1,5 +1,6 @@
 #include "Renderer/FrameDrawRecord.h"
 #include "Renderer/GpuCrashDumps.h"
+#include "Renderer/GraphicsBindings.h"
 #include "Mesh/MeshRendering.h"
 #include "../../Math/DirectXMathBridge.h"
 #include "Mesh/D3D12MeshRendering.h"
@@ -288,7 +289,7 @@ struct MeshRenderSystem::Impl final
         Float4 roundedRectLocal = {},
         float cornerRadiusLocal = 0.0F);
 
-    void Flush(ID3D12GraphicsCommandList& commandList);
+    void Flush(D3D12Detail::GraphicsBindings& bindings);
 
     struct InstanceData
     {
@@ -349,7 +350,7 @@ struct MeshRenderSystem::Impl final
     [[nodiscard]] std::size_t FindBatchEnd(
         std::size_t batchStart) const noexcept;
     void DrawBatch(
-        ID3D12GraphicsCommandList& commandList,
+        D3D12Detail::GraphicsBindings& bindings,
         const FrameInstanceBuffer& instanceBuffer,
         std::size_t batchStart,
         std::size_t batchEnd);
@@ -370,9 +371,6 @@ struct MeshRenderSystem::Impl final
     std::array<FrameInstanceBuffer, D3D12Detail::FrameCount> instanceBuffers_{};
     std::vector<PendingItem> pendingItems_;
     std::uint32_t currentFrameIndex_{};
-    // What the frame's command list has bound, while Flush records its batches.
-    const MaterialTemplate* boundTemplate_{};
-    std::uint64_t boundTextureTable_{};
     bool initialized_{};
     bool frameOpen_{};
 };
@@ -608,7 +606,7 @@ void MeshRenderSystem::Impl::Submit(
         instance});
 }
 
-void MeshRenderSystem::Impl::Flush(ID3D12GraphicsCommandList& commandList)
+void MeshRenderSystem::Impl::Flush(D3D12Detail::GraphicsBindings& bindings)
 {
     if (!frameOpen_)
     {
@@ -630,19 +628,15 @@ void MeshRenderSystem::Impl::Flush(ID3D12GraphicsCommandList& commandList)
         instanceBuffers_[currentFrameIndex_];
     UploadPendingInstances(instanceBuffer);
 
-    // The descriptor heap is shared by every TextureSet.  Materials bind
-    // only their own fixed-size block before drawing.
-    ID3D12DescriptorHeap* descriptorHeaps[]{
-        TextureRenderingBackend::DescriptorHeap(textureManager_)};
-    commandList.SetDescriptorHeaps(1, descriptorHeaps);
-    boundTemplate_ = nullptr;
-    boundTextureTable_ = 0;
+    // The descriptor heap is shared by every TextureSet, Visual2D image and glyph atlas page. Materials
+    // bind only their own fixed-size block before drawing.
+    bindings.DescriptorHeap(*TextureRenderingBackend::DescriptorHeap(textureManager_));
 
     std::size_t batchStart = 0;
     while (batchStart < pendingItems_.size())
     {
         const std::size_t batchEnd = FindBatchEnd(batchStart);
-        DrawBatch(commandList, instanceBuffer, batchStart, batchEnd);
+        DrawBatch(bindings, instanceBuffer, batchStart, batchEnd);
         batchStart = batchEnd;
     }
 
@@ -726,7 +720,7 @@ std::size_t MeshRenderSystem::Impl::FindBatchEnd(
 }
 
 void MeshRenderSystem::Impl::DrawBatch(
-    ID3D12GraphicsCommandList& commandList,
+    D3D12Detail::GraphicsBindings& bindings,
     const FrameInstanceBuffer& instanceBuffer,
     const std::size_t batchStart,
     const std::size_t batchEnd)
@@ -741,28 +735,14 @@ void MeshRenderSystem::Impl::DrawBatch(
     const PendingItem& first = pendingItems_[batchStart];
     const MaterialTemplateHandle& materialTemplate =
         first.material->Template();
-    // State is bound only when it changes: draws of one material template that follow each other differ in
-    // their buffers alone, and a texture table is bound again only for another texture set.
-    if (boundTemplate_ != materialTemplate.get())
-    {
-        commandList.SetPipelineState(materialTemplate->implementation_->pipelineState_.Get());
-        commandList.SetGraphicsRootSignature(
-            materialTemplate->implementation_->rootSignature_.Get());
-        commandList.IASetPrimitiveTopology(
-            D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        boundTemplate_ = materialTemplate.get();
-        boundTextureTable_ = 0;
-    }
+    // The bindings record state only when it changes: draws of one material template that follow each other
+    // differ in their buffers alone, and a texture table is bound again only for another texture set.
+    bindings.Pipeline(*materialTemplate->implementation_->pipelineState_.Get());
+    bindings.RootSignature(*materialTemplate->implementation_->rootSignature_.Get());
+    bindings.Topology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     if (materialTemplate->usesTextureSet_)
-    {
-        const D3D12_GPU_DESCRIPTOR_HANDLE table =
-            TextureRenderingBackend::GpuDescriptorStart(textureManager_, first.material->Textures());
-        if (boundTextureTable_ != table.ptr)
-        {
-            commandList.SetGraphicsRootDescriptorTable(0, table);
-            boundTextureTable_ = table.ptr;
-        }
-    }
+        bindings.Table(0, TextureRenderingBackend::GpuDescriptorStart(textureManager_, first.material->Textures()));
+    ID3D12GraphicsCommandList& commandList = bindings.Commands();
 
     D3D12_VERTEX_BUFFER_VIEW instanceView{};
     instanceView.BufferLocation =
@@ -1372,9 +1352,9 @@ void MeshRenderingBackend::BeginFrame(MeshRenderSystem& meshes,
 {
     meshes.implementation_->BeginFrame(frameIndex);
 }
-void MeshRenderingBackend::Flush(MeshRenderSystem& meshes, ID3D12GraphicsCommandList& commands)
+void MeshRenderingBackend::Flush(MeshRenderSystem& meshes, D3D12Detail::GraphicsBindings& bindings)
 {
-    meshes.implementation_->Flush(commands);
+    meshes.implementation_->Flush(bindings);
 }
 
 } // namespace PhantomCore

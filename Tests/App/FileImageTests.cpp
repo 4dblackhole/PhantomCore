@@ -20,9 +20,9 @@ using namespace PhantomCore;
 namespace
 {
     constexpr std::uint32_t Extent = 64;
-    // More distinct file images than the texture descriptor heap holds at once (16 blocks of 64).
-    constexpr std::size_t PathCount = 1'200;
-    constexpr std::size_t LoadsPerFrame = 40;
+    // More distinct file images than the texture descriptor heap holds at once (64 blocks of 64).
+    constexpr std::size_t PathCount = 4'200;
+    constexpr std::size_t LoadsPerFrame = 140;
     constexpr unsigned LastLoadFrame = PathCount / LoadsPerFrame;
     // Frames well past the frame ring (FrameCount + 1 render indices) between the steps that wait for it.
     constexpr unsigned RingMargin = 5;
