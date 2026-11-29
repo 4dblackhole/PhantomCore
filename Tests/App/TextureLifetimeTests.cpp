@@ -25,6 +25,27 @@ namespace
         TextureSetHandle retained;
         std::vector<std::shared_future<RgbaImage>> captures;
     };
+    // Keeps 1x1 render targets alive until the texture descriptor heap refuses one. The heap size, and the blocks
+    // the renderer itself holds (glyph atlases), are the engine's choice, so the test counts instead of assuming.
+    std::vector<RenderTargetTextureHandle> FillDescriptorHeap(TextureManager &textures, bool &refused)
+    {
+        constexpr std::size_t MostBlocks = 1024;
+        std::vector<RenderTargetTextureHandle> live;
+        refused = false;
+        while (!refused && live.size() < MostBlocks)
+        {
+            try
+            {
+                live.push_back(textures.CreateRenderTargetTexture(1, 1));
+            }
+            catch (const std::runtime_error &)
+            {
+                refused = true;
+            }
+        }
+        return live;
+    }
+
     class TextureLifetimeClient final : public IGameClient
     {
       public:
@@ -52,19 +73,9 @@ namespace
                 .GetComponent<SpriteVisualComponent>()->SetTint({0, 0, 1, 1});
             for (int i = 0; i < 200; ++i)
                 static_cast<void>(textures_->CreateRenderTargetTexture(1, 1));
-            std::vector<RenderTargetTextureHandle> live;
-            for (int i = 0; i < 16; ++i)
-                live.push_back(textures_->CreateRenderTargetTexture(1, 1));
             bool refused = false;
-            try
-            {
-                static_cast<void>(textures_->CreateRenderTargetTexture(1, 1));
-            }
-            catch (const std::runtime_error &)
-            {
-                refused = true;
-            }
-            Require(refused, "Live texture sets must never share a descriptor block.");
+            auto live = FillDescriptorHeap(*textures_, refused);
+            Require(refused && !live.empty(), "Live texture sets must never share a descriptor block.");
             live.clear();
             static_cast<void>(textures_->CreateRenderTargetTexture(1, 1));
             const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -181,9 +192,9 @@ namespace
             try { static_cast<void>(textures.AppendTexture(old_, "missing-texture-generation.bmp")); }
             catch (const std::invalid_argument&) { rejected = true; }
             Require(rejected, "An old-generation handle must be rejected before decoding its path.");
-            std::vector<RenderTargetTextureHandle> live;
-            for (int index = 0; index < 16; ++index)
-                live.push_back(textures.CreateRenderTargetTexture(1, 1));
+            bool filled = false;
+            auto live = FillDescriptorHeap(textures, filled);
+            Require(filled && !live.empty(), "The new heap must fill with live targets.");
             old_.reset();
             bool refused = false;
             try { static_cast<void>(textures.CreateRenderTargetTexture(1, 1)); }

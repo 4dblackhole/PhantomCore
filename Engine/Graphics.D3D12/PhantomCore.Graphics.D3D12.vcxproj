@@ -114,6 +114,7 @@
     <ClInclude Include="Renderer\D3D12ResourceDescriptions.h" />
     <ClInclude Include="Renderer\FrameResources.h" />
     <ClInclude Include="Renderer\RenderFrameContext.h" />
+    <ClInclude Include="Renderer\GraphicsBindings.h" />
     <ClInclude Include="Mesh\D3D12MeshRendering.h" />
     <ClInclude Include="Text\D3D12TextRendering.h" />
     <ClInclude Include="Texture\D3D12TextureRendering.h" />

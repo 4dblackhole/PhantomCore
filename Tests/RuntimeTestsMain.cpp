@@ -40,6 +40,8 @@ int main(int argc, char** argv)
         return TestWindowControl();
     if (argc == 2 && std::string_view(argv[1]) == "--draw-statistics")
         return TestDrawStatistics();
+    if (argc == 2 && std::string_view(argv[1]) == "--heap-binds")
+        return TestDescriptorHeapBinds();
     if (argc == 2 && std::string_view(argv[1]) == "--render-rate")
         return TestRenderRateModes();
     if (argc == 2 && std::string_view(argv[1]) == "--headless-error")

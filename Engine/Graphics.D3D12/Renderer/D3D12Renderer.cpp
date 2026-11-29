@@ -236,6 +236,7 @@ void D3D12Renderer::Initialize(
     TextRenderingBackend::Initialize(
         *textRenderSystem_,
         *device_.Get(),
+        meshRenderSystem_->Textures(),
         renderTargetFormat_,
         depthStencilFormat_);
 
@@ -310,6 +311,7 @@ RenderContext D3D12Renderer::BeginFrame(const ClearColor& clearColor)
     ThrowIfFailed(
         commandList_->Reset(commandAllocators_[frameIndex_].Get(), nullptr),
         "ID3D12GraphicsCommandList::Reset");
+    frameBindings_.emplace(*commandList_.Get());
     gpuCrashDumps_.Mark(D3D12Detail::GpuCrashMarker::FrameClear);
 
     D3D12_RESOURCE_BARRIER toRenderTarget{};
@@ -370,6 +372,7 @@ RenderContext D3D12Renderer::BeginFrame(const ClearColor& clearColor)
     frameOpen_ = true;
     RenderContext context;
     frameContext_.commandList = commandList_.Get();
+    frameContext_.bindings = &*frameBindings_;
     frameContext_.viewport = viewport_;
     frameContext_.scissorRectangle = scissorRectangle_;
     context.width = width_;
@@ -398,18 +401,19 @@ void D3D12Renderer::EndFrame()
     // resolves material pipelines, batches instances, and records draws
     // before the back buffer transitions to PRESENT.
     gpuCrashDumps_.Mark(D3D12Detail::GpuCrashMarker::Meshes);
-    MeshRenderingBackend::Flush(*meshRenderSystem_, *commandList_.Get());
+    MeshRenderingBackend::Flush(*meshRenderSystem_, *frameBindings_);
     gpuCrashDumps_.Mark(D3D12Detail::GpuCrashMarker::Visual2D);
     static_cast<D3D12Visual2DRenderer&>(*visual2DRenderSystem_).DrawScreen(
-        *commandList_.Get(), frameIndex_, width_, height_);
+        *frameBindings_, frameIndex_, width_, height_);
     gpuCrashDumps_.Mark(D3D12Detail::GpuCrashMarker::Text);
     TextRenderingBackend::Flush(
         *textRenderSystem_,
-        *commandList_.Get(),
+        *frameBindings_,
         width_,
         height_);
     imageReadbacks_->RecordCopy(*commandList_.Get());
     lastFrameDrawCalls_ = D3D12Detail::RecordedDrawCalls();
+    lastFrameDescriptorHeapBinds_ = frameBindings_->HeapBinds();
     RecordHangIfRequested();
     gpuCrashDumps_.Mark(D3D12Detail::GpuCrashMarker::FrameEnd);
 
@@ -450,6 +454,8 @@ void D3D12Renderer::EndFrame()
     D3D12Detail::FrameDrawRecorder::Instance().EndFrame(signalValue);
     frameIndex_ = (frameIndex_ + 1) % D3D12Detail::FrameCount;
     frameOpen_ = false;
+    frameContext_.bindings = nullptr;
+    frameBindings_.reset();
     validationMessages_.Forward();
 }
 
@@ -473,6 +479,8 @@ void D3D12Renderer::RecordHangIfRequested()
         *commandList_.Get(),
         renderTargetFormat_,
         depthStencilFormat_);
+    // The hang draw set its pipeline state directly.
+    frameBindings_->Forget();
 }
 
 void D3D12Renderer::WaitForGpu()

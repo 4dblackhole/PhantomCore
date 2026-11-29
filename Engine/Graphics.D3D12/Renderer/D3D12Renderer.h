@@ -62,6 +62,9 @@ public:
     void WaitForGpu();
     // Draw calls recorded by the most recently completed BeginFrame/EndFrame.
     [[nodiscard]] std::uint32_t LastFrameDrawCalls() const noexcept { return lastFrameDrawCalls_; }
+    // SetDescriptorHeaps calls of that frame. Every pass shares one shader-visible heap, so this is one
+    // when anything sampled a texture or glyph, and zero otherwise.
+    [[nodiscard]] std::uint32_t LastFrameDescriptorHeapBinds() const noexcept { return lastFrameDescriptorHeapBinds_; }
 
     // Diagnostics. StartupRecord describes the adapter, its driver and the
     // swap chain, one fact per line. DeviceLossReport is empty while the
@@ -126,6 +129,7 @@ private:
     bool hangRequested_{};
     bool frameOpen_{};
     std::uint32_t lastFrameDrawCalls_{};
+    std::uint32_t lastFrameDescriptorHeapBinds_{};
     GraphicsDeviceDiagnosticsConfig graphics_;
     std::uint32_t swapChainBuffers_{D3D12Detail::FrameCount};
     D3D12Detail::ValidationState validation_;
@@ -159,6 +163,8 @@ private:
     std::array<Microsoft::WRL::ComPtr<ID3D12CommandAllocator>, D3D12Detail::FrameCount>
         commandAllocators_{};
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> commandList_;
+    // What commandList_ has been given since BeginFrame reset it; empty while no frame is open.
+    std::optional<D3D12Detail::GraphicsBindings> frameBindings_;
     Microsoft::WRL::ComPtr<ID3D12Fence> fence_;
     std::array<std::uint64_t, D3D12Detail::FrameCount> frameFenceValues_{};
     std::uint64_t nextFenceValue_{1};

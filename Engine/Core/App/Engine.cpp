@@ -242,6 +242,7 @@ namespace
         std::uint64_t rendersSinceStatisticsReport{};
         std::uint64_t drawCallsSinceStatisticsReport{};
         std::uint64_t peakDrawCallsSinceStatisticsReport{};
+        std::uint64_t peakHeapBindsSinceStatisticsReport{};
         std::uint64_t glyphRasterizationsSinceStatisticsReport{};
         std::uint64_t atlasEvictionsSinceStatisticsReport{};
         std::uint64_t textAtlasPages{};
@@ -426,6 +427,8 @@ namespace
         state.drawCallsSinceStatisticsReport += drawCalls;
         state.peakDrawCallsSinceStatisticsReport =
             std::max(state.peakDrawCallsSinceStatisticsReport, drawCalls);
+        state.peakHeapBindsSinceStatisticsReport = std::max<std::uint64_t>(
+            state.peakHeapBindsSinceStatisticsReport, renderer.LastFrameDescriptorHeapBinds());
         // The text counters describe the frame just recorded; the next BeginFrame clears them.
         const TextRenderStatistics text = renderer.TextRendering().Statistics();
         state.glyphRasterizationsSinceStatisticsReport += text.glyphRasterizations;
@@ -488,6 +491,7 @@ namespace
                 : (state.drawCallsSinceStatisticsReport + state.rendersSinceStatisticsReport / 2) /
                       state.rendersSinceStatisticsReport;
         state.performance.peakDrawCallsPerFrame = state.peakDrawCallsSinceStatisticsReport;
+        state.performance.peakDescriptorHeapBindsPerFrame = state.peakHeapBindsSinceStatisticsReport;
         state.performance.longestLoopSeconds = state.longestLoopSinceStatisticsReport;
         const GraphicsMemoryInfo memory = renderer.MemoryInfo();
         state.performance.graphicsMemoryUsageBytes = memory.usageBytes;
@@ -501,6 +505,7 @@ namespace
         state.rendersSinceStatisticsReport = 0;
         state.drawCallsSinceStatisticsReport = 0;
         state.peakDrawCallsSinceStatisticsReport = 0;
+        state.peakHeapBindsSinceStatisticsReport = 0;
         state.glyphRasterizationsSinceStatisticsReport = 0;
         state.atlasEvictionsSinceStatisticsReport = 0;
         state.longestLoopSinceStatisticsReport = 0.0;
