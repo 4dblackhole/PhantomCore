@@ -26,6 +26,14 @@
 - Client에 공개하는 헤더와 선언 순서는 `Engine/SDK/PublicHeaders.props` 한 곳에 적고 MSBuild와
   `Engine/SDK/GenerateCoreHeader.ps1`이 함께 씁니다. 생성된 `Engine/SDK/PhantomCore.h`를 손으로 고치지 않습니다.
 - RAII와 `Microsoft::WRL::ComPtr`를 우선합니다. API가 소유를 명시하지 않은 raw pointer는 소유하지 않는 포인터입니다.
+- 소유권은 Rust처럼 분명히 합니다(사용자 결정 11-29). 새로 쓰거나 고치는 코드에 적용하고, 기존 코드는 그 부분을 고칠 때 맞춥니다.
+  - 자원마다 소유자는 하나(값 멤버·`std::unique_ptr`)입니다. 공동 소유(`std::shared_ptr`, COM 참조 계수, GPU fence 완료까지
+    handle을 붙잡는 프레임 자원)는 수명이 정말 여럿에게 묶일 때만 쓰고, 누가 왜 함께 소유하는지 선언 옆에 적습니다.
+  - 빌린 참조·비소유 포인터·`span`·`string_view`는 소유자보다 오래 두지 않습니다. 호출보다 오래 남는 곳(멤버, 콜백,
+    다른 스레드)에 보관하면 소유자가 더 오래 사는 근거를 선언 옆에 적습니다.
+  - 소유를 넘기는 인자는 값·`std::unique_ptr`로 받고 `std::move`로 넘깁니다. 기본은 `const`이고, 가변 상태는 소유자만 고칩니다.
+  - 없을 수 있는 값은 `std::optional`로 두고, 예상할 수 있는 실패(취소, 없을 수 있는 파일, 아직 준비되지 않음)는
+    예외가 아니라 반환값·상태로 알립니다. 예외는 장치 손실 같은 실제 오류에만 씁니다.
 - 제한 없는 Update 루프, QPC 입력 시각, 렌더 마감(`RenderSchedule`: 실제 주사율의 1배·2배·무제한), 독립 오디오 갱신 마감,
   프레임 자원 fence 모델을 유지합니다.
 - Raw Input은 Win32 Virtual-Key 값을 그대로 씁니다. 엔진 키 enum을 추가하지 않습니다.
