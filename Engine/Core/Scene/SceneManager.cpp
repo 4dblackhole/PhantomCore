@@ -32,8 +32,11 @@ bool SceneManager::RegisterScene(
         throw std::logic_error(
             "SceneManager must be initialized before registering scenes.");
     }
-    if (started_ || sceneId.empty() || !factory ||
-        registrations_.contains(sceneId))
+    if (started_ || sceneId.empty() || !factory)
+    {
+        return false;
+    }
+    if (registrations_.contains(sceneId))
     {
         return false;
     }

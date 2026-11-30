@@ -721,7 +721,8 @@ void TextureManager::Impl::Shutdown() noexcept
         {
         }
     }
-    if (!pendingUploads_.empty() && pendingUploads_.back().fence == 0 && commandQueue_ && uploadFence_)
+    const bool canSignal = commandQueue_ && uploadFence_;
+    if (!pendingUploads_.empty() && pendingUploads_.back().fence == 0 && canSignal)
     {
         // A failed submission signal must not leave an unreachable fence
         // that Shutdown waits on forever. Retry once while resources live.
@@ -729,8 +730,9 @@ void TextureManager::Impl::Shutdown() noexcept
         if (SUCCEEDED(commandQueue_->Signal(uploadFence_.Get(), fence)))
             pendingUploads_.back().fence = fence;
     }
-    if (!pendingUploads_.empty() && uploadFence_ && uploadFenceEvent_ && pendingUploads_.back().fence != 0 &&
-        uploadFence_->GetCompletedValue() < pendingUploads_.back().fence)
+    const bool canWait = uploadFence_ && uploadFenceEvent_;
+    const bool lastUploadSignaled = !pendingUploads_.empty() && pendingUploads_.back().fence != 0;
+    if (canWait && lastUploadSignaled && uploadFence_->GetCompletedValue() < pendingUploads_.back().fence)
     {
         if (SUCCEEDED(uploadFence_->SetEventOnCompletion(pendingUploads_.back().fence, uploadFenceEvent_)))
             WaitForSingleObject(uploadFenceEvent_, INFINITE);
@@ -961,8 +963,8 @@ RenderTargetTextureHandle TextureManager::Impl::CreateRenderTargetTexture(
     const std::uint32_t height)
 {
     RequireOwnerThread();
-    if (!initialized_ || device_ == nullptr ||
-        width == 0 || height == 0)
+    const bool ready = initialized_ && device_ != nullptr;
+    if (!ready || width == 0 || height == 0)
     {
         throw std::invalid_argument(
             "A render-target texture requires an initialized manager "

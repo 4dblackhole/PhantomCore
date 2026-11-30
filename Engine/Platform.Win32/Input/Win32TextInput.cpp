@@ -140,7 +140,8 @@ namespace
         {
             // Cue banners require a v6 common-controls manifest. Keep the same
             // empty/unfocused hint for consumers that use the default EDIT class.
-            if (nativeCue_ || placeholder_.empty() || HasFocus() || GetWindowTextLengthW(window) != 0) return;
+            if (nativeCue_ || placeholder_.empty()) return;
+            if (HasFocus() || GetWindowTextLengthW(window) != 0) return;
             HDC dc = target ? target : GetDC(window);
             if (!dc) return;
             const int saved = SaveDC(dc);
@@ -176,6 +177,11 @@ namespace
             ImmReleaseContext(window_, context);
             return active;
         }
+        // Enter, Escape and Ctrl+A (character 1) are handled as key commands.
+        [[nodiscard]] static bool IsCommandCharacter(const WPARAM character) noexcept
+        {
+            return character == VK_RETURN || character == VK_ESCAPE || character == 1;
+        }
         static LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam,
                                            UINT_PTR, DWORD_PTR data) noexcept
         {
@@ -201,7 +207,7 @@ namespace
                 if (wParam == VK_ESCAPE) { self.cancel_ = true; return 0; }
             }
             // Enter/Escape commands above must not produce a native beep.
-            if (message == WM_CHAR && (wParam == VK_RETURN || wParam == VK_ESCAPE || wParam == 1)) return 0;
+            if (message == WM_CHAR && IsCommandCharacter(wParam)) return 0;
             const auto result = DefSubclassProc(window, message, wParam, lParam);
             if (message == WM_PAINT) self.PaintPlaceholder(window);
             else if (message == WM_PRINTCLIENT) self.PaintPlaceholder(window, reinterpret_cast<HDC>(wParam));

@@ -1458,8 +1458,9 @@ struct TextRenderSystem::Impl final
             throw std::invalid_argument("Text font weight must be in 1..999.");
         if (!std::isfinite(command.style.fontSizePixels) || command.style.fontSizePixels <= 0)
             throw std::invalid_argument("Text font size must be positive and finite.");
-        if (!std::isfinite(command.layoutSizePixels.x) || !std::isfinite(command.layoutSizePixels.y) ||
-            command.layoutSizePixels.x <= 0 || command.layoutSizePixels.y <= 0)
+        const auto layout = command.layoutSizePixels;
+        const bool finiteLayout = std::isfinite(layout.x) && std::isfinite(layout.y);
+        if (!finiteLayout || layout.x <= 0 || layout.y <= 0)
             throw std::invalid_argument("Text layout size must be positive and finite.");
     }
 
