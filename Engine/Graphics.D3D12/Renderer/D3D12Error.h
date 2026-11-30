@@ -48,7 +48,7 @@ namespace D3D12Detail
     {
         if (!FAILED(result))
             return;
-        std::string message = std::string(operation) + " failed with HRESULT " + FormatHResult(result) + ".";
+        const std::string message = std::string(operation) + " failed with HRESULT " + FormatHResult(result) + ".";
         if (IsDeviceLoss(result))
             throw GraphicsDeviceLostError(operation, static_cast<std::uint32_t>(result), message);
         throw std::runtime_error(message);

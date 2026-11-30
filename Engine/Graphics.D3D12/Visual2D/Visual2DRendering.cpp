@@ -353,7 +353,7 @@ struct D3D12Visual2DRenderer::Impl
     {
         for (FrameUploadArena& arena : rectangleArenas)
         {
-            for (FrameBufferPage& page : arena.pages)
+            for (const FrameBufferPage& page : arena.pages)
             {
                 if (page.resource != nullptr && page.mappedData != nullptr)
                 {
@@ -364,7 +364,7 @@ struct D3D12Visual2DRenderer::Impl
         }
         for (FrameUploadArena& arena : visualArenas)
         {
-            for (FrameBufferPage& page : arena.pages)
+            for (const FrameBufferPage& page : arena.pages)
             {
                 if (page.resource != nullptr && page.mappedData != nullptr)
                 {
@@ -920,7 +920,7 @@ struct D3D12Visual2DRenderer::Impl
         auto& bindings = target.bindings;
         auto& commandList = bindings.Commands();
         std::size_t firstInstance = 0;
-        FrameBufferPage& page = AllocateUploadRange(
+        const FrameBufferPage& page = AllocateUploadRange(
             rectangleArenas[target.frameIndex],
             target.renderIndex,
             rectangles.size(),
@@ -979,7 +979,7 @@ struct D3D12Visual2DRenderer::Impl
         auto& bindings = target.bindings;
         auto& commandList = bindings.Commands();
         std::size_t firstInstance = 0;
-        FrameBufferPage& page = AllocateUploadRange(
+        const FrameBufferPage& page = AllocateUploadRange(
             visualArenas[target.frameIndex],
             target.renderIndex,
             visuals.size(),

@@ -818,7 +818,7 @@ GpuMeshHandle MeshRenderSystem::Impl::CreateMeshData(
 
     mesh->implementation_->vertexBuffer_ =
         CreateUploadBuffer(*device_, vertexBytes.size());
-    D3D12_RANGE noReadRange{0, 0};
+    const D3D12_RANGE noReadRange{0, 0};
     void* mappedVertices = nullptr;
     D3D12Detail::ThrowIfFailed(
         mesh->implementation_->vertexBuffer_->Map(
@@ -1273,7 +1273,7 @@ void MeshRenderSystem::Impl::EnsureInstanceCapacity(
         *device_,
         capacity * sizeof(InstanceData));
     std::byte* mappedData = nullptr;
-    D3D12_RANGE noReadRange{0, 0};
+    const D3D12_RANGE noReadRange{0, 0};
     D3D12Detail::ThrowIfFailed(
         resource->Map(
             0,

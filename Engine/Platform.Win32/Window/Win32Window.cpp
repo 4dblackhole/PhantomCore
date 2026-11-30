@@ -1017,7 +1017,7 @@ void Win32Window::UpdateMouseCapture()
         POINT lowerRight{clientRectangle.right, clientRectangle.bottom};
         ClientToScreen(window_, &upperLeft);
         ClientToScreen(window_, &lowerRight);
-        RECT screenRectangle{
+        const RECT screenRectangle{
             upperLeft.x,
             upperLeft.y,
             lowerRight.x,
