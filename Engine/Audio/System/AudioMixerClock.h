@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 
 namespace PhantomCore
@@ -95,14 +96,14 @@ private:
         double samplesPerTick,
         WindowSummary& summary) noexcept;
 
-    [[nodiscard]] bool SummarizeRecentWindow(
+    // Empty when there is no history yet or the producer overwrote a slot it read.
+    [[nodiscard]] std::optional<WindowSummary> SummarizeRecentWindow(
         double samplesPerTick,
-        std::int64_t windowTicks,
-        WindowSummary& summary) const noexcept;
-    [[nodiscard]] bool EstimateSmoothed(
+        std::int64_t windowTicks) const noexcept;
+    // Empty when the recent wakes cannot be trusted or the estimate strays from the raw clock.
+    [[nodiscard]] std::optional<double> EstimateSmoothed(
         std::int64_t performanceCounterTicks,
-        std::uint64_t rawDspClock,
-        double& estimate) const noexcept;
+        std::uint64_t rawDspClock) const noexcept;
     [[nodiscard]] std::uint64_t ApplyMonotonicFloor(
         std::uint64_t candidate,
         std::uint64_t rawDspClock) const noexcept;
