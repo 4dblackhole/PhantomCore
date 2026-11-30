@@ -1,6 +1,7 @@
 #include "HeadlessRunTests.h"
 #include "PhantomCore.h"
 #include <cstddef>
+#include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
@@ -92,6 +93,66 @@ namespace
       private:
         PerformanceStatistics &sample_;
         Visual2DCanvas canvas_{{64, 64}};
+    };
+
+    // Screen and off-screen Canvases whose paint order alternates images and labels, so every
+    // primitive is a batch of its own. Images, glyphs and meshes share one shader-visible heap,
+    // so however they alternate, a frame changes descriptor heaps once.
+    class DescriptorHeapClient final : public IGameClient
+    {
+      public:
+        explicit DescriptorHeapClient(PerformanceStatistics &sample) : sample_(sample)
+        {
+        }
+        EngineConfig GetEngineConfig() const override
+        {
+            EngineConfig config;
+            config.showWindow = false;
+            config.windowWidth = 128;
+            config.windowHeight = 64;
+            config.renderRateOverrideHz = 240.0;
+            config.audio.preferredBackend = AudioOutputBackend::NoSound;
+            return config;
+        }
+        void Initialize(const EngineServices &services) override
+        {
+            constexpr std::array<std::uint8_t, 4> red{255, 0, 0, 255};
+            const ImageHandle image = services.visual2DRendering.CreatePixelImage(1, 1, red);
+            target_ = services.visual2DRendering.CreateCanvasRenderTarget(64, 64);
+            for (auto *canvas : {&screen_, &texture_})
+            {
+                for (int index = 0; index < 3; ++index)
+                {
+                    const float x = -60.0F + 40.0F * static_cast<float>(index);
+                    static_cast<void>(CreateSprite(canvas->Root(), {x, -30, 16, 16}, image));
+                    auto &label = CreateLabel(canvas->Root(), {x + 16, -30, 24, 24}, L"A");
+                    label.GetComponent<TextVisualComponent>()->SetFont({TextFontSource::System, L"Segoe UI"});
+                }
+            }
+        }
+        bool Update(const UpdateContext &context) override
+        {
+            if (context.performance.hasMeasurement)
+                sample_ = context.performance;
+            return !context.performance.hasMeasurement && context.totalSeconds < 10.0;
+        }
+        void Render(const RenderContext &context) override
+        {
+            context.visual2DRendering->RenderToTexture(texture_, target_, context);
+            context.visual2DRendering->SubmitScreen(screen_, context);
+        }
+        void OnResize(std::uint32_t, std::uint32_t) override
+        {
+        }
+        void Shutdown() noexcept override
+        {
+        }
+
+      private:
+        PerformanceStatistics &sample_;
+        Visual2DCanvas screen_{{128, 64}};
+        Visual2DCanvas texture_{{128, 64}};
+        RenderTargetTextureHandle target_;
     };
 } // namespace
 
@@ -229,6 +290,27 @@ int TestDrawStatistics()
         return EXIT_FAILURE;
     }
     std::cout << "Performance sample reports one batched draw per rendered frame.\n";
+    return EXIT_SUCCESS;
+}
+
+int TestDescriptorHeapBinds()
+{
+    PerformanceStatistics sample;
+    if (Run(std::make_unique<DescriptorHeapClient>(sample)) != EXIT_SUCCESS || !sample.hasMeasurement)
+    {
+        std::cerr << "The descriptor heap run must publish one performance sample.\n";
+        return EXIT_FAILURE;
+    }
+    // Three images and three labels on each Canvas alternate, so a frame records at least twelve draws.
+    if (sample.peakDrawCallsPerFrame < 12 || sample.peakDescriptorHeapBindsPerFrame != 1)
+    {
+        std::cerr << "Alternating images and text must change descriptor heaps once a frame: "
+                  << sample.peakDescriptorHeapBindsPerFrame << " heap changes in a frame of up to "
+                  << sample.peakDrawCallsPerFrame << " draws.\n";
+        return EXIT_FAILURE;
+    }
+    std::cout << "Alternating images and text change descriptor heaps once a frame ("
+              << sample.peakDrawCallsPerFrame << " draws).\n";
     return EXIT_SUCCESS;
 }
 

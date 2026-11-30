@@ -27,6 +27,9 @@ struct PerformanceStatistics final
     // primitives that share a pipeline and texture page into one draw.
     std::uint64_t drawCallsPerFrame{};
     std::uint64_t peakDrawCallsPerFrame{};
+    // The most descriptor heap changes in one frame of the interval. Images, text and meshes share one
+    // shader-visible heap, so it is one at most however they alternate.
+    std::uint64_t peakDescriptorHeapBindsPerFrame{};
     // The longest single pass of the main loop in the interval: message pump,
     // Update, audio service and a Render when one was due. A stall shows here
     // even when the per-second counts still look healthy.

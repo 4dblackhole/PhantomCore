@@ -1,8 +1,10 @@
 #include "Renderer/FrameDrawRecord.h"
 #include "Renderer/GpuCrashDumps.h"
+#include "Renderer/GraphicsBindings.h"
 #include "Text/TextRendering.h"
 #include "../../Math/DirectXMathBridge.h"
 #include "Text/D3D12TextRendering.h"
+#include "Texture/D3D12TextureRendering.h"
 #include "Renderer/FrameResources.h"
 #include "Renderer/D3D12Error.h"
 #include "Renderer/D3D12ResourceDescriptions.h"
@@ -285,10 +287,10 @@ namespace
             rootSignature_.Reset();
         }
 
-        void Bind(ID3D12GraphicsCommandList& commands) const
+        void Bind(D3D12Detail::GraphicsBindings& bindings) const
         {
-            commands.SetGraphicsRootSignature(rootSignature_.Get());
-            commands.SetPipelineState(pipelineState_.Get());
+            bindings.RootSignature(*rootSignature_.Get());
+            bindings.Pipeline(*pipelineState_.Get());
         }
 
     private:
@@ -512,7 +514,6 @@ namespace
     {
         std::vector<FrameInstancePage> pages;
         std::vector<FrameInstancePage> glyphUploadPages;
-        std::vector<ComPtr<ID3D12DescriptorHeap>> descriptorHeaps;
         // Atlas pages removed while this slot's frame was being built; released when the slot is reused.
         std::vector<ComPtr<ID3D12Resource>> retiredAtlasTextures;
         std::uint64_t renderIndex{};
@@ -578,16 +579,19 @@ namespace
 
 
 
-    // Owns glyph rasterization, atlas descriptors and fence-protected frame arenas.
+    // Owns glyph rasterization, atlas descriptors and fence-protected frame arenas. The descriptors live in
+    // blocks the texture heap lends, so text draws through the same heap as images and meshes.
     class GlyphAtlas final
     {
     public:
         explicit GlyphAtlas(TextRenderStatistics& counters) noexcept : statistics(counters) {}
-        void Initialize(ID3D12Device& newDevice, IDWriteFactory5& factory)
+        void Initialize(ID3D12Device& newDevice, IDWriteFactory5& factory, TextureManager& heapOwner)
         {
             device = &newDevice;
             directWriteFactory = &factory;
-            CreateDescriptorHeap();
+            textures = &heapOwner;
+            atlasDescriptorSize = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+            AcquireDescriptorBlock();
         }
 
         void BeginFrame(const std::uint32_t frameIndex, const std::uint64_t renderIndex)
@@ -600,7 +604,6 @@ namespace
             {
                 frame.renderIndex = renderIndex;
 
-                frame.descriptorHeaps.clear();
                 // The renderer waited for this slot's last frame, and every frame submitted before it.
                 frame.retiredAtlasTextures.clear();
                 for (auto &page : atlasPages)
@@ -632,7 +635,8 @@ namespace
         void ClearPendingUploads() noexcept { pendingUploads.clear(); }
         void ClearPendingUploadsAndGlyphs() noexcept { pendingUploads.clear(); glyphCache.clear(); }
         void ReleasePages() noexcept { atlasPages.clear(); }
-        void ReleaseDescriptorHeap() noexcept { atlasDescriptorHeap.Reset(); }
+        // The blocks go back to the texture heap. Shutdown runs after the GPU is idle.
+        void ReleaseDescriptorBlocks() noexcept { descriptorBlocks.clear(); }
         void ReleaseFrames() noexcept
         {
             for (FrameInstanceBuffer& frame : frameBuffers)
@@ -657,13 +661,14 @@ namespace
             directWriteFactory = nullptr;
             currentFrameIndex = 0;
             currentRenderIndex = 0;
-            atlasDescriptorCapacity = 0;
+            textures = nullptr;
+            atlasDescriptorSize = 0;
         }
-        void RecordInstances(ID3D12GraphicsCommandList& commandList,
+        void RecordInstances(D3D12Detail::GraphicsBindings& bindings,
             const std::uint32_t viewportWidth, const std::uint32_t viewportHeight,
             const std::span<const GlyphInstance> instances, const TextPipeline& pipeline)
         {
-            UploadNewGlyphs(commandList);
+            UploadNewGlyphs(bindings.Commands());
             pendingUploads.clear();
             if (instances.empty())
                 return;
@@ -682,13 +687,13 @@ namespace
                 std::vector<GlyphInstance> sorted(instances.begin(), instances.end());
                 std::ranges::stable_sort(sorted, {}, block);
                 FrameInstancePage& sortedPage = UploadInstances(frame, sorted, allocationStart);
-                BindPipeline(commandList, frame, pipeline, viewportWidth, viewportHeight);
-                RecordPageBatches(commandList, sortedPage, allocationStart, sorted);
+                BindPipeline(bindings, pipeline, viewportWidth, viewportHeight);
+                RecordPageBatches(bindings, sortedPage, allocationStart, sorted);
                 return;
             }
             FrameInstancePage& page = UploadInstances(frame, instances, allocationStart);
-            BindPipeline(commandList, frame, pipeline, viewportWidth, viewportHeight);
-            RecordPageBatches(commandList, page, allocationStart, instances);
+            BindPipeline(bindings, pipeline, viewportWidth, viewportHeight);
+            RecordPageBatches(bindings, page, allocationStart, instances);
         }
         [[nodiscard]] const GlyphEntry &FindOrCreateGlyph(IDWriteFontFace &fontFace, IUnknown *identity,
                                                           const std::uint16_t glyphIndex, const float fontEmSize,
@@ -777,45 +782,35 @@ namespace
             return page;
         }
 
-        void BindPipeline(ID3D12GraphicsCommandList& commandList, FrameInstanceBuffer& frame,
-            const TextPipeline& pipeline, const std::uint32_t viewportWidth,
-            const std::uint32_t viewportHeight)
+        void BindPipeline(D3D12Detail::GraphicsBindings& bindings, const TextPipeline& pipeline,
+            const std::uint32_t viewportWidth, const std::uint32_t viewportHeight)
         {
-            ID3D12DescriptorHeap* heaps[]{
-                atlasDescriptorHeap.Get()};
-            // Heap growth keeps every heap used by recorded passes alive.
-            if (frame.descriptorHeaps.empty() || frame.descriptorHeaps.back() != atlasDescriptorHeap)
-                frame.descriptorHeaps.push_back(atlasDescriptorHeap);
-            commandList.SetDescriptorHeaps(1, heaps);
-            pipeline.Bind(commandList);
-            commandList.IASetPrimitiveTopology(
-                D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            bindings.DescriptorHeap(*TextureRenderingBackend::DescriptorHeap(*textures));
+            pipeline.Bind(bindings);
+            bindings.Topology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
             const std::array viewportConstants{
                 std::bit_cast<std::uint32_t>(
                     static_cast<float>(viewportWidth)),
                 std::bit_cast<std::uint32_t>(
                     static_cast<float>(viewportHeight))};
-            commandList.SetGraphicsRoot32BitConstants(
+            bindings.Commands().SetGraphicsRoot32BitConstants(
                 2,
                 static_cast<UINT>(viewportConstants.size()),
                 viewportConstants.data(),
                 0);
         }
 
-        void RecordPageBatches(ID3D12GraphicsCommandList& commandList,
+        void RecordPageBatches(D3D12Detail::GraphicsBindings& bindings,
             const FrameInstancePage& page, const std::size_t allocationStart,
             const std::span<const GlyphInstance> instances)
         {
             // One instanced draw for each run of glyphs whose pages share a descriptor block. An atlas of up
             // to AtlasPagesPerDraw pages is one block, so a batch is one draw however many pages it uses.
-            const D3D12_GPU_DESCRIPTOR_HANDLE heapStart =
-                atlasDescriptorHeap->
-                    GetGPUDescriptorHandleForHeapStart();
-            // A table is bound only when it changes. On a GTX 1060 at two frames per display refresh, small
-            // text draws that each bound a table again hung the GPU at the start of a later frame, ten runs
-            // out of ten; the same draws with the table bound once ran for hundreds of thousands of frames.
-            std::optional<std::uint32_t> boundBlock;
+            // The bindings bind a table only when it changes. On a GTX 1060 at two frames per display refresh,
+            // small text draws that each bound a table again hung the GPU at the start of a later frame, ten
+            // runs out of ten; the same draws with the table bound once ran for hundreds of thousands of frames.
+            ID3D12GraphicsCommandList& commandList = bindings.Commands();
             std::size_t firstInstance = 0;
             while (firstInstance < instances.size())
             {
@@ -828,15 +823,8 @@ namespace
                     ++endInstance;
                 }
 
-                D3D12_GPU_DESCRIPTOR_HANDLE pageDescriptor = heapStart;
-                pageDescriptor.ptr +=
-                    static_cast<UINT64>(block) * AtlasPagesPerDraw *
-                    atlasDescriptorSize;
-                if (boundBlock != block)
-                {
-                    commandList.SetGraphicsRootDescriptorTable(0, pageDescriptor);
-                    boundBlock = block;
-                }
+                const D3D12_GPU_DESCRIPTOR_HANDLE pageDescriptor = descriptorBlocks.at(block).gpuStart;
+                bindings.Table(0, pageDescriptor);
                 commandList.SetGraphicsRootShaderResourceView(
                     1,
                     page.resource->GetGPUVirtualAddress() +
@@ -1070,22 +1058,21 @@ namespace
             }
         }
 
+        // Page p is slot p % AtlasPagesPerDraw of block p / AtlasPagesPerDraw. A block is borrowed when the
+        // first of its pages is made and kept until shutdown, so a recorded frame never reads a returned block.
         void EnsureDescriptorCapacity(std::uint32_t required)
         {
-            if (required <= atlasDescriptorCapacity)
-                return;
-            std::uint32_t capacity = std::max(atlasDescriptorCapacity, AtlasPagesPerDraw);
-            while (capacity < required)
-            {
-                if (capacity > std::numeric_limits<std::uint32_t>::max() / 2)
-                    throw std::length_error("Text atlas descriptor capacity overflow.");
-                capacity *= 2;
-            }
-            CreateDescriptorHeap(capacity);
-            // Shader-visible heaps cannot be descriptor copy sources. Recreate
-            // views from retained resources instead of reading GPU descriptors.
-            for (std::size_t index = 0; index < atlasPages.size(); ++index)
-                WriteAtlasDescriptor(atlasPages[index].texture.Get(), index);
+            while (descriptorBlocks.size() * AtlasPagesPerDraw < required)
+                AcquireDescriptorBlock();
+        }
+
+        void AcquireDescriptorBlock()
+        {
+            descriptorBlocks.push_back(TextureRenderingBackend::AcquireDescriptorBlock(*textures));
+            // A draw may bind a block that is not full: every slot holds a null view until a page takes it.
+            const std::size_t firstPage = (descriptorBlocks.size() - 1) * AtlasPagesPerDraw;
+            for (std::size_t index = firstPage; index < firstPage + AtlasPagesPerDraw; ++index)
+                WriteAtlasDescriptor(nullptr, index);
         }
 
         void WriteAtlasDescriptor(ID3D12Resource *texture, std::size_t index)
@@ -1095,8 +1082,8 @@ namespace
             view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
             view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
             view.Texture2D.MipLevels = 1;
-            auto descriptor = atlasDescriptorHeap->GetCPUDescriptorHandleForHeapStart();
-            descriptor.ptr += index * atlasDescriptorSize;
+            auto descriptor = descriptorBlocks.at(index / AtlasPagesPerDraw).cpuStart;
+            descriptor.ptr += (index % AtlasPagesPerDraw) * atlasDescriptorSize;
             device->CreateShaderResourceView(texture, &view, descriptor);
         }
         static std::size_t AlignUploadOffset(std::size_t value)
@@ -1254,34 +1241,14 @@ namespace
             return frame.pages.back();
         }
 
-        void CreateDescriptorHeap(std::uint32_t capacity = AtlasPagesPerDraw)
-        {
-            D3D12_DESCRIPTOR_HEAP_DESC description{};
-            description.Type =
-                D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-            description.NumDescriptors = capacity;
-            description.Flags =
-                D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-            ThrowIfFailed(
-                device->CreateDescriptorHeap(
-                    &description,
-                    IID_PPV_ARGS(
-                        atlasDescriptorHeap.ReleaseAndGetAddressOf())),
-                "ID3D12Device::CreateDescriptorHeap(text atlas)");
-            D3D12Detail::SetDebugName(*atlasDescriptorHeap.Get(), L"Glyph atlas views");
-            atlasDescriptorSize =
-                device->GetDescriptorHandleIncrementSize(
-                    D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-            atlasDescriptorCapacity = capacity;
-            // A draw may bind a block that is not full: every slot holds a null view until a page takes it.
-            for (std::uint32_t index = 0; index < capacity; ++index)
-                WriteAtlasDescriptor(nullptr, index);
-        }
 
 
     private:
         ID3D12Device* device{};
-        ComPtr<ID3D12DescriptorHeap> atlasDescriptorHeap;
+        // Borrowed from the renderer, which keeps its TextureManager until this atlas is shut down.
+        TextureManager* textures{};
+        // Block b holds the views of pages b * AtlasPagesPerDraw onward.
+        std::vector<TextureDescriptorBlock> descriptorBlocks;
         std::uint32_t atlasDescriptorSize{};
         std::vector<AtlasPage> atlasPages;
         std::unordered_map<GlyphKey, GlyphEntry, GlyphKeyHash> glyphCache;
@@ -1289,7 +1256,6 @@ namespace
         std::array<FrameInstanceBuffer, D3D12Detail::FrameCount> frameBuffers{};
         std::uint32_t currentFrameIndex{};
         std::uint64_t currentRenderIndex{};
-        std::uint32_t atlasDescriptorCapacity{};
         IDWriteFactory5* directWriteFactory{};
         TextRenderStatistics& statistics;
     };
@@ -1411,6 +1377,7 @@ struct TextRenderSystem::Impl final
 
     void Initialize(
         ID3D12Device& newDevice,
+        TextureManager& textures,
         const DXGI_FORMAT renderTargetFormat,
         const DXGI_FORMAT newDepthStencilFormat)
     {
@@ -1422,7 +1389,7 @@ struct TextRenderSystem::Impl final
 
         layouts.Initialize();
 
-        atlas.Initialize(newDevice, *layouts.Factory());
+        atlas.Initialize(newDevice, *layouts.Factory(), textures);
         pipeline.Initialize(newDevice, renderTargetFormat, newDepthStencilFormat);
         initialized = true;
     }
@@ -1435,7 +1402,7 @@ struct TextRenderSystem::Impl final
         layouts.ClearCaches();
         atlas.ReleasePages();
         pipeline.Reset();
-        atlas.ReleaseDescriptorHeap();
+        atlas.ReleaseDescriptorBlocks();
         layouts.ReleaseFactory();
         atlas.ResetState();
         statistics = {};
@@ -1566,14 +1533,14 @@ struct TextRenderSystem::Impl final
         }
     }
     void Flush(
-        ID3D12GraphicsCommandList& commandList,
+        D3D12Detail::GraphicsBindings& bindings,
         const std::uint32_t viewportWidth,
         const std::uint32_t viewportHeight)
     {
         RequireFrameOpen();
         if (viewportWidth != 0 && viewportHeight != 0)
         {
-            atlas.RecordInstances(commandList, viewportWidth, viewportHeight, pendingInstances, pipeline);
+            atlas.RecordInstances(bindings, viewportWidth, viewportHeight, pendingInstances, pipeline);
         }
         pendingInstances.clear();
         atlas.ClearPendingUploads();
@@ -1581,7 +1548,7 @@ struct TextRenderSystem::Impl final
     }
 
     void DrawCanvasBatch(
-        ID3D12GraphicsCommandList& commandList,
+        D3D12Detail::GraphicsBindings& bindings,
         const std::uint32_t viewportWidth,
         const std::uint32_t viewportHeight,
         const std::span<const CanvasDraw> draws)
@@ -1594,7 +1561,7 @@ struct TextRenderSystem::Impl final
         {
             Submit(draw.layout, draw.command);
         }
-        atlas.RecordInstances(commandList, viewportWidth, viewportHeight,
+        atlas.RecordInstances(bindings, viewportWidth, viewportHeight,
             std::span<const GlyphInstance>(pendingInstances).subspan(first), pipeline);
         pendingInstances.resize(first);
     }
@@ -2048,11 +2015,13 @@ TextRenderSystem::~TextRenderSystem()
 void TextRenderingBackend::Initialize(
     TextRenderSystem& text,
     ID3D12Device& device,
+    TextureManager& textures,
     const DXGI_FORMAT renderTargetFormat,
     const DXGI_FORMAT depthStencilFormat)
 {
     text.implementation_->Initialize(
         device,
+        textures,
         renderTargetFormat,
         depthStencilFormat);
 }
@@ -2117,24 +2086,24 @@ void TextRenderSystem::Submit(
 
 void TextRenderingBackend::Flush(
     TextRenderSystem& text,
-    ID3D12GraphicsCommandList& commandList,
+    D3D12Detail::GraphicsBindings& bindings,
     const std::uint32_t viewportWidth,
     const std::uint32_t viewportHeight)
 {
     text.implementation_->Flush(
-        commandList,
+        bindings,
         viewportWidth,
         viewportHeight);
 }
 
 void TextRenderingBackend::DrawCanvasBatch(
     TextRenderSystem& text,
-    ID3D12GraphicsCommandList& commandList,
+    D3D12Detail::GraphicsBindings& bindings,
     const std::uint32_t viewportWidth,
     const std::uint32_t viewportHeight,
     const std::span<const CanvasDraw> draws)
 {
-    text.implementation_->DrawCanvasBatch(commandList, viewportWidth, viewportHeight, draws);
+    text.implementation_->DrawCanvasBatch(bindings, viewportWidth, viewportHeight, draws);
 }
 
 } // namespace PhantomCore
