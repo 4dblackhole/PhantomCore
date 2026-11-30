@@ -7,7 +7,7 @@
 
 #include <cstdint>
 #include <future>
-#include <memory>
+#include <optional>
 #include <vector>
 
 // Internal readback storage follows the renderer's existing frame-resource fences.
@@ -38,11 +38,15 @@ private:
         bool submitted{};
     };
 
-    [[nodiscard]] std::unique_ptr<PendingImage> CreatePendingImage() const;
-    static void CopyPixels(PendingImage& pending);
+    [[nodiscard]] PendingImage CreatePendingImage() const;
+    // False when the completed buffer cannot be mapped.
+    [[nodiscard]] static bool CopyPixels(PendingImage& pending);
 
+    // Borrowed: D3D12Renderer owns the device and destroys this queue first.
     ID3D12Device& device_;
-    std::vector<std::unique_ptr<PendingImage>> frames_;
+    // One request per frame-ring slot, completed after that slot's fence wait.
+    std::vector<std::optional<PendingImage>> frames_;
+    // The back buffer of the frame being recorded; borrowed from BeginFrame to RecordCopy.
     ID3D12Resource* target_{};
     std::uint32_t frameIndex_{};
     std::uint64_t renderIndex_{};
