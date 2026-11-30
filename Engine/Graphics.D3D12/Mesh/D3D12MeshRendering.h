@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Mesh/MeshRendering.h"
+#include "Renderer/GraphicsBindings.h"
 #include <d3d12.h>
 
 // Device and frame recording operations belong to the engine backend.
@@ -14,7 +15,7 @@ struct MeshRenderingBackend final
     [[nodiscard]] static ID3D12Device* Device(const MeshRenderSystem& meshes) noexcept;
     [[nodiscard]] static MaterialInstanceHandle CreatePremultipliedTextureMaterial(MeshRenderSystem& meshes);
     static void BeginFrame(MeshRenderSystem& meshes, std::uint32_t frameIndex);
-    static void Flush(MeshRenderSystem& meshes, ID3D12GraphicsCommandList& commands);
+    static void Flush(MeshRenderSystem& meshes, D3D12Detail::GraphicsBindings& bindings);
 };
 
 } // namespace PhantomCore

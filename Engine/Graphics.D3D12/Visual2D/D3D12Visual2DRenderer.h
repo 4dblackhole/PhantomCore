@@ -4,6 +4,7 @@
 // Client projects receive Visual2DRenderSystem and cannot access this
 // backend's initialization or shutdown operations through PhantomCore.h.
 
+#include "Renderer/GraphicsBindings.h"
 #include "Visual2D/Visual2DRendering.h"
 
 #include <d3d12.h>
@@ -31,7 +32,7 @@ public:
         DXGI_FORMAT depthStencilFormat);
     void Shutdown() noexcept;
     void BeginScreenFrame(std::uint64_t renderIndex, std::uint32_t frameIndex);
-    void DrawScreen(ID3D12GraphicsCommandList& commands, std::uint32_t frameIndex,
+    void DrawScreen(D3D12Detail::GraphicsBindings& bindings, std::uint32_t frameIndex,
                     std::uint32_t width, std::uint32_t height);
 
     [[nodiscard]] ImageHandle LoadImageFile(

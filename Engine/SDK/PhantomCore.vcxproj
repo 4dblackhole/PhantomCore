@@ -95,6 +95,7 @@
     <ClInclude Include="..\Graphics.D3D12\Renderer\D3D12Renderer.h" />
     <ClInclude Include="..\Core\Rendering\RenderContext.h" />
     <ClInclude Include="..\Graphics.D3D12\Renderer\RenderFrameContext.h" />
+    <ClInclude Include="..\Graphics.D3D12\Renderer\GraphicsBindings.h" />
     <ClInclude Include="..\Core\Rendering\ImageReadback.h" />
     <ClInclude Include="..\Graphics.D3D12\Renderer\FrameImageReadbackQueue.h" />
     <ClInclude Include="..\Graphics.D3D12\Renderer\GpuCrashDumps.h" />

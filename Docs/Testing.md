@@ -40,9 +40,10 @@ foreach ($configuration in 'Debug', 'Release') {
 | `--text-pixels` | 글자 합성 픽셀 |
 | `--visual2d-pixels` | Canvas의 사각형·이미지·글자 합성 순서와 깊이, 월드 패널 |
 | `--pixel-images` | CPU 픽셀 이미지의 화면 색, 잘못된 크기 거부, 용량 상한, 놓은 칸의 프레임 링 뒤 재사용과 새 픽셀 |
-| `--file-images` | Descriptor 힙보다 많은 파일 이미지(1,200장)를 로드·해제로 통과, 놓은 경로의 새 handle·크기, 화면 등록의 해제, 깨진 파일 거부, 재사용 칸의 새 픽셀과 놓은 이미지의 빈 그리기 |
+| `--file-images` | Descriptor 힙보다 많은 파일 이미지(4,200장)를 로드·해제로 통과, 놓은 경로의 새 handle·크기, 화면 등록의 해제, 깨진 파일 거부, 재사용 칸의 새 픽셀과 놓은 이미지의 빈 그리기 |
 | `--image-readback` | 완료 프레임의 RGBA 읽기와 취소 |
 | `--draw-statistics` | 성능 표본의 프레임당 draw 수 |
+| `--heap-binds` | 화면·off-screen Canvas에서 이미지와 글자를 번갈아 그려도 한 프레임의 `SetDescriptorHeaps`가 한 번 |
 | `--render-rate` | 실행 중 렌더 속도 모드 전환: 기준 속도의 1배·2배에서 Render 횟수, 무제한에서 Update마다 Render |
 | `--scene-manager` | 지연 전환, 보존 정책과 종료 순서 |
 | `--window-control` | 창 크기 변경, 창 모드(테두리·가운데 배치·모니터 채움), 창 위치(지정·되돌림·끌어 옮김), 해상도 조회 |

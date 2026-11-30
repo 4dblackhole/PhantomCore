@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Rendering/RenderContext.h"
+#include "Renderer/GraphicsBindings.h"
 
 #include <d3d12.h>
 
@@ -12,6 +13,8 @@ class FrameImageReadbackQueue;
 struct RenderFrameContext final
 {
     ID3D12GraphicsCommandList* commandList{};
+    // The state recorded into commandList; passes that draw during the frame bind through it.
+    D3D12Detail::GraphicsBindings* bindings{};
     D3D12_VIEWPORT viewport{};
     D3D12_RECT scissorRectangle{};
     D3D12_CPU_DESCRIPTOR_HANDLE renderTargetView{};

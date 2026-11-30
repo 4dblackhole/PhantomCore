@@ -35,7 +35,9 @@ using Microsoft::WRL::ComPtr;
 
 namespace
 {
-    constexpr std::uint32_t DescriptorHeapCapacity = 1024;
+    // The one shader-visible heap of the renderer: texture sets, render targets and the glyph atlases of
+    // screen and texture text each take blocks of MaxTexturesPerSet from it.
+    constexpr std::uint32_t DescriptorHeapCapacity = 4096;
 
     using D3D12Detail::BufferDescription;
 
@@ -213,6 +215,7 @@ struct TextureManager::Impl final
     [[nodiscard]] ID3D12DescriptorHeap* DescriptorHeap() const noexcept;
     [[nodiscard]] D3D12_GPU_DESCRIPTOR_HANDLE GpuDescriptorStart(
         const TextureSetHandle& textureSet) const;
+    [[nodiscard]] TextureDescriptorBlock AcquireDescriptorBlock();
 
     // TextureManager owns render-target resource state and descriptor
     // details. Render features request a pass without reaching into the
@@ -1211,6 +1214,18 @@ D3D12_GPU_DESCRIPTOR_HANDLE TextureManager::Impl::GpuDescriptorStart(
     return RequireOwnedTextureSet(textureSet)->gpuDescriptorStart;
 }
 
+TextureDescriptorBlock TextureManager::Impl::AcquireDescriptorBlock()
+{
+    RequireOwnerThread();
+    if (!initialized_)
+        throw std::logic_error("A descriptor block requires an initialized texture manager.");
+    auto lease = descriptorBlocks_->Acquire(descriptorBlocks_);
+    const std::uint32_t offset = lease->offset;
+    return {std::move(lease),
+        OffsetCpuDescriptor(descriptorHeap_->GetCPUDescriptorHandleForHeapStart(), offset, descriptorSize_),
+        OffsetGpuDescriptor(descriptorHeap_->GetGPUDescriptorHandleForHeapStart(), offset, descriptorSize_)};
+}
+
 void TextureManager::Impl::BeginRenderTargetPass(
     ID3D12GraphicsCommandList& commandList,
     const RenderTargetTextureHandle& target,
@@ -1384,6 +1399,11 @@ D3D12_GPU_DESCRIPTOR_HANDLE TextureRenderingBackend::GpuDescriptorStart(
     const TextureManager& textures, const TextureSetHandle& textureSet)
 {
     return textures.implementation_->GpuDescriptorStart(textureSet);
+}
+
+TextureDescriptorBlock TextureRenderingBackend::AcquireDescriptorBlock(TextureManager& textures)
+{
+    return textures.implementation_->AcquireDescriptorBlock();
 }
 
 void TextureRenderingBackend::BeginRenderTargetPass(TextureManager& textures,
