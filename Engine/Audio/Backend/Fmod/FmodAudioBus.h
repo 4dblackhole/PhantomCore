@@ -50,7 +50,6 @@ private:
     std::shared_ptr<FmodBusLifetime> busLifetime_;
     FMOD::DSP* dsp_{};
     AudioEffectType type_{};
-    std::uint64_t generation_{};
 };
 
 class FmodAudioBus final : public IAudioBusBackend
