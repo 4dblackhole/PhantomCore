@@ -221,7 +221,10 @@ namespace
             const bool sameSize = left.width == right.width && left.height == right.height;
             return sameOrigin && sameSize;
         }
-        HWND parent_{}, window_{};
+        HWND parent_{};
+        // The control stores this object (property and subclass data) until its WM_NCDESTROY, which also clears
+        // window_. The destructor destroys the control first, so the control never calls into a destroyed object.
+        HWND window_{};
         // The bounds last given to the window; valid once placed_ is set.
         TextInputBounds bounds_{};
         bool placed_{};

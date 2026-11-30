@@ -265,6 +265,8 @@ protected:
 
 private:
     friend class Visual2DNode;
+    // The node that holds this component. A removed component is destroyed while that node is still alive,
+    // deferred removals included (DestroyRetired destroys components before nodes).
     Visual2DNode* owner_{};
     std::unique_ptr<Visual2DComponent> retiredNext_;
     bool updatePending_{};
@@ -421,7 +423,10 @@ private:
     Size size_{};
     Point pivot_{};
     std::int32_t zIndex_{};
+    // The node whose children_ owns this node; RemoveChild clears it when it detaches this node.
     Visual2DNode* parent_{};
+    // The UpdateContext on the stack of a running Update: set on its root and on each node it defers. The
+    // context clears the root's pointer and destroys the deferred nodes when it ends, so it outlives both.
     UpdateContext* activeUpdate_{};
     std::unique_ptr<Visual2DNode> retiredNext_;
     bool retired_{};
