@@ -96,6 +96,11 @@ private:
     void FollowDeviceListChange();
     void RefreshRuntimeState() noexcept;
     void InvalidateNativeObjects() noexcept;
+    // Before System::close: releases the clock probe, invalidates this generation's objects and
+    // forgets the master group, in that order.
+    void DetachNativeObjects() noexcept;
+    // DetachNativeObjects, then System::close; the mixer is no longer initialized either way.
+    [[nodiscard]] FMOD_RESULT CloseMixer() noexcept;
     void ResetMixerClock() noexcept;
     void AttachMixerClockProbe() noexcept;
     void ReleaseMixerClockProbe() noexcept;
