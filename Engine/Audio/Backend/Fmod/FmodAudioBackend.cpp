@@ -88,6 +88,20 @@ namespace
         OutputDebugStringA(("[PhantomCore.Audio] " + message + "\n").c_str());
     }
 
+    // FMOD calls this from System::update on the thread that updates the system. The system user data is the
+    // backend flag that Update reads right after System::update returns.
+    FMOD_RESULT F_CALL MarkDeviceListChanged(
+        FMOD_SYSTEM* const,
+        const FMOD_SYSTEM_CALLBACK_TYPE type,
+        void* const,
+        void* const,
+        void* const userData)
+    {
+        if ((type & FMOD_SYSTEM_CALLBACK_DEVICELISTCHANGED) != 0 && userData != nullptr)
+            *static_cast<bool*>(userData) = true;
+        return FMOD_OK;
+    }
+
     // Mixer-thread callback of the pass-through probe on the master group.
     // It only copies the block and records when the block was mixed; it
     // calls no FMOD API beyond the DSP state functions meant for callbacks.
@@ -204,6 +218,47 @@ void FmodAudioBackend::Update()
     {
         DebugLog(FmodDetail::MakeFmodError("FMOD::System::update", result));
     }
+    if (std::exchange(deviceListChanged_, false))
+        FollowDeviceListChange();
+}
+
+// An output device was plugged in, removed or changed. The driver list is read again; the device in use keeps
+// playing when it is still there (its index may have moved), and the system default takes over when it is gone.
+void FmodAudioBackend::FollowDeviceListChange()
+{
+    const bool hadDevice = activeDriverIndex_ >= 0 && activeDriverIndex_ < static_cast<int>(currentDrivers_.size());
+    const std::string previous = hadDevice ? currentDrivers_[static_cast<std::size_t>(activeDriverIndex_)].name
+                                           : std::string{};
+    std::string error;
+    if (!EnumerateCurrentDrivers(error))
+    {
+        records_.push_back("output device list changed; the devices could not be read: " + error);
+        return;
+    }
+    RefreshRuntimeState();
+    const auto kept = std::ranges::find(currentDrivers_, previous, &AudioDeviceInfo::name);
+    if (!hadDevice || kept != currentDrivers_.end())
+    {
+        records_.push_back("output device list changed, " + std::to_string(currentDrivers_.size()) +
+                           " devices; still playing on " + (hadDevice ? previous : std::string("the default")));
+        return;
+    }
+    if (currentDrivers_.empty())
+    {
+        records_.push_back("output device list changed; no output device is left (" + previous + " was removed)");
+        return;
+    }
+    const FMOD_RESULT result = system_->setDriver(0);
+    RefreshRuntimeState();
+    records_.push_back(result == FMOD_OK
+        ? "output device " + previous + " was removed; playing on " + currentDrivers_.front().name
+        : "output device " + previous + " was removed; " +
+              FmodDetail::MakeFmodError("FMOD::System::setDriver", result));
+}
+
+std::vector<std::string> FmodAudioBackend::TakeRecords()
+{
+    return std::exchange(records_, {});
 }
 
 void FmodAudioBackend::Shutdown() noexcept
@@ -222,6 +277,8 @@ void FmodAudioBackend::Shutdown() noexcept
     }
 
     lifetime_.reset();
+    deviceListChanged_ = false;
+    records_.clear();
     requestedOutput_ = AudioOutputBackend::Automatic;
     activeOutput_ = AudioOutputBackend::NoSound;
     driverCount_ = 0;
@@ -535,6 +592,13 @@ bool FmodAudioBackend::CreateSystem(std::string& errorMessage)
             : "The FMOD runtime DLL is older than the FMOD headers.";
         return false;
     }
+
+    // Losing the device in use must not go unnoticed: Update follows the new list (FollowDeviceListChange).
+    result = system_->setUserData(&deviceListChanged_);
+    if (result == FMOD_OK)
+        result = system_->setCallback(&MarkDeviceListChanged, FMOD_SYSTEM_CALLBACK_DEVICELISTCHANGED);
+    if (result != FMOD_OK)
+        DebugLog(FmodDetail::MakeFmodError("FMOD::System::setCallback", result));
 
     lifetime_ = std::make_shared<FmodSystemLifetime>();
     errorMessage.clear();

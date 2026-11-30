@@ -138,6 +138,11 @@ public:
         std::string& errorMessage) = 0;
     virtual void Update() = 0;
     virtual void Shutdown() noexcept = 0;
+    // Lines for the engine record (an output device that was removed or added) since the last call.
+    [[nodiscard]] virtual std::vector<std::string> TakeRecords()
+    {
+        return {};
+    }
 
     [[nodiscard]] virtual std::string_view Name() const noexcept = 0;
     [[nodiscard]] virtual AudioOutputBackend RequestedOutput() const noexcept = 0;
@@ -215,6 +220,8 @@ public:
         AudioClipBackendFactory clipFactory,
         std::string& errorMessage);
     void Update();
+    // Lines for the engine record from the backend since the last call (the engine writes them to its sink).
+    [[nodiscard]] std::vector<std::string> TakeRecords();
     // Retain a stopped/cancelled async clip until native I/O has settled.
     // Call only on the Client thread; Update releases Ready/Failed clips.
     void RetireClip(std::shared_ptr<AudioClip> clip);

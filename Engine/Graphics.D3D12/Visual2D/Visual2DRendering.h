@@ -39,6 +39,11 @@ public:
         error.clear();
         return true;
     }
+    // Drops prepared images nobody registered, for example when the Scene that asked for them ends. Each request
+    // gets its own failures, so a broken image of one Scene never reaches the next one.
+    virtual void ReleasePreparedImages(std::span<const std::filesystem::path>)
+    {
+    }
 
     // Returns the original decoded pixel extent for an image handle.
     // Invalid or expired handles return a zero size. Sprite bounds remain

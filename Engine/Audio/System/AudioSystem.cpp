@@ -178,6 +178,11 @@ bool AudioSystem::Initialize(
     return false;
 }
 
+std::vector<std::string> AudioSystem::TakeRecords()
+{
+    return initialized_ && backend_ != nullptr ? backend_->TakeRecords() : std::vector<std::string>{};
+}
+
 void AudioSystem::Update()
 {
     if (initialized_ && backend_ != nullptr)

@@ -27,6 +27,7 @@ public:
         const AudioConfig& config,
         std::string& errorMessage) override;
     void Update() override;
+    [[nodiscard]] std::vector<std::string> TakeRecords() override;
     void Shutdown() noexcept override;
 
     [[nodiscard]] std::string_view Name() const noexcept override;
@@ -92,6 +93,7 @@ private:
         const std::string& switchError,
         std::string& errorMessage);
     [[nodiscard]] bool EnumerateCurrentDrivers(std::string& errorMessage);
+    void FollowDeviceListChange();
     void RefreshRuntimeState() noexcept;
     void InvalidateNativeObjects() noexcept;
     void ResetMixerClock() noexcept;
@@ -117,6 +119,9 @@ private:
     int maxVirtualChannels_{256};
     void* nativeWindowHandle_{};
     bool initialized_{};
+    // Set by the FMOD device-list callback during System::update; the system user data points here.
+    bool deviceListChanged_{};
+    std::vector<std::string> records_;
 };
 
 } // namespace PhantomCore

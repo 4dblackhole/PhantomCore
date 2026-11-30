@@ -1273,6 +1273,12 @@ bool D3D12Visual2DRenderer::PrepareImages(std::span<const std::filesystem::path>
     return implementation_->meshRendering->Textures().PrepareImages(missing, error);
 }
 
+void D3D12Visual2DRenderer::ReleasePreparedImages(std::span<const std::filesystem::path> paths)
+{
+    if (IsInitialized())
+        implementation_->meshRendering->Textures().ReleasePreparedImages(paths);
+}
+
 void D3D12Visual2DRenderer::BeginScreenFrame(
     const std::uint64_t renderIndex, const std::uint32_t frameIndex)
 {

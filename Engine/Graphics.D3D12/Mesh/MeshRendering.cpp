@@ -1260,38 +1260,41 @@ void MeshRenderSystem::Impl::EnsureInstanceCapacity(
         return;
     }
 
-    if (buffer.resource != nullptr && buffer.mappedData != nullptr)
-    {
-        buffer.resource->Unmap(0, nullptr);
-    }
-    buffer.mappedData = nullptr;
-    // Draws already recorded in this frame may read the old buffer, so it stays until the slot is reused.
-    if (buffer.resource != nullptr)
-    {
-        buffer.retiredBuffers.push_back(std::move(buffer.resource));
-    }
-    buffer.resource.Reset();
-
-    buffer.capacity = NextCapacity(requiredInstanceCount);
-    if (buffer.capacity >
+    // The new buffer is created and mapped before the slot changes: a failure leaves the old buffer, its
+    // mapping and its capacity as they were.
+    const std::size_t capacity = NextCapacity(requiredInstanceCount);
+    if (capacity >
         std::numeric_limits<UINT>::max() / sizeof(InstanceData))
     {
         throw std::overflow_error(
             "The mesh instance buffer exceeds D3D12 limits.");
     }
-
-    buffer.resource = CreateUploadBuffer(
+    Microsoft::WRL::ComPtr<ID3D12Resource> resource = CreateUploadBuffer(
         *device_,
-        buffer.capacity * sizeof(InstanceData));
-    D3D12Detail::RecordFrameNote("mesh instance buffer grown (instances, address)", buffer.capacity,
-        buffer.resource->GetGPUVirtualAddress());
+        capacity * sizeof(InstanceData));
+    std::byte* mappedData = nullptr;
     D3D12_RANGE noReadRange{0, 0};
     D3D12Detail::ThrowIfFailed(
-        buffer.resource->Map(
+        resource->Map(
             0,
             &noReadRange,
-            reinterpret_cast<void**>(&buffer.mappedData)),
+            reinterpret_cast<void**>(&mappedData)),
         "Map mesh instance buffer");
+    D3D12Detail::RecordFrameNote("mesh instance buffer grown (instances, address)", capacity,
+        resource->GetGPUVirtualAddress());
+
+    if (buffer.resource != nullptr && buffer.mappedData != nullptr)
+    {
+        buffer.resource->Unmap(0, nullptr);
+    }
+    // Draws already recorded in this frame may read the old buffer, so it stays until the slot is reused.
+    if (buffer.resource != nullptr)
+    {
+        buffer.retiredBuffers.push_back(std::move(buffer.resource));
+    }
+    buffer.resource = std::move(resource);
+    buffer.mappedData = mappedData;
+    buffer.capacity = capacity;
 }
 
 MeshRenderSystem::MeshRenderSystem()
