@@ -129,6 +129,8 @@ private:
         bool visible{};
     };
 
+    // The renderer's Visual2D system, borrowed from Run's EngineServices. Run keeps the renderer alive until
+    // after the Client's Shutdown, and Shutdown clears this.
     Visual2DRenderSystem* rendering_{};
     Size viewportSize_{};
     std::map<ScreenCanvasId, ScreenCanvas> canvases_;

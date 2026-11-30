@@ -58,6 +58,8 @@ public:
         const Camera& camera);
 
 private:
+    // Shared: several instances may draw one mesh or material, and the renderer's frame resources keep each
+    // submitted handle until the GPU fence of that frame completes.
     GpuMeshHandle mesh_;
     MaterialInstanceHandle material_;
     TransformNode transform_;
