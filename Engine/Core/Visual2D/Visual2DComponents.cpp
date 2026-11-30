@@ -33,6 +33,16 @@ namespace
         return packet;
     }
 
+    // A finite position and a finite, non-negative size.
+    [[nodiscard]] bool IsFiniteNonNegative(const Rect rect) noexcept
+    {
+        if (!std::isfinite(rect.x) || !std::isfinite(rect.y))
+            return false;
+        if (!std::isfinite(rect.width) || !std::isfinite(rect.height))
+            return false;
+        return rect.width >= 0.0F && rect.height >= 0.0F;
+    }
+
     [[nodiscard]] Rect NodeRect(const Visual2DNode& node) noexcept
     {
         const Size size = node.NodeSize();
@@ -258,9 +268,7 @@ Rect TextVisualComponent::ContentBounds() const noexcept
 
 void TextVisualComponent::SetContentBounds(const Rect bounds)
 {
-    if (!std::isfinite(bounds.x) || !std::isfinite(bounds.y) ||
-        !std::isfinite(bounds.width) || !std::isfinite(bounds.height) ||
-        bounds.width < 0.0F || bounds.height < 0.0F)
+    if (!IsFiniteNonNegative(bounds))
     {
         throw std::invalid_argument(
             "Visual2D text bounds must be finite and non-negative.");
@@ -317,10 +325,7 @@ RectangleCollider2DComponent::RectangleCollider2DComponent(
 
 void RectangleCollider2DComponent::SetLocalBounds(const Rect localBounds)
 {
-    if (!std::isfinite(localBounds.x) || !std::isfinite(localBounds.y) ||
-        !std::isfinite(localBounds.width) ||
-        !std::isfinite(localBounds.height) ||
-        localBounds.width < 0.0F || localBounds.height < 0.0F)
+    if (!IsFiniteNonNegative(localBounds))
     {
         throw std::invalid_argument(
             "A Visual2D collider requires finite non-negative bounds.");
@@ -360,8 +365,9 @@ void CircleCollider2DComponent::SetCircle(
     const Point center,
     const float radius)
 {
-    if (!std::isfinite(center.x) || !std::isfinite(center.y) ||
-        !std::isfinite(radius) || radius < 0.0F)
+    const bool finiteCenter = std::isfinite(center.x) && std::isfinite(center.y);
+    const bool validRadius = std::isfinite(radius) && radius >= 0.0F;
+    if (!finiteCenter || !validRadius)
     {
         throw std::invalid_argument(
             "A Visual2D circle collider requires finite values.");

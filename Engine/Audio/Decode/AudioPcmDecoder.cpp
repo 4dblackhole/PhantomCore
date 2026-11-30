@@ -1,12 +1,27 @@
 #include "AudioPcmDecoder.h"
 #include "Submodules/PcmDecoders.h"
 
+#include <algorithm>
 #include <array>
 #include <fstream>
 #include <stdexcept>
+#include <string_view>
 
 namespace PhantomCore
 {
+namespace
+{
+    using FileHeader = std::array<unsigned char, 10>;
+
+    [[nodiscard]] bool StartsWith(const FileHeader& header, const std::string_view magic) noexcept
+    {
+        return magic.size() <= header.size() &&
+            std::equal(magic.begin(), magic.end(), header.begin(),
+                       [](const char expected, const unsigned char actual)
+                       { return static_cast<unsigned char>(expected) == actual; });
+    }
+}
+
 void DecodeAudioPcm(const std::filesystem::path& path,
                     const std::stop_token stop, const AudioPcmConsumer& consume)
 {
@@ -18,11 +33,11 @@ void DecodeAudioPcm(const std::filesystem::path& path,
     std::ifstream input(path, std::ios::binary);
     if (!input)
         throw std::runtime_error("Could not open the audio file for PCM decoding.");
-    std::array<unsigned char, 10> header{};
+    FileHeader header{};
     input.read(reinterpret_cast<char*>(header.data()), header.size());
     if (input.gcount() < 4)
         throw std::runtime_error("Audio file has an incomplete header.");
-    if (header[0] == 'O' && header[1] == 'g' && header[2] == 'g' && header[3] == 'S')
+    if (StartsWith(header, "OggS"))
     {
         DecodeVorbis(path, stop, consume);
         return;
@@ -30,7 +45,7 @@ void DecodeAudioPcm(const std::filesystem::path& path,
 
     // Probe the codec after ID3 rather than trusting the filename extension.
     // AAC may also have ID3, so a tag alone must not select the MP3 decoder.
-    if (header[0] == 'I' && header[1] == 'D' && header[2] == '3' && input.gcount() == 10)
+    if (StartsWith(header, "ID3") && input.gcount() == 10)
     {
         std::uint32_t bytes{};
         for (std::size_t i = 6; i < 10; ++i)

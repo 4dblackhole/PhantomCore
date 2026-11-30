@@ -248,9 +248,9 @@ std::optional<Point> MapScreenPointer(
     {
         return std::nullopt;
     }
-    if (screenPosition.x < 0.0F || screenPosition.y < 0.0F ||
-        screenPosition.x > viewportSize.width ||
-        screenPosition.y > viewportSize.height)
+    const bool outsideX = screenPosition.x < 0.0F || screenPosition.x > viewportSize.width;
+    const bool outsideY = screenPosition.y < 0.0F || screenPosition.y > viewportSize.height;
+    if (outsideX || outsideY)
     {
         return std::nullopt;
     }
