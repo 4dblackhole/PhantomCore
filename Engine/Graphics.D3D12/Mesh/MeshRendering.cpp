@@ -260,7 +260,8 @@ struct MeshRenderSystem::Impl final
         ID3D12Device& device,
         ID3D12CommandQueue& commandQueue,
         DXGI_FORMAT renderTargetFormat,
-        DXGI_FORMAT depthStencilFormat);
+        DXGI_FORMAT depthStencilFormat,
+        D3D12Detail::FrameDrawRecorder* frameDraws);
     void Shutdown() noexcept;
 
     [[nodiscard]] MaterialInstanceHandle CreateMaterial(
@@ -359,6 +360,8 @@ struct MeshRenderSystem::Impl final
         std::size_t requiredInstanceCount);
 
     ID3D12Device* device_{};
+    // Lent by the renderer, which outlives this system.
+    D3D12Detail::FrameDrawRecorder* frameDraws_{};
     DXGI_FORMAT renderTargetFormat_{DXGI_FORMAT_R8G8B8A8_UNORM};
     DXGI_FORMAT depthStencilFormat_{DXGI_FORMAT_D32_FLOAT};
     std::shared_ptr<MaterialTemplate> unlitVertexColorTemplate_;
@@ -384,8 +387,10 @@ void MeshRenderSystem::Impl::Initialize(
     ID3D12Device& device,
     ID3D12CommandQueue& commandQueue,
     const DXGI_FORMAT renderTargetFormat,
-    const DXGI_FORMAT depthStencilFormat)
+    const DXGI_FORMAT depthStencilFormat,
+    D3D12Detail::FrameDrawRecorder* const frameDraws)
 {
+    frameDraws_ = frameDraws;
     if (initialized_)
     {
         throw std::logic_error(
@@ -398,7 +403,7 @@ void MeshRenderSystem::Impl::Initialize(
 
     try
     {
-        TextureRenderingBackend::Initialize(textureManager_, device, commandQueue);
+        TextureRenderingBackend::Initialize(textureManager_, device, commandQueue, frameDraws);
 
         // MaterialTemplate creation compiles the common engine shader and
         // owns its root signature/PSO.  Client scenes never create them.
@@ -774,7 +779,7 @@ void MeshRenderSystem::Impl::DrawBatch(
         textureDescriptors =
             TextureRenderingBackend::GpuDescriptorStart(textureManager_, first.material->Textures()).ptr;
     }
-    D3D12Detail::RecordDraw({
+    D3D12Detail::RecordDraw(frameDraws_, {
         D3D12Detail::RecordedDrawKind::Meshes,
         false,
         0,
@@ -1280,7 +1285,7 @@ void MeshRenderSystem::Impl::EnsureInstanceCapacity(
             &noReadRange,
             reinterpret_cast<void**>(&mappedData)),
         "Map mesh instance buffer");
-    D3D12Detail::RecordFrameNote("mesh instance buffer grown (instances, address)", capacity,
+    D3D12Detail::RecordFrameNote(frameDraws_, "mesh instance buffer grown (instances, address)", capacity,
         resource->GetGPUVirtualAddress());
 
     if (buffer.resource != nullptr && buffer.mappedData != nullptr)
@@ -1333,9 +1338,10 @@ void MeshRenderSystem::Submit(GpuMeshHandle mesh, MaterialInstanceHandle materia
         cornerRadiusLocal);
 }
 void MeshRenderingBackend::Initialize(MeshRenderSystem& meshes, ID3D12Device& device,
-    ID3D12CommandQueue& queue, const DXGI_FORMAT color, const DXGI_FORMAT depth)
+    ID3D12CommandQueue& queue, const DXGI_FORMAT color, const DXGI_FORMAT depth,
+    D3D12Detail::FrameDrawRecorder* const frameDraws)
 {
-    meshes.implementation_->Initialize(device, queue, color, depth);
+    meshes.implementation_->Initialize(device, queue, color, depth, frameDraws);
 }
 void MeshRenderingBackend::Shutdown(MeshRenderSystem& meshes) noexcept
 {

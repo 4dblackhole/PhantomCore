@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Renderer/FrameDrawRecord.h"
 #include "Texture/TextureManager.h"
 #include <d3d12.h>
 #include <memory>
@@ -20,8 +21,9 @@ struct TextureDescriptorBlock final
 
 struct TextureRenderingBackend final
 {
+    // frameDraws: the renderer's draw record (it outlives the texture manager), or null.
     static void Initialize(TextureManager& textures, ID3D12Device& device,
-                           ID3D12CommandQueue& commandQueue);
+                           ID3D12CommandQueue& commandQueue, D3D12Detail::FrameDrawRecorder* frameDraws);
     static void Shutdown(TextureManager& textures) noexcept;
     static void CollectCompletedUploads(TextureManager& textures);
     [[nodiscard]] static ID3D12DescriptorHeap* DescriptorHeap(

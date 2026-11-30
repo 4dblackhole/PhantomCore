@@ -213,7 +213,7 @@ void D3D12Renderer::Initialize(
     deviceRemovedDataRequested_ = diagnostics.graphicsDeviceRemovedData;
     gpuCrashDumpsRequested_ = diagnostics.gpuCrashDumps;
     // The record of what each frame drew belongs to the same question as the driver's dump.
-    D3D12Detail::FrameDrawRecorder::Instance().Enable(gpuCrashDumpsRequested_);
+    frameDraws_.Enable(gpuCrashDumpsRequested_);
 
     // The creation order follows D3D12 dependencies: device first,
     // command queue/fences next, then a swap chain that uses that queue.
@@ -231,13 +231,15 @@ void D3D12Renderer::Initialize(
         *device_.Get(),
         *commandQueue_.Get(),
         renderTargetFormat_,
-        depthStencilFormat_);
+        depthStencilFormat_,
+        &frameDraws_);
 
     textRenderSystem_ = std::make_unique<TextRenderSystem>();
     TextRenderingBackend::Initialize(
         *textRenderSystem_,
         *device_.Get(),
         meshRenderSystem_->Textures(),
+        &frameDraws_,
         renderTargetFormat_,
         depthStencilFormat_);
 
@@ -248,7 +250,8 @@ void D3D12Renderer::Initialize(
     visual2DBackend->Initialize(
         *meshRenderSystem_,
         *textRenderSystem_,
-        depthStencilFormat_);
+        depthStencilFormat_,
+        &frameDraws_);
     visual2DRenderSystem_ = std::move(visual2DBackend);
     imageReadbacks_ = std::make_unique<FrameImageReadbackQueue>(*device_.Get(), D3D12Detail::FrameCount);
 }
@@ -286,7 +289,7 @@ void D3D12Renderer::Resize(
     width_ = width;
     height_ = height;
     frameFenceValues_.fill(0);
-    D3D12Detail::RecordFrameNote("back buffers resized (width, height)", width, height);
+    D3D12Detail::RecordFrameNote(&frameDraws_, "back buffers resized (width, height)", width, height);
     CreateRenderTargets();
     CreateDepthStencil();
     UpdateViewport();
@@ -363,8 +366,8 @@ RenderContext D3D12Renderer::BeginFrame(const ClearColor& clearColor)
 
     gpuCrashDumps_.Mark(D3D12Detail::GpuCrashMarker::ClientDraws);
     const std::uint64_t renderIndex = nextRenderIndex_++;
-    D3D12Detail::FrameDrawRecorder::Instance().BeginFrame(frameIndex_, renderIndex);
-    D3D12Detail::FrameDrawRecorder::Instance().DescribeTarget(backBufferIndex_, width_, height_, fence_->GetCompletedValue());
+    frameDraws_.BeginFrame(frameIndex_, renderIndex);
+    frameDraws_.DescribeTarget(backBufferIndex_, width_, height_, fence_->GetCompletedValue());
     D3D12Detail::RecordedDrawCalls() = 0;
     MeshRenderingBackend::BeginFrame(*meshRenderSystem_, frameIndex_);
     TextRenderingBackend::BeginFrame(*textRenderSystem_, frameIndex_, renderIndex);
@@ -452,7 +455,7 @@ void D3D12Renderer::EndFrame()
         commandQueue_->Signal(fence_.Get(), signalValue),
         "ID3D12CommandQueue::Signal");
     frameFenceValues_[frameIndex_] = signalValue;
-    D3D12Detail::FrameDrawRecorder::Instance().EndFrame(signalValue);
+    frameDraws_.EndFrame(signalValue);
     frameIndex_ = (frameIndex_ + 1) % D3D12Detail::FrameCount;
     frameOpen_ = false;
     frameContext_.bindings = nullptr;
@@ -619,7 +622,7 @@ std::optional<GraphicsDeviceLossReport> D3D12Renderer::DeviceLossReport(
         report.gpuCrashDump = std::move(dump.dump);
         report.gpuCrashDumpJson = std::move(dump.json);
     }
-    D3D12Detail::FrameDrawRecorder::Instance().Describe(report.frameDraws, report.frameDrawData);
+    frameDraws_.Describe(report.frameDraws, report.frameDrawData);
     return report;
 }
 

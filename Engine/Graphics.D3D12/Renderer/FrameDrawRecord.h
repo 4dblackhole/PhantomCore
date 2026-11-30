@@ -50,12 +50,10 @@ namespace D3D12Detail
     // The frame ring holds two frames; the record keeps more, so the notes show what led up to them.
     inline constexpr std::size_t RecordedFrames = 8;
 
+    // Owned by D3D12Renderer, which lends it to the render features it creates (they never outlive it).
     class FrameDrawRecorder final
     {
     public:
-        // The one recorder of this thread's renderer.
-        [[nodiscard]] static FrameDrawRecorder& Instance() noexcept;
-
         void Enable(bool enabled) noexcept;
         [[nodiscard]] bool Enabled() const noexcept { return enabled_; }
 
@@ -111,20 +109,19 @@ namespace D3D12Detail
         std::array<Frame, RecordedFrames> frames_{};
     };
 
-    // Every draw site calls this next to its draw call.
-    inline void RecordDraw(const RecordedDraw& draw) noexcept
+    // Every draw site calls this next to its draw call, with the recorder its renderer lent it (null: none).
+    inline void RecordDraw(FrameDrawRecorder* const recorder, const RecordedDraw& draw) noexcept
     {
-        FrameDrawRecorder& recorder = FrameDrawRecorder::Instance();
-        if (recorder.Enabled())
-            recorder.Add(draw);
+        if (recorder != nullptr && recorder->Enabled())
+            recorder->Add(draw);
     }
 
     // What each number means is part of the text, for example "text instance page created (bytes, address)".
-    inline void RecordFrameNote(const char* what, const std::uint64_t first = 0, const std::uint64_t second = 0) noexcept
+    inline void RecordFrameNote(FrameDrawRecorder* const recorder, const char* what, const std::uint64_t first = 0,
+        const std::uint64_t second = 0) noexcept
     {
-        FrameDrawRecorder& recorder = FrameDrawRecorder::Instance();
-        if (recorder.Enabled())
-            recorder.Note(what, first, second);
+        if (recorder != nullptr && recorder->Enabled())
+            recorder->Note(what, first, second);
     }
 }
 

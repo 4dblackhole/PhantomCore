@@ -39,12 +39,6 @@ namespace
     }
 }
 
-FrameDrawRecorder& FrameDrawRecorder::Instance() noexcept
-{
-    thread_local FrameDrawRecorder recorder;
-    return recorder;
-}
-
 void FrameDrawRecorder::Enable(const bool enabled) noexcept
 {
     enabled_ = enabled;

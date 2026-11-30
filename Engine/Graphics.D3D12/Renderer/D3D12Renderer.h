@@ -5,6 +5,7 @@
 #include "Diagnostics/EngineDiagnostics.h"
 #include "Renderer/RenderFrameContext.h"
 #include "Renderer/FrameResources.h"
+#include "Renderer/FrameDrawRecord.h"
 #include "Renderer/GpuCrashDumps.h"
 #include "Renderer/GpuHangTest.h"
 #include "Renderer/GraphicsValidation.h"
@@ -171,6 +172,9 @@ private:
     std::array<std::uint64_t, D3D12Detail::FrameCount> frameFenceValues_{};
     std::uint64_t nextFenceValue_{1};
     HANDLE fenceEvent_{};
+    // What the last frames drew, for a lost device's report. Declared before the render features it is lent to,
+    // so it outlives them.
+    D3D12Detail::FrameDrawRecorder frameDraws_;
     std::unique_ptr<MeshRenderSystem> meshRenderSystem_;
     std::unique_ptr<TextRenderSystem> textRenderSystem_;
     // Declared after its dependencies so it is destroyed before them.

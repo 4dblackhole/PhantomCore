@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Renderer/FrameDrawRecord.h"
 #include "Renderer/GraphicsBindings.h"
 #include "Text/TextRendering.h"
 #include "Texture/TextureManager.h"
@@ -19,8 +20,9 @@ struct TextRenderingBackend final
 
     // The atlas borrows descriptor blocks from textures, whose heap every pass binds; the caller keeps the
     // texture manager until it shuts this text system down.
+    // frameDraws: the renderer's draw record (it outlives the text system), or null.
     static void Initialize(TextRenderSystem& text, ID3D12Device& device, TextureManager& textures,
-        DXGI_FORMAT color, DXGI_FORMAT depth = DXGI_FORMAT_UNKNOWN);
+        D3D12Detail::FrameDrawRecorder* frameDraws, DXGI_FORMAT color, DXGI_FORMAT depth = DXGI_FORMAT_UNKNOWN);
     static void Shutdown(TextRenderSystem& text) noexcept;
     // A render index can contain multiple off-screen passes. All of them
     // append to the same fence-protected upload arena.
