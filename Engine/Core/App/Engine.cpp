@@ -250,7 +250,7 @@ namespace
         double statisticsReportStartSeconds{};
         PerformanceStatistics performance{};
         // Diagnostics: the last values recorded, so only a change adds a line.
-        IEngineDiagnosticSink* diagnosticSink{};
+        IEngineDiagnosticSink* const diagnosticSink;
         std::string recordedRefreshRate;
         std::string recordedSize;
         WindowMode recordedWindowMode{};
@@ -263,7 +263,7 @@ namespace
         bool deviceRemovedForTest{};
         bool deviceHungForTest{};
         RenderSchedule schedule;
-        double audioInterval{};
+        const double audioInterval;
         double nextAudioUpdateTime{};
     };
 
@@ -522,7 +522,7 @@ namespace
 
     void RunMainLoop(
         IGameClient& client,
-        InputState& input,
+        const InputState& input,
         Win32Window& window,
         D3D12Renderer& renderer,
         AudioSystem& audioSystem,
