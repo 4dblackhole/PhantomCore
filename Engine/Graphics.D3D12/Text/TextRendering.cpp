@@ -585,9 +585,11 @@ namespace
     {
     public:
         explicit GlyphAtlas(TextRenderStatistics& counters) noexcept : statistics(counters) {}
-        void Initialize(ID3D12Device& newDevice, IDWriteFactory5& factory, TextureManager& heapOwner)
+        void Initialize(ID3D12Device& newDevice, IDWriteFactory5& factory, TextureManager& heapOwner,
+                        D3D12Detail::FrameDrawRecorder* const recorder)
         {
             device = &newDevice;
+            frameDraws = recorder;
             directWriteFactory = &factory;
             textures = &heapOwner;
             atlasDescriptorSize = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
@@ -840,7 +842,7 @@ namespace
                 ++D3D12Detail::RecordedDrawCalls();
                 ++statistics.drawCalls;
                 const std::size_t firstByte = (allocationStart + firstInstance) * sizeof(GpuGlyphInstance);
-                D3D12Detail::RecordDraw({
+                D3D12Detail::RecordDraw(frameDraws, {
                     D3D12Detail::RecordedDrawKind::Text,
                     false,
                     0,
@@ -1032,7 +1034,7 @@ namespace
                     IID_PPV_ARGS(page.texture.ReleaseAndGetAddressOf())),
                 "ID3D12Device::CreateCommittedResource(glyph atlas)");
             D3D12Detail::SetDebugName(*page.texture.Get(), L"Glyph atlas page");
-            D3D12Detail::RecordFrameNote("glyph atlas page created (pages before it, 0)", atlasPages.size());
+            D3D12Detail::RecordFrameNote(frameDraws, "glyph atlas page created (pages before it, 0)", atlasPages.size());
 
             WriteAtlasDescriptor(page.texture.Get(), atlasPages.size());
             atlasPages.push_back(std::move(page));
@@ -1125,7 +1127,7 @@ namespace
                                                           IID_PPV_ARGS(page.resource.GetAddressOf())),
                           "ID3D12Device::CreateCommittedResource(text glyph arena)");
             D3D12Detail::SetDebugName(*page.resource.Get(), L"Glyph upload page");
-            D3D12Detail::RecordFrameNote("glyph upload page created (bytes, address)", capacity,
+            D3D12Detail::RecordFrameNote(frameDraws, "glyph upload page created (bytes, address)", capacity,
                                          page.resource->GetGPUVirtualAddress());
             const D3D12_RANGE noReads{0, 0};
             ThrowIfFailed(page.resource->Map(0, &noReads, reinterpret_cast<void **>(&page.mappedData)),
@@ -1158,7 +1160,7 @@ namespace
             auto &arena = AllocateGlyphUpload(bytes, bufferOffset);
             statistics.uploadBytes += bytes;
             D3D12Detail::MarkGpuStep(D3D12Detail::GpuCrashMarker::GlyphUpload);
-            D3D12Detail::RecordFrameNote("glyphs uploaded to the atlas (count, bytes)", pendingUploads.size(), bytes);
+            D3D12Detail::RecordFrameNote(frameDraws, "glyphs uploaded to the atlas (count, bytes)", pendingUploads.size(), bytes);
             std::vector<D3D12_RESOURCE_BARRIER> barriers;
             for (std::size_t index = 0; index < atlasPages.size(); ++index)
                 if (touchedPages[index])
@@ -1229,7 +1231,7 @@ namespace
                         page.resource.ReleaseAndGetAddressOf())),
                 "ID3D12Device::CreateCommittedResource(text instances)");
             D3D12Detail::SetDebugName(*page.resource.Get(), L"Text instance page");
-            D3D12Detail::RecordFrameNote("text instance page created (bytes, address)", sizeBytes,
+            D3D12Detail::RecordFrameNote(frameDraws, "text instance page created (bytes, address)", sizeBytes,
                                          page.resource->GetGPUVirtualAddress());
             ThrowIfFailed(
                 page.resource->Map(
@@ -1250,6 +1252,8 @@ namespace
         ID3D12Device* device{};
         // Borrowed from the renderer, which keeps its TextureManager until this atlas is shut down.
         TextureManager* textures{};
+        // Lent by the renderer, which outlives this atlas.
+        D3D12Detail::FrameDrawRecorder* frameDraws{};
         // Block b holds the views of pages b * AtlasPagesPerDraw onward.
         std::vector<TextureDescriptorBlock> descriptorBlocks;
         std::uint32_t atlasDescriptorSize{};
@@ -1381,6 +1385,7 @@ struct TextRenderSystem::Impl final
     void Initialize(
         ID3D12Device& newDevice,
         TextureManager& textures,
+        D3D12Detail::FrameDrawRecorder* const frameDraws,
         const DXGI_FORMAT renderTargetFormat,
         const DXGI_FORMAT newDepthStencilFormat)
     {
@@ -1392,7 +1397,7 @@ struct TextRenderSystem::Impl final
 
         layouts.Initialize();
 
-        atlas.Initialize(newDevice, *layouts.Factory(), textures);
+        atlas.Initialize(newDevice, *layouts.Factory(), textures, frameDraws);
         pipeline.Initialize(newDevice, renderTargetFormat, newDepthStencilFormat);
         initialized = true;
     }
@@ -2019,12 +2024,14 @@ void TextRenderingBackend::Initialize(
     TextRenderSystem& text,
     ID3D12Device& device,
     TextureManager& textures,
+    D3D12Detail::FrameDrawRecorder* const frameDraws,
     const DXGI_FORMAT renderTargetFormat,
     const DXGI_FORMAT depthStencilFormat)
 {
     text.implementation_->Initialize(
         device,
         textures,
+        frameDraws,
         renderTargetFormat,
         depthStencilFormat);
 }
