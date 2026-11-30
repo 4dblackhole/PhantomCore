@@ -387,7 +387,8 @@ namespace
 
     void ServiceAudio(
         AudioSystem& audioSystem,
-        MainLoopState& state)
+        MainLoopState& state,
+        IEngineDiagnosticSink* sink)
     {
         if (state.totalSeconds < state.nextAudioUpdateTime)
         {
@@ -395,6 +396,8 @@ namespace
         }
 
         audioSystem.Update();
+        for (const auto& line : audioSystem.TakeRecords())
+            Record(sink, "audio: " + line);
         AdvanceDeadline(
             state.nextAudioUpdateTime,
             state.audioInterval,
@@ -496,6 +499,11 @@ namespace
         const GraphicsMemoryInfo memory = renderer.MemoryInfo();
         state.performance.graphicsMemoryUsageBytes = memory.usageBytes;
         state.performance.graphicsMemoryBudgetBytes = memory.budgetBytes;
+        const TextureDescriptorUsage descriptors = renderer.DescriptorUsage();
+        state.performance.textureDescriptorBlocks = descriptors.blocksInUse;
+        state.performance.textureDescriptorBlockCapacity = descriptors.blockCapacity;
+        state.performance.renderTargetDescriptors = descriptors.renderTargetDescriptorsInUse;
+        state.performance.renderTargetDescriptorCapacity = descriptors.renderTargetDescriptorCapacity;
         state.performance.textAtlasPages = state.textAtlasPages;
         state.performance.textGlyphRasterizations = state.glyphRasterizationsSinceStatisticsReport;
         state.performance.textAtlasEvictions = state.atlasEvictionsSinceStatisticsReport;
@@ -549,7 +557,7 @@ namespace
                 config,
                 rawDeltaSeconds,
                 state);
-            ServiceAudio(audioSystem, state);
+            ServiceAudio(audioSystem, state, config.diagnostics.sink);
             if (running)
             {
                 running = RenderIfDue(

@@ -575,6 +575,11 @@ void D3D12Renderer::ReleaseAllButDevice() noexcept
     commandQueue_.Reset();
 }
 
+TextureDescriptorUsage D3D12Renderer::DescriptorUsage() const noexcept
+{
+    return meshRenderSystem_ ? meshRenderSystem_->Textures().DescriptorUsage() : TextureDescriptorUsage{};
+}
+
 GraphicsMemoryInfo D3D12Renderer::MemoryInfo() const noexcept
 {
     Microsoft::WRL::ComPtr<IDXGIAdapter3> adapter;

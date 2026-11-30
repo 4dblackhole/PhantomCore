@@ -70,6 +70,15 @@ Ready 뒤 기존 LoadImageFile/RegisterImage로 GPU 자원을 만듭니다. 다�
 동기 LoadImageFile 계약을 유지합니다. worker는 그래픽/Scene observer를 빌리지 않습니다.
 PrepareImages/LoadImageFile/poll은 기존 렌더 소유 스레드에서 호출합니다.
 
+- 준비 결과는 경로마다 픽셀이나 오류를 따로 가집니다. 요청은 자기가 이름 댄 경로의 오류만 받으므로, 한 소비자의 깨진
+  파일이 다른 소비자의 요청으로 넘어가지 않습니다. worker는 한 번에 하나이고, 그동안 온 다른 요청은 false로 기다립니다.
+- `ReleasePreparedImages(paths)`는 준비만 하고 등록하지 않은 픽셀을 버립니다(아직 디코드 중이면 도착할 때 버림).
+  Scene이 끝날 때 자기가 준비한 경로를 놓습니다.
+- 디코드는 크기를 먼저 읽고, D3D12 텍스처 한 변(16384)이나 6,400만 화소(RGBA8 256MB)를 넘는 그림은 비율을 지켜
+  WIC가 디코드하는 동안 줄입니다. 원래 크기의 픽셀은 메모리에 올라오지 않으며 `GetImageSize`는 줄인 크기입니다.
+- `ScreenVisual2DManager::AliasImage(path, image)`는 그 경로의 등록을 이미 있는 그림으로 대신합니다(디코드되지 않는 파일의
+  대체 그림). 그 그림의 `ReleaseImage`가 별칭도 지웁니다.
+
 텍스처 업로드는 렌더 queue에 제출한 뒤 이미지별 fence 대기를 하지 않습니다. 같은 queue의
 후속 draw가 copy 뒤에 실행되며, command allocator/list·upload buffer·destination handle을
 완료 fence까지 보관합니다. 정상 프레임에서 완료분을 해제하고 종료 시 남은 작업을 기다립니다.

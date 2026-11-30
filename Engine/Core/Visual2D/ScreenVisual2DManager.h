@@ -101,6 +101,10 @@ public:
     // one path returns the same handle. The backend still owns the GPU texture while this manager owns
     // the game-facing registry.
     [[nodiscard]] ImageHandle RegisterImage(const std::filesystem::path& path);
+    // Makes RegisterImage(path) return an image this manager already has, for example a fallback for a file
+    // that does not decode, without opening the file. The path keeps it until ReleaseImage of that image. A
+    // path that is already registered keeps its own image and false is returned.
+    bool AliasImage(const std::filesystem::path& path, ImageHandle image);
     [[nodiscard]] Size GetImageSize(ImageHandle image) const noexcept;
     // Pixel images through the renderer (see Visual2DRenderSystem::CreatePixelImage).
     [[nodiscard]] ImageHandle CreatePixelImage(std::uint32_t width, std::uint32_t height,

@@ -38,6 +38,7 @@ public:
     [[nodiscard]] ImageHandle LoadImageFile(
         const std::filesystem::path& path) override;
     bool PrepareImages(std::span<const std::filesystem::path> paths, std::string &error) override;
+    void ReleasePreparedImages(std::span<const std::filesystem::path> paths) override;
     [[nodiscard]] Size GetImageSize(
         ImageHandle image) const noexcept override;
     [[nodiscard]] ImageHandle CreatePixelImage(

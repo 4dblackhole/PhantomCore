@@ -94,6 +94,11 @@ Backend 내부의 `FmodAudioClip`이 `FMOD::Sound*`를 소유하므로 Client에
 바꾸기 전에는 모든 clip을 해제해야 한다. 엔진 종료 시에는 공유 FMOD generation을
 무효화하여 늦게 파괴되는 clip이 이미 해제된 system을 참조하지 못하게 한다.
 
+출력 장치를 꽂거나 뽑으면 FMOD의 장치 목록 변경 callback(`FMOD_SYSTEM_CALLBACK_DEVICELISTCHANGED`, `System::update`
+안에서 불림)이 표시만 해 두고, 같은 `Update`가 driver 목록을 다시 읽습니다. 쓰던 장치(이름으로 찾음)가 남아 있으면 그대로
+두고(번호는 바뀔 수 있음), 없어졌으면 driver 0(시스템 기본 장치)으로 바꿉니다. 어느 경우든 엔진 기록에 `audio: …` 한 줄을
+남깁니다(`IAudioBackend::TakeRecords` → `IEngineDiagnosticSink::OnEngineRecord`).
+
 ASIO 장치 목록은 Client가 ASIO를 선택하고 FMOD가 그 output을 활성화한 다음에만
 만든다. 잘못 등록된 driver 하나의 `getDriverInfo`가 실패하면 Visual Studio Debug
 Output에 `[PhantomCore.Audio]` 메시지를 기록하고 해당 항목만 건너뛴다.

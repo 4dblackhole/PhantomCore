@@ -8,6 +8,7 @@
 #include "Renderer/GpuCrashDumps.h"
 #include "Renderer/GpuHangTest.h"
 #include "Renderer/GraphicsValidation.h"
+#include "Texture/TextureManager.h"
 
 #include <Windows.h>
 #include <d3d12.h>
@@ -76,6 +77,7 @@ public:
     // finishes, so that Windows resets the driver.
     [[nodiscard]] std::vector<std::string> StartupRecord() const;
     [[nodiscard]] GraphicsMemoryInfo MemoryInfo() const noexcept;
+    [[nodiscard]] TextureDescriptorUsage DescriptorUsage() const noexcept;
     [[nodiscard]] std::optional<GraphicsDeviceLossReport> DeviceLossReport(
         const char* operation,
         std::uint32_t resultCode) const;

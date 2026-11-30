@@ -212,6 +212,11 @@ ImageHandle ScreenVisual2DManager::RegisterImage(
     return image;
 }
 
+bool ScreenVisual2DManager::AliasImage(const std::filesystem::path& path, const ImageHandle image)
+{
+    return images_.emplace(Visual2DDetail::ImageCacheKey(path.lexically_normal()), image).second;
+}
+
 Size ScreenVisual2DManager::GetImageSize(
     const ImageHandle image) const noexcept
 {
