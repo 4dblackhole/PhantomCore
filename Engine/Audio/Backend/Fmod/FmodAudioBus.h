@@ -11,6 +11,8 @@
 
 namespace PhantomCore
 {
+// Shared by the bus and each of its effects: an effect calls removeDSP on the group when it is
+// released, so the group must not be released before the last effect.
 struct FmodBusLifetime final
 {
     ~FmodBusLifetime();

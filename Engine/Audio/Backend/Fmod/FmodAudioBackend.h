@@ -117,6 +117,8 @@ private:
     std::uint32_t dspBufferLength_{};
     int dspBufferCount_{};
     int maxVirtualChannels_{256};
+    // The borrowed HWND for a later switch to ASIO. Run shuts the audio system down, which clears
+    // it, before it destroys the window.
     void* nativeWindowHandle_{};
     bool initialized_{};
     // Set by the FMOD device-list callback during System::update; the system user data points here.
