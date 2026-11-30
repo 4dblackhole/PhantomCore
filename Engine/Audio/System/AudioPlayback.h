@@ -191,6 +191,8 @@ private:
         std::shared_ptr<std::atomic_size_t> liveObjectCount);
 
     std::unique_ptr<IAudioVoiceBackend> implementation_;
+    // Shared with the AudioSystem and its other live objects: a voice may outlive a Shutdown or a
+    // new Initialize, and must still decrement the counter it incremented.
     std::shared_ptr<std::atomic_size_t> liveObjectCount_;
 };
 
@@ -218,6 +220,7 @@ private:
         std::shared_ptr<std::atomic_size_t> liveObjectCount);
 
     std::unique_ptr<IAudioEffectBackend> implementation_;
+    // Shared like AudioVoice's: the counter must outlive every object that counted itself.
     std::shared_ptr<std::atomic_size_t> liveObjectCount_;
 };
 
@@ -257,6 +260,7 @@ private:
         std::shared_ptr<std::atomic_size_t> liveObjectCount);
 
     std::unique_ptr<IAudioBusBackend> implementation_;
+    // Shared like AudioVoice's; effects added here take a copy for themselves.
     std::shared_ptr<std::atomic_size_t> liveObjectCount_;
 };
 

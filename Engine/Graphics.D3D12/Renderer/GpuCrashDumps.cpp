@@ -72,7 +72,8 @@ namespace
         return names;
     }
 
-    // The crash dumps whose command list this thread records into.
+    // The crash dumps whose command list this thread records into. Borrowed from
+    // the renderer's member; ~GpuCrashDumps clears it before that member is gone.
     thread_local const GpuCrashDumps* attachedDumps = nullptr;
 
     [[nodiscard]] std::string ResultCode(const GFSDK_Aftermath_Result result)
@@ -346,6 +347,8 @@ void GpuCrashDumps::Enable(const UINT adapterVendorId)
         return;
     }
 
+    // The driver's callbacks borrow the Implementation from its own thread.
+    // ~Implementation calls disable() before its members and the library are freed.
     const GFSDK_Aftermath_Result result = implementation->enable(
         GFSDK_Aftermath_Version_API,
         GFSDK_Aftermath_GpuCrashDumpWatchedApiFlags_DX,

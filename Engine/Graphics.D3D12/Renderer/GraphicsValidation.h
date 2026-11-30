@@ -66,6 +66,8 @@ namespace D3D12Detail
         void Send(const std::string& line) noexcept;
 
         Microsoft::WRL::ComPtr<ID3D12InfoQueue> queue_;
+        // Borrowed: EngineDiagnosticsConfig::sink must outlive Run, and the
+        // renderer that owns this relay is a local of Run.
         IEngineDiagnosticSink* sink_{};
         std::uint32_t limit_{};
         // Position in the queue's whole history: stored plus discarded messages.
