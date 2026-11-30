@@ -163,6 +163,11 @@ graphics validation summary: 0 corruptions, 0 errors, 2 warnings, 2 recorded, 0 
   회수 `renderIndex - 마지막 사용 >= FrameCount`, 이미지 칸 재사용 `놓은 renderIndex + FrameCount + 1`). 모두 "`BeginFrame`이 그 링 칸의
   fence를 기다렸으니 `FrameCount` 프레임 전의 GPU 작업은 끝났다"는 전제를 씁니다. back buffer 수는 `swapChainBuffers`로 따로 정하며,
   back buffer 번호는 렌더 타깃과 그 RTV를 고르는 데만 씁니다.
+- **fence 대기:** `WaitForFrame`·`WaitForGpu`와 텍스처 업로드 종료 대기는 시간 제한 없이 한 번에 기다리지 않습니다.
+  100ms마다 깨어나 fence 값과 `GetDeviceRemovedReason`을 봅니다(`Renderer/FenceWait.h`). 보통의 장치 제거에서는 fence가
+  `UINT64_MAX`가 되어 바로 돌아오지만, 장치가 제거되지 않은 채 GPU가 멈추면(TDR 꺼짐, 드라이버 deadlock) fence가 움직이지 않습니다.
+  그때도 장치가 제거 사유를 보고하는 즉시 대기를 끝내고 장치 손실(`GraphicsDeviceLostError`)로 알립니다. 깨어났을 때 fence가
+  값에 닿았는지를 다시 보므로, 앞 대기가 남긴 event 신호로 일찍 돌아가지 않습니다.
 - **대기 가능 swap chain:** 기다리는 곳은 `BeginFrame`의 맨 앞, 링 칸의 fence를 기다리기 전입니다(최대 1초).
   표시 대기열이 1프레임이므로 CPU가 GPU·화면보다 여러 프레임 앞서 기록하지 못합니다. 기본(대기열 최대 3프레임)보다 그린 프레임이
   화면에 나오기까지가 짧아지고, 대신 앞 프레임이 표시로 넘어갈 때까지 메인 루프가 그 자리에서 기다리므로 그만큼 Update가 늦게 돕니다.
