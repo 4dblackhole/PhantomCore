@@ -208,14 +208,14 @@ bool SceneManager::IsCurrentSceneTransient() const noexcept
 SceneManager::RegisteredScene* SceneManager::FindRegistration(
     const std::string_view sceneId)
 {
-    const auto iterator = registrations_.find(std::string(sceneId));
+    const auto iterator = registrations_.find(sceneId);
     return iterator != registrations_.end() ? &iterator->second : nullptr;
 }
 
 const SceneManager::RegisteredScene* SceneManager::FindRegistration(
     const std::string_view sceneId) const
 {
-    const auto iterator = registrations_.find(std::string(sceneId));
+    const auto iterator = registrations_.find(sceneId);
     return iterator != registrations_.end() ? &iterator->second : nullptr;
 }
 

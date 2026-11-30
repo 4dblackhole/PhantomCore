@@ -121,9 +121,12 @@ public:
     [[nodiscard]] std::size_t ImageCount() const noexcept;
 
 private:
+    // Built in place in canvases_, whose map node keeps the Canvas address stable for FindCanvas.
     struct ScreenCanvas
     {
-        std::unique_ptr<Visual2DCanvas> canvas;
+        ScreenCanvas(const ScreenCanvasSettings& settings, Size viewportSize);
+
+        Visual2DCanvas canvas;
         Point screenOrigin{};
         std::uint32_t zOrder{};
         bool visible{};
