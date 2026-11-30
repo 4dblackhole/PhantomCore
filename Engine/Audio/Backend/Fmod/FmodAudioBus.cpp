@@ -47,44 +47,26 @@ namespace
     }
 }
 
-FmodBusLifetime::~FmodBusLifetime()
-{
-    if (group != nullptr && IsValid())
-    {
-        static_cast<void>(group->release());
-    }
-    group = nullptr;
-}
-
 bool FmodBusLifetime::IsValid() const noexcept
 {
-    return group != nullptr &&
-        systemLifetime != nullptr &&
-        systemLifetime->system != nullptr &&
-        systemLifetime->generation == generation;
+    return group.IsLive();
 }
 
 FmodAudioEffect::FmodAudioEffect(
     std::shared_ptr<FmodBusLifetime> busLifetime,
-    FMOD::DSP* const dsp,
+    FmodHandle<FMOD::DSP> dsp,
     const AudioEffectType type) noexcept
     : busLifetime_(std::move(busLifetime)),
-      dsp_(dsp),
+      dsp_(std::move(dsp)),
       type_(type)
 {
 }
 
 FmodAudioEffect::~FmodAudioEffect()
 {
-    if (dsp_ != nullptr && HasLiveSystem())
-    {
-        if (busLifetime_->group != nullptr)
-        {
-            static_cast<void>(busLifetime_->group->removeDSP(dsp_));
-        }
-        static_cast<void>(dsp_->release());
-    }
-    dsp_ = nullptr;
+    // dsp_ then releases the DSP while its generation lives.
+    if (dsp_.Get() != nullptr && HasLiveSystem())
+        static_cast<void>(busLifetime_->group.Get()->removeDSP(dsp_.Get()));
 }
 
 AudioEffectType FmodAudioEffect::Type() const noexcept
@@ -96,14 +78,14 @@ bool FmodAudioEffect::SetBypass(
     const bool bypass,
     std::string& errorMessage)
 {
-    if (dsp_ == nullptr || !HasLiveSystem())
+    if (dsp_.Get() == nullptr || !HasLiveSystem())
     {
         errorMessage = "The FMOD effect is no longer valid.";
         return false;
     }
     return ApplyChannelControlResult(
         "FMOD::DSP::setBypass",
-        dsp_->setBypass(bypass),
+        dsp_.Get()->setBypass(bypass),
         errorMessage);
 }
 
@@ -112,7 +94,7 @@ bool FmodAudioEffect::SetParameter(
     const float value,
     std::string& errorMessage)
 {
-    if (dsp_ == nullptr || !HasLiveSystem())
+    if (dsp_.Get() == nullptr || !HasLiveSystem())
     {
         errorMessage = "The FMOD effect is no longer valid.";
         return false;
@@ -126,7 +108,7 @@ bool FmodAudioEffect::SetParameter(
     }
     return ApplyChannelControlResult(
         "FMOD::DSP::setParameterFloat",
-        dsp_->setParameterFloat(index, value),
+        dsp_.Get()->setParameterFloat(index, value),
         errorMessage);
 }
 
@@ -220,17 +202,11 @@ int FmodAudioEffect::ParameterIndex(
 }
 
 FmodAudioBus::FmodAudioBus(
-    std::shared_ptr<FmodSystemLifetime> lifetime,
-    FMOD::ChannelGroup* const group,
-    std::string name) noexcept
-    : busLifetime_(std::make_shared<FmodBusLifetime>()),
+    FmodHandle<FMOD::ChannelGroup> group,
+    std::string name)
+    : busLifetime_(std::make_shared<FmodBusLifetime>(FmodBusLifetime{std::move(group)})),
       name_(std::move(name))
 {
-    busLifetime_->generation = lifetime != nullptr
-        ? lifetime->generation
-        : 0;
-    busLifetime_->systemLifetime = std::move(lifetime);
-    busLifetime_->group = group;
 }
 
 FmodAudioBus::~FmodAudioBus() = default;
@@ -251,7 +227,7 @@ bool FmodAudioBus::SetVolume(
     }
     return ApplyChannelControlResult(
         "FMOD::ChannelGroup::setVolume",
-        busLifetime_->group->setVolume(volume),
+        busLifetime_->group.Get()->setVolume(volume),
         errorMessage);
 }
 
@@ -266,7 +242,7 @@ bool FmodAudioBus::SetPitch(
     }
     return ApplyChannelControlResult(
         "FMOD::ChannelGroup::setPitch",
-        busLifetime_->group->setPitch(pitch),
+        busLifetime_->group.Get()->setPitch(pitch),
         errorMessage);
 }
 
@@ -281,7 +257,7 @@ bool FmodAudioBus::SetMuted(
     }
     return ApplyChannelControlResult(
         "FMOD::ChannelGroup::setMute",
-        busLifetime_->group->setMute(muted),
+        busLifetime_->group.Get()->setMute(muted),
         errorMessage);
 }
 
@@ -297,8 +273,8 @@ bool FmodAudioBus::AddFadePoint(
         return false;
     }
     const FMOD_RESULT result = ramp
-        ? busLifetime_->group->setFadePointRamp(dspClock, volume)
-        : busLifetime_->group->addFadePoint(dspClock, volume);
+        ? busLifetime_->group.Get()->setFadePointRamp(dspClock, volume)
+        : busLifetime_->group.Get()->addFadePoint(dspClock, volume);
     return ApplyChannelControlResult(
         ramp
             ? "FMOD::ChannelGroup::setFadePointRamp"
@@ -319,7 +295,7 @@ bool FmodAudioBus::ClearFadePoints(
     }
     return ApplyChannelControlResult(
         "FMOD::ChannelGroup::removeFadePoints",
-        busLifetime_->group->removeFadePoints(beginDspClock, endDspClock),
+        busLifetime_->group.Get()->removeFadePoints(beginDspClock, endDspClock),
         errorMessage);
 }
 
@@ -333,20 +309,22 @@ std::unique_ptr<IAudioEffectBackend> FmodAudioBus::AddEffect(
         return nullptr;
     }
 
-    FMOD::DSP* dsp = nullptr;
-    FMOD_RESULT result = busLifetime_->systemLifetime->system->createDSPByType(
+    const FmodSystemGeneration& system = busLifetime_->group.System();
+    FMOD::DSP* created = nullptr;
+    FMOD_RESULT result = system.Native().createDSPByType(
         ToFmodEffectType(type),
-        &dsp);
-    if (result != FMOD_OK || dsp == nullptr)
+        &created);
+    if (result != FMOD_OK || created == nullptr)
     {
         errorMessage = FmodDetail::MakeFmodError("FMOD::System::createDSPByType", result);
         return nullptr;
     }
+    // Released here if adding it or making its wrapper fails.
+    FmodHandle<FMOD::DSP> dsp(created, system);
 
-    result = busLifetime_->group->addDSP(0, dsp);
+    result = busLifetime_->group.Get()->addDSP(0, dsp.Get());
     if (result != FMOD_OK)
     {
-        static_cast<void>(dsp->release());
         errorMessage = FmodDetail::MakeFmodError("FMOD::ChannelGroup::addDSP", result);
         return nullptr;
     }
@@ -354,13 +332,13 @@ std::unique_ptr<IAudioEffectBackend> FmodAudioBus::AddEffect(
     errorMessage.clear();
     return std::make_unique<FmodAudioEffect>(
         busLifetime_,
-        dsp,
+        std::move(dsp),
         type);
 }
 
 FMOD::ChannelGroup* FmodAudioBus::NativeGroup() const noexcept
 {
-    return HasLiveSystem() ? busLifetime_->group : nullptr;
+    return HasLiveSystem() ? busLifetime_->group.Get() : nullptr;
 }
 
 const std::shared_ptr<FmodBusLifetime>&

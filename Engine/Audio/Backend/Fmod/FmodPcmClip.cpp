@@ -110,7 +110,7 @@ namespace
     public:
         FmodPcmClip(std::shared_ptr<FmodSystemLifetime> lifetime,
                     const std::filesystem::path& path, const AudioLoadMode mode)
-            : lifetime_(std::move(lifetime)), generation_(lifetime_->generation), mode_(mode),
+            : system_(std::move(lifetime)), mode_(mode),
               pending_(std::async(IsAsync(mode) ? std::launch::async : std::launch::deferred,
                                   [path, stop = cancellation_.get_token()] { return ReadSource(path, stop); }))
         {
@@ -148,7 +148,7 @@ namespace
                 error = failure_;
                 return AudioClipLoadState::Failed;
             }
-            if (!lifetime_ || !lifetime_->system || lifetime_->generation != generation_)
+            if (!system_.IsLive())
             {
                 error = "The PCM clip no longer belongs to a live audio system.";
                 return AudioClipLoadState::Failed;
@@ -271,18 +271,17 @@ namespace
                                     (sample ? FMOD_CREATESAMPLE : FMOD_CREATESTREAM) |
                                     (IsAsync(mode_) ? FMOD_NONBLOCKING : 0);
             FMOD::Sound* sound{};
-            const auto result = lifetime_->system->createSound(
+            const auto result = system_.Native().createSound(
                 reinterpret_cast<const char*>(pcm_.samples.data()), flags, &info, &sound);
             if (result != FMOD_OK || !sound)
                 throw std::runtime_error(std::string("FMOD PCM source creation failed: ") +
                                          FMOD_ErrorString(result));
-            // Keep the native resource under RAII if allocating its wrapper fails.
-            try { clip_ = std::make_unique<FmodAudioClip>(lifetime_, sound); }
-            catch (...) { static_cast<void>(sound->release()); throw; }
+            // The handle releases the sound if allocating its wrapper fails.
+            FmodHandle<FMOD::Sound> owned(sound, system_);
+            clip_ = std::make_unique<FmodAudioClip>(std::move(owned));
         }
 
-        std::shared_ptr<FmodSystemLifetime> lifetime_;
-        std::uint64_t generation_{};
+        FmodSystemGeneration system_;
         AudioLoadMode mode_;
         std::stop_source cancellation_;
         bool cancelled_{};

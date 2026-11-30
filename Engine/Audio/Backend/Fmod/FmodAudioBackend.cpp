@@ -526,22 +526,23 @@ std::unique_ptr<IAudioBusBackend> FmodAudioBackend::CreateBus(
     }
 
     const std::string ownedName(name);
-    FMOD::ChannelGroup* group = nullptr;
+    FMOD::ChannelGroup* created = nullptr;
     FMOD_RESULT result = system_->createChannelGroup(
         ownedName.c_str(),
-        &group);
-    if (result != FMOD_OK || group == nullptr)
+        &created);
+    if (result != FMOD_OK || created == nullptr)
     {
         errorMessage = FmodDetail::MakeFmodError(
             "FMOD::System::createChannelGroup",
             result);
         return nullptr;
     }
+    // Released here if adding it or making the bus fails.
+    FmodHandle<FMOD::ChannelGroup> group(created, FmodSystemGeneration(lifetime_));
 
-    result = parentGroup->addGroup(group);
+    result = parentGroup->addGroup(group.Get());
     if (result != FMOD_OK)
     {
-        static_cast<void>(group->release());
         errorMessage = FmodDetail::MakeFmodError(
             "FMOD::ChannelGroup::addGroup",
             result);
@@ -550,8 +551,7 @@ std::unique_ptr<IAudioBusBackend> FmodAudioBackend::CreateBus(
 
     errorMessage.clear();
     return std::make_unique<FmodAudioBus>(
-        lifetime_,
-        group,
+        std::move(group),
         ownedName);
 }
 
