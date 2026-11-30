@@ -178,26 +178,14 @@ namespace
                         return AudioClipLoadState::Failed;
                     }
                     pcm_ = std::move(*result);
+                    // The decoded source comes first: its duration is the clip's, and a stretch starts from it.
                     if (!converting_)
                     {
                         sourceDuration_ = static_cast<std::uint64_t>(std::llround(
                             static_cast<long double>(pcm_.samples.size() / pcm_.channels) * 1'000'000 / pcm_.rate));
                         if (stretchRate_ != 1.0)
                         {
-                            converting_ = true;
-                            pending_ = std::async(std::launch::async,
-                                [pcm = std::move(pcm_), rate = stretchRate_, stop = cancellation_.get_token()]() mutable
-                                    -> SourceResult {
-                                    BackgroundWork work("stretch sound");
-                                    auto stretched = TimeStretchPcm(pcm.samples, pcm.channels, pcm.rate, rate, stop);
-                                    if (!stretched)
-                                    {
-                                        work.Cancelled();
-                                        return std::nullopt;
-                                    }
-                                    pcm.samples = std::move(*stretched);
-                                    return std::move(pcm); // A captured copy is not moved implicitly.
-                                });
+                            StartTimeStretch();
                             error.clear();
                             return AudioClipLoadState::Loading;
                         }
@@ -256,6 +244,25 @@ namespace
             pending_ = {};
             pcm_ = {};
             failure_ = CancelledMessage;
+        }
+
+        // Hands the decoded source to a worker that stretches it; its result arrives through pending_ again.
+        void StartTimeStretch() const
+        {
+            converting_ = true;
+            pending_ = std::async(std::launch::async,
+                [pcm = std::move(pcm_), rate = stretchRate_, stop = cancellation_.get_token()]() mutable
+                    -> SourceResult {
+                    BackgroundWork work("stretch sound");
+                    auto stretched = TimeStretchPcm(pcm.samples, pcm.channels, pcm.rate, rate, stop);
+                    if (!stretched)
+                    {
+                        work.Cancelled();
+                        return std::nullopt;
+                    }
+                    pcm.samples = std::move(*stretched);
+                    return std::move(pcm); // A captured copy is not moved implicitly.
+                });
         }
 
         void OpenPcm() const
