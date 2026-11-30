@@ -58,13 +58,11 @@ namespace
     {
     public:
         FmodAudioVoice(
-            std::shared_ptr<FmodSystemLifetime> lifetime,
+            FmodSystemGeneration system,
             FMOD::Channel* const channel, FMOD::Sound* const sound) noexcept
-            : lifetime_(std::move(lifetime)),
+            : system_(std::move(system)),
               channel_(channel),
-              sound_(sound),
-              generation_(
-                  lifetime_ != nullptr ? lifetime_->generation : 0)
+              sound_(sound)
         {
         }
 
@@ -160,7 +158,7 @@ namespace
             else
             {
                 const FMOD_RESULT masterResult =
-                    lifetime_->system->getMasterChannelGroup(&nativeBus);
+                    system_.Native().getMasterChannelGroup(&nativeBus);
                 if (masterResult != FMOD_OK)
                 {
                     return Apply(
@@ -286,10 +284,7 @@ namespace
 
         [[nodiscard]] bool HasLiveSystem() const noexcept
         {
-            return channel_ != nullptr &&
-                lifetime_ != nullptr &&
-                lifetime_->system != nullptr &&
-                lifetime_->generation == generation_;
+            return channel_ != nullptr && system_.IsLive();
         }
 
         [[nodiscard]] static bool Apply(
@@ -306,10 +301,9 @@ namespace
             return true;
         }
 
-        std::shared_ptr<FmodSystemLifetime> lifetime_;
+        FmodSystemGeneration system_;
         FMOD::Channel* channel_{};
         FMOD::Sound* sound_{}; // The caller/PlaybackManager retains the clip.
-        std::uint64_t generation_{};
         SeekStage seekStage_{};
         std::uint64_t sourcePosition_{};
         bool pausedAfterSeek_{};
@@ -318,24 +312,9 @@ namespace
     };
 }
 
-FmodAudioClip::FmodAudioClip(
-    std::shared_ptr<FmodSystemLifetime> lifetime,
-    FMOD::Sound* sound) noexcept
-    : lifetime_(std::move(lifetime)),
-      sound_(sound),
-      generation_(lifetime_ != nullptr ? lifetime_->generation : 0)
+FmodAudioClip::FmodAudioClip(FmodHandle<FMOD::Sound> sound) noexcept
+    : sound_(std::move(sound))
 {
-}
-
-FmodAudioClip::~FmodAudioClip()
-{
-    // System::close already invalidates and frees its child objects. Only
-    // call release while this sound still belongs to the live generation.
-    if (sound_ != nullptr && HasLiveSystem())
-    {
-        static_cast<void>(sound_->release());
-    }
-    sound_ = nullptr;
 }
 
 std::unique_ptr<IAudioVoiceBackend> FmodAudioClip::Play(
@@ -343,7 +322,7 @@ std::unique_ptr<IAudioVoiceBackend> FmodAudioClip::Play(
     IAudioBusBackend* const bus,
     std::string& errorMessage)
 {
-    if (sound_ == nullptr || !HasLiveSystem())
+    if (!sound_.IsLive())
     {
         errorMessage = "The FMOD sound is no longer valid.";
         return nullptr;
@@ -377,8 +356,8 @@ std::unique_ptr<IAudioVoiceBackend> FmodAudioClip::Play(
     }
 
     FMOD::Channel* channel = nullptr;
-    FMOD_RESULT result = lifetime_->system->playSound(
-        sound_,
+    FMOD_RESULT result = sound_.System().Native().playSound(
+        sound_.Get(),
         nativeBus,
         true,
         &channel);
@@ -420,7 +399,7 @@ std::unique_ptr<IAudioVoiceBackend> FmodAudioClip::Play(
             return failPlayback("FMOD::Channel::setDelay", result);
         }
     }
-    auto voice = std::make_unique<FmodAudioVoice>(lifetime_, channel, sound_);
+    auto voice = std::make_unique<FmodAudioVoice>(sound_.System(), channel, sound_.Get());
     if (settings.startPositionMicroseconds != 0)
     {
         if (!voice->BeginSeek(settings.startPositionMicroseconds, settings.startPaused, errorMessage))
@@ -442,13 +421,13 @@ std::unique_ptr<IAudioVoiceBackend> FmodAudioClip::Play(
 
 AudioClipLoadState FmodAudioClip::LoadState(std::string& errorMessage) const
 {
-    if (!sound_ || !HasLiveSystem())
+    if (!sound_.IsLive())
     {
         errorMessage = "The audio clip no longer belongs to a live audio system.";
         return AudioClipLoadState::Failed;
     }
     FMOD_OPENSTATE state{};
-    const auto result = sound_->getOpenState(&state, nullptr, nullptr, nullptr);
+    const auto result = sound_.Get()->getOpenState(&state, nullptr, nullptr, nullptr);
     if (result != FMOD_OK || state == FMOD_OPENSTATE_ERROR)
     {
         errorMessage = FmodDetail::MakeFmodError("FMOD::Sound::getOpenState", result);
@@ -465,14 +444,14 @@ AudioClipLoadState FmodAudioClip::LoadState(std::string& errorMessage) const
 bool FmodAudioClip::GetDurationMicroseconds(std::uint64_t& duration, std::string& error) const
 {
     duration = 0;
-    if (!sound_ || !HasLiveSystem())
+    if (!sound_.IsLive())
     {
         error = "The audio clip no longer belongs to a live audio system.";
         return false;
     }
     unsigned int frames = 0;
     float frequency = 0;
-    const auto result = SoundTiming(sound_, frames, frequency);
+    const auto result = SoundTiming(sound_.Get(), frames, frequency);
     if (result != FMOD_OK)
     {
         error = FmodDetail::MakeFmodError("FMOD sound timing", result);
@@ -487,13 +466,6 @@ bool FmodAudioClip::GetDurationMicroseconds(std::uint64_t& duration, std::string
     duration = static_cast<std::uint64_t>(microseconds);
     error.clear();
     return true;
-}
-
-bool FmodAudioClip::HasLiveSystem() const noexcept
-{
-    return lifetime_ != nullptr &&
-        lifetime_->system != nullptr &&
-        lifetime_->generation == generation_;
 }
 
 std::unique_ptr<IAudioClipBackend> CreateFmodAudioClipBackend(

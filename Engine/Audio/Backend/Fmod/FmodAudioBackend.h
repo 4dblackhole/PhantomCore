@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <utility>
 
 
 // Shared only with Client-owned FmodAudioClip objects so they can detect
@@ -16,6 +17,91 @@ struct FmodSystemLifetime
 {
     FMOD::System* system{};
     std::uint64_t generation{};
+};
+
+// The FMOD system generation a native object was made in. System::close frees every object of its
+// generation, so an owner uses or releases its object only while IsLive.
+class FmodSystemGeneration final
+{
+public:
+    FmodSystemGeneration() noexcept = default;
+    explicit FmodSystemGeneration(std::shared_ptr<FmodSystemLifetime> lifetime) noexcept
+        : lifetime_(std::move(lifetime)),
+          generation_(lifetime_ != nullptr ? lifetime_->generation : 0)
+    {
+    }
+
+    [[nodiscard]] bool IsLive() const noexcept
+    {
+        return lifetime_ != nullptr && lifetime_->system != nullptr && lifetime_->generation == generation_;
+    }
+    // The live system; call only while IsLive.
+    [[nodiscard]] FMOD::System& Native() const noexcept
+    {
+        return *lifetime_->system;
+    }
+
+private:
+    // Shared with the backend, which clears the system and advances the generation when it closes.
+    std::shared_ptr<FmodSystemLifetime> lifetime_;
+    std::uint64_t generation_{};
+};
+
+// Owns one native FMOD object (Sound, ChannelGroup, DSP) of one system generation and releases it
+// once, unless System::close already freed it with its generation.
+template <class Native>
+class FmodHandle final
+{
+public:
+    FmodHandle() noexcept = default;
+    FmodHandle(Native* const object, FmodSystemGeneration system) noexcept
+        : object_(object), system_(std::move(system))
+    {
+    }
+    ~FmodHandle()
+    {
+        Reset();
+    }
+    FmodHandle(FmodHandle&& other) noexcept
+        : object_(std::exchange(other.object_, nullptr)), system_(std::move(other.system_))
+    {
+    }
+    FmodHandle& operator=(FmodHandle&& other) noexcept
+    {
+        if (this != &other)
+        {
+            Reset();
+            object_ = std::exchange(other.object_, nullptr);
+            system_ = std::move(other.system_);
+        }
+        return *this;
+    }
+    FmodHandle(const FmodHandle&) = delete;
+    FmodHandle& operator=(const FmodHandle&) = delete;
+
+    // Null after a move.
+    [[nodiscard]] Native* Get() const noexcept
+    {
+        return object_;
+    }
+    [[nodiscard]] const FmodSystemGeneration& System() const noexcept
+    {
+        return system_;
+    }
+    [[nodiscard]] bool IsLive() const noexcept
+    {
+        return object_ != nullptr && system_.IsLive();
+    }
+    void Reset() noexcept
+    {
+        if (IsLive())
+            static_cast<void>(object_->release());
+        object_ = nullptr;
+    }
+
+private:
+    Native* object_{};
+    FmodSystemGeneration system_;
 };
 
 class FmodAudioBackend final : public IAudioBackend
