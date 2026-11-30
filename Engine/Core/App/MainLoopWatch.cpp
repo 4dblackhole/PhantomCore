@@ -18,27 +18,19 @@ MainLoopWatch::MainLoopWatch(const HWND window, const double stallSeconds, IEngi
 {
     if (sink_ == nullptr || stallSeconds_ <= 0.0)
         return;
-    stopEvent_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    stopEvent_.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
     if (stopEvent_ == nullptr)
         throw std::runtime_error("CreateEventW failed for the main loop watch.");
-    try
-    {
-        thread_ = std::thread([this] { Watch(); });
-    }
-    catch (...)
-    {
-        CloseHandle(stopEvent_);
-        throw;
-    }
+    // If the thread cannot start, unwinding closes the event.
+    thread_ = std::thread([this] { Watch(); });
 }
 
 MainLoopWatch::~MainLoopWatch()
 {
     if (stopEvent_ == nullptr)
         return;
-    SetEvent(stopEvent_);
+    SetEvent(stopEvent_.get());
     thread_.join();
-    CloseHandle(stopEvent_);
 }
 
 // The window's own loops (moving, sizing, a menu, a modal dialog) hold the
@@ -57,7 +49,7 @@ void MainLoopWatch::Watch() noexcept
     std::uint64_t seen = passes_.load(std::memory_order_relaxed);
     double stillSeconds = 0.0;
     bool reported = false;
-    while (WaitForSingleObject(stopEvent_, LookMilliseconds) == WAIT_TIMEOUT)
+    while (WaitForSingleObject(stopEvent_.get(), LookMilliseconds) == WAIT_TIMEOUT)
     {
         const std::uint64_t passes = passes_.load(std::memory_order_relaxed);
         if (passes != seen)
