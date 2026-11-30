@@ -85,6 +85,17 @@ protected:
 using RenderTargetTextureHandle =
     std::shared_ptr<RenderTargetTexture>;
 
+// How full the shader-visible texture heap is. Texture sets, mesh material sets and glyph atlases take blocks of
+// MaxTexturesPerSet descriptors; a render target takes one descriptor of its own region, and a block only when
+// that region is full. A texture set or atlas that finds every block in use cannot be created.
+struct TextureDescriptorUsage final
+{
+    std::uint32_t blocksInUse{};
+    std::uint32_t blockCapacity{};
+    std::uint32_t renderTargetDescriptorsInUse{};
+    std::uint32_t renderTargetDescriptorCapacity{};
+};
+
 // Decodes common image formats through WIC and owns the shader-visible
 // descriptor heap used by textured materials. Upload lifetimes are retained
 // until their fence completes; decoding can be prepared on a worker.
@@ -97,7 +108,11 @@ public:
     TextureManager(const TextureManager&) = delete;
     TextureManager& operator=(const TextureManager&) = delete;
 
+    // Starts or polls decoding on a worker. True when every path is ready or one failed (error names it);
+    // a failure reaches only a request that names that path.
     bool PrepareImages(std::span<const std::filesystem::path> paths, std::string& error);
+    // Drops prepared pixels nobody took, also of a decoding still running (its result is dropped on arrival).
+    void ReleasePreparedImages(std::span<const std::filesystem::path> paths);
     [[nodiscard]] TextureSetHandle LoadTextureSet(
         std::span<const std::filesystem::path> paths);
     // Append into the same descriptor table while retaining existing slots.
@@ -119,6 +134,8 @@ public:
     void ReplaceTexture(const TextureSetHandle& textureSet, std::size_t index, const std::filesystem::path& path);
     [[nodiscard]] RenderTargetTextureHandle CreateRenderTargetTexture(
         std::uint32_t width, std::uint32_t height);
+    // Zero before initialization.
+    [[nodiscard]] TextureDescriptorUsage DescriptorUsage() const noexcept;
 
 private:
     friend struct TextureRenderingBackend;

@@ -30,6 +30,12 @@ struct PerformanceStatistics final
     // The most descriptor heap changes in one frame of the interval. Images, text and meshes share one
     // shader-visible heap, so it is one at most however they alternate.
     std::uint64_t peakDescriptorHeapBindsPerFrame{};
+    // The shader-visible texture heap at the end of the interval: blocks of 64 descriptors in use (texture sets,
+    // mesh material sets, glyph atlases) and the single descriptors of render targets, each against its capacity.
+    std::uint64_t textureDescriptorBlocks{};
+    std::uint64_t textureDescriptorBlockCapacity{};
+    std::uint64_t renderTargetDescriptors{};
+    std::uint64_t renderTargetDescriptorCapacity{};
     // The longest single pass of the main loop in the interval: message pump,
     // Update, audio service and a Render when one was due. A stall shows here
     // even when the per-second counts still look healthy.

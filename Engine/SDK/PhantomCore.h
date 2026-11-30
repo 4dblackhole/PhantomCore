@@ -586,6 +586,11 @@ public:
         std::string& errorMessage) = 0;
     virtual void Update() = 0;
     virtual void Shutdown() noexcept = 0;
+    // Lines for the engine record (an output device that was removed or added) since the last call.
+    [[nodiscard]] virtual std::vector<std::string> TakeRecords()
+    {
+        return {};
+    }
 
     [[nodiscard]] virtual std::string_view Name() const noexcept = 0;
     [[nodiscard]] virtual AudioOutputBackend RequestedOutput() const noexcept = 0;
@@ -663,6 +668,8 @@ public:
         AudioClipBackendFactory clipFactory,
         std::string& errorMessage);
     void Update();
+    // Lines for the engine record from the backend since the last call (the engine writes them to its sink).
+    [[nodiscard]] std::vector<std::string> TakeRecords();
     // Retain a stopped/cancelled async clip until native I/O has settled.
     // Call only on the Client thread; Update releases Ready/Failed clips.
     void RetireClip(std::shared_ptr<AudioClip> clip);
@@ -3378,6 +3385,17 @@ protected:
 using RenderTargetTextureHandle =
     std::shared_ptr<RenderTargetTexture>;
 
+// How full the shader-visible texture heap is. Texture sets, mesh material sets and glyph atlases take blocks of
+// MaxTexturesPerSet descriptors; a render target takes one descriptor of its own region, and a block only when
+// that region is full. A texture set or atlas that finds every block in use cannot be created.
+struct TextureDescriptorUsage final
+{
+    std::uint32_t blocksInUse{};
+    std::uint32_t blockCapacity{};
+    std::uint32_t renderTargetDescriptorsInUse{};
+    std::uint32_t renderTargetDescriptorCapacity{};
+};
+
 // Decodes common image formats through WIC and owns the shader-visible
 // descriptor heap used by textured materials. Upload lifetimes are retained
 // until their fence completes; decoding can be prepared on a worker.
@@ -3390,7 +3408,11 @@ public:
     TextureManager(const TextureManager&) = delete;
     TextureManager& operator=(const TextureManager&) = delete;
 
+    // Starts or polls decoding on a worker. True when every path is ready or one failed (error names it);
+    // a failure reaches only a request that names that path.
     bool PrepareImages(std::span<const std::filesystem::path> paths, std::string& error);
+    // Drops prepared pixels nobody took, also of a decoding still running (its result is dropped on arrival).
+    void ReleasePreparedImages(std::span<const std::filesystem::path> paths);
     [[nodiscard]] TextureSetHandle LoadTextureSet(
         std::span<const std::filesystem::path> paths);
     // Append into the same descriptor table while retaining existing slots.
@@ -3412,6 +3434,8 @@ public:
     void ReplaceTexture(const TextureSetHandle& textureSet, std::size_t index, const std::filesystem::path& path);
     [[nodiscard]] RenderTargetTextureHandle CreateRenderTargetTexture(
         std::uint32_t width, std::uint32_t height);
+    // Zero before initialization.
+    [[nodiscard]] TextureDescriptorUsage DescriptorUsage() const noexcept;
 
 private:
     friend struct TextureRenderingBackend;
@@ -3752,6 +3776,11 @@ public:
     {
         error.clear();
         return true;
+    }
+    // Drops prepared images nobody registered, for example when the Scene that asked for them ends. Each request
+    // gets its own failures, so a broken image of one Scene never reaches the next one.
+    virtual void ReleasePreparedImages(std::span<const std::filesystem::path>)
+    {
     }
 
     // Returns the original decoded pixel extent for an image handle.
@@ -4212,6 +4241,12 @@ struct PerformanceStatistics final
     // The most descriptor heap changes in one frame of the interval. Images, text and meshes share one
     // shader-visible heap, so it is one at most however they alternate.
     std::uint64_t peakDescriptorHeapBindsPerFrame{};
+    // The shader-visible texture heap at the end of the interval: blocks of 64 descriptors in use (texture sets,
+    // mesh material sets, glyph atlases) and the single descriptors of render targets, each against its capacity.
+    std::uint64_t textureDescriptorBlocks{};
+    std::uint64_t textureDescriptorBlockCapacity{};
+    std::uint64_t renderTargetDescriptors{};
+    std::uint64_t renderTargetDescriptorCapacity{};
     // The longest single pass of the main loop in the interval: message pump,
     // Update, audio service and a Render when one was due. A stall shows here
     // even when the per-second counts still look healthy.
