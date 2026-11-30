@@ -673,6 +673,11 @@ public:
     // Retain a stopped/cancelled async clip until native I/O has settled.
     // Call only on the Client thread; Update releases Ready/Failed clips.
     void RetireClip(std::shared_ptr<AudioClip> clip);
+    // Lets go of a clip nobody will hear (a song left behind by a song change, a play or an editor source that
+    // ends). When this was its last owner, its decoding or time-stretch stops now (AudioClip::CancelLoading)
+    // instead of running to the end of the file; a clip that a voice or another owner still holds keeps loading.
+    // Then it is retired like RetireClip. Never throws; a clip that cannot be retired is released here.
+    void DiscardClip(std::shared_ptr<AudioClip> clip) noexcept;
     void Shutdown() noexcept;
 
     [[nodiscard]] bool IsInitialized() const noexcept;

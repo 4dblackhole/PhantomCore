@@ -3,6 +3,7 @@
 #include <unordered_map>
 #include "Texture/D3D12TextureRendering.h"
 #include "Renderer/D3D12Error.h"
+#include "Renderer/FenceWait.h"
 #include "Renderer/FrameDrawRecord.h"
 #include "Renderer/D3D12ResourceDescriptions.h"
 #include "System/BackgroundWork.h"
@@ -732,8 +733,9 @@ void TextureManager::Impl::Shutdown() noexcept
     if (!pendingUploads_.empty() && uploadFence_ && uploadFenceEvent_ && pendingUploads_.back().fence != 0 &&
         uploadFence_->GetCompletedValue() < pendingUploads_.back().fence)
     {
-        if (SUCCEEDED(uploadFence_->SetEventOnCompletion(pendingUploads_.back().fence, uploadFenceEvent_)))
-            WaitForSingleObject(uploadFenceEvent_, INFINITE);
+        // A lost or hung-and-removed device ends the wait as well; its uploads are released either way.
+        static_cast<void>(D3D12Detail::WaitForFenceValue(
+            *device_, *uploadFence_.Get(), uploadFenceEvent_, pendingUploads_.back().fence));
     }
     pendingUploads_.clear();
     preparedImages_.clear();
