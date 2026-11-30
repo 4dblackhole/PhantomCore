@@ -745,6 +745,41 @@ namespace
         Check(calls == 2, "a successful retry restores stationary-pointer cache reuse");
     }
 
+    // A Leave handler removes the node the pointer moved onto. Outside Canvas
+    // Update the node is destroyed at once, so the router must not enter or
+    // press it afterwards.
+    void TestRouterNodeRemovedByHandler()
+    {
+        Visual2DCanvas canvas;
+        auto& left = canvas.Root().CreateChild("left");
+        left.SetBounds({-40, -10, 20, 20});
+        left.AddComponent<RectangleCollider2DComponent>();
+        auto& right = canvas.Root().CreateChild("right");
+        right.SetBounds({20, -10, 20, 20});
+        right.AddComponent<RectangleCollider2DComponent>();
+        const NodeId rightId = right.Id();
+        int rightEvents{};
+        right.AddComponent<PointerReceiverComponent>(
+            [&rightEvents](Visual2DNode&, const PointerEvent&, std::vector<Action>&) { ++rightEvents; });
+        left.AddComponent<PointerReceiverComponent>(
+            [&canvas, rightId](Visual2DNode&, const PointerEvent& event, std::vector<Action>&)
+            {
+                if (event.type == PointerEventType::Leave)
+                    static_cast<void>(canvas.RemoveNode(rightId));
+            });
+
+        Visual2DInputRouter router;
+        router.Process(canvas, {{-30, 0}, true, false, false, false, 0.0F, 1});
+        Check(router.HoveredNode() == left.Id(), "the pointer hovers the left node first");
+        router.Process(canvas, {{30, 0}, true, true, true, false, 0.0F, 2});
+        Check(canvas.FindNode(rightId) == nullptr && rightEvents == 0,
+            "a node removed by a Leave handler receives no Enter, Press or Move");
+        Check(router.HoveredNode() == 0 && router.CapturedNode() == 0,
+            "a node removed by a Leave handler is neither hovered nor captured");
+        router.Process(canvas, {{30, 0}, true, false, false, true, 0.0F, 3});
+        Check(router.CapturedNode() == 0, "releasing over the removed node changes nothing");
+    }
+
     void TestVisual2DRouting()
     {
         Visual2DCanvas canvas(
@@ -1305,6 +1340,7 @@ int TestCollisionAndVisual2D()
     TestTriangleAndUvSurfaces();
     TestMeshUvNearestTriangle();
     TestCustomColliderExceptions();
+    TestRouterNodeRemovedByHandler();
     failureCount += TestVisual2DUpdates();
     TestVisual2DRouting();
     TestVisual2DClipping();

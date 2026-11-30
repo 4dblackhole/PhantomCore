@@ -45,9 +45,27 @@ private:
         PointerEventType type,
         const PointerInput& input,
         PointerButton button = PointerButton::None);
+    // The steps of Process. Each takes node ids and looks the node up itself.
     void ChangeHovered(
         Visual2DCanvas& canvas,
-        Visual2DNode* next,
+        NodeId next,
+        const PointerInput& input);
+    static void DispatchWheel(
+        Visual2DCanvas& canvas,
+        NodeId hitId,
+        const PointerInput& input);
+    void DispatchPress(
+        Visual2DCanvas& canvas,
+        NodeId hitId,
+        const PointerInput& input);
+    static void DispatchMove(
+        Visual2DCanvas& canvas,
+        NodeId targetId,
+        const PointerInput& input);
+    void DispatchRelease(
+        Visual2DCanvas& canvas,
+        NodeId hitId,
+        NodeId capturedId,
         const PointerInput& input);
 
     NodeId hovered_{};
