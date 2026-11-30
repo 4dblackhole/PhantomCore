@@ -251,6 +251,18 @@ public:
         std::vector<Action>& actions) override;
 
 private:
+    void AppendPopupRows(
+        std::vector<DrawPacket>& packets,
+        Rect popup,
+        std::size_t visibleCount) const;
+    void AppendScrollbar(
+        std::vector<DrawPacket>& packets,
+        Rect popup,
+        std::size_t visibleCount) const;
+    void OnPointerMove(const PointerEvent& event) noexcept;
+    void OnWheel(const PointerEvent& event) noexcept;
+    void OnPress(const PointerEvent& event) noexcept;
+    void OnClick(const PointerEvent& event, std::vector<Action>& actions);
     [[nodiscard]] Rect PopupBounds() const noexcept;
     void EnsureTextContent() const;
     [[nodiscard]] std::size_t VisibleItemCount() const noexcept;

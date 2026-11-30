@@ -810,6 +810,16 @@ void ComboBoxBehaviorComponent::AppendDrawPackets(
         popup,
         popupBackgroundColor_));
     const std::size_t visibleCount = VisibleItemCount();
+    AppendPopupRows(packets, popup, visibleCount);
+    AppendScrollbar(packets, popup, visibleCount);
+}
+
+void ComboBoxBehaviorComponent::AppendPopupRows(
+    std::vector<DrawPacket>& packets,
+    const Rect popup,
+    const std::size_t visibleCount) const
+{
+    const VisualStyle& style = OwnerStyle();
     for (std::size_t row = 0; row < visibleCount; ++row)
     {
         const std::size_t itemIndex = firstVisibleIndex_ + row;
@@ -819,7 +829,6 @@ void ComboBoxBehaviorComponent::AppendDrawPackets(
                 static_cast<float>(row + 1) * itemHeight_,
             popup.width,
             itemHeight_};
-        const VisualStyle& style = OwnerStyle();
         const Color itemColor = itemIndex == selectedIndex_
             ? style.pressed
             : hoveredItemIndex_ == itemIndex ? style.hovered : style.normal;
@@ -828,7 +837,14 @@ void ComboBoxBehaviorComponent::AppendDrawPackets(
             {itemBounds.x + 10.0F, itemBounds.y, std::max(itemBounds.width - 20.0F, 0.0F), itemBounds.height},
             itemIndex == selectedIndex_ ? selectedTextColor_ : textColor_, itemContent_[itemIndex]));
     }
+}
 
+// Only when some items do not fit in the popup.
+void ComboBoxBehaviorComponent::AppendScrollbar(
+    std::vector<DrawPacket>& packets,
+    const Rect popup,
+    const std::size_t visibleCount) const
+{
     if (items_.size() > visibleCount && popup.height > 0.0F)
     {
         constexpr float trackWidth = 6.0F;
@@ -896,60 +912,83 @@ void ComboBoxBehaviorComponent::OnPointerEvent(
     {
         return;
     }
-    if (event.type == PointerEventType::Enter ||
-        event.type == PointerEventType::Move)
+    switch (event.type)
     {
-        if (expanded_)
-        {
-            UpdateHoveredItem(event.localPosition);
-        }
-        if (event.type == PointerEventType::Move && drag_.has_value() &&
-            Owner().IsPressed())
-        {
-            const float displacement = event.localPosition.y - drag_->y;
-            if (std::abs(displacement) > 3.0F)
-            {
-                const int itemDelta = static_cast<int>(
-                    std::trunc(displacement / itemHeight_));
-                ScrollBy(static_cast<int>(drag_->firstVisibleIndex) +
-                    itemDelta - static_cast<int>(firstVisibleIndex_));
-                dragMoved_ = true;
-            }
-        }
+    case PointerEventType::Enter:
+    case PointerEventType::Move:
+        OnPointerMove(event);
         return;
-    }
-    if (event.type == PointerEventType::Leave)
-    {
+    case PointerEventType::Leave:
         hoveredItemIndex_.reset();
         return;
-    }
-    if (event.type == PointerEventType::Wheel && expanded_ &&
-        PopupBounds().Contains(event.localPosition))
-    {
-        const int direction = event.wheelDelta > 0.0F ? -1 : 1;
-        const int steps = std::max(
-            1,
-            static_cast<int>(std::round(std::abs(event.wheelDelta))));
-        ScrollBy(direction * steps);
-        UpdateHoveredItem(event.localPosition);
+    case PointerEventType::Wheel:
+        OnWheel(event);
         return;
-    }
-    if (event.type == PointerEventType::Press && expanded_ &&
-        PopupBounds().Contains(event.localPosition))
-    {
-        drag_ = DragStart{event.localPosition.y, firstVisibleIndex_};
-        dragMoved_ = false;
+    case PointerEventType::Press:
+        OnPress(event);
         return;
-    }
-    if (event.type == PointerEventType::Release)
-    {
+    case PointerEventType::Release:
         drag_.reset();
         return;
+    case PointerEventType::Click:
+        OnClick(event, actions);
+        return;
     }
-    if (event.type != PointerEventType::Click)
+}
+
+// Enter and Move: the hovered row, and the scroll of a drag in the popup.
+void ComboBoxBehaviorComponent::OnPointerMove(const PointerEvent& event) noexcept
+{
+    if (expanded_)
+    {
+        UpdateHoveredItem(event.localPosition);
+    }
+    if (event.type == PointerEventType::Move && drag_.has_value() &&
+        Owner().IsPressed())
+    {
+        const float displacement = event.localPosition.y - drag_->y;
+        if (std::abs(displacement) > 3.0F)
+        {
+            const int itemDelta = static_cast<int>(
+                std::trunc(displacement / itemHeight_));
+            ScrollBy(static_cast<int>(drag_->firstVisibleIndex) +
+                itemDelta - static_cast<int>(firstVisibleIndex_));
+            dragMoved_ = true;
+        }
+    }
+}
+
+void ComboBoxBehaviorComponent::OnWheel(const PointerEvent& event) noexcept
+{
+    if (!expanded_ || !PopupBounds().Contains(event.localPosition))
     {
         return;
     }
+    const int direction = event.wheelDelta > 0.0F ? -1 : 1;
+    const int steps = std::max(
+        1,
+        static_cast<int>(std::round(std::abs(event.wheelDelta))));
+    ScrollBy(direction * steps);
+    UpdateHoveredItem(event.localPosition);
+}
+
+// A press in the open popup may start a drag.
+void ComboBoxBehaviorComponent::OnPress(const PointerEvent& event) noexcept
+{
+    if (!expanded_ || !PopupBounds().Contains(event.localPosition))
+    {
+        return;
+    }
+    drag_ = DragStart{event.localPosition.y, firstVisibleIndex_};
+    dragMoved_ = false;
+}
+
+// Opens the popup, selects the clicked row, or closes it from the field.
+// The click that ends a drag does only that.
+void ComboBoxBehaviorComponent::OnClick(
+    const PointerEvent& event,
+    std::vector<Action>& actions)
+{
     if (!expanded_)
     {
         expanded_ = true;
