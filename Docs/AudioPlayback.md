@@ -122,6 +122,10 @@ native sound를 연 뒤(LoadState가 한 번 결과를 게시한 뒤)와 Failed�
 디코딩 자체가 실패한 경우(깨진 파일 등)만 예외로 알려 Failed가 된다.
 Clip을 그냥 해제해도 소멸자가 정지를 요청하지만 worker가 멈출 때까지 기다리므로, Client thread에서는
 CancelLoading 뒤 polling·retire로 놓는다.
+
+`AudioSystem::DiscardClip(shared_ptr)`은 이 두 단계를 한 번에 한다(곡 전환, 플레이·에디터 소스 정리, 미리듣기에서 같이 씀).
+넘겨받은 것이 마지막 소유자이면 CancelLoading으로 디코딩을 멈추고, Voice나 다른 소유자가 아직 들고 있으면 로딩을 그대로 둔다.
+그다음 RetireClip처럼 retire 목록에 넣는다. 예외를 던지지 않는다.
 Voice를 먼저 정지해야 하며 API/Update는 같은 Client thread에서 호출한다.
 시스템 종료에서는 backend 작업을 먼저 종료하고 남은 retire 목록을 해제한다.
 이는 다른 Clip/Voice의 소유권이나 SceneGameClient 공통 재생을 바꾸지 않는다.
