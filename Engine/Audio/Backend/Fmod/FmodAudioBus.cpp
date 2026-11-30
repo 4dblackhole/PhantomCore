@@ -70,9 +70,7 @@ FmodAudioEffect::FmodAudioEffect(
     const AudioEffectType type) noexcept
     : busLifetime_(std::move(busLifetime)),
       dsp_(dsp),
-      type_(type),
-      generation_(
-          busLifetime_ != nullptr ? busLifetime_->generation : 0)
+      type_(type)
 {
 }
 
@@ -134,9 +132,8 @@ bool FmodAudioEffect::SetParameter(
 
 bool FmodAudioEffect::HasLiveSystem() const noexcept
 {
-    return busLifetime_ != nullptr &&
-        busLifetime_->IsValid() &&
-        busLifetime_->generation == generation_;
+    // The bus lifetime's generation is set once, before any effect shares it.
+    return busLifetime_ != nullptr && busLifetime_->IsValid();
 }
 
 int FmodAudioEffect::ParameterIndex(
