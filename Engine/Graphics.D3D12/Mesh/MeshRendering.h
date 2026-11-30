@@ -133,8 +133,8 @@ private:
 using MaterialTemplateHandle = std::shared_ptr<const MaterialTemplate>;
 
 // Per-material binding object.  A textured instance retains its
-// TextureSet so the SRV descriptors and underlying resources remain valid
-// across every in-flight frame.
+// TextureSet, and every submitted frame retains the set it drew with
+// until its fence, so SetTextureSet may replace the set at any time.
 class MaterialInstance final
 {
 public:
