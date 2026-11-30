@@ -416,7 +416,7 @@ private:
     void SetPressed(bool pressed) noexcept;
     void UpdateTransformLayout() noexcept;
 
-    NodeId id_{};
+    const NodeId id_;
     std::string name_;
     TransformNode transform_;
     Point position_{};

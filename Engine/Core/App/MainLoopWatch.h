@@ -39,10 +39,10 @@ private:
     std::atomic<std::uint64_t> passes_{};
     // Borrowed for the watch thread. RunMainLoop keeps this watch as a local, so Run's window and the sink
     // (EngineDiagnosticsConfig::sink must outlive Run) outlive it.
-    HWND window_{};
-    double stallSeconds_{};
-    IEngineDiagnosticSink* sink_{};
-    DWORD watchedThreadId_{};
+    const HWND window_;
+    const double stallSeconds_;
+    IEngineDiagnosticSink* const sink_;
+    const DWORD watchedThreadId_;
     HANDLE stopEvent_{};
     // Runs Watch on this object; the destructor joins it before any member is destroyed.
     std::thread thread_;

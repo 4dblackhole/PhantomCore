@@ -30,7 +30,7 @@ public:
     [[nodiscard]] NodeId CapturedNode() const noexcept;
 
 private:
-    void Dispatch(
+    static void Dispatch(
         Visual2DCanvas& canvas,
         Visual2DNode& node,
         PointerEventType type,

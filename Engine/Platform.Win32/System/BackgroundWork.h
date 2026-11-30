@@ -95,10 +95,10 @@ public:
     [[nodiscard]] static std::size_t Running(std::span<RunningBackgroundWork> running) noexcept;
 
 private:
-    const char* name_;
-    std::int64_t startTicks_;
-    std::size_t slot_;
-    int exceptions_;
+    const char* const name_;
+    const std::int64_t startTicks_;
+    const std::size_t slot_;
+    const int exceptions_;
     BackgroundWorkOutcome outcome_{BackgroundWorkOutcome::Succeeded};
 };
 
