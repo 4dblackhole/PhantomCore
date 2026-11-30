@@ -10,7 +10,9 @@
 
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <thread>
+#include <type_traits>
 
 namespace PhantomCore
 {
@@ -33,6 +35,14 @@ public:
     }
 
 private:
+    struct HandleCloser
+    {
+        void operator()(HANDLE handle) const noexcept
+        {
+            CloseHandle(handle);
+        }
+    };
+
     void Watch() noexcept;
     [[nodiscard]] bool WindowLoopRuns() const noexcept;
 
@@ -43,7 +53,8 @@ private:
     const double stallSeconds_;
     IEngineDiagnosticSink* const sink_;
     const DWORD watchedThreadId_;
-    HANDLE stopEvent_{};
+    // Declared before thread_, so it is closed only after the destructor has joined the thread.
+    std::unique_ptr<std::remove_pointer_t<HANDLE>, HandleCloser> stopEvent_;
     // Runs Watch on this object; the destructor joins it before any member is destroyed.
     std::thread thread_;
 };
