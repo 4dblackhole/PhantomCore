@@ -2,6 +2,8 @@
 
 #include "Visual2D/Visual2DCanvas.h"
 
+#include <optional>
+
 
 namespace PhantomCore
 {
@@ -30,6 +32,13 @@ public:
     [[nodiscard]] NodeId CapturedNode() const noexcept;
 
 private:
+    struct PointerSnapshot
+    {
+        Point position{};
+        bool available{};
+    };
+
+    [[nodiscard]] bool PointerChanged(const PointerInput& input) const noexcept;
     static void Dispatch(
         Visual2DCanvas& canvas,
         Visual2DNode& node,
@@ -43,9 +52,8 @@ private:
 
     NodeId hovered_{};
     NodeId captured_{};
-    Point previousPosition_{};
-    bool previousAvailable_{};
-    bool hasPointerSnapshot_{};
+    // The pointer of the last Process; empty before the first one and after Reset.
+    std::optional<PointerSnapshot> previousPointer_;
     bool hitTestInvalidated_{true};
 };
 

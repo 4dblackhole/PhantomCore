@@ -6,12 +6,14 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
+#include <variant>
 
 // Scene lifetime is a route-registration policy, not a decision made by
 // the Scene object itself.
@@ -115,12 +117,15 @@ private:
         std::unique_ptr<GameScene> retainedScene;
     };
 
-    enum class PendingAction
+    // A transition asked for during Update; it is applied after Update returns.
+    struct PendingChange final
     {
-        None,
-        Change,
-        Quit,
+        std::string sceneId;
     };
+    struct PendingQuit final
+    {
+    };
+    using PendingAction = std::variant<PendingChange, PendingQuit>;
 
     [[nodiscard]] RegisteredScene* FindRegistration(
         std::string_view sceneId);
@@ -132,6 +137,8 @@ private:
         RegisteredScene& registration,
         std::unique_ptr<GameScene>& transientScene);
     [[nodiscard]] bool ApplyPendingAction();
+    void ApplyQuit();
+    void ApplySceneChange(std::string nextSceneId);
     void ActivateScene(GameScene& scene, std::string sceneId);
     void EndCurrentScene();
     void DestroyActiveTransientScene() noexcept;
@@ -144,10 +151,9 @@ private:
     // A Scene this manager owns (a retainedScene or transientScene_); cleared before that Scene is destroyed.
     GameScene* currentScene_{};
     std::string currentSceneId_;
-    std::string pendingSceneId_;
+    std::optional<PendingAction> pendingAction_;
     std::uint32_t width_{};
     std::uint32_t height_{};
-    PendingAction pendingAction_{PendingAction::None};
     bool initialized_{};
     bool started_{};
 };

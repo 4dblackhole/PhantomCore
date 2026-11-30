@@ -392,9 +392,9 @@ private:
     [[nodiscard]] HitResult HitTest(
         Point canvasPosition,
         const std::optional<Rect>& inheritedClip = std::nullopt);
-    [[nodiscard]] bool MapCanvasPointToLocal(
-        Point canvasPosition,
-        Point& localPosition) noexcept;
+    // Empty when the transform cannot be inverted or the point does not reach the node's plane.
+    [[nodiscard]] std::optional<Point> MapCanvasPointToLocal(
+        Point canvasPosition) const noexcept;
     [[nodiscard]] Visual2DNode* Find(NodeId id) noexcept;
     [[nodiscard]] const Visual2DNode* Find(NodeId id) const noexcept;
     struct UpdateContext;

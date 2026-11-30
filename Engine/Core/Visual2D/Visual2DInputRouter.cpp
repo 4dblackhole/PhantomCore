@@ -7,20 +7,13 @@ void Visual2DInputRouter::Process(
     Visual2DCanvas& canvas,
     const PointerInput& input)
 {
-    const bool pointerChanged =
-        !hasPointerSnapshot_ ||
-        input.available != previousAvailable_ ||
-        (input.available &&
-            (input.position.x != previousPosition_.x ||
-                input.position.y != previousPosition_.y));
+    const bool pointerChanged = PointerChanged(input);
     const bool hasTransientInput =
         input.leftButtonPressed || input.leftButtonReleased ||
         input.wheelDelta != 0.0F;
     const bool refreshHitTest = hitTestInvalidated_ || pointerChanged;
 
-    previousPosition_ = input.position;
-    previousAvailable_ = input.available;
-    hasPointerSnapshot_ = true;
+    previousPointer_ = PointerSnapshot{input.position, input.available};
 
     // The unlimited Update loop commonly observes the same pointer state
     // thousands of times between OS input messages. Preserve hover and
@@ -107,9 +100,7 @@ void Visual2DInputRouter::Reset(Visual2DCanvas& canvas) noexcept
     }
     hovered_ = 0;
     captured_ = 0;
-    previousPosition_ = {};
-    previousAvailable_ = false;
-    hasPointerSnapshot_ = false;
+    previousPointer_.reset();
     hitTestInvalidated_ = true;
 }
 
@@ -128,6 +119,21 @@ NodeId Visual2DInputRouter::CapturedNode() const noexcept
     return captured_;
 }
 
+// The pointer moved, appeared or disappeared since the last Process.
+bool Visual2DInputRouter::PointerChanged(const PointerInput& input) const noexcept
+{
+    if (!previousPointer_.has_value() || input.available != previousPointer_->available)
+    {
+        return true;
+    }
+    if (!input.available)
+    {
+        return false;
+    }
+    return input.position.x != previousPointer_->position.x ||
+        input.position.y != previousPointer_->position.y;
+}
+
 void Visual2DInputRouter::Dispatch(
     Visual2DCanvas& canvas,
     Visual2DNode& node,
@@ -135,11 +141,7 @@ void Visual2DInputRouter::Dispatch(
     const PointerInput& input,
     const PointerButton button)
 {
-    Point local{};
-    if (!node.MapCanvasPointToLocal(input.position, local))
-    {
-        local = {};
-    }
+    const Point local = node.MapCanvasPointToLocal(input.position).value_or(Point{});
     node.DispatchPointerEvent(
         PointerEvent{
             type,

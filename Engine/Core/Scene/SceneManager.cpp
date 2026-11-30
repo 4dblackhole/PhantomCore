@@ -89,7 +89,7 @@ bool SceneManager::Start(const std::string_view sceneId)
 
 bool SceneManager::ChangeScene(const std::string_view sceneId)
 {
-    if (!started_ || pendingAction_ != PendingAction::None ||
+    if (!started_ || pendingAction_.has_value() ||
         FindRegistration(sceneId) == nullptr)
     {
         return false;
@@ -100,8 +100,7 @@ bool SceneManager::ChangeScene(const std::string_view sceneId)
         return true;
     }
 
-    pendingSceneId_ = sceneId;
-    pendingAction_ = PendingAction::Change;
+    pendingAction_ = PendingChange{std::string(sceneId)};
     return true;
 }
 
@@ -109,8 +108,7 @@ void SceneManager::Quit() noexcept
 {
     if (started_)
     {
-        pendingSceneId_.clear();
-        pendingAction_ = PendingAction::Quit;
+        pendingAction_ = PendingQuit{};
     }
 }
 
@@ -161,8 +159,7 @@ void SceneManager::Shutdown() noexcept
 
     currentScene_ = nullptr;
     currentSceneId_.clear();
-    pendingSceneId_.clear();
-    pendingAction_ = PendingAction::None;
+    pendingAction_.reset();
     started_ = false;
 
     // Normal engine shutdown waits for the GPU before reaching this
@@ -268,56 +265,57 @@ GameScene* SceneManager::PrepareScene(
 
 bool SceneManager::ApplyPendingAction()
 {
-    switch (pendingAction_)
+    if (!pendingAction_.has_value())
     {
-    case PendingAction::None:
-        return true;
-
-    case PendingAction::Quit:
-        EndCurrentScene();
-        currentScene_ = nullptr;
-        currentSceneId_.clear();
-        pendingAction_ = PendingAction::None;
-        started_ = false;
-        return false;
-
-    case PendingAction::Change:
-    {
-        RegisteredScene* registration =
-            FindRegistration(pendingSceneId_);
-        if (registration == nullptr)
-        {
-            pendingSceneId_.clear();
-            pendingAction_ = PendingAction::None;
-            return true;
-        }
-
-        // Prepare the target before ending the active Scene. If creation
-        // fails, the old Scene remains active and owns all of its state.
-        std::unique_ptr<GameScene> nextTransientScene;
-        GameScene* nextScene = PrepareScene(
-            *registration,
-            nextTransientScene);
-        std::string nextSceneId = std::move(pendingSceneId_);
-        pendingSceneId_.clear();
-        pendingAction_ = PendingAction::None;
-
-        EndCurrentScene();
-        DestroyActiveTransientScene();
-
-        if (registration->retention ==
-            SceneRetention::DestroyOnExit)
-        {
-            transientScene_ = std::move(nextTransientScene);
-            nextScene = transientScene_.get();
-        }
-
-        ActivateScene(*nextScene, std::move(nextSceneId));
         return true;
     }
+    if (const PendingChange* change = std::get_if<PendingChange>(&*pendingAction_))
+    {
+        // Passed as a copy: the request stays pending, unchanged, if creating the target throws.
+        ApplySceneChange(change->sceneId);
+        return true;
+    }
+    ApplyQuit();
+    return false;
+}
+
+void SceneManager::ApplyQuit()
+{
+    EndCurrentScene();
+    currentScene_ = nullptr;
+    currentSceneId_.clear();
+    pendingAction_.reset();
+    started_ = false;
+}
+
+void SceneManager::ApplySceneChange(std::string nextSceneId)
+{
+    RegisteredScene* registration = FindRegistration(nextSceneId);
+    if (registration == nullptr)
+    {
+        pendingAction_.reset();
+        return;
     }
 
-    return true;
+    // Prepare the target before ending the active Scene. If creation
+    // fails, the old Scene remains active and owns all of its state.
+    std::unique_ptr<GameScene> nextTransientScene;
+    GameScene* nextScene = PrepareScene(
+        *registration,
+        nextTransientScene);
+    pendingAction_.reset();
+
+    EndCurrentScene();
+    DestroyActiveTransientScene();
+
+    if (registration->retention ==
+        SceneRetention::DestroyOnExit)
+    {
+        transientScene_ = std::move(nextTransientScene);
+        nextScene = transientScene_.get();
+    }
+
+    ActivateScene(*nextScene, std::move(nextSceneId));
 }
 
 void SceneManager::ActivateScene(

@@ -376,9 +376,17 @@ std::optional<SurfaceHit> MeshUvVisual2DSurface::Raycast(
         return std::nullopt;
     }
 
-    std::optional<TriangleHit3D> closest;
-    std::size_t closestIndex{};
-    float closestParameter = std::numeric_limits<float>::infinity();
+    // The nearest front-facing triangle so far and the first of its three indices.
+    struct ClosestTriangle
+    {
+        TriangleHit3D hit;
+        std::size_t index{};
+    };
+    std::optional<ClosestTriangle> closest;
+    const auto closestParameter = [&closest]() noexcept
+    {
+        return closest.has_value() ? closest->hit.parameter : std::numeric_limits<float>::infinity();
+    };
     std::size_t nodeIndex = 0;
     while (nodeIndex < bvhNodes_.size())
     {
@@ -387,7 +395,7 @@ std::optional<SurfaceHit> MeshUvVisual2DSurface::Raycast(
             node.bounds.minimum,
             node.bounds.maximum,
             local->ray,
-            closestParameter))
+            closestParameter()))
         {
             nodeIndex = node.escapeIndex;
             continue;
@@ -423,13 +431,11 @@ std::optional<SurfaceHit> MeshUvVisual2DSurface::Raycast(
             }
             const bool backFacing =
                 !twoSided_ && Dot(hit->normal, local->ray.direction) >= 0.0F;
-            if (backFacing || hit->parameter >= closestParameter)
+            if (backFacing || hit->parameter >= closestParameter())
             {
                 continue;
             }
-            closest = hit;
-            closestParameter = hit->parameter;
-            closestIndex = index;
+            closest = ClosestTriangle{*hit, index};
         }
         nodeIndex = node.escapeIndex;
     }
@@ -438,10 +444,10 @@ std::optional<SurfaceHit> MeshUvVisual2DSurface::Raycast(
         return std::nullopt;
     }
 
-    const SurfaceVertex& first = vertices_[indices_[closestIndex]];
-    const SurfaceVertex& second = vertices_[indices_[closestIndex + 1]];
-    const SurfaceVertex& third = vertices_[indices_[closestIndex + 2]];
-    const Float3 weights = closest->barycentric;
+    const SurfaceVertex& first = vertices_[indices_[closest->index]];
+    const SurfaceVertex& second = vertices_[indices_[closest->index + 1]];
+    const SurfaceVertex& third = vertices_[indices_[closest->index + 2]];
+    const Float3 weights = closest->hit.barycentric;
     const Float2 uv{
         first.uv.x * weights.x +
             second.uv.x * weights.y +
@@ -453,11 +459,11 @@ std::optional<SurfaceHit> MeshUvVisual2DSurface::Raycast(
     NativeMath::StoreFloat3(
         &worldPoint,
         DirectX::XMVector3TransformCoord(
-            NativeMath::LoadFloat3(&closest->point), local->world));
+            NativeMath::LoadFloat3(&closest->hit.point), local->world));
     return SurfaceHit{
-        closest->parameter,
+        closest->hit.parameter,
         worldPoint,
-        TransformNormal(closest->normal, local->inverseWorld),
+        TransformNormal(closest->hit.normal, local->inverseWorld),
         uv};
 }
 

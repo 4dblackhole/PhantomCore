@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 
 namespace PhantomCore
@@ -97,7 +98,8 @@ public:
 private:
     const char* const name_;
     const std::int64_t startTicks_;
-    const std::size_t slot_;
+    // The table row it shows in; empty when the table was full.
+    const std::optional<std::size_t> slot_;
     const int exceptions_;
     BackgroundWorkOutcome outcome_{BackgroundWorkOutcome::Succeeded};
 };
