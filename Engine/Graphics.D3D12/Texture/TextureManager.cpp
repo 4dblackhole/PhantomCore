@@ -353,7 +353,7 @@ struct TextureManager::Impl::DescriptorBlockPool final
         bool single{};
         ~Lease()
         {
-            std::lock_guard lock(pool->mutex);
+            const std::lock_guard lock(pool->mutex);
             if (!single)
             {
                 pool->used[offset / MaxTexturesPerSet] = false;
@@ -368,7 +368,7 @@ struct TextureManager::Impl::DescriptorBlockPool final
 
     std::shared_ptr<Lease> Acquire(const std::shared_ptr<DescriptorBlockPool>& owner)
     {
-        std::lock_guard lock(mutex);
+        const std::lock_guard lock(mutex);
         const auto available = std::ranges::find(used, false);
         if (available == used.end())
             throw std::runtime_error("The texture descriptor heap has no free material block.");
@@ -382,7 +382,7 @@ struct TextureManager::Impl::DescriptorBlockPool final
     // Null when every render-target descriptor is in use.
     std::shared_ptr<Lease> AcquireSingle(const std::shared_ptr<DescriptorBlockPool>& owner)
     {
-        std::lock_guard lock(mutex);
+        const std::lock_guard lock(mutex);
         const auto available = std::ranges::find(singleUsed, false);
         if (available == singleUsed.end())
             return nullptr;
@@ -396,7 +396,7 @@ struct TextureManager::Impl::DescriptorBlockPool final
 
     [[nodiscard]] TextureDescriptorUsage Usage()
     {
-        std::lock_guard lock(mutex);
+        const std::lock_guard lock(mutex);
         TextureDescriptorUsage usage;
         usage.blocksInUse = static_cast<std::uint32_t>(std::ranges::count(used, true));
         usage.blockCapacity = DescriptorBlockCount;
@@ -545,7 +545,7 @@ bool TextureManager::Impl::PrepareImages(std::span<const std::filesystem::path> 
                                   const BackgroundWork work("prepare images");
                                   const auto result = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
                                   D3D12Detail::ThrowIfFailed(result, "Initialize image preparation COM apartment");
-                                  struct Apartment
+                                  const struct Apartment
                                   {
                                       ~Apartment()
                                       {
@@ -1259,7 +1259,7 @@ void TextureManager::Impl::RecordTextureUpload(
     // Copy tightly packed WIC RGBA rows into the D3D12-aligned upload
     // footprint without changing the source image dimensions.
     std::byte* mappedPixels = nullptr;
-    D3D12_RANGE noReadRange{0, 0};
+    const D3D12_RANGE noReadRange{0, 0};
     D3D12Detail::ThrowIfFailed(
         uploadBuffer->Map(
             0,

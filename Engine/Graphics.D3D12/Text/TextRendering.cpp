@@ -641,7 +641,7 @@ namespace
         {
             for (FrameInstanceBuffer& frame : frameBuffers)
             {
-                for (FrameInstancePage& page : frame.pages)
+                for (const FrameInstancePage& page : frame.pages)
                 {
                     if (page.resource != nullptr &&
                         page.mappedData != nullptr)
@@ -649,7 +649,7 @@ namespace
                         page.resource->Unmap(0, nullptr);
                     }
                 }
-                for (FrameInstancePage &page : frame.glyphUploadPages)
+                for (const FrameInstancePage &page : frame.glyphUploadPages)
                     if (page.resource && page.mappedData)
                         page.resource->Unmap(0, nullptr);
                 frame = {};
@@ -686,12 +686,12 @@ namespace
             {
                 std::vector<GlyphInstance> sorted(instances.begin(), instances.end());
                 std::ranges::stable_sort(sorted, {}, block);
-                FrameInstancePage& sortedPage = UploadInstances(frame, sorted, allocationStart);
+                const FrameInstancePage& sortedPage = UploadInstances(frame, sorted, allocationStart);
                 BindPipeline(bindings, pipeline, viewportWidth, viewportHeight);
                 RecordPageBatches(bindings, sortedPage, allocationStart, sorted);
                 return;
             }
-            FrameInstancePage& page = UploadInstances(frame, instances, allocationStart);
+            const FrameInstancePage& page = UploadInstances(frame, instances, allocationStart);
             BindPipeline(bindings, pipeline, viewportWidth, viewportHeight);
             RecordPageBatches(bindings, page, allocationStart, instances);
         }
