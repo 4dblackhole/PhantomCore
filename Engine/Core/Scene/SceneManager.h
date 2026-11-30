@@ -3,6 +3,7 @@
 #include "Scene/GameScene.h"
 
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -127,6 +128,16 @@ private:
     };
     using PendingAction = std::variant<PendingChange, PendingQuit>;
 
+    // Lets registrations_ be searched with a string_view, without building a std::string.
+    struct SceneIdHash final
+    {
+        using is_transparent = void;
+        [[nodiscard]] std::size_t operator()(const std::string_view sceneId) const noexcept
+        {
+            return std::hash<std::string_view>{}(sceneId);
+        }
+    };
+
     [[nodiscard]] RegisteredScene* FindRegistration(
         std::string_view sceneId);
     [[nodiscard]] const RegisteredScene* FindRegistration(
@@ -146,7 +157,7 @@ private:
     // Borrowed from Run, which keeps the services valid from Initialize through the start of Shutdown
     // (EngineServices contract). Only CreateScene reads it; Shutdown clears it.
     const EngineServices* services_{};
-    std::unordered_map<std::string, RegisteredScene> registrations_;
+    std::unordered_map<std::string, RegisteredScene, SceneIdHash, std::equal_to<>> registrations_;
     std::unique_ptr<GameScene> transientScene_;
     // A Scene this manager owns (a retainedScene or transientScene_); cleared before that Scene is destroyed.
     GameScene* currentScene_{};
