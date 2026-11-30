@@ -11,6 +11,8 @@
 | `drawCallsPerFrame` | 렌더한 프레임마다 기록한 draw call의 평균(반올림) |
 | `peakDrawCallsPerFrame` | 구간 안 한 프레임의 최대 draw call 수 |
 | `peakDescriptorHeapBindsPerFrame` | 구간 안 한 프레임의 최대 `SetDescriptorHeaps` 수. 이미지·글자·메시가 힙 하나를 함께 쓰므로 1(아무것도 텍스처를 읽지 않으면 0)이어야 함 |
+| `textureDescriptorBlocks` / `textureDescriptorBlockCapacity` | 구간 끝에 텍스처 힙의 64칸 블록 중 쓰는 수 / 전체(64). 텍스처 묶음·메시 재질 묶음·글자 아틀라스가 블록을 쓰고, 다 차면 새 묶음을 만들 수 없음 |
+| `renderTargetDescriptors` / `renderTargetDescriptorCapacity` | 구간 끝에 렌더 타깃이 하나씩 쓰는 칸 / 전체(256). 다 차면 그다음 렌더 타깃은 블록 하나를 씀 |
 | `longestLoopSeconds` | 구간 안에서 가장 길었던 메인 루프 한 바퀴(메시지 펌프, `Update`, 오디오 갱신, 마감이 된 `Render`) |
 | `graphicsMemoryUsageBytes` | 구간 끝에 이 프로세스가 그래픽 어댑터에 들고 있는 메모리 |
 | `graphicsMemoryBudgetBytes` | Windows가 지금 이 프로세스에 허용하는 양. 어댑터에 물을 수 없으면 두 값 모두 0 |

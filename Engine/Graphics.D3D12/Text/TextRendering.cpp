@@ -1055,6 +1055,9 @@ namespace
                 frameBuffers[currentFrameIndex].retiredAtlasTextures.push_back(
                     std::move(atlasPages.back().texture));
                 atlasPages.pop_back();
+                // The slot gets a null view again, so a draw that ever reached it would read nothing instead of
+                // a texture released after its fence (at worst a missing glyph, never a page fault).
+                WriteAtlasDescriptor(nullptr, atlasPages.size());
             }
         }
 

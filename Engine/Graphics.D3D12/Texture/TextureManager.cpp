@@ -16,6 +16,7 @@
 #include <map>
 
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <chrono>
 #include <cstring>
@@ -35,9 +36,51 @@ using Microsoft::WRL::ComPtr;
 
 namespace
 {
-    // The one shader-visible heap of the renderer: texture sets, render targets and the glyph atlases of
-    // screen and texture text each take blocks of MaxTexturesPerSet from it.
-    constexpr std::uint32_t DescriptorHeapCapacity = 4096;
+    // The one shader-visible heap of the renderer. Texture sets, mesh material sets and the glyph atlases of
+    // screen and texture text each take blocks of MaxTexturesPerSet from its first region.
+    constexpr std::uint32_t DescriptorBlockRegion = 4096;
+    constexpr std::uint32_t DescriptorBlockCount = DescriptorBlockRegion / MaxTexturesPerSet;
+    // A render target samples one texture, so it takes one descriptor of the second region instead of a block
+    // (a block again only when this region is full). Its table is still MaxTexturesPerSet wide, so the region
+    // ends with MaxTexturesPerSet - 1 null descriptors: a table that starts at the last slot reads them, never past
+    // the heap. Every descriptor of the region and its guard stays a valid view or a null view.
+    constexpr std::uint32_t SingleDescriptorCapacity = 256;
+    constexpr std::uint32_t SingleDescriptorStart = DescriptorBlockRegion;
+    constexpr std::uint32_t DescriptorHeapCapacity =
+        DescriptorBlockRegion + SingleDescriptorCapacity + MaxTexturesPerSet - 1;
+
+    // Decoded images fit a D3D12 texture side and a budget of 64 million pixels (256 MB of RGBA8): larger files
+    // are scaled down to fit, keeping their aspect ratio.
+    constexpr std::uint64_t DecodedPixelBudget = 8192ULL * 8192ULL;
+
+    struct DecodedImageSize
+    {
+        UINT width{};
+        UINT height{};
+    };
+
+    [[nodiscard]] DecodedImageSize FitDecodedImage(const UINT width, const UINT height) noexcept
+    {
+        constexpr double side = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
+        const double pixels = static_cast<double>(width) * static_cast<double>(height);
+        double scale = std::min({1.0, side / width, side / height});
+        scale = std::min(scale, std::sqrt(static_cast<double>(DecodedPixelBudget) / pixels));
+        if (scale >= 1.0)
+            return {width, height};
+        const auto scaled = [scale](const UINT value)
+        { return static_cast<UINT>(std::clamp(std::floor(value * scale), 1.0, side)); };
+        return {scaled(width), scaled(height)};
+    }
+
+    void WriteNullShaderView(ID3D12Device& device, const D3D12_CPU_DESCRIPTOR_HANDLE descriptor) noexcept
+    {
+        D3D12_SHADER_RESOURCE_VIEW_DESC nullView{};
+        nullView.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        nullView.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+        nullView.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        nullView.Texture2D.MipLevels = 1;
+        device.CreateShaderResourceView(nullptr, &nullView, descriptor);
+    }
 
     using D3D12Detail::BufferDescription;
 
@@ -216,6 +259,7 @@ struct TextureManager::Impl final
     [[nodiscard]] D3D12_GPU_DESCRIPTOR_HANDLE GpuDescriptorStart(
         const TextureSetHandle& textureSet) const;
     [[nodiscard]] TextureDescriptorBlock AcquireDescriptorBlock();
+    [[nodiscard]] TextureDescriptorUsage DescriptorUsage() const noexcept;
 
     // TextureManager owns render-target resource state and descriptor
     // details. Render features request a pass without reaching into the
@@ -242,9 +286,14 @@ struct TextureManager::Impl final
         const std::filesystem::path& path);
     DecodedImage TakePreparedImage(const std::filesystem::path &path);
     void PollPreparation();
+    void ReleasePreparedImages(std::span<const std::filesystem::path> paths);
     void BeginUploadCommands();
     [[nodiscard]] D3D12_CPU_DESCRIPTOR_HANDLE
         InitializeDescriptorBlock(TextureSet& textureSet);
+    // One descriptor of the render-target region, or a whole block when that region is full.
+    [[nodiscard]] D3D12_CPU_DESCRIPTOR_HANDLE
+        InitializeRenderTargetDescriptor(TextureSet& textureSet);
+    void AssignDescriptors(D3D12TextureSet& textureSet, std::shared_ptr<const void> lease, std::uint32_t offset);
     void RecordTextureUpload(
         const DecodedImage& image,
         std::size_t descriptorIndex,
@@ -267,9 +316,18 @@ struct TextureManager::Impl final
         TextureSetHandle target;
     };
     std::deque<PendingUpload> pendingUploads_;
-    std::map<std::filesystem::path, std::shared_ptr<DecodedImage>> preparedImages_;
+    // A prepared path holds its pixels or the reason it did not decode. Each request reads only the paths it
+    // asked for, so a failure reaches the caller that asked for that image and no other one.
+    struct PreparedImage
+    {
+        std::shared_ptr<DecodedImage> image;
+        std::string error;
+    };
+    std::map<std::filesystem::path, PreparedImage> preparedImages_;
     std::future<decltype(preparedImages_)> preparation_;
-    std::string preparationError_;
+    std::vector<std::filesystem::path> preparingPaths_;
+    // Released while their decoding was still running: dropped when it arrives.
+    std::vector<std::filesystem::path> releasedWhilePreparing_;
 
     ID3D12Device* device_{};
     ID3D12CommandQueue* commandQueue_{};
@@ -292,10 +350,19 @@ struct TextureManager::Impl::DescriptorBlockPool final
     {
         std::shared_ptr<DescriptorBlockPool> pool;
         std::uint32_t offset{};
+        bool single{};
         ~Lease()
         {
             std::lock_guard lock(pool->mutex);
-            pool->used[offset / MaxTexturesPerSet] = false;
+            if (!single)
+            {
+                pool->used[offset / MaxTexturesPerSet] = false;
+                return;
+            }
+            // The holders kept this lease until no recorded frame reads the view, so it can be cleared now. A
+            // neighbouring render target table then reads a null view here, never a released texture.
+            WriteNullShaderView(*pool->device.Get(), pool->CpuDescriptor(offset));
+            pool->singleUsed[offset - SingleDescriptorStart] = false;
         }
     };
 
@@ -312,11 +379,45 @@ struct TextureManager::Impl::DescriptorBlockPool final
         return lease;
     }
 
-    // A lease may outlive its manager, or be released on another thread.
-    // It always returns to its original heap generation.
+    // Null when every render-target descriptor is in use.
+    std::shared_ptr<Lease> AcquireSingle(const std::shared_ptr<DescriptorBlockPool>& owner)
+    {
+        std::lock_guard lock(mutex);
+        const auto available = std::ranges::find(singleUsed, false);
+        if (available == singleUsed.end())
+            return nullptr;
+        auto lease = std::make_shared<Lease>();
+        lease->pool = owner;
+        lease->offset = SingleDescriptorStart + static_cast<std::uint32_t>(available - singleUsed.begin());
+        lease->single = true;
+        *available = true;
+        return lease;
+    }
+
+    [[nodiscard]] TextureDescriptorUsage Usage()
+    {
+        std::lock_guard lock(mutex);
+        TextureDescriptorUsage usage;
+        usage.blocksInUse = static_cast<std::uint32_t>(std::ranges::count(used, true));
+        usage.blockCapacity = DescriptorBlockCount;
+        usage.renderTargetDescriptorsInUse = static_cast<std::uint32_t>(std::ranges::count(singleUsed, true));
+        usage.renderTargetDescriptorCapacity = SingleDescriptorCapacity;
+        return usage;
+    }
+
+    [[nodiscard]] D3D12_CPU_DESCRIPTOR_HANDLE CpuDescriptor(const std::uint32_t offset) const noexcept
+    {
+        return OffsetCpuDescriptor(heap->GetCPUDescriptorHandleForHeapStart(), offset, descriptorSize);
+    }
+
+    // A lease may outlive its manager, or be released on another thread (CreateShaderResourceView is free
+    // threaded). It always returns to its original heap generation, whose heap and device it keeps alive.
     ComPtr<ID3D12DescriptorHeap> heap;
+    ComPtr<ID3D12Device> device;
+    std::uint32_t descriptorSize{};
     std::mutex mutex;
-    std::array<bool, DescriptorHeapCapacity / MaxTexturesPerSet> used{};
+    std::array<bool, DescriptorBlockCount> used{};
+    std::array<bool, SingleDescriptorCapacity> singleUsed{};
 };
 
 struct TextureManager::Impl::DecodedImage final
@@ -391,14 +492,22 @@ void TextureManager::Impl::PollPreparation()
 {
     if (!preparation_.valid() || preparation_.wait_for(std::chrono::seconds{0}) != std::future_status::ready)
         return;
+    std::map<std::filesystem::path, PreparedImage> finished;
     try
     {
-        preparedImages_.merge(preparation_.get());
+        finished = preparation_.get();
     }
     catch (const std::exception &error)
     {
-        preparationError_ = error.what();
+        // The whole job failed (its COM apartment, memory): every path it held reports that.
+        for (const auto &path : preparingPaths_)
+            finished.insert_or_assign(path, PreparedImage{nullptr, error.what()});
     }
+    for (auto &[path, prepared] : finished)
+        if (std::ranges::find(releasedWhilePreparing_, path) == releasedWhilePreparing_.end())
+            preparedImages_.insert_or_assign(path, std::move(prepared));
+    preparingPaths_.clear();
+    releasedWhilePreparing_.clear();
 }
 
 bool TextureManager::Impl::PrepareImages(std::span<const std::filesystem::path> paths, std::string &error)
@@ -407,17 +516,29 @@ bool TextureManager::Impl::PrepareImages(std::span<const std::filesystem::path> 
     if (!initialized_)
         throw std::logic_error("Image preparation requires an initialized texture manager.");
     PollPreparation();
-    error = std::exchange(preparationError_, {});
+    error.clear();
+    // A failure of a requested path is reported once and forgotten, like a taken image.
+    for (const auto &path : paths)
+    {
+        const auto failed = preparedImages_.find(path.lexically_normal());
+        if (failed == preparedImages_.end() || failed->second.error.empty())
+            continue;
+        if (error.empty())
+            error = std::move(failed->second.error);
+        preparedImages_.erase(failed);
+    }
     if (!error.empty())
         return true;
-    if (preparation_.valid())
-        return false;
     std::vector<std::filesystem::path> missing;
     for (const auto &path : paths)
         if (!preparedImages_.contains(path.lexically_normal()))
             missing.push_back(path.lexically_normal());
     if (missing.empty())
         return true;
+    // One preparation runs at a time; a request made meanwhile starts when it is done.
+    if (preparation_.valid())
+        return false;
+    preparingPaths_ = missing;
     preparation_ = std::async(std::launch::async,
                               [paths = std::move(missing)]
                               {
@@ -431,12 +552,34 @@ bool TextureManager::Impl::PrepareImages(std::span<const std::filesystem::path> 
                                           CoUninitialize();
                                       }
                                   } apartment;
-                                  std::map<std::filesystem::path, std::shared_ptr<DecodedImage>> decoded;
+                                  std::map<std::filesystem::path, PreparedImage> decoded;
                                   for (const auto &path : paths)
-                                      decoded.emplace(path, std::make_shared<DecodedImage>(DecodeImage(path)));
+                                  {
+                                      try
+                                      {
+                                          decoded.emplace(path, PreparedImage{
+                                              std::make_shared<DecodedImage>(DecodeImage(path)), {}});
+                                      }
+                                      catch (const std::exception &failure)
+                                      {
+                                          decoded.emplace(path, PreparedImage{nullptr, failure.what()});
+                                      }
+                                  }
                                   return decoded;
                               });
     return false;
+}
+
+void TextureManager::Impl::ReleasePreparedImages(const std::span<const std::filesystem::path> paths)
+{
+    RequireOwnerThread();
+    for (const auto &path : paths)
+    {
+        const auto normal = path.lexically_normal();
+        preparedImages_.erase(normal);
+        if (std::ranges::find(preparingPaths_, normal) != preparingPaths_.end())
+            releasedWhilePreparing_.push_back(normal);
+    }
 }
 
 TextureManager::Impl::DecodedImage TextureManager::Impl::TakePreparedImage(const std::filesystem::path &path)
@@ -444,9 +587,11 @@ TextureManager::Impl::DecodedImage TextureManager::Impl::TakePreparedImage(const
     PollPreparation();
     if (auto cached = preparedImages_.find(path.lexically_normal()); cached != preparedImages_.end())
     {
-        auto image = std::move(*cached->second);
+        auto prepared = std::move(cached->second);
         preparedImages_.erase(cached);
-        return image;
+        // A path that failed to prepare is decoded again here, which reports its error to this caller.
+        if (prepared.image)
+            return std::move(*prepared.image);
     }
     return DecodeImage(path);
 }
@@ -511,6 +656,11 @@ void TextureManager::Impl::Initialize(
             D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         descriptorBlocks_ = std::make_shared<DescriptorBlockPool>();
         descriptorBlocks_->heap = descriptorHeap_;
+        descriptorBlocks_->device = &device;
+        descriptorBlocks_->descriptorSize = descriptorSize_;
+        // The render-target region and its guard hold null views until a render target writes its own.
+        for (std::uint32_t index = SingleDescriptorStart; index < DescriptorHeapCapacity; ++index)
+            WriteNullShaderView(device, descriptorBlocks_->CpuDescriptor(index));
 
         D3D12Detail::ThrowIfFailed(
             device.CreateCommandAllocator(
@@ -587,7 +737,8 @@ void TextureManager::Impl::Shutdown() noexcept
     }
     pendingUploads_.clear();
     preparedImages_.clear();
-    preparationError_.clear();
+    preparingPaths_.clear();
+    releasedWhilePreparing_.clear();
     if (uploadFenceEvent_ != nullptr)
     {
         CloseHandle(uploadFenceEvent_);
@@ -820,7 +971,7 @@ RenderTargetTextureHandle TextureManager::Impl::CreateRenderTargetTexture(
     auto target = std::make_shared<D3D12RenderTargetTexture>();
     auto textureSet = std::make_shared<D3D12TextureSet>();
     const D3D12_CPU_DESCRIPTOR_HANDLE descriptorBlock =
-        InitializeDescriptorBlock(*textureSet);
+        InitializeRenderTargetDescriptor(*textureSet);
 
     D3D12_RESOURCE_DESC description = TextureDescription(width, height);
     description.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
@@ -916,14 +1067,29 @@ TextureManager::Impl::DecodedImage TextureManager::Impl::DecodeImage(
         decoder->GetFrame(0, frame.ReleaseAndGetAddressOf()),
         "Read texture frame");
 
-    UINT width = 0;
-    UINT height = 0;
-    D3D12Detail::ThrowIfFailed(frame->GetSize(&width, &height), "Read texture dimensions");
-    if (width == 0 || height == 0 ||
-        width > std::numeric_limits<UINT>::max() / 4)
+    UINT sourceWidth = 0;
+    UINT sourceHeight = 0;
+    D3D12Detail::ThrowIfFailed(frame->GetSize(&sourceWidth, &sourceHeight), "Read texture dimensions");
+    if (sourceWidth == 0 || sourceHeight == 0)
     {
         throw std::runtime_error(
-            "The texture dimensions are empty or too large.");
+            "The texture dimensions are empty.");
+    }
+
+    // The size is known before any pixel is decoded. An image larger than a D3D12 texture side or the pixel
+    // budget is scaled down, keeping its aspect ratio, while WIC decodes it: the full-size pixels are never held.
+    const DecodedImageSize size = FitDecodedImage(sourceWidth, sourceHeight);
+    const UINT width = size.width;
+    const UINT height = size.height;
+    ComPtr<IWICBitmapSource> source = frame;
+    if (width != sourceWidth || height != sourceHeight)
+    {
+        ComPtr<IWICBitmapScaler> scaler;
+        D3D12Detail::ThrowIfFailed(factory->CreateBitmapScaler(scaler.ReleaseAndGetAddressOf()),
+                                   "Create WIC bitmap scaler");
+        D3D12Detail::ThrowIfFailed(scaler->Initialize(frame.Get(), width, height, WICBitmapInterpolationModeFant),
+                                   "Scale texture image");
+        source = scaler;
     }
 
     ComPtr<IWICFormatConverter> converter;
@@ -933,7 +1099,7 @@ TextureManager::Impl::DecodedImage TextureManager::Impl::DecodeImage(
         "Create WIC format converter");
     D3D12Detail::ThrowIfFailed(
         converter->Initialize(
-            frame.Get(),
+            source.Get(),
             GUID_WICPixelFormat32bppRGBA,
             WICBitmapDitherTypeNone,
             nullptr,
@@ -987,40 +1153,50 @@ void TextureManager::Impl::BeginUploadCommands()
     }
 }
 
+void TextureManager::Impl::AssignDescriptors(
+    D3D12TextureSet& textureSet, std::shared_ptr<const void> lease, const std::uint32_t offset)
+{
+    textureSet.descriptorAllocation = std::move(lease);
+    textureSet.cpuDescriptorStart = OffsetCpuDescriptor(
+        descriptorHeap_->GetCPUDescriptorHandleForHeapStart(), offset, descriptorSize_);
+    textureSet.gpuDescriptorStart = OffsetGpuDescriptor(
+        descriptorHeap_->GetGPUDescriptorHandleForHeapStart(), offset, descriptorSize_);
+}
+
 D3D12_CPU_DESCRIPTOR_HANDLE TextureManager::Impl::InitializeDescriptorBlock(
     TextureSet& textureSet)
 {
     CollectCompletedUploads();
     D3D12TextureSet& concreteSet = RequireTextureSet(textureSet);
-    const auto allocation = descriptorBlocks_->Acquire(descriptorBlocks_);
-    concreteSet.descriptorAllocation = allocation;
-    const D3D12_CPU_DESCRIPTOR_HANDLE cpuBlockStart =
-        OffsetCpuDescriptor(
-            descriptorHeap_->GetCPUDescriptorHandleForHeapStart(),
-            allocation->offset,
-            descriptorSize_);
-    concreteSet.cpuDescriptorStart = cpuBlockStart;
-    concreteSet.gpuDescriptorStart = OffsetGpuDescriptor(
-        descriptorHeap_->GetGPUDescriptorHandleForHeapStart(),
-        allocation->offset,
-        descriptorSize_);
+    auto allocation = descriptorBlocks_->Acquire(descriptorBlocks_);
+    const std::uint32_t offset = allocation->offset;
+    AssignDescriptors(concreteSet, std::move(allocation), offset);
+    const D3D12_CPU_DESCRIPTOR_HANDLE cpuBlockStart = concreteSet.cpuDescriptorStart;
 
     // Fill the fixed-size shader array with safe null SRVs first. Valid
     // images overwrite only the descriptors they use.
-    D3D12_SHADER_RESOURCE_VIEW_DESC nullView{};
-    nullView.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-    nullView.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-    nullView.Shader4ComponentMapping =
-        D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-    nullView.Texture2D.MipLevels = 1;
     for (std::uint32_t index = 0; index < MaxTexturesPerSet; ++index)
-    {
-        device_->CreateShaderResourceView(
-            nullptr,
-            &nullView,
-            OffsetCpuDescriptor(cpuBlockStart, index, descriptorSize_));
-    }
+        WriteNullShaderView(*device_, OffsetCpuDescriptor(cpuBlockStart, index, descriptorSize_));
     return cpuBlockStart;
+}
+
+D3D12_CPU_DESCRIPTOR_HANDLE TextureManager::Impl::InitializeRenderTargetDescriptor(
+    TextureSet& textureSet)
+{
+    CollectCompletedUploads();
+    auto single = descriptorBlocks_->AcquireSingle(descriptorBlocks_);
+    if (single == nullptr)
+        return InitializeDescriptorBlock(textureSet);
+    D3D12TextureSet& concreteSet = RequireTextureSet(textureSet);
+    const std::uint32_t offset = single->offset;
+    // The slot already holds a null view (initialization or the previous lease release).
+    AssignDescriptors(concreteSet, std::move(single), offset);
+    return concreteSet.cpuDescriptorStart;
+}
+
+TextureDescriptorUsage TextureManager::Impl::DescriptorUsage() const noexcept
+{
+    return descriptorBlocks_ ? descriptorBlocks_->Usage() : TextureDescriptorUsage{};
 }
 
 void TextureManager::Impl::RecordTextureUpload(
@@ -1321,6 +1497,11 @@ TextureManager::TextureManager()
 }
 TextureManager::~TextureManager() = default;
 
+void TextureManager::ReleasePreparedImages(const std::span<const std::filesystem::path> paths)
+{
+    implementation_->ReleasePreparedImages(paths);
+}
+
 bool TextureManager::PrepareImages(
     const std::span<const std::filesystem::path> paths, std::string& error)
 {
@@ -1404,6 +1585,11 @@ D3D12_GPU_DESCRIPTOR_HANDLE TextureRenderingBackend::GpuDescriptorStart(
 TextureDescriptorBlock TextureRenderingBackend::AcquireDescriptorBlock(TextureManager& textures)
 {
     return textures.implementation_->AcquireDescriptorBlock();
+}
+
+TextureDescriptorUsage TextureManager::DescriptorUsage() const noexcept
+{
+    return implementation_->DescriptorUsage();
 }
 
 void TextureRenderingBackend::BeginRenderTargetPass(TextureManager& textures,
