@@ -454,24 +454,23 @@ Visual2DNode::HitResult Visual2DNode::HitTest(
         }
     }
 
-    Point local{};
-    if (!MapCanvasPointToLocal(canvasPosition, local))
+    const std::optional<Point> local = MapCanvasPointToLocal(canvasPosition);
+    if (!local.has_value())
     {
         return {};
     }
     for (const std::unique_ptr<Visual2DComponent>& component : components_)
     {
-        if (component->HitTest(local))
+        if (component->HitTest(*local))
         {
-            return {this, local};
+            return {this, *local};
         }
     }
     return {};
 }
 
-bool Visual2DNode::MapCanvasPointToLocal(
-    const Point canvasPosition,
-    Point& localPosition) noexcept
+std::optional<Point> Visual2DNode::MapCanvasPointToLocal(
+    const Point canvasPosition) const noexcept
 {
     XMVECTOR determinant{};
     const XMMATRIX inverse = XMMatrixInverse(
@@ -480,7 +479,7 @@ bool Visual2DNode::MapCanvasPointToLocal(
     if (std::abs(XMVectorGetX(determinant)) <=
         std::numeric_limits<float>::epsilon())
     {
-        return false;
+        return std::nullopt;
     }
 
     const XMVECTOR origin = XMVector3TransformCoord(
@@ -492,17 +491,21 @@ bool Visual2DNode::MapCanvasPointToLocal(
     const float directionZ = XMVectorGetZ(direction);
     if (std::abs(directionZ) <= std::numeric_limits<float>::epsilon())
     {
-        return false;
+        return std::nullopt;
     }
     const float parameter = -XMVectorGetZ(origin) / directionZ;
     if (parameter < 0.0F)
     {
-        return false;
+        return std::nullopt;
     }
     const XMVECTOR hit = XMVectorMultiplyAdd(
         XMVectorReplicate(parameter), direction, origin);
-    localPosition = {XMVectorGetX(hit), XMVectorGetY(hit)};
-    return std::isfinite(localPosition.x) && std::isfinite(localPosition.y);
+    const Point localPosition{XMVectorGetX(hit), XMVectorGetY(hit)};
+    if (!IsFinite(localPosition))
+    {
+        return std::nullopt;
+    }
+    return localPosition;
 }
 
 Visual2DNode* Visual2DNode::Find(const NodeId id) noexcept

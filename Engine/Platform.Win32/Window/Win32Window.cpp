@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cwchar>
 #include <hidusage.h>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -142,11 +143,11 @@ namespace
     }
 
     // The exact refresh rate of the display mode shown on a GDI device
-    // ("\.\DISPLAY1"), or zero when it cannot be read. DEVMODE carries
+    // ("\.\DISPLAY1"), or empty when it cannot be read. DEVMODE carries
     // only a whole number (59 for a 59.94 Hz mode); rendering at that
     // number makes the frame deadline drift across the scan about once a
     // second, which shows as a periodic repeated frame.
-    double ExactRefreshRate(const wchar_t* gdiDeviceName) noexcept
+    std::optional<double> ExactRefreshRate(const wchar_t* gdiDeviceName) noexcept
     {
         try
         {
@@ -157,7 +158,7 @@ namespace
                     &pathCount,
                     &modeCount) != ERROR_SUCCESS)
             {
-                return 0.0;
+                return std::nullopt;
             }
             std::vector<DISPLAYCONFIG_PATH_INFO> paths(pathCount);
             std::vector<DISPLAYCONFIG_MODE_INFO> modes(modeCount);
@@ -169,7 +170,7 @@ namespace
                     modes.data(),
                     nullptr) != ERROR_SUCCESS)
             {
-                return 0.0;
+                return std::nullopt;
             }
             paths.resize(pathCount);
             for (const DISPLAYCONFIG_PATH_INFO& path : paths)
@@ -189,7 +190,7 @@ namespace
                     path.targetInfo.refreshRate;
                 if (rate.Numerator == 0 || rate.Denominator == 0)
                 {
-                    return 0.0;
+                    return std::nullopt;
                 }
                 return static_cast<double>(rate.Numerator) /
                     static_cast<double>(rate.Denominator);
@@ -198,7 +199,7 @@ namespace
         catch (...)
         {
         }
-        return 0.0;
+        return std::nullopt;
     }
 }
 
@@ -1104,12 +1105,12 @@ void Win32Window::RefreshDisplayRate() noexcept
     if (nominalRate > 1)
     {
         newRate = static_cast<double>(nominalRate);
-        const double exactRate = ExactRefreshRate(monitorInfo.szDevice);
+        const std::optional<double> exactRate = ExactRefreshRate(monitorInfo.szDevice);
         // Trust the exact value only when it agrees with the mode Windows
         // reports for this monitor.
-        if (std::abs(exactRate - newRate) < 1.0)
+        if (exactRate.has_value() && std::abs(*exactRate - newRate) < 1.0)
         {
-            newRate = exactRate;
+            newRate = *exactRate;
         }
     }
 

@@ -8,8 +8,6 @@ namespace PhantomCore
 {
 namespace
 {
-    constexpr std::size_t NoItemIndex = static_cast<std::size_t>(-1);
-
     [[nodiscard]] DrawPacket MakeRectangle(
         const Rect bounds,
         const Color color)
@@ -650,7 +648,7 @@ void ComboBoxBehaviorComponent::SetItems(std::vector<std::wstring> items)
         selectedIndex_ = 0;
     }
     firstVisibleIndex_ = 0;
-    hoveredItemIndex_ = NoItemIndex;
+    hoveredItemIndex_.reset();
     if (items_.empty())
     {
         Collapse();
@@ -778,9 +776,9 @@ bool ComboBoxBehaviorComponent::IsExpanded() const noexcept
 void ComboBoxBehaviorComponent::Collapse() noexcept
 {
     expanded_ = false;
-    trackingDrag_ = false;
+    drag_.reset();
     dragMoved_ = false;
-    hoveredItemIndex_ = NoItemIndex;
+    hoveredItemIndex_.reset();
 }
 
 void ComboBoxBehaviorComponent::AppendDrawPackets(
@@ -824,7 +822,7 @@ void ComboBoxBehaviorComponent::AppendDrawPackets(
         const VisualStyle& style = OwnerStyle();
         const Color itemColor = itemIndex == selectedIndex_
             ? style.pressed
-            : itemIndex == hoveredItemIndex_ ? style.hovered : style.normal;
+            : hoveredItemIndex_ == itemIndex ? style.hovered : style.normal;
         packets.push_back(MakeRectangle(itemBounds, itemColor));
         packets.push_back(MakeText(
             {itemBounds.x + 10.0F, itemBounds.y, std::max(itemBounds.width - 20.0F, 0.0F), itemBounds.height},
@@ -905,15 +903,15 @@ void ComboBoxBehaviorComponent::OnPointerEvent(
         {
             UpdateHoveredItem(event.localPosition);
         }
-        if (event.type == PointerEventType::Move && trackingDrag_ &&
+        if (event.type == PointerEventType::Move && drag_.has_value() &&
             Owner().IsPressed())
         {
-            const float displacement = event.localPosition.y - dragStartY_;
+            const float displacement = event.localPosition.y - drag_->y;
             if (std::abs(displacement) > 3.0F)
             {
                 const int itemDelta = static_cast<int>(
                     std::trunc(displacement / itemHeight_));
-                ScrollBy(static_cast<int>(dragStartFirstVisibleIndex_) +
+                ScrollBy(static_cast<int>(drag_->firstVisibleIndex) +
                     itemDelta - static_cast<int>(firstVisibleIndex_));
                 dragMoved_ = true;
             }
@@ -922,7 +920,7 @@ void ComboBoxBehaviorComponent::OnPointerEvent(
     }
     if (event.type == PointerEventType::Leave)
     {
-        hoveredItemIndex_ = NoItemIndex;
+        hoveredItemIndex_.reset();
         return;
     }
     if (event.type == PointerEventType::Wheel && expanded_ &&
@@ -939,15 +937,13 @@ void ComboBoxBehaviorComponent::OnPointerEvent(
     if (event.type == PointerEventType::Press && expanded_ &&
         PopupBounds().Contains(event.localPosition))
     {
-        trackingDrag_ = true;
+        drag_ = DragStart{event.localPosition.y, firstVisibleIndex_};
         dragMoved_ = false;
-        dragStartY_ = event.localPosition.y;
-        dragStartFirstVisibleIndex_ = firstVisibleIndex_;
         return;
     }
     if (event.type == PointerEventType::Release)
     {
-        trackingDrag_ = false;
+        drag_.reset();
         return;
     }
     if (event.type != PointerEventType::Click)
@@ -1053,7 +1049,7 @@ void ComboBoxBehaviorComponent::ScrollBy(const int itemDelta) noexcept
 void ComboBoxBehaviorComponent::UpdateHoveredItem(
     const Point localPosition) noexcept
 {
-    hoveredItemIndex_ = ItemIndexAt(localPosition).value_or(NoItemIndex);
+    hoveredItemIndex_ = ItemIndexAt(localPosition);
 }
 
 const VisualStyle& ComboBoxBehaviorComponent::OwnerStyle() const noexcept

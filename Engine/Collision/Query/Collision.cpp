@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <optional>
 
 namespace PhantomCore
 {
@@ -96,32 +97,41 @@ namespace
             std::isfinite(value.z);
     }
 
-    [[nodiscard]] bool TryMakeFrustumPlane(
+    // Empty for a degenerate or non-finite plane.
+    [[nodiscard]] std::optional<Plane3D> MakeFrustumPlane(
         const float x,
         const float y,
         const float z,
-        const float constant,
-        Plane3D& plane) noexcept
+        const float constant) noexcept
     {
         const float lengthSquared = x * x + y * y + z * z;
         if (!std::isfinite(lengthSquared) ||
             !std::isfinite(constant) ||
             lengthSquared <= std::numeric_limits<float>::epsilon())
         {
-            plane = {{}, 0.0F};
-            return false;
+            return std::nullopt;
         }
 
         const float inverseLength = 1.0F / std::sqrt(lengthSquared);
-        plane.normal = {
-            x * inverseLength,
-            y * inverseLength,
-            z * inverseLength};
-        plane.distanceFromOrigin = -constant * inverseLength;
-        return true;
+        return Plane3D{
+            {x * inverseLength,
+                y * inverseLength,
+                z * inverseLength},
+            -constant * inverseLength};
     }
 
-    [[nodiscard]] float MaximumWorldScale(
+    // A frustum plane that cannot be built keeps a zero normal.
+    [[nodiscard]] Plane3D FrustumPlaneOrZero(
+        const float x,
+        const float y,
+        const float z,
+        const float constant) noexcept
+    {
+        return MakeFrustumPlane(x, y, z, constant).value_or(Plane3D{{}, 0.0F});
+    }
+
+    // Empty when the scale is not finite.
+    [[nodiscard]] std::optional<float> MaximumWorldScale(
         const Float4x4& world) noexcept
     {
         const std::array<Float3, 3> axes{
@@ -136,7 +146,7 @@ namespace
             !std::isfinite(lengthSquared[1]) ||
             !std::isfinite(lengthSquared[2]))
         {
-            return std::numeric_limits<float>::quiet_NaN();
+            return std::nullopt;
         }
 
         const float maximumAxisScale = std::sqrt(
@@ -167,7 +177,12 @@ namespace
             std::abs(world.m[0][0]) + std::abs(world.m[1][0]) + std::abs(world.m[2][0]),
             std::abs(world.m[0][1]) + std::abs(world.m[1][1]) + std::abs(world.m[2][1]),
             std::abs(world.m[0][2]) + std::abs(world.m[1][2]) + std::abs(world.m[2][2])});
-        return std::sqrt(maximumRowSum * maximumColumnSum);
+        const float bound = std::sqrt(maximumRowSum * maximumColumnSum);
+        if (!std::isfinite(bound))
+        {
+            return std::nullopt;
+        }
+        return bound;
     }
 
     [[nodiscard]] bool HasValidExtents(const Float2& extents) noexcept
@@ -346,14 +361,14 @@ namespace
         return LengthSquared(delta) <= allowedRadius * allowedRadius;
     }
 
-    [[nodiscard]] bool TryMakeBox(
+    // Empty for invalid extents or a zero or non-finite orientation.
+    [[nodiscard]] std::optional<DirectX::BoundingOrientedBox> MakeBox(
         const Obb3D& source,
-        DirectX::BoundingOrientedBox& destination,
         const float epsilon) noexcept
     {
         if (!HasValidExtents(source.halfExtents))
         {
-            return false;
+            return std::nullopt;
         }
 
         const float quaternionLengthSquared =
@@ -365,10 +380,11 @@ namespace
         if (!std::isfinite(quaternionLengthSquared) ||
             quaternionLengthSquared <= absoluteEpsilon * absoluteEpsilon)
         {
-            return false;
+            return std::nullopt;
         }
 
         const float inverseLength = 1.0F / std::sqrt(quaternionLengthSquared);
+        DirectX::BoundingOrientedBox destination;
         destination.Center = NativeMath::ToNative(source.center);
         destination.Extents = {
             source.halfExtents.x + absoluteEpsilon,
@@ -379,7 +395,7 @@ namespace
             source.orientation.y * inverseLength,
             source.orientation.z * inverseLength,
             source.orientation.w * inverseLength};
-        return true;
+        return destination;
     }
 }
 
@@ -388,42 +404,36 @@ ViewFrustum MakeViewFrustum(
     const Float4x4& viewProjection) noexcept
 {
     ViewFrustum frustum{};
-    (void)TryMakeFrustumPlane(
+    frustum.left = FrustumPlaneOrZero(
         viewProjection.m[0][0] + viewProjection.m[0][3],
         viewProjection.m[1][0] + viewProjection.m[1][3],
         viewProjection.m[2][0] + viewProjection.m[2][3],
-        viewProjection.m[3][0] + viewProjection.m[3][3],
-        frustum.left);
-    (void)TryMakeFrustumPlane(
+        viewProjection.m[3][0] + viewProjection.m[3][3]);
+    frustum.right = FrustumPlaneOrZero(
         viewProjection.m[0][3] - viewProjection.m[0][0],
         viewProjection.m[1][3] - viewProjection.m[1][0],
         viewProjection.m[2][3] - viewProjection.m[2][0],
-        viewProjection.m[3][3] - viewProjection.m[3][0],
-        frustum.right);
-    (void)TryMakeFrustumPlane(
+        viewProjection.m[3][3] - viewProjection.m[3][0]);
+    frustum.bottom = FrustumPlaneOrZero(
         viewProjection.m[0][1] + viewProjection.m[0][3],
         viewProjection.m[1][1] + viewProjection.m[1][3],
         viewProjection.m[2][1] + viewProjection.m[2][3],
-        viewProjection.m[3][1] + viewProjection.m[3][3],
-        frustum.bottom);
-    (void)TryMakeFrustumPlane(
+        viewProjection.m[3][1] + viewProjection.m[3][3]);
+    frustum.top = FrustumPlaneOrZero(
         viewProjection.m[0][3] - viewProjection.m[0][1],
         viewProjection.m[1][3] - viewProjection.m[1][1],
         viewProjection.m[2][3] - viewProjection.m[2][1],
-        viewProjection.m[3][3] - viewProjection.m[3][1],
-        frustum.top);
-    (void)TryMakeFrustumPlane(
+        viewProjection.m[3][3] - viewProjection.m[3][1]);
+    frustum.nearPlane = FrustumPlaneOrZero(
         viewProjection.m[0][2],
         viewProjection.m[1][2],
         viewProjection.m[2][2],
-        viewProjection.m[3][2],
-        frustum.nearPlane);
-    (void)TryMakeFrustumPlane(
+        viewProjection.m[3][2]);
+    frustum.farPlane = FrustumPlaneOrZero(
         viewProjection.m[0][3] - viewProjection.m[0][2],
         viewProjection.m[1][3] - viewProjection.m[1][2],
         viewProjection.m[2][3] - viewProjection.m[2][2],
-        viewProjection.m[3][3] - viewProjection.m[3][2],
-        frustum.farPlane);
+        viewProjection.m[3][3] - viewProjection.m[3][2]);
     return frustum;
 }
 
@@ -439,8 +449,8 @@ Sphere3D TransformSphere(
         return {{}, -1.0F};
     }
 
-    const float worldScale = MaximumWorldScale(world);
-    if (!std::isfinite(worldScale))
+    const std::optional<float> worldScale = MaximumWorldScale(world);
+    if (!worldScale.has_value())
     {
         return {{}, -1.0F};
     }
@@ -455,7 +465,7 @@ Sphere3D TransformSphere(
     {
         return {{}, -1.0F};
     }
-    return {center, sphere.radius * worldScale};
+    return {center, sphere.radius * *worldScale};
 }
 
 VolumeIntersection Classify(
@@ -865,8 +875,8 @@ bool Intersects(
         return false;
     }
 
-    DirectX::BoundingOrientedBox directXBox;
-    if (!TryMakeBox(box, directXBox, epsilon))
+    const std::optional<DirectX::BoundingOrientedBox> directXBox = MakeBox(box, epsilon);
+    if (!directXBox.has_value())
     {
         return false;
     }
@@ -874,7 +884,7 @@ bool Intersects(
     DirectX::BoundingSphere directXSphere;
     directXSphere.Center = NativeMath::ToNative(sphere.center);
     directXSphere.Radius = sphere.radius + AbsEpsilon(epsilon);
-    return directXSphere.Intersects(directXBox);
+    return directXSphere.Intersects(*directXBox);
 }
 
 bool Intersects(
@@ -882,14 +892,17 @@ bool Intersects(
     const Obb3D& second,
     const float epsilon) noexcept
 {
-    DirectX::BoundingOrientedBox firstBox;
-    DirectX::BoundingOrientedBox secondBox;
-    if (!TryMakeBox(first, firstBox, epsilon) ||
-        !TryMakeBox(second, secondBox, epsilon))
+    const std::optional<DirectX::BoundingOrientedBox> firstBox = MakeBox(first, epsilon);
+    if (!firstBox.has_value())
     {
         return false;
     }
-    return firstBox.Intersects(secondBox);
+    const std::optional<DirectX::BoundingOrientedBox> secondBox = MakeBox(second, epsilon);
+    if (!secondBox.has_value())
+    {
+        return false;
+    }
+    return firstBox->Intersects(*secondBox);
 }
 
 bool Intersects(

@@ -2,6 +2,7 @@
 #include <commctrl.h>
 #include <imm.h>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -63,13 +64,12 @@ namespace
                 throw std::out_of_range("Text input bounds exceed native window coordinates.");
             // Callers place the control on every Update. Each SetWindowPos is a system call that also
             // notifies the compositor, so an unchanged position must not reach the window at all.
-            if (placed_ && SameBounds(bounds_, bounds))
+            if (placedBounds_.has_value() && SameBounds(*placedBounds_, bounds))
                 return;
             if (!SetWindowPos(window_, nullptr, bounds.x, bounds.y, static_cast<int>(bounds.width),
                               static_cast<int>(bounds.height), SWP_NOACTIVATE | SWP_NOZORDER))
                 throw std::runtime_error("Failed to position text input.");
-            bounds_ = bounds;
-            placed_ = true;
+            placedBounds_ = bounds;
         }
         void SetFont(std::wstring_view family, std::uint32_t pixelHeight) override
         {
@@ -225,9 +225,8 @@ namespace
         // The control stores this object (property and subclass data) until its WM_NCDESTROY, which also clears
         // window_. The destructor destroys the control first, so the control never calls into a destroyed object.
         HWND window_{};
-        // The bounds last given to the window; valid once placed_ is set.
-        TextInputBounds bounds_{};
-        bool placed_{};
+        // The bounds last given to the window; empty until a SetBounds first reaches it.
+        std::optional<TextInputBounds> placedBounds_;
         HFONT font_{};
         HBRUSH brush_{};
         std::wstring fontFamily_;
