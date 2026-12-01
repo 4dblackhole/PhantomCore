@@ -9,6 +9,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 
@@ -686,28 +687,14 @@ double Win32Window::RefreshRateHz() const noexcept
     return refreshRateHz_;
 }
 
-bool Win32Window::ConsumeResize(WindowSize& size) noexcept
+std::optional<WindowSize> Win32Window::ConsumeResize() noexcept
 {
-    if (!resizePending_)
-    {
-        return false;
-    }
-
-    resizePending_ = false;
-    size = {clientWidth_, clientHeight_};
-    return true;
+    return std::exchange(pendingResize_, std::nullopt);
 }
 
-bool Win32Window::ConsumeRefreshRateChange(double& refreshRateHz) noexcept
+std::optional<double> Win32Window::ConsumeRefreshRateChange() noexcept
 {
-    if (!refreshRateChanged_)
-    {
-        return false;
-    }
-
-    refreshRateChanged_ = false;
-    refreshRateHz = refreshRateHz_;
-    return true;
+    return std::exchange(pendingRefreshRateHz_, std::nullopt);
 }
 
 LRESULT CALLBACK Win32Window::StaticWindowProcedure(
@@ -785,7 +772,12 @@ LRESULT Win32Window::WindowProcedure(
         {
             clientWidth_ = static_cast<std::uint32_t>(LOWORD(lParam));
             clientHeight_ = static_cast<std::uint32_t>(HIWORD(lParam));
-            resizePending_ = clientWidth_ > 0 && clientHeight_ > 0;
+            // An empty client area also drops a resize Run has not taken.
+            pendingResize_ = std::nullopt;
+            if (clientWidth_ > 0 && clientHeight_ > 0)
+            {
+                pendingResize_ = WindowSize{clientWidth_, clientHeight_};
+            }
         }
         return 0;
 
@@ -1117,7 +1109,7 @@ void Win32Window::RefreshDisplayRate() noexcept
     if (newRate != refreshRateHz_)
     {
         refreshRateHz_ = newRate;
-        refreshRateChanged_ = true;
+        pendingRefreshRateHz_ = newRate;
     }
 }
 

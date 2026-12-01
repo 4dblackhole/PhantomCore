@@ -9,10 +9,12 @@
 #include <atomic>
 #include <cstdlib>
 #include <exception>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -43,17 +45,57 @@ namespace
     // handlers have none, so their dumps carry this one.
     constexpr DWORD NoExceptionCode = 0xE0504843;
 
+    struct HandleCloser
+    {
+        void operator()(const HANDLE handle) const noexcept
+        {
+            CloseHandle(handle);
+        }
+    };
+    struct LibraryFreer
+    {
+        void operator()(const HMODULE library) const noexcept
+        {
+            FreeLibrary(library);
+        }
+    };
+    using UniqueHandle = std::unique_ptr<std::remove_pointer_t<HANDLE>, HandleCloser>;
+    using UniqueLibrary = std::unique_ptr<std::remove_pointer_t<HMODULE>, LibraryFreer>;
+
+    // What a service opens. ReleaseState closes them, from the service destructor or a Start that did not finish.
+    struct OpenedHandles
+    {
+        UniqueLibrary library;
+        UniqueHandle requestEvent;
+        UniqueHandle doneEvent;
+        UniqueHandle stopEvent;
+        UniqueHandle thread;
+    };
+
+    // Holds a value that static destruction leaves alone. A service that is never destroyed (the process
+    // called exit while it lived) keeps its handlers installed, and they need open handles to the end.
+    template <typename T>
+    union NeverDestroyed
+    {
+        NeverDestroyed() noexcept : value()
+        {
+        }
+        ~NeverDestroyed()
+        {
+        }
+        NeverDestroyed(const NeverDestroyed&) = delete;
+        NeverDestroyed& operator=(const NeverDestroyed&) = delete;
+
+        T value;
+    };
+
     // Everything a crash touches lives here, sized beforehand: the crash path
     // allocates nothing. One service exists at a time, so one state does.
     struct State
     {
         WriteDumpFunction write{};
-        HMODULE library{};
         ICrashDumpObserver* observer{};
-        HANDLE requestEvent{};
-        HANDLE doneEvent{};
-        HANDLE stopEvent{};
-        HANDLE thread{};
+        NeverDestroyed<OpenedHandles> opened;
         DWORD writerThreadId{};
         wchar_t directoryAndPrefix[PathCapacity]{};
         wchar_t dumpPath[PathCapacity]{};
@@ -179,11 +221,12 @@ namespace
 
     DWORD WINAPI WriterThread(void*) noexcept
     {
-        const HANDLE events[]{state.stopEvent, state.requestEvent};
+        const OpenedHandles& opened = state.opened.value;
+        const HANDLE events[]{opened.stopEvent.get(), opened.requestEvent.get()};
         while (WaitForMultipleObjects(2, events, FALSE, INFINITE) == WAIT_OBJECT_0 + 1)
         {
             WriteRequestedDump();
-            SetEvent(state.doneEvent);
+            SetEvent(opened.doneEvent.get());
         }
         return 0;
     }
@@ -211,9 +254,10 @@ namespace
         state.suffix[0] = 0;
         if (suffix != nullptr)
             static_cast<void>(StringCchCopyA(state.suffix, SuffixCapacity, suffix));
-        ResetEvent(state.doneEvent);
-        SetEvent(state.requestEvent);
-        const bool finished = WaitForSingleObject(state.doneEvent, DumpWaitMilliseconds) == WAIT_OBJECT_0;
+        const OpenedHandles& opened = state.opened.value;
+        ResetEvent(opened.doneEvent.get());
+        SetEvent(opened.requestEvent.get());
+        const bool finished = WaitForSingleObject(opened.doneEvent.get(), DumpWaitMilliseconds) == WAIT_OBJECT_0;
         const bool written = finished && state.written;
         // After a timeout the writer may still be using the request.
         if (finished)
@@ -319,15 +363,12 @@ namespace
 
     void ReleaseState() noexcept
     {
-        for (HANDLE* handle : {&state.thread, &state.requestEvent, &state.doneEvent, &state.stopEvent})
-        {
-            if (*handle != nullptr)
-                CloseHandle(*handle);
-            *handle = nullptr;
-        }
-        if (state.library != nullptr)
-            FreeLibrary(state.library);
-        state.library = nullptr;
+        OpenedHandles& opened = state.opened.value;
+        opened.thread.reset();
+        opened.requestEvent.reset();
+        opened.doneEvent.reset();
+        opened.stopEvent.reset();
+        opened.library.reset();
         state.write = nullptr;
         state.observer = nullptr;
         state.writerThreadId = 0;
@@ -338,20 +379,23 @@ namespace
     // The reason the dump library or the writer thread cannot be used, or nothing when both are ready.
     [[nodiscard]] std::optional<std::string> PrepareWriter()
     {
+        OpenedHandles& opened = state.opened.value;
         // The system copy only: a crash handler must not load a planted DLL.
-        state.library = LoadLibraryExW(L"dbghelp.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-        if (state.library != nullptr)
-            state.write = reinterpret_cast<WriteDumpFunction>(GetProcAddress(state.library, "MiniDumpWriteDump"));
+        opened.library.reset(LoadLibraryExW(L"dbghelp.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32));
+        if (opened.library != nullptr)
+            state.write =
+                reinterpret_cast<WriteDumpFunction>(GetProcAddress(opened.library.get(), "MiniDumpWriteDump"));
         if (state.write == nullptr)
             return "The crash dump library (dbghelp.dll) cannot be used.";
 
-        state.requestEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-        state.doneEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-        state.stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-        const bool events = state.requestEvent != nullptr && state.doneEvent != nullptr && state.stopEvent != nullptr;
-        if (events)
-            state.thread = CreateThread(nullptr, 0, WriterThread, nullptr, 0, &state.writerThreadId);
-        if (state.thread == nullptr)
+        // The writer thread waits on these from its start, so they exist first.
+        opened.requestEvent.reset(CreateEventW(nullptr, FALSE, FALSE, nullptr));
+        opened.doneEvent.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+        opened.stopEvent.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+        const bool requestEvents = opened.requestEvent != nullptr && opened.doneEvent != nullptr;
+        if (requestEvents && opened.stopEvent != nullptr)
+            opened.thread.reset(CreateThread(nullptr, 0, WriterThread, nullptr, 0, &state.writerThreadId));
+        if (opened.thread == nullptr)
             return "The crash dump writer thread could not be started.";
         return std::nullopt;
     }
@@ -377,6 +421,29 @@ namespace
         RemoveOldDumps();
         return PrepareWriter();
     }
+
+    // Leaves nothing installed when Start does not finish: the state or the writer cannot be used, or memory ran
+    // out while the state was half filled.
+    class StartRollback final
+    {
+    public:
+        StartRollback() noexcept = default;
+        ~StartRollback()
+        {
+            if (!kept_)
+                ReleaseState();
+        }
+        StartRollback(const StartRollback&) = delete;
+        StartRollback& operator=(const StartRollback&) = delete;
+
+        void Keep() noexcept
+        {
+            kept_ = true;
+        }
+
+    private:
+        bool kept_{};
+    };
 }
 
 std::variant<CrashDumpService, std::string> CrashDumpService::Start(
@@ -388,22 +455,10 @@ std::variant<CrashDumpService, std::string> CrashDumpService::Start(
     using Started = std::variant<CrashDumpService, std::string>;
     if (installed.exchange(true))
         throw std::logic_error("A CrashDumpService already exists in this process.");
-    std::optional<std::string> failure;
-    try
-    {
-        failure = PrepareState(directory, filePrefix, keepNewest, observer);
-    }
-    catch (...)
-    {
-        // Out of memory while the state was half filled: leave nothing installed.
-        ReleaseState();
-        throw;
-    }
-    if (failure)
-    {
-        ReleaseState();
+    StartRollback rollback;
+    if (std::optional<std::string> failure = PrepareState(directory, filePrefix, keepNewest, observer))
         return Started(std::in_place_type<std::string>, std::move(*failure));
-    }
+    rollback.Keep();
     return Started(std::in_place_type<CrashDumpService>, ConstructionKey{});
 }
 
@@ -423,8 +478,8 @@ CrashDumpService::~CrashDumpService()
     std::set_terminate(state.previousTerminate);
     _set_purecall_handler(state.previousPureCall);
     _set_invalid_parameter_handler(state.previousInvalidParameter);
-    SetEvent(state.stopEvent);
-    WaitForSingleObject(state.thread, INFINITE);
+    SetEvent(state.opened.value.stopEvent.get());
+    WaitForSingleObject(state.opened.value.thread.get(), INFINITE);
     ReleaseState();
 }
 
