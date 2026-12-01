@@ -153,14 +153,30 @@ enum class GraphicsValidation : std::uint8_t
     GpuBased,
 };
 
-// Which graphics adapter the device is created on.
-enum class GraphicsAdapterRequest : std::uint8_t
+// The first hardware adapter, by high-performance preference.
+struct DefaultAdapter
 {
-    Default, // the first hardware adapter, by high-performance preference
-    Warp,    // the software rasterizer: no GPU driver involved, much slower
-    Index,   // adapterIndex in the system's adapter list
-    Name,    // the first adapter whose name contains adapterName (ASCII, any case)
+    friend bool operator==(const DefaultAdapter&, const DefaultAdapter&) = default;
 };
+// The software rasterizer: no GPU driver involved, much slower.
+struct WarpAdapter
+{
+    friend bool operator==(const WarpAdapter&, const WarpAdapter&) = default;
+};
+// The adapter at this place in the system's adapter list.
+struct AdapterIndex
+{
+    std::uint32_t index{};
+    friend bool operator==(const AdapterIndex&, const AdapterIndex&) = default;
+};
+// The first adapter whose name contains this part (ASCII, any case).
+struct AdapterName
+{
+    std::string part;
+    friend bool operator==(const AdapterName&, const AdapterName&) = default;
+};
+// Which graphics adapter the device is created on.
+using GraphicsAdapterRequest = std::variant<DefaultAdapter, WarpAdapter, AdapterIndex, AdapterName>;
 
 // Graphics device switches for chasing a crash. The defaults are the engine's
 // normal behaviour, so a Client that sets nothing renders exactly as before.
@@ -176,9 +192,7 @@ struct GraphicsDeviceDiagnosticsConfig
     std::uint32_t validationMessageLimit{100};
     // An adapter that cannot be found or cannot create a device falls back to
     // Default, and the start record says so.
-    GraphicsAdapterRequest adapter{GraphicsAdapterRequest::Default};
-    std::uint32_t adapterIndex{};
-    std::string adapterName;
+    GraphicsAdapterRequest adapter{DefaultAdapter{}};
     // False presents without the tearing flag even where the display allows it.
     bool allowTearing{true};
     // Back buffers in the swap chain: 2 or 3 (other values are clamped).
