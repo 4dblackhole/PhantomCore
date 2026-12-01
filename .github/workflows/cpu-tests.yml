@@ -10,6 +10,20 @@ permissions:
   contents: read
 
 jobs:
+  style:
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Check code style against its baseline
+        shell: pwsh
+        run: |
+          python Scripts/Verify/check_style.py --self-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python Scripts/Verify/check_style.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   cpu:
     runs-on: windows-2022
     timeout-minutes: 15
