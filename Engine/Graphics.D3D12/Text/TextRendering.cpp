@@ -912,9 +912,7 @@ namespace
                 const std::size_t firstByte = (allocationStart + firstInstance) * sizeof(GpuGlyphInstance);
                 D3D12Detail::RecordDraw(frameDraws, {
                     D3D12Detail::RecordedDrawKind::Text,
-                    false,
-                    0,
-                    0,
+                    std::nullopt,
                     static_cast<std::uint32_t>(endInstance - firstInstance),
                     sizeof(GpuGlyphInstance),
                     page.resource->GetGPUVirtualAddress() + firstByte,

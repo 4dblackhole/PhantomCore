@@ -18,6 +18,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -36,21 +37,27 @@ namespace D3D12Detail
         Meshes,
     };
 
+    // What a draw renders into: the back buffer, or a canvas rendered into a texture.
+    struct RecordedTarget
+    {
+        bool screen{};
+        std::uint32_t width{};
+        std::uint32_t height{};
+    };
+
     struct RecordedDraw
     {
         RecordedDrawKind kind{};
-        // The back buffer, or a canvas rendered into a texture.
-        bool screenTarget{};
-        std::uint32_t targetWidth{};
-        std::uint32_t targetHeight{};
+        // Empty when the draw site does not track its target (meshes, text).
+        std::optional<RecordedTarget> target;
         std::uint32_t instances{};
         std::uint32_t instanceBytes{};
         // Where the vertex shader reads the instances: the GPU address of the
         // first one and the size of the whole buffer it lies in.
         std::uint64_t bufferAddress{};
         std::uint64_t bufferBytes{};
-        // The first descriptor of the textures the draw may sample; zero when it samples none.
-        std::uint64_t textureDescriptors{};
+        // The first descriptor of the textures the draw may sample; empty when it samples none.
+        std::optional<std::uint64_t> textureDescriptors;
         // What the CPU wrote for these instances; copied when the draw is recorded. May be null.
         const std::byte* instanceData{};
     };
@@ -76,7 +83,7 @@ namespace D3D12Detail
         // fence value it had finished. A frame whose own fence is above that was not finished then.
         void DescribeTarget(std::uint32_t backBuffer, std::uint32_t width, std::uint32_t height,
             std::uint64_t finishedFence) noexcept;
-        // The fence value signalled after this frame; zero until the frame was submitted.
+        // The fence value signalled after this frame.
         void EndFrame(std::uint64_t fenceValue) noexcept;
         void Add(const RecordedDraw& draw) noexcept;
         // Something that happened to a GPU resource (created, grown, uploaded, retired). It is kept with
@@ -110,16 +117,22 @@ namespace D3D12Detail
             std::uint64_t second{};
             std::size_t beforeDraw{};
         };
-        struct Frame
+        // What BeginFrame, DescribeTarget and EndFrame said about one frame.
+        struct FrameHeader
         {
             std::uint64_t renderIndex{};
-            bool begun{};
             std::uint32_t slot{};
             std::uint32_t backBuffer{};
             std::uint32_t width{};
             std::uint32_t height{};
             std::uint64_t finishedFence{};
-            std::uint64_t fence{};
+            // Empty until the frame was submitted.
+            std::optional<std::uint64_t> fence;
+        };
+        struct Frame
+        {
+            // Empty until BeginFrame records into this slot, and again after Enable.
+            std::optional<FrameHeader> header;
             std::vector<StoredDraw> draws;
             std::vector<std::byte> data;
             std::vector<StoredNote> notes;

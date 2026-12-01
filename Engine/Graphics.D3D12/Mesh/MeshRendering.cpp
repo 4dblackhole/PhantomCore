@@ -779,7 +779,7 @@ void MeshRenderSystem::Impl::DrawBatch(
         0,
         0);
     D3D12Detail::CountDraw(frameDraws_);
-    std::uint64_t textureDescriptors = 0;
+    std::optional<std::uint64_t> textureDescriptors;
     if (materialTemplate->usesTextureSet_)
     {
         textureDescriptors =
@@ -787,9 +787,7 @@ void MeshRenderSystem::Impl::DrawBatch(
     }
     D3D12Detail::RecordDraw(frameDraws_, {
         D3D12Detail::RecordedDrawKind::Meshes,
-        false,
-        0,
-        0,
+        std::nullopt,
         static_cast<std::uint32_t>(batchCount),
         sizeof(InstanceData),
         instanceView.BufferLocation,
