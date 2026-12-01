@@ -290,7 +290,7 @@ namespace
                     const float x = -15.0F + static_cast<float>(index % 16) * 2.0F;
                     const float y = -8.0F + static_cast<float>((index / 16) % 9) * 2.0F;
                     context.meshRendering->Submit(mesh_, materials_[index], TranslationMatrix(x, y, 1.0F), viewProjection,
-                                                  {1, 1, 1, 1}, {1, 1}, {}, Textured() ? 0U : NoTextureIndex);
+                                                  {1, 1, 1, 1}, {1, 1}, {}, Textured() ? std::optional<std::uint32_t>{0} : std::nullopt);
                 }
                 return;
             }

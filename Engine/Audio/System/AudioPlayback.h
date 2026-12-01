@@ -12,6 +12,19 @@
 
 namespace PhantomCore
 {
+// Only Maker can make one, so only Maker constructs the audio object whose constructor takes it. The
+// constructor is public because std::make_unique calls it.
+template <class Maker>
+class AudioCreationKey final
+{
+    friend Maker;
+    AudioCreationKey() = default;
+};
+
+class AudioClip;
+class AudioBus;
+class AudioSystem;
+
 enum class AudioLoadMode : std::uint8_t
 {
     Sample,
@@ -166,6 +179,10 @@ public:
 class AudioVoice final
 {
 public:
+    AudioVoice(
+        AudioCreationKey<AudioClip>,
+        std::unique_ptr<IAudioVoiceBackend> implementation,
+        std::shared_ptr<std::atomic_size_t> liveObjectCount);
     ~AudioVoice();
 
     AudioVoice(const AudioVoice&) = delete;
@@ -189,12 +206,6 @@ public:
         std::optional<std::uint64_t> endDspClock, std::string& errorMessage);
 
 private:
-    friend class AudioClip;
-
-    AudioVoice(
-        std::unique_ptr<IAudioVoiceBackend> implementation,
-        std::shared_ptr<std::atomic_size_t> liveObjectCount);
-
     std::unique_ptr<IAudioVoiceBackend> implementation_;
     // Shared with the AudioSystem and its other live objects: a voice may outlive a Shutdown or a
     // new Initialize, and must still decrement the counter it incremented.
@@ -204,6 +215,10 @@ private:
 class AudioEffect final
 {
 public:
+    AudioEffect(
+        AudioCreationKey<AudioBus>,
+        std::unique_ptr<IAudioEffectBackend> implementation,
+        std::shared_ptr<std::atomic_size_t> liveObjectCount);
     ~AudioEffect();
 
     AudioEffect(const AudioEffect&) = delete;
@@ -218,12 +233,6 @@ public:
         std::string& errorMessage);
 
 private:
-    friend class AudioBus;
-
-    AudioEffect(
-        std::unique_ptr<IAudioEffectBackend> implementation,
-        std::shared_ptr<std::atomic_size_t> liveObjectCount);
-
     std::unique_ptr<IAudioEffectBackend> implementation_;
     // Shared like AudioVoice's: the counter must outlive every object that counted itself.
     std::shared_ptr<std::atomic_size_t> liveObjectCount_;
@@ -232,6 +241,10 @@ private:
 class AudioBus final
 {
 public:
+    AudioBus(
+        AudioCreationKey<AudioSystem>,
+        std::unique_ptr<IAudioBusBackend> implementation,
+        std::shared_ptr<std::atomic_size_t> liveObjectCount);
     ~AudioBus();
 
     AudioBus(const AudioBus&) = delete;
@@ -259,10 +272,6 @@ private:
     friend class AudioClip;
     friend class AudioVoice;
     friend class AudioSystem;
-
-    AudioBus(
-        std::unique_ptr<IAudioBusBackend> implementation,
-        std::shared_ptr<std::atomic_size_t> liveObjectCount);
 
     std::unique_ptr<IAudioBusBackend> implementation_;
     // Shared like AudioVoice's; effects added here take a copy for themselves.

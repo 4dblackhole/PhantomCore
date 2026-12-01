@@ -180,7 +180,7 @@ namespace
             meshWorld = TranslationMatrix(0, 0, test_.planeInFront ? 2.0F : 1.0F);
             planeWorld = TranslationMatrix(0, 0, test_.planeInFront ? 1.0F : 2.0F);
             context.meshRendering->Submit(mesh_, material_, meshWorld, viewProjection, {0, 0, 1, 1},
-                                          {1, 1}, {}, NoTextureIndex);
+                                          {1, 1}, {}, std::nullopt);
             if (test_.screenOnWorld)
                 context.visual2DRendering->SubmitScreen(canvases_[0], context, {}, 0);
             else
@@ -259,7 +259,7 @@ namespace
             {
                 Float4x4 world;
                 world = Multiply(ScalingMatrix(width, height, 1), TranslationMatrix(x, 0, z));
-                context.meshRendering->Submit(mesh_, material_, world, view, color, {1, 1}, {}, NoTextureIndex);
+                context.meshRendering->Submit(mesh_, material_, world, view, color, {1, 1}, {}, std::nullopt);
             };
             submitMesh(4, 2, 0, 3, {0, .25F, 0, 1});
             submitMesh(.125F, 2, -1.75F, 1, {0, 1, 1, 1});

@@ -4,6 +4,7 @@
 #include "Texture/D3D12TextureRendering.h"
 #include "Renderer/D3D12Error.h"
 #include "Renderer/FenceWait.h"
+#include "Renderer/MappedBuffer.h"
 #include "Renderer/FrameDrawRecord.h"
 #include "Renderer/D3D12ResourceDescriptions.h"
 #include "System/BackgroundWork.h"
@@ -388,6 +389,8 @@ struct TextureManager::Impl final
     // Released while their decoding was still running: dropped when it arrives.
     std::vector<std::filesystem::path> releasedWhilePreparing_;
 
+    // Borrowed from D3D12Renderer, which owns the device and queue and releases this manager (through its
+    // MeshRenderSystem) before either of them; Shutdown clears both.
     ID3D12Device* device_{};
     ID3D12CommandQueue* commandQueue_{};
     // Lent by the renderer, which outlives this manager.
@@ -1341,27 +1344,23 @@ TextureManager::Impl::FilledUpload TextureManager::Impl::CreateFilledUpload(
         "Create texture upload buffer");
     D3D12Detail::SetDebugName(*upload.buffer.Get(), L"Image upload buffer");
 
-    std::byte* mappedPixels = nullptr;
-    const D3D12_RANGE noReadRange{0, 0};
-    D3D12Detail::ThrowIfFailed(
-        upload.buffer->Map(
-            0,
-            &noReadRange,
-            reinterpret_cast<void**>(&mappedPixels)),
-        "Map texture upload buffer");
-    const std::size_t sourceStride =
-        static_cast<std::size_t>(image.width) * 4;
-    for (UINT row = 0; row < rowCount; ++row)
     {
-        std::memcpy(
-            mappedPixels + upload.footprint.Offset +
-                static_cast<std::size_t>(row) *
-                    upload.footprint.Footprint.RowPitch,
-            image.pixels.data() +
-                static_cast<std::size_t>(row) * sourceStride,
-            sourceStride);
+        const D3D12_RANGE noReadRange{0, 0};
+        const D3D12Detail::ScopedMap mappedPixels(*upload.buffer.Get(), &noReadRange, true);
+        D3D12Detail::ThrowIfFailed(mappedPixels.Result(), "Map texture upload buffer");
+        const std::size_t sourceStride =
+            static_cast<std::size_t>(image.width) * 4;
+        for (UINT row = 0; row < rowCount; ++row)
+        {
+            std::memcpy(
+                mappedPixels.Data() + upload.footprint.Offset +
+                    static_cast<std::size_t>(row) *
+                        upload.footprint.Footprint.RowPitch,
+                image.pixels.data() +
+                    static_cast<std::size_t>(row) * sourceStride,
+                sourceStride);
+        }
     }
-    upload.buffer->Unmap(0, nullptr);
     return upload;
 }
 

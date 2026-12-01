@@ -6,6 +6,7 @@
 #include "Text/D3D12TextRendering.h"
 #include "Texture/D3D12TextureRendering.h"
 #include "Renderer/FrameResources.h"
+#include "Renderer/MappedBuffer.h"
 #include "Renderer/D3D12Error.h"
 #include "Renderer/D3D12ResourceDescriptions.h"
 
@@ -406,26 +407,9 @@ namespace
                 D3D12_ROOT_SIGNATURE_FLAG_DENY_DOMAIN_SHADER_ROOT_ACCESS |
                 D3D12_ROOT_SIGNATURE_FLAG_DENY_GEOMETRY_SHADER_ROOT_ACCESS;
 
-            ComPtr<ID3DBlob> serialized;
-            ComPtr<ID3DBlob> errors;
-            const HRESULT serializationResult =
-                D3D12SerializeRootSignature(
-                    &rootDescription,
-                    D3D_ROOT_SIGNATURE_VERSION_1,
-                    serialized.ReleaseAndGetAddressOf(),
-                    errors.ReleaseAndGetAddressOf());
-            if (FAILED(serializationResult))
-            {
-                const std::string details = errors != nullptr
-                    ? std::string(
-                        static_cast<const char*>(
-                            errors->GetBufferPointer()),
-                        errors->GetBufferSize())
-                    : "No root-signature diagnostics were returned.";
-                throw std::runtime_error(
-                    "Text root-signature serialization failed: " +
-                    details);
-            }
+            const ComPtr<ID3DBlob> serialized = D3D12Detail::SerializeRootSignature(
+                rootDescription, "Text root-signature serialization failed: ",
+                "No root-signature diagnostics were returned.");
             ThrowIfFailed(
                 device.CreateRootSignature(
                     0,
@@ -553,8 +537,7 @@ namespace
 
     struct FrameInstancePage final
     {
-        ComPtr<ID3D12Resource> resource;
-        std::byte* mappedData{};
+        D3D12Detail::MappedBuffer buffer;
         std::size_t capacity{};
         std::size_t used{};
     };
@@ -710,21 +693,9 @@ namespace
         void ReleaseDescriptorBlocks() noexcept { descriptorBlocks.clear(); }
         void ReleaseFrames() noexcept
         {
+            // The pages unmap as they are released.
             for (FrameInstanceBuffer& frame : frameBuffers)
-            {
-                for (const FrameInstancePage& page : frame.pages)
-                {
-                    if (page.resource != nullptr &&
-                        page.mappedData != nullptr)
-                    {
-                        page.resource->Unmap(0, nullptr);
-                    }
-                }
-                for (const FrameInstancePage &page : frame.glyphUploadPages)
-                    if (page.resource && page.mappedData)
-                        page.resource->Unmap(0, nullptr);
                 frame = {};
-            }
         }
         void ResetState() noexcept
         {
@@ -832,7 +803,7 @@ namespace
                 instances.size(),
                 allocationStart);
             auto* destination =
-                reinterpret_cast<GpuGlyphInstance*>(page.mappedData) +
+                reinterpret_cast<GpuGlyphInstance*>(page.buffer.Data()) +
                 allocationStart;
             for (std::size_t index = 0;
                  index < instances.size();
@@ -897,7 +868,7 @@ namespace
                 bindings.Table(0, pageDescriptor);
                 commandList.SetGraphicsRootShaderResourceView(
                     1,
-                    page.resource->GetGPUVirtualAddress() +
+                    page.buffer.Resource()->GetGPUVirtualAddress() +
                         static_cast<UINT64>(
                             allocationStart + firstInstance) *
                         sizeof(GpuGlyphInstance));
@@ -912,15 +883,13 @@ namespace
                 const std::size_t firstByte = (allocationStart + firstInstance) * sizeof(GpuGlyphInstance);
                 D3D12Detail::RecordDraw(frameDraws, {
                     D3D12Detail::RecordedDrawKind::Text,
-                    false,
-                    0,
-                    0,
+                    std::nullopt,
                     static_cast<std::uint32_t>(endInstance - firstInstance),
                     sizeof(GpuGlyphInstance),
-                    page.resource->GetGPUVirtualAddress() + firstByte,
+                    page.buffer.Resource()->GetGPUVirtualAddress() + firstByte,
                     page.capacity * sizeof(GpuGlyphInstance),
                     pageDescriptor.ptr,
-                    page.mappedData + firstByte});
+                    page.buffer.Data() + firstByte});
                 firstInstance = endInstance;
             }
         }
@@ -1170,16 +1139,16 @@ namespace
             FrameInstancePage page;
             const auto properties = HeapProperties(D3D12_HEAP_TYPE_UPLOAD);
             const auto description = BufferDescription(capacity);
+            ComPtr<ID3D12Resource> resource;
             ThrowIfFailed(device->CreateCommittedResource(&properties, D3D12_HEAP_FLAG_NONE, &description,
                                                           D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
-                                                          IID_PPV_ARGS(page.resource.GetAddressOf())),
+                                                          IID_PPV_ARGS(resource.GetAddressOf())),
                           "ID3D12Device::CreateCommittedResource(text glyph arena)");
-            D3D12Detail::SetDebugName(*page.resource.Get(), L"Glyph upload page");
+            D3D12Detail::SetDebugName(*resource.Get(), L"Glyph upload page");
             D3D12Detail::RecordFrameNote(frameDraws, "glyph upload page created (bytes, address)", capacity,
-                                         page.resource->GetGPUVirtualAddress());
+                                         resource->GetGPUVirtualAddress());
             const D3D12_RANGE noReads{0, 0};
-            ThrowIfFailed(page.resource->Map(0, &noReads, reinterpret_cast<void **>(&page.mappedData)),
-                          "ID3D12Resource::Map(text glyph arena)");
+            page.buffer = D3D12Detail::MappedBuffer(std::move(resource), &noReads, "ID3D12Resource::Map(text glyph arena)");
             page.capacity = capacity;
             page.used = bytes;
             offset = 0;
@@ -1225,13 +1194,13 @@ namespace
                 const auto offset = bufferOffset + localOffset;
                 const auto rowPitch = Align(upload.width, D3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
                 for (std::uint32_t row = 0; row < upload.height; ++row)
-                    std::memcpy(arena.mappedData + offset + static_cast<std::size_t>(row) * rowPitch,
+                    std::memcpy(arena.buffer.Data() + offset + static_cast<std::size_t>(row) * rowPitch,
                                 upload.pixels.data() + static_cast<std::size_t>(row) * upload.width, upload.width);
                 D3D12_TEXTURE_COPY_LOCATION destination{};
                 destination.pResource = atlasPages[upload.pageIndex].texture.Get();
                 destination.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
                 D3D12_TEXTURE_COPY_LOCATION source{};
-                source.pResource = arena.resource.Get();
+                source.pResource = arena.buffer.Resource();
                 source.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
                 source.PlacedFootprint.Offset = offset;
                 source.PlacedFootprint.Footprint = {DXGI_FORMAT_R8_UNORM, upload.width, upload.height, 1, rowPitch};
@@ -1270,6 +1239,7 @@ namespace
             const D3D12_RESOURCE_DESC description =
                 BufferDescription(sizeBytes);
             FrameInstancePage page{};
+            ComPtr<ID3D12Resource> resource;
             ThrowIfFailed(
                 device->CreateCommittedResource(
                     &properties,
@@ -1278,17 +1248,12 @@ namespace
                     D3D12_RESOURCE_STATE_GENERIC_READ,
                     nullptr,
                     IID_PPV_ARGS(
-                        page.resource.ReleaseAndGetAddressOf())),
+                        resource.ReleaseAndGetAddressOf())),
                 "ID3D12Device::CreateCommittedResource(text instances)");
-            D3D12Detail::SetDebugName(*page.resource.Get(), L"Text instance page");
+            D3D12Detail::SetDebugName(*resource.Get(), L"Text instance page");
             D3D12Detail::RecordFrameNote(frameDraws, "text instance page created (bytes, address)", sizeBytes,
-                                         page.resource->GetGPUVirtualAddress());
-            ThrowIfFailed(
-                page.resource->Map(
-                    0,
-                    nullptr,
-                    reinterpret_cast<void**>(&page.mappedData)),
-                "ID3D12Resource::Map(text instances)");
+                                         resource->GetGPUVirtualAddress());
+            page.buffer = D3D12Detail::MappedBuffer(std::move(resource), nullptr, "ID3D12Resource::Map(text instances)");
             page.capacity = capacity;
             page.used = requiredCapacity;
             firstInstance = 0;
@@ -1299,6 +1264,7 @@ namespace
 
 
     private:
+        // Borrowed from D3D12Renderer, which owns the device and releases its text system before it.
         ID3D12Device* device{};
         // Borrowed from the renderer, which keeps its TextureManager until this atlas is shut down.
         TextureManager* textures{};
@@ -1318,6 +1284,8 @@ namespace
         std::array<FrameInstanceBuffer, D3D12Detail::FrameCount> frameBuffers{};
         std::uint32_t currentFrameIndex{};
         std::uint64_t currentRenderIndex{};
+        // Borrowed from the owning Impl's LayoutCache. Shutdown releases that factory just before ResetState
+        // clears this pointer, and nothing between the two touches it.
         IDWriteFactory5* directWriteFactory{};
         TextRenderStatistics& statistics;
     };
