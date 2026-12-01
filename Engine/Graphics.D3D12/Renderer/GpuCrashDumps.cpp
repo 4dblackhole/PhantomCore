@@ -72,10 +72,6 @@ namespace
         return names;
     }
 
-    // The crash dumps whose command list this thread records into. Borrowed from
-    // the renderer's member; ~GpuCrashDumps clears it before that member is gone.
-    thread_local const GpuCrashDumps* attachedDumps = nullptr;
-
     [[nodiscard]] std::string ResultCode(const GFSDK_Aftermath_Result result)
     {
         return FormatHResult(static_cast<HRESULT>(result));
@@ -321,11 +317,7 @@ struct GpuCrashDumps::Implementation
 };
 
 GpuCrashDumps::GpuCrashDumps() = default;
-GpuCrashDumps::~GpuCrashDumps()
-{
-    if (attachedDumps == this)
-        attachedDumps = nullptr;
-}
+GpuCrashDumps::~GpuCrashDumps() = default;
 
 void GpuCrashDumps::Enable(const UINT adapterVendorId)
 {
@@ -411,9 +403,7 @@ void GpuCrashDumps::AttachCommandList(ID3D12GraphicsCommandList& commandList)
     {
         implementation_->context = nullptr;
         state_ += ", no frame markers " + ResultCode(result);
-        return;
     }
-    attachedDumps = this;
 }
 
 void GpuCrashDumps::Mark(const GpuCrashMarker marker) const noexcept
@@ -436,17 +426,6 @@ void GpuCrashDumps::MarkDraw(const std::uint32_t drawNumber) const noexcept
     static_cast<void>(implementation_->setMarker(implementation_->context, names[index].data(), 0));
 }
 
-void MarkGpuDraw(const std::uint32_t drawNumber) noexcept
-{
-    if (attachedDumps != nullptr)
-        attachedDumps->MarkDraw(drawNumber);
-}
-
-void MarkGpuStep(const GpuCrashMarker marker) noexcept
-{
-    if (attachedDumps != nullptr)
-        attachedDumps->Mark(marker);
-}
 
 GpuCrashDumpResult GpuCrashDumps::Collect() const
 {
@@ -512,13 +491,6 @@ void GpuCrashDumps::MarkDraw(std::uint32_t) const noexcept
 {
 }
 
-void MarkGpuDraw(std::uint32_t) noexcept
-{
-}
-
-void MarkGpuStep(GpuCrashMarker) noexcept
-{
-}
 
 GpuCrashDumpResult GpuCrashDumps::Collect() const
 {

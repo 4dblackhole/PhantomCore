@@ -3,7 +3,6 @@
 #include "Visual2D/ImageCacheKey.h"
 #include "Texture/D3D12TextureRendering.h"
 #include "Renderer/D3D12Error.h"
-#include "Renderer/GpuCrashDumps.h"
 #include "Renderer/D3D12ResourceDescriptions.h"
 #include "Renderer/RenderFrameContext.h"
 #include "Renderer/FrameResources.h"
@@ -950,13 +949,13 @@ struct D3D12Visual2DRenderer::Impl
             static_cast<UINT>(constants.size()),
             constants.data(),
             0);
-        D3D12Detail::MarkGpuDraw(static_cast<std::uint32_t>(D3D12Detail::RecordedDrawCalls()));
+        D3D12Detail::MarkGpuDraw(frameDraws);
         commandList.DrawInstanced(
             6,
             static_cast<UINT>(rectangles.size()),
             0,
             0);
-        ++D3D12Detail::RecordedDrawCalls();
+        D3D12Detail::CountDraw(frameDraws);
         D3D12Detail::RecordDraw(frameDraws, {
             D3D12Detail::RecordedDrawKind::Rectangles,
             target.screen,
@@ -1013,13 +1012,13 @@ struct D3D12Visual2DRenderer::Impl
             constants.data(),
             0);
         bindings.Table(2, TextureRenderingBackend::GpuDescriptorStart(meshRendering->Textures(), textures));
-        D3D12Detail::MarkGpuDraw(static_cast<std::uint32_t>(D3D12Detail::RecordedDrawCalls()));
+        D3D12Detail::MarkGpuDraw(frameDraws);
         commandList.DrawInstanced(
             6,
             static_cast<UINT>(visuals.size()),
             0,
             0);
-        ++D3D12Detail::RecordedDrawCalls();
+        D3D12Detail::CountDraw(frameDraws);
         D3D12Detail::RecordDraw(frameDraws, {
             D3D12Detail::RecordedDrawKind::Images,
             target.screen,
