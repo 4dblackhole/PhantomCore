@@ -121,6 +121,7 @@ private:
         std::unique_ptr<IAudioClipBackend> implementation,
         std::shared_ptr<std::atomic_size_t> liveObjectCount);
 
+    // Never null: only AudioSystem::LoadSound constructs a clip, from a backend clip it checked.
     std::unique_ptr<IAudioClipBackend> implementation_;
     std::shared_ptr<std::atomic_size_t> liveObjectCount_;
 };
@@ -282,11 +283,10 @@ private:
         std::string& errorMessage);
     [[nodiscard]] bool CanRestartMixer(std::string& errorMessage) const;
 
+    // Null until Initialize succeeds and after Shutdown; a backend that failed to initialize is never kept.
     std::unique_ptr<IAudioBackend> backend_;
     AudioClipBackendFactory clipFactory_{};
-    AudioConfig config_{};
     std::shared_ptr<std::atomic_size_t> liveObjectCount_;
-    bool initialized_{};
     std::vector<std::shared_ptr<AudioClip>> retiredClips_;
 };
 
