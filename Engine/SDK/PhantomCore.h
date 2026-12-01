@@ -3234,8 +3234,9 @@ public:
     // stationary pointer. The next Process refreshes hover and hit state.
     void InvalidateHitTest() noexcept;
 
-    [[nodiscard]] NodeId HoveredNode() const noexcept;
-    [[nodiscard]] NodeId CapturedNode() const noexcept;
+    // The node under the pointer and the node a press captured; empty when there is none.
+    [[nodiscard]] std::optional<NodeId> HoveredNode() const noexcept;
+    [[nodiscard]] std::optional<NodeId> CapturedNode() const noexcept;
 
 private:
     struct PointerSnapshot
@@ -3258,16 +3259,18 @@ private:
         const Pass& pass,
         Visual2DNode& node,
         PointerEvent::Kind kind);
-    // The steps of Process. Each takes node ids and looks the node up itself, since a handler of an earlier
-    // step may have removed it.
-    void ChangeHovered(const Pass& pass, NodeId next);
-    static void DispatchWheel(const Pass& pass, NodeId hitId);
-    void DispatchPress(const Pass& pass, NodeId hitId);
-    static void DispatchMove(const Pass& pass, NodeId targetId);
-    void DispatchRelease(const Pass& pass, NodeId hitId, NodeId capturedId);
+    // The node with id in canvas; null for no id or a removed node.
+    [[nodiscard]] static Visual2DNode* Find(Visual2DCanvas& canvas, std::optional<NodeId> id) noexcept;
+    // The steps of Process. Each takes node ids (empty for none) and looks the node up itself, since a
+    // handler of an earlier step may have removed it.
+    void ChangeHovered(const Pass& pass, std::optional<NodeId> next);
+    static void DispatchWheel(const Pass& pass, std::optional<NodeId> hitId);
+    void DispatchPress(const Pass& pass, std::optional<NodeId> hitId);
+    static void DispatchMove(const Pass& pass, std::optional<NodeId> targetId);
+    void DispatchRelease(const Pass& pass, std::optional<NodeId> hitId, std::optional<NodeId> capturedId);
 
-    NodeId hovered_{};
-    NodeId captured_{};
+    std::optional<NodeId> hovered_;
+    std::optional<NodeId> captured_;
     // The pointer of the last Process; empty before the first one and after Reset.
     std::optional<PointerSnapshot> previousPointer_;
     bool hitTestInvalidated_{true};

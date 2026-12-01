@@ -271,7 +271,7 @@ namespace
         input.leftButtonReleased = false;
         input.position = {300.0F, 300.0F};
         router.Process(canvas, input);
-        Require(router.HoveredNode() == 0 && router.CapturedNode() == 0, "the router lets go of the removed button");
+        Require(!router.HoveredNode().has_value() && !router.CapturedNode().has_value(), "the router lets go of the removed button");
 
         Probe outside;
         auto& later = canvas.Root().CreateChild("outside Process");

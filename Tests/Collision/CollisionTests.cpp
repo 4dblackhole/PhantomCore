@@ -744,7 +744,7 @@ namespace
         try { router.Process(canvas, input); }
         catch (const std::runtime_error& error)
         { caught = std::string_view(error.what()) == "custom hit-test failure"; }
-        Check(caught && calls == 1 && router.HoveredNode() == 0 && router.CapturedNode() == 0,
+        Check(caught && calls == 1 && !router.HoveredNode().has_value() && !router.CapturedNode().has_value(),
             "CustomCollider exceptions propagate through the component, node, Canvas and router");
         collider.SetHandler([&](const Visual2DNode&, Point)
         {
@@ -787,10 +787,10 @@ namespace
         router.Process(canvas, {{30, 0}, true, true, true, false, 0.0F, 2});
         Check(canvas.FindNode(rightId) == nullptr && rightEvents == 0,
             "a node removed by a Leave handler receives no Enter, Press or Move");
-        Check(router.HoveredNode() == 0 && router.CapturedNode() == 0,
+        Check(!router.HoveredNode().has_value() && !router.CapturedNode().has_value(),
             "a node removed by a Leave handler is neither hovered nor captured");
         router.Process(canvas, {{30, 0}, true, false, false, true, 0.0F, 3});
-        Check(router.CapturedNode() == 0, "releasing over the removed node changes nothing");
+        Check(!router.CapturedNode().has_value(), "releasing over the removed node changes nothing");
     }
 
     void TestVisual2DRouting()
