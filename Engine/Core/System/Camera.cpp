@@ -162,25 +162,19 @@ float Camera::PitchRadians() const noexcept
 
 Float3 Camera::Forward() const noexcept
 {
-    Float3 result{};
-    NativeMath::StoreFloat3(&result, ForwardVector(yawRadians_, pitchRadians_));
-    return result;
+    return NativeMath::StoreFloat3(ForwardVector(yawRadians_, pitchRadians_));
 }
 
 Float3 Camera::Right() const noexcept
 {
-    Float3 result{};
-    NativeMath::StoreFloat3(&result, RightVector(yawRadians_, pitchRadians_));
-    return result;
+    return NativeMath::StoreFloat3(RightVector(yawRadians_, pitchRadians_));
 }
 
 Float3 Camera::Up() const noexcept
 {
     const XMVECTOR forward = ForwardVector(yawRadians_, pitchRadians_);
     const XMVECTOR right = RightVector(yawRadians_, pitchRadians_);
-    Float3 result{};
-    NativeMath::StoreFloat3(&result, XMVector3Normalize(XMVector3Cross(forward, right)));
-    return result;
+    return NativeMath::StoreFloat3(XMVector3Normalize(XMVector3Cross(forward, right)));
 }
 
 void Camera::SetPerspective(
@@ -397,10 +391,9 @@ void Camera::UpdateViewMatrix() const noexcept
         return;
     }
 
-    NativeMath::StoreFloat4x4(
-        &viewMatrix_,
+    viewMatrix_ = NativeMath::StoreFloat4x4(
         XMMatrixLookToLH(
-            NativeMath::LoadFloat3(&position_),
+            NativeMath::LoadFloat3(position_),
             ForwardVector(yawRadians_, pitchRadians_),
             XMVectorSet(0.0F, 1.0F, 0.0F, 0.0F)));
     viewDirty_ = false;
@@ -425,7 +418,7 @@ void Camera::UpdateProjectionMatrix() const noexcept
             perspectiveAspectRatio_,
             nearPlane_,
             farPlane_);
-    NativeMath::StoreFloat4x4(&projectionMatrix_, projection);
+    projectionMatrix_ = NativeMath::StoreFloat4x4(projection);
     projectionDirty_ = false;
 }
 
@@ -438,10 +431,9 @@ void Camera::UpdateViewProjectionMatrix() const noexcept
         return;
     }
 
-    NativeMath::StoreFloat4x4(
-        &viewProjectionMatrix_,
-        NativeMath::LoadFloat4x4(&viewMatrix_) *
-            NativeMath::LoadFloat4x4(&projectionMatrix_));
+    viewProjectionMatrix_ = NativeMath::StoreFloat4x4(
+        NativeMath::LoadFloat4x4(viewMatrix_) *
+            NativeMath::LoadFloat4x4(projectionMatrix_));
     viewProjectionDirty_ = false;
 }
 

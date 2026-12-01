@@ -69,17 +69,17 @@ D3D12·DXGI 호출이 장치 제거·멈춤·리셋 결과(`DXGI_ERROR_DEVICE_RE
 기존 처리기는 바뀌지 않습니다. 장치 끊김만 구분하고 싶은 처리기는 이 형식으로 잡습니다.
 
 예외가 `Run`까지 올라오면 엔진은 렌더러가 살아 있는 동안 보고서를 만들어 `OnGraphicsDeviceLost`로 넘깁니다.
-다른 예외를 처리하다가 장치가 이미 끊겨 있는 것을 알게 된 때도 같습니다(이때 `operation`은 비어 있습니다).
+다른 예외를 처리하다가 장치가 이미 끊겨 있는 것을 알게 된 때도 같습니다(이때 `failedCall`은 비어 있습니다).
 그다음 순서는 평소의 실패 종료와 같습니다: Client `Shutdown` → 엔진 서비스 해제 → `OnFatalError`.
 
 | 필드 | 뜻 |
 | --- | --- |
-| `operation`, `resultCode` | 실패한 엔진 호출의 이름과 결과 |
+| `failedCall` | 실패한 엔진 호출의 이름(`operation`)과 결과(`resultCode`). 모르면 비어 있음 |
 | `removedReason`, `removedReasonName` | 장치가 밝힌 제거 사유(숫자와 이름) |
 | `renderIndex`, `width`, `height` | 마지막으로 시작한 프레임 번호와 그때의 back buffer 크기 |
 | `lastFrameDrawCalls` | 마지막으로 끝낸 프레임의 draw call 수 |
-| `memory` | 이 프로세스의 그래픽 메모리 사용량·예산·시스템 메모리로 밀려난 양 |
-| `extendedDataEnabled`, `extendedData` | 아래 장치 제거 추가 정보 |
+| `memory` | 이 프로세스의 그래픽 메모리 사용량·예산·시스템 메모리로 밀려난 양. 어댑터에 물을 수 없으면 비어 있음 |
+| `extendedData` | 아래 장치 제거 추가 정보. 꺼져 있었으면 비어 있음 |
 | `gpuCrashDumpStatus`, `gpuCrashDump`, `gpuCrashDumpJson` | 아래 GPU 크래시 덤프 |
 
 엔진은 끊긴 장치를 되살리지 않습니다. 실행은 실패로 끝납니다.
@@ -108,7 +108,7 @@ command list Frame on queue Main queue: completed 41 of 57 operations; DrawInsta
 | --- | --- | --- |
 | `validation` | `Off` | `DebugLayer`: D3D12 디버그 레이어가 모든 호출을 CPU에서 검사. `GpuBased`: 셰이더의 자원 접근까지 GPU에서 검사(몇 배 느림). Debug 빌드는 예전처럼 최소 `DebugLayer` |
 | `validationMessageLimit` | 100 | 한 실행에서 기록으로 보내는 검증 메시지 수. 같은 종류는 세 번까지 |
-| `adapter` | `Default` | `Warp`: 소프트웨어 래스터라이저(그래픽 드라이버를 거치지 않음, 느림). `Index`: `adapterIndex`번 어댑터(DXGI 목록 순서). `Name`: 이름에 `adapterName`이 들어간 첫 어댑터(ASCII, 대소문자 무시) |
+| `adapter` | `DefaultAdapter` | `GraphicsAdapterRequest`(variant) 중 하나. `WarpAdapter`: 소프트웨어 래스터라이저(그래픽 드라이버를 거치지 않음, 느림). `AdapterIndex{index}`: `index`번 어댑터(DXGI 목록 순서). `AdapterName{part}`: 이름에 `part`가 들어간 첫 어댑터(ASCII, 대소문자 무시) |
 | `allowTearing` | true | false면 찢어짐 허용 없이 만들고(`CreateSwapChainForHwnd`·`ResizeBuffers`) 표시합니다(`Present`) |
 | `swapChainBuffers` | 2 | back buffer 수. 2 또는 3(그 밖의 값은 가까운 쪽으로) |
 | `waitableSwapChain` | false | 대기 가능 swap chain, 표시 대기열 최대 1프레임. 프레임마다 swap chain이 받을 수 있을 때까지 기다림(최대 1초) |

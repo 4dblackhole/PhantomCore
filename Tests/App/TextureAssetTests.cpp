@@ -7,6 +7,8 @@
 #include <filesystem>
 #include <iostream>
 #include <stdexcept>
+#include <string>
+#include <variant>
 #include <thread>
 #include <vector>
 
@@ -14,6 +16,13 @@ using namespace PhantomCore;
 
 namespace
 {
+    // These images are fixtures that exist; a reason means the test is broken.
+    [[nodiscard]] PhantomCore::ImageHandle RequireImage(std::variant<PhantomCore::ImageHandle, std::string> loaded)
+    {
+        if (std::string* const failure = std::get_if<std::string>(&loaded))
+            throw std::runtime_error(*failure);
+        return std::get<PhantomCore::ImageHandle>(loaded);
+    }
     void Require(bool condition, const char* message)
     {
         if (!condition) throw std::runtime_error(message);
@@ -63,11 +72,11 @@ namespace
             canvas_ = std::make_unique<Visual2DCanvas>(size, CanvasScaleMode::Fixed);
             for (std::size_t index = 0; index < paths_.size(); ++index)
             {
-                const auto image = services.visual2DRendering.LoadImageFile(paths_[index]);
+                const auto image = RequireImage(services.visual2DRendering.LoadImageFile(paths_[index]));
                 const auto extent = services.visual2DRendering.GetImageSize(image);
                 Require(image.value != 0 && extent.width > 0 && extent.height > 0,
                     "Every requested asset must have a valid image handle and decoded extent.");
-                Require(services.visual2DRendering.LoadImageFile(paths_[index]).value == image.value,
+                Require(RequireImage(services.visual2DRendering.LoadImageFile(paths_[index])).value == image.value,
                     "Repeated image paths must reuse their registered handle.");
                 auto& node = CreateSprite(canvas_->Root(),
                     {-size.width * .5F + static_cast<float>(index % columns) * cell,

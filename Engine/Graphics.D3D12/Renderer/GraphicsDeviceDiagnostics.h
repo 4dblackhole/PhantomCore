@@ -9,6 +9,7 @@
 #include <d3d12.h>
 #include <dxgi1_6.h>
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -23,8 +24,8 @@ namespace D3D12Detail
     // "NVIDIA GeForce ..., vendor 10DE device 1C02, 3072 MB dedicated, driver 32.0.15.6094".
     [[nodiscard]] std::string DescribeAdapter(IDXGIAdapter1& adapter);
 
-    // Unavailable (all zero) when the adapter cannot be asked.
-    [[nodiscard]] GraphicsMemoryInfo QueryGraphicsMemory(IDXGIAdapter3& adapter) noexcept;
+    // Empty when the adapter cannot be asked.
+    [[nodiscard]] std::optional<GraphicsMemoryInfo> QueryGraphicsMemory(IDXGIAdapter3& adapter) noexcept;
 
     // "DXGI_ERROR_DEVICE_HUNG" for the known reasons, the number otherwise.
     [[nodiscard]] std::string DeviceRemovedReasonName(HRESULT reason);

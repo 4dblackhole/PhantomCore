@@ -19,6 +19,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <variant>
 
 
 namespace PhantomCore
@@ -44,7 +45,7 @@ namespace
         return SUCCEEDED(D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), nullptr));
     }
 
-    [[nodiscard]] Microsoft::WRL::ComPtr<IDXGIAdapter1> WarpAdapter(IDXGIFactory6& factory)
+    [[nodiscard]] Microsoft::WRL::ComPtr<IDXGIAdapter1> SoftwareAdapter(IDXGIFactory6& factory)
     {
         Microsoft::WRL::ComPtr<IDXGIAdapter> warpAdapter;
         Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
@@ -85,42 +86,44 @@ namespace
         return nullptr;
     }
 
-    // The adapter a GraphicsAdapterRequest names, or null when there is none.
+    // Visits a variant with one lambda per alternative.
+    template <class... Visitors>
+    struct Overloaded : Visitors...
+    {
+        using Visitors::operator()...;
+    };
+
+    // The adapter a request names, or null for the default request and for one that names none.
     [[nodiscard]] Microsoft::WRL::ComPtr<IDXGIAdapter1> RequestedAdapter(
         IDXGIFactory6& factory,
-        const GraphicsDeviceDiagnosticsConfig& config)
+        const GraphicsAdapterRequest& request)
     {
-        Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
-        switch (config.adapter)
-        {
-        case GraphicsAdapterRequest::Warp:
-            return WarpAdapter(factory);
-        case GraphicsAdapterRequest::Index:
-            if (FAILED(factory.EnumAdapters1(config.adapterIndex, adapter.GetAddressOf())))
-                return nullptr;
-            return adapter;
-        case GraphicsAdapterRequest::Name:
-            return NamedAdapter(factory, config.adapterName);
-        case GraphicsAdapterRequest::Default:
-            break;
-        }
-        return nullptr;
+        using Adapter = Microsoft::WRL::ComPtr<IDXGIAdapter1>;
+        return std::visit(
+            Overloaded{
+                [](const DefaultAdapter&) -> Adapter { return nullptr; },
+                [&factory](const WarpAdapter&) -> Adapter { return SoftwareAdapter(factory); },
+                [&factory](const AdapterIndex& wanted) -> Adapter {
+                    Adapter adapter;
+                    if (FAILED(factory.EnumAdapters1(wanted.index, adapter.GetAddressOf())))
+                        return nullptr;
+                    return adapter;
+                },
+                [&factory](const AdapterName& wanted) -> Adapter { return NamedAdapter(factory, wanted.part); },
+            },
+            request);
     }
 
-    [[nodiscard]] std::string DescribeRequest(const GraphicsDeviceDiagnosticsConfig& config)
+    [[nodiscard]] std::string DescribeRequest(const GraphicsAdapterRequest& request)
     {
-        switch (config.adapter)
-        {
-        case GraphicsAdapterRequest::Warp:
-            return "WARP";
-        case GraphicsAdapterRequest::Index:
-            return "index " + std::to_string(config.adapterIndex);
-        case GraphicsAdapterRequest::Name:
-            return "name \"" + config.adapterName + "\"";
-        case GraphicsAdapterRequest::Default:
-            break;
-        }
-        return "default";
+        return std::visit(
+            Overloaded{
+                [](const DefaultAdapter&) -> std::string { return "default"; },
+                [](const WarpAdapter&) -> std::string { return "WARP"; },
+                [](const AdapterIndex& wanted) { return "index " + std::to_string(wanted.index); },
+                [](const AdapterName& wanted) { return "name \"" + wanted.part + "\""; },
+            },
+            request);
     }
 
     Microsoft::WRL::ComPtr<IDXGIAdapter1> SelectAdapter(
@@ -148,7 +151,7 @@ namespace
             }
         }
 
-        return WarpAdapter(factory);
+        return SoftwareAdapter(factory);
     }
 
     void Name(ID3D12Object& object, const std::wstring& name) noexcept
@@ -573,11 +576,11 @@ TextureDescriptorUsage D3D12Renderer::DescriptorUsage() const noexcept
     return meshRenderSystem_ ? meshRenderSystem_->Textures().DescriptorUsage() : TextureDescriptorUsage{};
 }
 
-GraphicsMemoryInfo D3D12Renderer::MemoryInfo() const noexcept
+std::optional<GraphicsMemoryInfo> D3D12Renderer::MemoryInfo() const noexcept
 {
     Microsoft::WRL::ComPtr<IDXGIAdapter3> adapter;
     if (adapter_ == nullptr || FAILED(adapter_.As(&adapter)))
-        return {};
+        return std::nullopt;
     return D3D12Detail::QueryGraphicsMemory(*adapter.Get());
 }
 
@@ -595,8 +598,8 @@ std::optional<GraphicsDeviceLossReport> D3D12Renderer::DeviceLossReport(
         return std::nullopt;
 
     GraphicsDeviceLossReport report;
-    report.operation = operation != nullptr ? operation : "";
-    report.resultCode = resultCode;
+    if (operation != nullptr)
+        report.failedCall = FailedCall{operation, resultCode};
     report.removedReason = static_cast<std::uint32_t>(reason);
     report.removedReasonName = D3D12Detail::DeviceRemovedReasonName(reason);
     report.renderIndex = nextRenderIndex_ - 1;
@@ -604,7 +607,6 @@ std::optional<GraphicsDeviceLossReport> D3D12Renderer::DeviceLossReport(
     report.height = height_;
     report.lastFrameDrawCalls = lastFrameDrawCalls_;
     report.memory = MemoryInfo();
-    report.extendedDataEnabled = deviceRemovedData_;
     if (deviceRemovedData_)
         report.extendedData = D3D12Detail::ReadDeviceRemovedExtendedData(*device_.Get());
     if (gpuCrashDumpsRequested_)
@@ -689,9 +691,9 @@ void D3D12Renderer::CreateDeviceAndFactory(IEngineDiagnosticSink* const sink)
 
     // A requested adapter that is missing or cannot make a device falls back
     // to the normal choice, and the start record says so.
-    adapterRequest_ = DescribeRequest(graphics_);
-    adapter_ = RequestedAdapter(*factory_.Get(), graphics_);
-    const bool requested = graphics_.adapter != GraphicsAdapterRequest::Default;
+    adapterRequest_ = DescribeRequest(graphics_.adapter);
+    adapter_ = RequestedAdapter(*factory_.Get(), graphics_.adapter);
+    const bool requested = !std::holds_alternative<DefaultAdapter>(graphics_.adapter);
     if (adapter_ != nullptr && !CanCreateDevice(*adapter_.Get()))
     {
         adapter_.Reset();

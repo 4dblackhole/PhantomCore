@@ -134,13 +134,18 @@ public:
     TextRenderSystem(const TextRenderSystem&) = delete;
     TextRenderSystem& operator=(const TextRenderSystem&) = delete;
 
-    // A family that is not installed, or a file that is missing or is not a font, is expected (user content):
-    // the Try calls return the reason. The calls without Try throw it as std::runtime_error, for fonts that must
-    // exist. A failing DirectWrite throws from both.
+    // A family that is not installed, or a file or bytes that are missing or are not a font, is expected (user
+    // content): the Try calls return the reason. The calls without Try throw it as std::runtime_error, for fonts
+    // that must exist. A failing DirectWrite throws from both.
     [[nodiscard]] std::variant<FontHandle, std::string> TryLoadSystemFont(
         std::wstring_view familyName);
     [[nodiscard]] std::variant<FontHandle, std::string> TryLoadFontFile(
         const std::filesystem::path& fontFile);
+    // Reads a whole font file from memory, without copying it: DirectWrite reads fontBytes whenever it needs a
+    // glyph. The caller keeps the bytes alive and unchanged until the returned font and every layout made with
+    // it are gone (an executable resource lives as long as the process).
+    [[nodiscard]] std::variant<FontHandle, std::string> TryLoadFontMemory(
+        std::span<const std::byte> fontBytes);
     [[nodiscard]] FontHandle LoadSystemFont(
         std::wstring_view familyName);
     [[nodiscard]] FontHandle LoadFontFile(

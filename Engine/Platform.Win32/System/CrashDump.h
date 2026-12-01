@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -26,9 +27,12 @@ enum class CrashDumpReason : std::uint8_t
 struct CrashDumpReport
 {
     CrashDumpReason reason{};
-    // The structured exception, when there is one; zero otherwise.
-    std::uint32_t exceptionCode{};
-    std::uint64_t exceptionAddress{};
+    // The structured exception's code. std::terminate and the C runtime
+    // handlers raise none, and neither does WriteNow.
+    std::optional<std::uint32_t> exceptionCode;
+    // Where the exception was raised, or for those handlers where they were
+    // called from. Empty for WriteNow.
+    std::optional<std::uint64_t> exceptionAddress;
     // The thread that crashed or asked.
     std::uint32_t threadId{};
     bool dumpWritten{};

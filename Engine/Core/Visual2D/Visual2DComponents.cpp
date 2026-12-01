@@ -53,6 +53,22 @@ namespace
             throw std::invalid_argument(message);
         }
     }
+
+    // A system or file font names its family or path; a memory font carries its bytes.
+    void ValidateFont(const TextFont& font)
+    {
+        if (font.source == TextFontSource::Memory)
+        {
+            if (font.bytes.empty())
+                throw std::invalid_argument("Visual2D memory fonts require their bytes.");
+            return;
+        }
+        if (font.source != TextFontSource::Default && font.value.empty())
+        {
+            throw std::invalid_argument(
+                "Visual2D system and file fonts require a name or path.");
+        }
+    }
 }
 
 const VisualStyle& SpriteVisualComponent::Style() const noexcept
@@ -188,12 +204,8 @@ const TextFont& TextVisualComponent::Font() const noexcept
 
 void TextVisualComponent::SetFont(TextFont font)
 {
-    if (font.source != TextFontSource::Default && font.value.empty())
-    {
-        throw std::invalid_argument(
-            "Visual2D system and file fonts require a name or path.");
-    }
-    if (font_.source == font.source && font_.value == font.value)
+    ValidateFont(font);
+    if (font_ == font)
         return;
     font_ = std::move(font);
     content_.reset();
@@ -708,12 +720,8 @@ const TextFont& ComboBoxBehaviorComponent::Font() const noexcept
 
 void ComboBoxBehaviorComponent::SetFont(TextFont font)
 {
-    if (font.source != TextFontSource::Default && font.value.empty())
-    {
-        throw std::invalid_argument(
-            "Visual2D system and file fonts require a name or path.");
-    }
-    if (font_.source == font.source && font_.value == font.value)
+    ValidateFont(font);
+    if (font_ == font)
         return;
     font_ = std::move(font);
     itemContent_.clear();

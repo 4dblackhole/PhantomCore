@@ -8,6 +8,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <variant>
 
 
 namespace PhantomCore
@@ -99,9 +100,12 @@ public:
 
     // Paths are cached until ReleaseImage or the end of this Client lifetime: every RegisterImage of
     // one path returns the same handle. The backend still owns the GPU texture while this manager owns
-    // the game-facing registry. A file that is missing or does not decode throws std::runtime_error with
-    // the decoder's reason and registers nothing: for files that may be absent (user content), ask
-    // Visual2DRenderSystem::PrepareImages first and AliasImage a fallback for a path that failed.
+    // the game-facing registry. A file that is missing or does not decode is expected for user content:
+    // TryRegisterImage returns the decoder's reason and registers nothing, so the caller can show a fallback.
+    // RegisterImage throws that reason as std::runtime_error, for files that must exist (a built-in skin's);
+    // for files that may be absent, use TryRegisterImage, or ask Visual2DRenderSystem::PrepareImages first
+    // and AliasImage a fallback for a path that failed.
+    [[nodiscard]] std::variant<ImageHandle, std::string> TryRegisterImage(const std::filesystem::path& path);
     [[nodiscard]] ImageHandle RegisterImage(const std::filesystem::path& path);
     // Makes RegisterImage(path) return an image this manager already has, for example a fallback for a file
     // that does not decode, without opening the file. The path keeps it until ReleaseImage of that image. A

@@ -859,6 +859,7 @@ namespace PhantomCore
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -878,9 +879,12 @@ enum class CrashDumpReason : std::uint8_t
 struct CrashDumpReport
 {
     CrashDumpReason reason{};
-    // The structured exception, when there is one; zero otherwise.
-    std::uint32_t exceptionCode{};
-    std::uint64_t exceptionAddress{};
+    // The structured exception's code. std::terminate and the C runtime
+    // handlers raise none, and neither does WriteNow.
+    std::optional<std::uint32_t> exceptionCode;
+    // Where the exception was raised, or for those handlers where they were
+    // called from. Empty for WriteNow.
+    std::optional<std::uint64_t> exceptionAddress;
     // The thread that crashed or asked.
     std::uint32_t threadId{};
     bool dumpWritten{};
@@ -2079,6 +2083,7 @@ private:
 
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -2193,14 +2198,29 @@ enum class TextFontSource : std::uint8_t
     Default,
     System,
     File,
+    // A font file's bytes in memory, for example a resource of the executable.
+    Memory,
 };
 
 // Keeps font selection backend-neutral. Render backends resolve a system
-// family or font file into their native font handle and cache the result.
+// family, a font file or font bytes into their native font handle and cache the result.
 struct TextFont
 {
     TextFontSource source{TextFontSource::Default};
+    // The family name (System) or the file path (File); Default and Memory do not read it.
     std::wstring value;
+    // The whole font file (Memory), borrowed, never copied. The owner keeps the bytes alive and unchanged
+    // until the font handle made from them and every layout that uses it are gone. The D3D12 Visual2D
+    // renderer keeps each font it resolves until it shuts down, so bytes given to Visual2D must outlive the
+    // renderer: an executable resource, which lives as long as the process, does. Two Memory fonts are the
+    // same font when they name the same bytes (address and size).
+    std::span<const std::byte> bytes;
+
+    [[nodiscard]] friend bool operator==(const TextFont& left, const TextFont& right) noexcept
+    {
+        const bool sameBytes = left.bytes.data() == right.bytes.data() && left.bytes.size() == right.bytes.size();
+        return left.source == right.source && left.value == right.value && sameBytes;
+    }
 };
 
 // Immutable content/style shared by draw packets. Render-owned measurement
@@ -2810,6 +2830,7 @@ private:
 #include <memory>
 #include <span>
 #include <string>
+#include <variant>
 
 
 namespace PhantomCore
@@ -2901,9 +2922,12 @@ public:
 
     // Paths are cached until ReleaseImage or the end of this Client lifetime: every RegisterImage of
     // one path returns the same handle. The backend still owns the GPU texture while this manager owns
-    // the game-facing registry. A file that is missing or does not decode throws std::runtime_error with
-    // the decoder's reason and registers nothing: for files that may be absent (user content), ask
-    // Visual2DRenderSystem::PrepareImages first and AliasImage a fallback for a path that failed.
+    // the game-facing registry. A file that is missing or does not decode is expected for user content:
+    // TryRegisterImage returns the decoder's reason and registers nothing, so the caller can show a fallback.
+    // RegisterImage throws that reason as std::runtime_error, for files that must exist (a built-in skin's);
+    // for files that may be absent, use TryRegisterImage, or ask Visual2DRenderSystem::PrepareImages first
+    // and AliasImage a fallback for a path that failed.
+    [[nodiscard]] std::variant<ImageHandle, std::string> TryRegisterImage(const std::filesystem::path& path);
     [[nodiscard]] ImageHandle RegisterImage(const std::filesystem::path& path);
     // Makes RegisterImage(path) return an image this manager already has, for example a fallback for a file
     // that does not decode, without opening the file. The path keeps it until ReleaseImage of that image. A
@@ -3655,13 +3679,18 @@ public:
     TextRenderSystem(const TextRenderSystem&) = delete;
     TextRenderSystem& operator=(const TextRenderSystem&) = delete;
 
-    // A family that is not installed, or a file that is missing or is not a font, is expected (user content):
-    // the Try calls return the reason. The calls without Try throw it as std::runtime_error, for fonts that must
-    // exist. A failing DirectWrite throws from both.
+    // A family that is not installed, or a file or bytes that are missing or are not a font, is expected (user
+    // content): the Try calls return the reason. The calls without Try throw it as std::runtime_error, for fonts
+    // that must exist. A failing DirectWrite throws from both.
     [[nodiscard]] std::variant<FontHandle, std::string> TryLoadSystemFont(
         std::wstring_view familyName);
     [[nodiscard]] std::variant<FontHandle, std::string> TryLoadFontFile(
         const std::filesystem::path& fontFile);
+    // Reads a whole font file from memory, without copying it: DirectWrite reads fontBytes whenever it needs a
+    // glyph. The caller keeps the bytes alive and unchanged until the returned font and every layout made with
+    // it are gone (an executable resource lives as long as the process).
+    [[nodiscard]] std::variant<FontHandle, std::string> TryLoadFontMemory(
+        std::span<const std::byte> fontBytes);
     [[nodiscard]] FontHandle LoadSystemFont(
         std::wstring_view familyName);
     [[nodiscard]] FontHandle LoadFontFile(
@@ -3808,15 +3837,10 @@ public:
     void ReleasePreparedImages(std::span<const std::filesystem::path> paths);
     // An image file that is missing or does not decode is expected (user content): the Try calls return the
     // reason, the text of the first such file, and change nothing. A failing device or WIC itself still throws.
-    // The calls without Try throw that reason as std::runtime_error, for files that must exist.
     [[nodiscard]] std::variant<TextureSetHandle, std::string> TryLoadTextureSet(
-        std::span<const std::filesystem::path> paths);
-    [[nodiscard]] TextureSetHandle LoadTextureSet(
         std::span<const std::filesystem::path> paths);
     // Append into the same descriptor table while retaining existing slots.
     [[nodiscard]] std::variant<TextureSetHandle, std::string> TryAppendTexture(
-        const TextureSetHandle& textureSet, const std::filesystem::path& path);
-    [[nodiscard]] TextureSetHandle AppendTexture(
         const TextureSetHandle& textureSet, const std::filesystem::path& path);
     // Pixel textures: tightly packed RGBA8 rows, top row first, exactly width * height * 4 bytes.
     // The pixels are copied. Like files, they must be created on the render thread; a wrong size
@@ -3829,12 +3853,10 @@ public:
     // samples that slot (Visual2D retires released image slots through its frame ring first).
     void ReplaceTexture(const TextureSetHandle& textureSet, std::size_t index,
         std::uint32_t width, std::uint32_t height, std::span<const std::uint8_t> rgba8);
-    // The same for an image file, decoded like LoadTextureSet (prepared pixels are used when present).
-    // A file that cannot be decoded leaves the slot as it was: TryReplaceTexture returns the reason,
-    // ReplaceTexture throws it.
+    // The same for an image file, decoded like TryLoadTextureSet (prepared pixels are used when present).
+    // A file that cannot be decoded leaves the slot as it was and its reason is returned.
     [[nodiscard]] std::optional<std::string> TryReplaceTexture(const TextureSetHandle& textureSet,
         std::size_t index, const std::filesystem::path& path);
-    void ReplaceTexture(const TextureSetHandle& textureSet, std::size_t index, const std::filesystem::path& path);
     [[nodiscard]] RenderTargetTextureHandle CreateRenderTargetTexture(
         std::uint32_t width, std::uint32_t height);
     // Zero before initialization.
@@ -4157,6 +4179,8 @@ private:
 #include <cstdint>
 #include <filesystem>
 #include <span>
+#include <string>
+#include <variant>
 
 
 namespace PhantomCore
@@ -4175,7 +4199,9 @@ public:
     // Loads a PNG/WIC-supported image once and returns an opaque handle
     // that can be assigned to a SpriteVisualComponent or widget style.
     // The same path returns the same handle until ReleaseImage releases it.
-    [[nodiscard]] virtual ImageHandle LoadImageFile(
+    // A file that is missing or does not decode is expected (user content): the decoder's reason is returned
+    // and nothing is loaded or used up. A failing device or WIC itself still throws.
+    [[nodiscard]] virtual std::variant<ImageHandle, std::string> LoadImageFile(
         const std::filesystem::path& path) = 0;
     // Start/poll CPU decoding without waiting. On true, inspect error;
     // successful images can then be registered on the render thread.
@@ -4413,6 +4439,7 @@ class RenderSchedule final
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 // Diagnostics a Client can collect from one engine run. The engine decides
@@ -4452,19 +4479,23 @@ private:
 // resources out, and sharedUsageBytes what already lives in system memory.
 struct GraphicsMemoryInfo
 {
-    bool available{};
     std::uint64_t usageBytes{};
     std::uint64_t budgetBytes{};
     std::uint64_t sharedUsageBytes{};
 };
 
+// The engine call that failed with a lost device, and its result.
+struct FailedCall
+{
+    std::string operation;
+    std::uint32_t resultCode{};
+};
+
 // What the engine knows at the moment the graphics device is found lost.
 struct GraphicsDeviceLossReport
 {
-    // The engine call that failed and its result. Empty and zero when the
-    // loss was found while another failure was being handled.
-    std::string operation;
-    std::uint32_t resultCode{};
+    // Empty when the loss was found while another failure was being handled.
+    std::optional<FailedCall> failedCall;
     // The backend's reason for removing the device, as a number and a name
     // ("DXGI_ERROR_DEVICE_HUNG"); an unknown reason is named by its number.
     std::uint32_t removedReason{};
@@ -4475,13 +4506,13 @@ struct GraphicsDeviceLossReport
     std::uint32_t width{};
     std::uint32_t height{};
     std::uint32_t lastFrameDrawCalls{};
-    GraphicsMemoryInfo memory;
-    // EngineDiagnosticsConfig::graphicsDeviceRemovedData. When it was on,
-    // extendedData holds one line per command list (its last completed
-    // operation) and per allocation near a page fault, or a line saying that
-    // the backend kept none. It is empty only when the data was off.
-    bool extendedDataEnabled{};
-    std::vector<std::string> extendedData;
+    // Empty when the adapter could not be asked.
+    std::optional<GraphicsMemoryInfo> memory;
+    // EngineDiagnosticsConfig::graphicsDeviceRemovedData. Empty when it was
+    // off; otherwise one line per command list (its last completed operation)
+    // and per allocation near a page fault, or a line saying that the backend
+    // kept none, so it is never an empty list.
+    std::optional<std::vector<std::string>> extendedData;
     // EngineDiagnosticsConfig::gpuCrashDumps. The status is one line: whether
     // the driver's dumps were on and how far this one got. The dump is the
     // driver's own file content (NVIDIA ".nv-gpudmp") and the JSON is the same
@@ -4556,14 +4587,30 @@ enum class GraphicsValidation : std::uint8_t
     GpuBased,
 };
 
-// Which graphics adapter the device is created on.
-enum class GraphicsAdapterRequest : std::uint8_t
+// The first hardware adapter, by high-performance preference.
+struct DefaultAdapter
 {
-    Default, // the first hardware adapter, by high-performance preference
-    Warp,    // the software rasterizer: no GPU driver involved, much slower
-    Index,   // adapterIndex in the system's adapter list
-    Name,    // the first adapter whose name contains adapterName (ASCII, any case)
+    friend bool operator==(const DefaultAdapter&, const DefaultAdapter&) = default;
 };
+// The software rasterizer: no GPU driver involved, much slower.
+struct WarpAdapter
+{
+    friend bool operator==(const WarpAdapter&, const WarpAdapter&) = default;
+};
+// The adapter at this place in the system's adapter list.
+struct AdapterIndex
+{
+    std::uint32_t index{};
+    friend bool operator==(const AdapterIndex&, const AdapterIndex&) = default;
+};
+// The first adapter whose name contains this part (ASCII, any case).
+struct AdapterName
+{
+    std::string part;
+    friend bool operator==(const AdapterName&, const AdapterName&) = default;
+};
+// Which graphics adapter the device is created on.
+using GraphicsAdapterRequest = std::variant<DefaultAdapter, WarpAdapter, AdapterIndex, AdapterName>;
 
 // Graphics device switches for chasing a crash. The defaults are the engine's
 // normal behaviour, so a Client that sets nothing renders exactly as before.
@@ -4579,9 +4626,7 @@ struct GraphicsDeviceDiagnosticsConfig
     std::uint32_t validationMessageLimit{100};
     // An adapter that cannot be found or cannot create a device falls back to
     // Default, and the start record says so.
-    GraphicsAdapterRequest adapter{GraphicsAdapterRequest::Default};
-    std::uint32_t adapterIndex{};
-    std::string adapterName;
+    GraphicsAdapterRequest adapter{DefaultAdapter{}};
     // False presents without the tearing flag even where the display allows it.
     bool allowTearing{true};
     // Back buffers in the swap chain: 2 or 3 (other values are clamped).

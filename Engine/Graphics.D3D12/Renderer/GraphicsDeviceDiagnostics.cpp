@@ -135,15 +135,15 @@ std::string DescribeAdapter(IDXGIAdapter1& adapter)
     return line;
 }
 
-GraphicsMemoryInfo QueryGraphicsMemory(IDXGIAdapter3& adapter) noexcept
+std::optional<GraphicsMemoryInfo> QueryGraphicsMemory(IDXGIAdapter3& adapter) noexcept
 {
     DXGI_QUERY_VIDEO_MEMORY_INFO local{};
     DXGI_QUERY_VIDEO_MEMORY_INFO shared{};
     if (FAILED(adapter.QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &local)))
-        return {};
+        return std::nullopt;
     // The shared figure is extra detail; the report is still useful without it.
     static_cast<void>(adapter.QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &shared));
-    return {true, local.CurrentUsage, local.Budget, shared.CurrentUsage};
+    return GraphicsMemoryInfo{local.CurrentUsage, local.Budget, shared.CurrentUsage};
 }
 
 std::string DeviceRemovedReasonName(const HRESULT reason)
