@@ -134,8 +134,9 @@ struct TriangleHit3D
 
 // Transforms a sphere by an affine world matrix. The radius uses the
 // largest world-axis scale and falls back to a conservative matrix-norm
-// bound when a transform hierarchy introduces shear.
-[[nodiscard]] Sphere3D TransformSphere(
+// bound when a transform hierarchy introduces shear. Empty when the sphere
+// or the matrix is not finite, or the result would not be.
+[[nodiscard]] std::optional<Sphere3D> TransformSphere(
     const Sphere3D& sphere,
     const Float4x4& world) noexcept;
 

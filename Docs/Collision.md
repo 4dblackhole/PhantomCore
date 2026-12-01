@@ -118,16 +118,18 @@ Windows SDK의 DirectXCollision 구현을 사용하되 공개 API에는 해당 �
 
 ```cpp
 const PhantomCore::ViewFrustum& frustum = camera.Frustum();
-const PhantomCore::Sphere3D worldBounds = PhantomCore::TransformSphere(
+const std::optional<PhantomCore::Sphere3D> worldBounds = PhantomCore::TransformSphere(
     localBounds,
     transform.WorldMatrix());
-const PhantomCore::VolumeIntersection visibility = PhantomCore::Classify(frustum, worldBounds);
+const bool visible = worldBounds.has_value() &&
+    PhantomCore::Classify(frustum, *worldBounds) != PhantomCore::VolumeIntersection::Outside;
 ```
 
 `TransformSphere`는 로컬 중심을 월드 행렬로 변환하고 반지름에는 월드 축 중 가장
 큰 절댓값 배율을 적용한다. 부모 비균일 scale과 자식 회전의 조합이 shear를 만들면
 largest singular value를 넘는 보수적 matrix-norm 상한을 사용해 반지름을
-과소평가하지 않는다.
+과소평가하지 않는다. Sphere나 행렬이 유한하지 않으면 빈 `std::optional`을 돌려주고,
+`MeshInstance`는 그런 인스턴스를 보이지 않는 것으로 처리한다.
 
 `GpuMesh`의 로컬 Sphere는 Shape의 canonical position 정점에서 GPU mesh 생성 시
 한 번 계산된다. `Camera`는 View/Projection dirty 상태에 Frustum 캐시를 연결하고,

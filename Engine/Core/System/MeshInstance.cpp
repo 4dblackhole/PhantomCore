@@ -44,7 +44,7 @@ void MeshInstance::Reset() noexcept
     color_ = {1.0F, 1.0F, 1.0F, 1.0F};
     uvScale_ = {1.0F, 1.0F};
     uvOffset_ = {0.0F, 0.0F};
-    textureIndex_ = NoTextureIndex;
+    textureIndex_.reset();
 }
 
 const GpuMeshHandle& MeshInstance::Mesh() const noexcept
@@ -86,12 +86,12 @@ void MeshInstance::SetTextureIndex(
 
 void MeshInstance::ClearTexture() noexcept
 {
-    textureIndex_ = NoTextureIndex;
+    textureIndex_.reset();
     uvScale_ = {1.0F, 1.0F};
     uvOffset_ = {0.0F, 0.0F};
 }
 
-std::uint32_t MeshInstance::TextureIndex() const noexcept
+std::optional<std::uint32_t> MeshInstance::TextureIndex() const noexcept
 {
     return textureIndex_;
 }
@@ -136,7 +136,7 @@ MeshInstance::LocalBoundingSphere() const
     return mesh_->LocalBoundingSphere();
 }
 
-Sphere3D MeshInstance::WorldBoundingSphere() const
+std::optional<Sphere3D> MeshInstance::WorldBoundingSphere() const
 {
     return TransformSphere(
         LocalBoundingSphere(),
@@ -145,16 +145,18 @@ Sphere3D MeshInstance::WorldBoundingSphere() const
 
 bool MeshInstance::IsVisible(const Camera& camera) const
 {
-    return mesh_ != nullptr &&
-        Classify(
-            camera.Frustum(),
-            WorldBoundingSphere()) !=
-            VolumeIntersection::Outside;
+    if (mesh_ == nullptr)
+    {
+        return false;
+    }
+    const std::optional<Sphere3D> bounds = WorldBoundingSphere();
+    return bounds.has_value() &&
+        Classify(camera.Frustum(), *bounds) != VolumeIntersection::Outside;
 }
 
 void MeshInstance::Submit(
     const RenderContext& context,
-    const Camera& camera)
+    const Camera& camera) const
 {
     if (!IsReady())
     {
@@ -168,11 +170,9 @@ void MeshInstance::Submit(
     }
 
     const Float4x4& world = transform_.WorldMatrix();
-    if (Classify(
-            camera.Frustum(),
-            TransformSphere(
-                mesh_->LocalBoundingSphere(),
-                world)) == VolumeIntersection::Outside)
+    const std::optional<Sphere3D> bounds = TransformSphere(mesh_->LocalBoundingSphere(), world);
+    if (!bounds.has_value() ||
+        Classify(camera.Frustum(), *bounds) == VolumeIntersection::Outside)
     {
         return;
     }
@@ -186,7 +186,8 @@ void MeshInstance::Submit(
         color_,
         uvScale_,
         uvOffset_,
-        textureIndex_);
+        // The renderer spells a missing texture as NoTextureIndex.
+        textureIndex_.value_or(NoTextureIndex));
 }
 
 } // namespace PhantomCore
