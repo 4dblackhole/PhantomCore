@@ -186,8 +186,7 @@ void MeshInstance::Submit(
         color_,
         uvScale_,
         uvOffset_,
-        // The renderer spells a missing texture as NoTextureIndex.
-        textureIndex_.value_or(NoTextureIndex));
+        textureIndex_);
 }
 
 } // namespace PhantomCore

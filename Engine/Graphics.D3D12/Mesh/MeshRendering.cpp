@@ -283,7 +283,7 @@ struct MeshRenderSystem::Impl final
         const Float4& color,
         const Float2& uvScale,
         const Float2& uvOffset,
-        std::uint32_t textureIndex,
+        std::optional<std::uint32_t> textureIndex,
         Float4 clipRectPixels = {
             -1.0e9F, -1.0e9F, 1.0e9F, 1.0e9F},
         Float4 roundedRectLocal = {},
@@ -551,7 +551,7 @@ void MeshRenderSystem::Impl::Submit(
     const Float4& color,
     const Float2& uvScale,
     const Float2& uvOffset,
-    const std::uint32_t textureIndex,
+    const std::optional<std::uint32_t> textureIndex,
     const Float4 clipRectPixels,
     const Float4 roundedRectLocal,
     const float cornerRadiusLocal)
@@ -580,14 +580,14 @@ void MeshRenderSystem::Impl::Submit(
             throw std::invalid_argument(
                 "A textured material requires a texture set.");
         }
-        if (textureIndex != NoTextureIndex &&
-            textureIndex >= material->Textures()->Size())
+        if (textureIndex.has_value() &&
+            *textureIndex >= material->Textures()->Size())
         {
             throw std::out_of_range(
                 "The mesh texture index is outside its material set.");
         }
     }
-    else if (textureIndex != NoTextureIndex)
+    else if (textureIndex.has_value())
     {
         throw std::invalid_argument(
             "A texture index was submitted to an untextured material.");
@@ -606,7 +606,7 @@ void MeshRenderSystem::Impl::Submit(
     instance.clipRectPixels = clipRectPixels;
     instance.roundedRectLocal = roundedRectLocal;
     instance.cornerRadiusLocal = cornerRadiusLocal;
-    instance.textureIndex = textureIndex;
+    instance.textureIndex = textureIndex.value_or(NoTextureIndex);
 
     pendingItems_.push_back(PendingItem{
         std::move(mesh),
@@ -1334,7 +1334,7 @@ const TextureManager& MeshRenderSystem::Textures() const noexcept
 void MeshRenderSystem::Submit(GpuMeshHandle mesh, MaterialInstanceHandle material,
     const Float4x4& world, const Float4x4& viewProjection,
     const Float4& color, const Float2& uvScale, const Float2& uvOffset,
-    const std::uint32_t textureIndex, const Float4 clipRectPixels,
+    const std::optional<std::uint32_t> textureIndex, const Float4 clipRectPixels,
     const Float4 roundedRectLocal, const float cornerRadiusLocal)
 {
     implementation_->Submit(std::move(mesh), std::move(material), world, viewProjection,
