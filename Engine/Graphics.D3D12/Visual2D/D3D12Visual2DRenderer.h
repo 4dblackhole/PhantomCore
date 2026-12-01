@@ -37,7 +37,7 @@ public:
     void DrawScreen(D3D12Detail::GraphicsBindings& bindings, std::uint32_t frameIndex,
                     std::uint32_t width, std::uint32_t height);
 
-    [[nodiscard]] ImageHandle LoadImageFile(
+    [[nodiscard]] std::variant<ImageHandle, std::string> LoadImageFile(
         const std::filesystem::path& path) override;
     bool PrepareImages(std::span<const std::filesystem::path> paths, std::string &error) override;
     void ReleasePreparedImages(std::span<const std::filesystem::path> paths) override;

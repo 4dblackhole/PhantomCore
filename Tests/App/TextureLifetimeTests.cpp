@@ -20,6 +20,13 @@ namespace
         if (!value)
             throw std::runtime_error(message);
     }
+    // The fixture image exists; a reason means the test is broken.
+    TextureSetHandle RequireTextures(std::variant<TextureSetHandle, std::string> loaded)
+    {
+        if (std::string *const failure = std::get_if<std::string>(&loaded))
+            throw std::runtime_error(*failure);
+        return std::get<TextureSetHandle>(std::move(loaded));
+    }
     struct Report
     {
         unsigned frames{};
@@ -92,15 +99,15 @@ namespace
             file.write(reinterpret_cast<const char *>(image.data()), image.size());
             file.close();
             const std::array paths{imagePath_};
-            auto upload = textures_->LoadTextureSet(paths);
+            auto upload = RequireTextures(textures_->TryLoadTextureSet(paths));
             firstUpload_ = upload;
             upload.reset();
             Require(!firstUpload_.expired(), "A submitted upload must retain its descriptor lease until its fence.");
-            report_.retained = textures_->LoadTextureSet(paths);
+            report_.retained = RequireTextures(textures_->TryLoadTextureSet(paths));
             const auto originalSize = report_.retained->Size();
             auto wrongThread = std::async(std::launch::async, [this]
             {
-                try { static_cast<void>(textures_->AppendTexture(report_.retained, imagePath_)); }
+                try { static_cast<void>(textures_->TryAppendTexture(report_.retained, imagePath_)); }
                 catch (const std::logic_error&) { return true; }
                 return false;
             });
@@ -124,7 +131,7 @@ namespace
             rendering_->RenderToTexture(redCanvas_, target, context);
             const auto originalInfo = target->Textures()->Info(0);
             const auto originalHandle = target->Textures();
-            const auto appended = textures_->AppendTexture(originalHandle, imagePath_);
+            const auto appended = RequireTextures(textures_->TryAppendTexture(originalHandle, imagePath_));
             Require(appended == originalHandle && appended->Size() == 2 &&
                 appended->Info(0).width == originalInfo.width && appended->Info(0).height == originalInfo.height,
                 "Appending must keep the same handle and preserve prior slots.");
@@ -142,7 +149,7 @@ namespace
             if (report_.frames >= 4)
                 Require(firstUpload_.expired(), "Completed upload leases must become reusable.");
             const std::array paths{imagePath_};
-            static_cast<void>(textures_->LoadTextureSet(paths));
+            static_cast<void>(RequireTextures(textures_->TryLoadTextureSet(paths)));
         }
         void OnResize(std::uint32_t, std::uint32_t) override
         {
@@ -194,7 +201,7 @@ namespace
         {
             auto& textures = services.meshRendering.Textures();
             bool rejected = false;
-            try { static_cast<void>(textures.AppendTexture(old_, "missing-texture-generation.bmp")); }
+            try { static_cast<void>(textures.TryAppendTexture(old_, "missing-texture-generation.bmp")); }
             catch (const std::invalid_argument&) { rejected = true; }
             Require(rejected, "An old-generation handle must be rejected before decoding its path.");
             bool filled = false;

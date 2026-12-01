@@ -74,14 +74,6 @@ namespace
         return {scaled(width), scaled(height)};
     }
 
-    // The throwing loads: a file that does not decode is reported as before, a std::runtime_error with its reason.
-    [[nodiscard]] TextureSetHandle RequireLoaded(std::variant<TextureSetHandle, std::string> loaded)
-    {
-        if (std::string* const failure = std::get_if<std::string>(&loaded))
-            throw std::runtime_error(std::move(*failure));
-        return std::get<TextureSetHandle>(std::move(loaded));
-    }
-
     void WriteNullShaderView(ID3D12Device& device, const D3D12_CPU_DESCRIPTOR_HANDLE descriptor) noexcept
     {
         D3D12_SHADER_RESOURCE_VIEW_DESC nullView{};
@@ -1590,22 +1582,10 @@ std::variant<TextureSetHandle, std::string> TextureManager::TryLoadTextureSet(
     return implementation_->LoadTextureSet(paths);
 }
 
-TextureSetHandle TextureManager::LoadTextureSet(
-    const std::span<const std::filesystem::path> paths)
-{
-    return RequireLoaded(implementation_->LoadTextureSet(paths));
-}
-
 std::variant<TextureSetHandle, std::string> TextureManager::TryAppendTexture(
     const TextureSetHandle& textureSet, const std::filesystem::path& path)
 {
     return implementation_->AppendTexture(textureSet, path);
-}
-
-TextureSetHandle TextureManager::AppendTexture(
-    const TextureSetHandle& textureSet, const std::filesystem::path& path)
-{
-    return RequireLoaded(implementation_->AppendTexture(textureSet, path));
 }
 
 TextureSetHandle TextureManager::CreateTextureSet(
@@ -1634,13 +1614,6 @@ std::optional<std::string> TextureManager::TryReplaceTexture(const TextureSetHan
     const std::size_t index, const std::filesystem::path& path)
 {
     return implementation_->ReplaceTexture(textureSet, index, path);
-}
-
-void TextureManager::ReplaceTexture(const TextureSetHandle& textureSet, const std::size_t index,
-    const std::filesystem::path& path)
-{
-    if (std::optional<std::string> failure = implementation_->ReplaceTexture(textureSet, index, path))
-        throw std::runtime_error(std::move(*failure));
 }
 
 RenderTargetTextureHandle TextureManager::CreateRenderTargetTexture(

@@ -2826,6 +2826,7 @@ private:
 #include <memory>
 #include <span>
 #include <string>
+#include <variant>
 
 
 namespace PhantomCore
@@ -2917,9 +2918,12 @@ public:
 
     // Paths are cached until ReleaseImage or the end of this Client lifetime: every RegisterImage of
     // one path returns the same handle. The backend still owns the GPU texture while this manager owns
-    // the game-facing registry. A file that is missing or does not decode throws std::runtime_error with
-    // the decoder's reason and registers nothing: for files that may be absent (user content), ask
-    // Visual2DRenderSystem::PrepareImages first and AliasImage a fallback for a path that failed.
+    // the game-facing registry. A file that is missing or does not decode is expected for user content:
+    // TryRegisterImage returns the decoder's reason and registers nothing, so the caller can show a fallback.
+    // RegisterImage throws that reason as std::runtime_error, for files that must exist (a built-in skin's);
+    // for files that may be absent, use TryRegisterImage, or ask Visual2DRenderSystem::PrepareImages first
+    // and AliasImage a fallback for a path that failed.
+    [[nodiscard]] std::variant<ImageHandle, std::string> TryRegisterImage(const std::filesystem::path& path);
     [[nodiscard]] ImageHandle RegisterImage(const std::filesystem::path& path);
     // Makes RegisterImage(path) return an image this manager already has, for example a fallback for a file
     // that does not decode, without opening the file. The path keeps it until ReleaseImage of that image. A
@@ -3829,15 +3833,10 @@ public:
     void ReleasePreparedImages(std::span<const std::filesystem::path> paths);
     // An image file that is missing or does not decode is expected (user content): the Try calls return the
     // reason, the text of the first such file, and change nothing. A failing device or WIC itself still throws.
-    // The calls without Try throw that reason as std::runtime_error, for files that must exist.
     [[nodiscard]] std::variant<TextureSetHandle, std::string> TryLoadTextureSet(
-        std::span<const std::filesystem::path> paths);
-    [[nodiscard]] TextureSetHandle LoadTextureSet(
         std::span<const std::filesystem::path> paths);
     // Append into the same descriptor table while retaining existing slots.
     [[nodiscard]] std::variant<TextureSetHandle, std::string> TryAppendTexture(
-        const TextureSetHandle& textureSet, const std::filesystem::path& path);
-    [[nodiscard]] TextureSetHandle AppendTexture(
         const TextureSetHandle& textureSet, const std::filesystem::path& path);
     // Pixel textures: tightly packed RGBA8 rows, top row first, exactly width * height * 4 bytes.
     // The pixels are copied. Like files, they must be created on the render thread; a wrong size
@@ -3850,12 +3849,10 @@ public:
     // samples that slot (Visual2D retires released image slots through its frame ring first).
     void ReplaceTexture(const TextureSetHandle& textureSet, std::size_t index,
         std::uint32_t width, std::uint32_t height, std::span<const std::uint8_t> rgba8);
-    // The same for an image file, decoded like LoadTextureSet (prepared pixels are used when present).
-    // A file that cannot be decoded leaves the slot as it was: TryReplaceTexture returns the reason,
-    // ReplaceTexture throws it.
+    // The same for an image file, decoded like TryLoadTextureSet (prepared pixels are used when present).
+    // A file that cannot be decoded leaves the slot as it was and its reason is returned.
     [[nodiscard]] std::optional<std::string> TryReplaceTexture(const TextureSetHandle& textureSet,
         std::size_t index, const std::filesystem::path& path);
-    void ReplaceTexture(const TextureSetHandle& textureSet, std::size_t index, const std::filesystem::path& path);
     [[nodiscard]] RenderTargetTextureHandle CreateRenderTargetTexture(
         std::uint32_t width, std::uint32_t height);
     // Zero before initialization.
@@ -4178,6 +4175,8 @@ private:
 #include <cstdint>
 #include <filesystem>
 #include <span>
+#include <string>
+#include <variant>
 
 
 namespace PhantomCore
@@ -4196,7 +4195,9 @@ public:
     // Loads a PNG/WIC-supported image once and returns an opaque handle
     // that can be assigned to a SpriteVisualComponent or widget style.
     // The same path returns the same handle until ReleaseImage releases it.
-    [[nodiscard]] virtual ImageHandle LoadImageFile(
+    // A file that is missing or does not decode is expected (user content): the decoder's reason is returned
+    // and nothing is loaded or used up. A failing device or WIC itself still throws.
+    [[nodiscard]] virtual std::variant<ImageHandle, std::string> LoadImageFile(
         const std::filesystem::path& path) = 0;
     // Start/poll CPU decoding without waiting. On true, inspect error;
     // successful images can then be registered on the render thread.

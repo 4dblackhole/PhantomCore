@@ -13,6 +13,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <variant>
 #include <vector>
 
 using namespace PhantomCore;
@@ -103,7 +104,7 @@ namespace
             WriteBitmap(finalPath_, 3, 2, {0, 255, 0});
             const auto doomedPath = directory_ / "doomed.bmp";
             WriteBitmap(doomedPath, 1, 1, {255, 255, 0});
-            doomed_ = rendering_->LoadImageFile(doomedPath);
+            doomed_ = Load(doomedPath);
             left_ = &CreateSprite(canvas_.Root(), {-32, -32, 32, 64}, {});
             right_ = &CreateSprite(canvas_.Root(), {0, -32, 32, 64}, doomed_);
             for (auto *sprite : {left_, right_})
@@ -136,7 +137,12 @@ namespace
         {
             try
             {
-                return rendering_->LoadImageFile(path);
+                auto loaded = rendering_->LoadImageFile(path);
+                if (const auto *const image = std::get_if<ImageHandle>(&loaded))
+                    return *image;
+                failures_.push_back("load " + path.filename().string() + " after " + std::to_string(loaded_) +
+                                    " images: " + std::get<std::string>(loaded));
+                return {};
             }
             catch (const std::exception &error)
             {
@@ -146,11 +152,16 @@ namespace
             }
         }
 
+        // A file that does not decode returns its reason; a full descriptor heap throws. Either refuses the load.
         [[nodiscard]] bool Refused(const std::filesystem::path &path)
         {
             try
             {
-                live_.push_back({rendering_->LoadImageFile(path), frame_});
+                auto loaded = rendering_->LoadImageFile(path);
+                const auto *const image = std::get_if<ImageHandle>(&loaded);
+                if (image == nullptr)
+                    return true;
+                live_.push_back({*image, frame_});
                 return false;
             }
             catch (const std::exception &)
@@ -170,7 +181,7 @@ namespace
                     return;
                 }
                 ++loaded_;
-                if (rendering_->LoadImageFile(paths_[next_]).value != image.value)
+                if (Load(paths_[next_]).value != image.value)
                     failures_.push_back("A live path must keep its handle.");
                 if (rendering_->GetImageSize(image).width != WidthOf(next_))
                     failures_.push_back("Image " + std::to_string(next_) + " reports a wrong size.");
@@ -238,6 +249,9 @@ namespace
         {
             if (refusedPath_ >= PathCount)
                 return;
+            // A file that does not decode leaves the free slot where it is.
+            if (!Refused(directory_ / "missing-after-ring.bmp"))
+                failures_.push_back("A missing file must be refused after the frame ring as well.");
             // The full heap leaves exactly the released slot: this load takes it.
             const auto image = Load(finalPath_);
             left_->GetComponent<SpriteVisualComponent>()->SetImage(image);

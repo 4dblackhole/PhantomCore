@@ -577,7 +577,8 @@ struct D3D12Visual2DRenderer::Impl
         return {minimumX, minimumY, maximumX - minimumX, maximumY - minimumY};
     }
 
-    [[nodiscard]] ImageHandle LoadImageFile(
+    // A file that does not decode returns its reason before any slot, page or handle is taken.
+    [[nodiscard]] std::variant<ImageHandle, std::string> LoadImageFile(
         const std::filesystem::path& path)
     {
         if (!initialized || meshRendering == nullptr || path.empty())
@@ -597,11 +598,15 @@ struct D3D12Visual2DRenderer::Impl
         // File images fill their own pages; pixel pages may sit between them. A released file slot whose
         // frames have completed is filled first, so loading and releasing keeps the descriptor blocks bounded.
         ReclaimRetiredSlots(retiredFileSlots, freeFileSlots);
+        TextureManager& textures = meshRendering->Textures();
         if (!freeFileSlots.empty())
         {
             const ImageResource resource = freeFileSlots.back();
-            meshRendering->Textures().ReplaceTexture(imagePages[resource.pageIndex].textures, resource.textureIndex,
-                                                     normalized);
+            if (std::optional<std::string> failure = textures.TryReplaceTexture(
+                    imagePages[resource.pageIndex].textures, resource.textureIndex, normalized))
+            {
+                return std::move(*failure);
+            }
             freeFileSlots.pop_back();
             return RememberFileImage(cacheKey, resource);
         }
@@ -610,17 +615,21 @@ struct D3D12Visual2DRenderer::Impl
         if (requiresNewPage)
         {
             const std::array paths{normalized};
+            std::variant<TextureSetHandle, std::string> loaded = textures.TryLoadTextureSet(paths);
+            if (std::string* const failure = std::get_if<std::string>(&loaded))
+                return std::move(*failure);
             ImagePage page{};
-            page.textures = meshRendering->Textures().LoadTextureSet(paths);
+            page.textures = std::get<TextureSetHandle>(std::move(loaded));
             imagePages.push_back(std::move(page));
             fileImagePage = imagePages.size() - 1;
         }
         else
         {
             ImagePage& page = imagePages[*fileImagePage];
-            page.textures = meshRendering->Textures().AppendTexture(
-                page.textures,
-                normalized);
+            std::variant<TextureSetHandle, std::string> appended = textures.TryAppendTexture(page.textures, normalized);
+            if (std::string* const failure = std::get_if<std::string>(&appended))
+                return std::move(*failure);
+            page.textures = std::get<TextureSetHandle>(std::move(appended));
         }
 
         const auto pageIndex = static_cast<std::uint32_t>(*fileImagePage);
@@ -1473,7 +1482,7 @@ void D3D12Visual2DRenderer::Shutdown() noexcept
     implementation_->Shutdown();
 }
 
-ImageHandle D3D12Visual2DRenderer::LoadImageFile(
+std::variant<ImageHandle, std::string> D3D12Visual2DRenderer::LoadImageFile(
     const std::filesystem::path& path)
 {
     return implementation_->LoadImageFile(path);

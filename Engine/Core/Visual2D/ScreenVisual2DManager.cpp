@@ -195,7 +195,7 @@ bool ScreenVisual2DManager::SetCanvasPlacement(
     return true;
 }
 
-ImageHandle ScreenVisual2DManager::RegisterImage(
+std::variant<ImageHandle, std::string> ScreenVisual2DManager::TryRegisterImage(
     const std::filesystem::path& path)
 {
     if (rendering_ == nullptr)
@@ -210,9 +210,19 @@ ImageHandle ScreenVisual2DManager::RegisterImage(
     {
         return cached->second;
     }
-    const ImageHandle image = rendering_->LoadImageFile(normalized);
-    images_.emplace(key, image);
-    return image;
+    std::variant<ImageHandle, std::string> loaded = rendering_->LoadImageFile(normalized);
+    if (const ImageHandle* const image = std::get_if<ImageHandle>(&loaded))
+        images_.emplace(key, *image);
+    return loaded;
+}
+
+ImageHandle ScreenVisual2DManager::RegisterImage(
+    const std::filesystem::path& path)
+{
+    std::variant<ImageHandle, std::string> registered = TryRegisterImage(path);
+    if (std::string* const failure = std::get_if<std::string>(&registered))
+        throw std::runtime_error(std::move(*failure));
+    return std::get<ImageHandle>(registered);
 }
 
 bool ScreenVisual2DManager::AliasImage(const std::filesystem::path& path, const ImageHandle image)
