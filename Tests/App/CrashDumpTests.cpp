@@ -12,6 +12,7 @@
 #include <iostream>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 using namespace PhantomCore;
@@ -237,9 +238,15 @@ int RunCrashDumpChild(const char *kind, const char *parentProcessId)
     const std::filesystem::path directory = TestRoot(std::strtoul(parentProcessId, nullptr, 10)) / kind;
     std::filesystem::create_directories(directory);
     MarkerObserver observer(directory / L"observer.txt");
-    CrashDumpService service(directory, DumpPrefix, 2, &observer);
+    auto started = CrashDumpService::Start(directory, DumpPrefix, 2, &observer);
+    CrashDumpService *const service = std::get_if<CrashDumpService>(&started);
+    if (service == nullptr)
+    {
+        std::cerr << "The crash dump service did not start: " << std::get<std::string>(started) << '\n';
+        return EXIT_FAILURE;
+    }
     if (std::string_view(kind) == "requested")
-        return WriteRequestedDumps(service);
+        return WriteRequestedDumps(*service);
     CrashAs(kind);
     // Reaching this line means the crash did not happen.
     return EXIT_SUCCESS;

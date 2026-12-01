@@ -8,7 +8,9 @@
 #include <filesystem>
 #include <string>
 #include <memory>
+#include <optional>
 #include <span>
+#include <variant>
 #include <vector>
 
 
@@ -117,9 +119,16 @@ public:
     bool PrepareImages(std::span<const std::filesystem::path> paths, std::string& error);
     // Drops prepared pixels nobody took, also of a decoding still running (its result is dropped on arrival).
     void ReleasePreparedImages(std::span<const std::filesystem::path> paths);
+    // An image file that is missing or does not decode is expected (user content): the Try calls return the
+    // reason, the text of the first such file, and change nothing. A failing device or WIC itself still throws.
+    // The calls without Try throw that reason as std::runtime_error, for files that must exist.
+    [[nodiscard]] std::variant<TextureSetHandle, std::string> TryLoadTextureSet(
+        std::span<const std::filesystem::path> paths);
     [[nodiscard]] TextureSetHandle LoadTextureSet(
         std::span<const std::filesystem::path> paths);
     // Append into the same descriptor table while retaining existing slots.
+    [[nodiscard]] std::variant<TextureSetHandle, std::string> TryAppendTexture(
+        const TextureSetHandle& textureSet, const std::filesystem::path& path);
     [[nodiscard]] TextureSetHandle AppendTexture(
         const TextureSetHandle& textureSet, const std::filesystem::path& path);
     // Pixel textures: tightly packed RGBA8 rows, top row first, exactly width * height * 4 bytes.
@@ -134,7 +143,10 @@ public:
     void ReplaceTexture(const TextureSetHandle& textureSet, std::size_t index,
         std::uint32_t width, std::uint32_t height, std::span<const std::uint8_t> rgba8);
     // The same for an image file, decoded like LoadTextureSet (prepared pixels are used when present).
-    // A file that cannot be decoded throws before the slot changes.
+    // A file that cannot be decoded leaves the slot as it was: TryReplaceTexture returns the reason,
+    // ReplaceTexture throws it.
+    [[nodiscard]] std::optional<std::string> TryReplaceTexture(const TextureSetHandle& textureSet,
+        std::size_t index, const std::filesystem::path& path);
     void ReplaceTexture(const TextureSetHandle& textureSet, std::size_t index, const std::filesystem::path& path);
     [[nodiscard]] RenderTargetTextureHandle CreateRenderTargetTexture(
         std::uint32_t width, std::uint32_t height);

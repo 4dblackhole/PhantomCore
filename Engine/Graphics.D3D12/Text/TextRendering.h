@@ -10,7 +10,9 @@
 #include <filesystem>
 #include <memory>
 #include <span>
+#include <string>
 #include <string_view>
+#include <variant>
 
 
 namespace PhantomCore
@@ -43,8 +45,9 @@ private:
     friend class TextRenderSystem;
     struct Impl;
 
-    explicit Font(std::shared_ptr<Impl> implementation);
-    std::shared_ptr<Impl> implementation_;
+    // One owner: the Font; sharing is FontHandle's job.
+    explicit Font(std::unique_ptr<Impl> implementation);
+    std::unique_ptr<Impl> implementation_;
 };
 
 // Shared by the Client's TextStyles, the layout and format caches (keyed by Font address), and
@@ -62,8 +65,9 @@ class TextLayout final
   private:
     friend class TextRenderSystem;
     struct Impl;
-    explicit TextLayout(std::shared_ptr<Impl> implementation);
-    std::shared_ptr<Impl> implementation_;
+    // One owner: the TextLayout; sharing is TextLayoutHandle's job.
+    explicit TextLayout(std::unique_ptr<Impl> implementation);
+    std::unique_ptr<Impl> implementation_;
 };
 // Shared by the Client, the layout cache (which may evict it while the Client still holds it),
 // and Visual2D's per-content text cache.
@@ -130,6 +134,13 @@ public:
     TextRenderSystem(const TextRenderSystem&) = delete;
     TextRenderSystem& operator=(const TextRenderSystem&) = delete;
 
+    // A family that is not installed, or a file that is missing or is not a font, is expected (user content):
+    // the Try calls return the reason. The calls without Try throw it as std::runtime_error, for fonts that must
+    // exist. A failing DirectWrite throws from both.
+    [[nodiscard]] std::variant<FontHandle, std::string> TryLoadSystemFont(
+        std::wstring_view familyName);
+    [[nodiscard]] std::variant<FontHandle, std::string> TryLoadFontFile(
+        const std::filesystem::path& fontFile);
     [[nodiscard]] FontHandle LoadSystemFont(
         std::wstring_view familyName);
     [[nodiscard]] FontHandle LoadFontFile(

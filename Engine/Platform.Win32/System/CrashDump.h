@@ -7,7 +7,9 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <string>
 #include <string_view>
+#include <variant>
 
 namespace PhantomCore
 {
@@ -51,20 +53,30 @@ protected:
 //
 // The crashing thread only hands over to a thread the service started
 // beforehand, so a stack overflow or a crash inside a lock can still be
-// written. The library that writes dumps is loaded in the constructor.
+// written. The library that writes dumps is loaded by Start.
 class CrashDumpService final
 {
+    struct ConstructionKey
+    {
+        explicit ConstructionKey() = default;
+    };
+
 public:
-    // Creates the directory when it is missing and deletes the oldest dumps
-    // of this prefix beyond keepNewest. Throws std::runtime_error when the
-    // directory or the dump library cannot be used, std::logic_error when a
-    // service already exists. observer may be null and must outlive the
-    // service.
-    CrashDumpService(
+    // Creates the directory when it is missing, deletes the oldest dumps of
+    // this prefix beyond keepNewest and starts the service. A directory or
+    // dump library that cannot be used is expected (a read-only folder, a
+    // stripped system): the reason is returned instead and nothing is
+    // installed, so the caller can run on without dumps. Throws
+    // std::logic_error when a service already exists. observer may be null
+    // and must outlive the service. The service stays where it is made
+    // (it cannot move): keep the returned variant itself.
+    [[nodiscard]] static std::variant<CrashDumpService, std::string> Start(
         const std::filesystem::path& directory,
         std::wstring_view filePrefix,
         std::uint32_t keepNewest,
         ICrashDumpObserver* observer);
+    // Only Start makes a service, once the writer is ready; this installs the handlers.
+    explicit CrashDumpService(ConstructionKey) noexcept;
     ~CrashDumpService();
 
     CrashDumpService(const CrashDumpService&) = delete;

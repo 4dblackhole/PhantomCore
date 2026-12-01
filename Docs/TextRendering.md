@@ -74,6 +74,10 @@ PhantomCore::FontHandle systemFont =
     services.textRendering.LoadSystemFont(L"Segoe UI");
 ```
 
+없는 파일·글꼴이 아닌 파일·설치되지 않은 family는 예상할 수 있는 실패다.
+`TryLoadFontFile`/`TryLoadSystemFont`는 그 이유를 `std::variant<FontHandle, std::string>`으로
+돌려주고, `Try`가 없는 두 함수는 같은 이유를 `std::runtime_error`로 던진다(반드시 있어야 하는 글꼴용).
+
 파일 글꼴은 DirectWrite custom font set으로 읽으므로 Windows에 설치하지
 않아도 된다. 상대 경로의 기준은 실행 파일의 디렉터리다. 장면을 종료할 때
 `FontHandle`을 해제하면 되며 DirectWrite COM 타입은 공개 API에 노출되지
