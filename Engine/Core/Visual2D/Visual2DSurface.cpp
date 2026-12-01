@@ -25,7 +25,7 @@ namespace
         const Ray3D& worldRay,
         const Float4x4& worldTransform) noexcept
     {
-        const XMMATRIX world = NativeMath::LoadFloat4x4(&worldTransform);
+        const XMMATRIX world = NativeMath::LoadFloat4x4(worldTransform);
         XMVECTOR determinant{};
         const XMMATRIX inverse = XMMatrixInverse(&determinant, world);
         if (std::abs(XMVectorGetX(determinant)) <=
@@ -35,9 +35,9 @@ namespace
         }
 
         const XMVECTOR origin = XMVector3TransformCoord(
-            NativeMath::LoadFloat3(&worldRay.origin), inverse);
+            NativeMath::LoadFloat3(worldRay.origin), inverse);
         const XMVECTOR direction = XMVector3TransformNormal(
-            NativeMath::LoadFloat3(&worldRay.direction), inverse);
+            NativeMath::LoadFloat3(worldRay.direction), inverse);
         if (XMVectorGetX(XMVector3LengthSq(direction)) <=
             std::numeric_limits<float>::epsilon())
         {
@@ -45,8 +45,8 @@ namespace
         }
 
         LocalRay result{};
-        NativeMath::StoreFloat3(&result.ray.origin, origin);
-        NativeMath::StoreFloat3(&result.ray.direction, direction);
+        result.ray.origin = NativeMath::StoreFloat3(origin);
+        result.ray.direction = NativeMath::StoreFloat3(direction);
         result.world = world;
         result.inverseWorld = inverse;
         return result;
@@ -57,12 +57,10 @@ namespace
         const XMMATRIX& inverseWorld) noexcept
     {
         XMVECTOR normal = XMVector3TransformNormal(
-            NativeMath::LoadFloat3(&localNormal),
+            NativeMath::LoadFloat3(localNormal),
             XMMatrixTranspose(inverseWorld));
         normal = XMVector3Normalize(normal);
-        Float3 result{};
-        NativeMath::StoreFloat3(&result, normal);
-        return result;
+        return NativeMath::StoreFloat3(normal);
     }
 
     [[nodiscard]] float Dot(
@@ -204,11 +202,9 @@ std::optional<SurfaceHit> PlaneVisual2DSurface::Raycast(
         return std::nullopt;
     }
 
-    Float3 worldPoint{};
-    NativeMath::StoreFloat3(
-        &worldPoint,
+    const Float3 worldPoint = NativeMath::StoreFloat3(
         DirectX::XMVector3TransformCoord(
-            NativeMath::LoadFloat3(&hit->point), local->world));
+            NativeMath::LoadFloat3(hit->point), local->world));
     return SurfaceHit{
         hit->parameter,
         worldPoint,
@@ -455,11 +451,9 @@ std::optional<SurfaceHit> MeshUvVisual2DSurface::Raycast(
         first.uv.y * weights.x +
             second.uv.y * weights.y +
             third.uv.y * weights.z};
-    Float3 worldPoint{};
-    NativeMath::StoreFloat3(
-        &worldPoint,
+    const Float3 worldPoint = NativeMath::StoreFloat3(
         DirectX::XMVector3TransformCoord(
-            NativeMath::LoadFloat3(&closest->hit.point), local->world));
+            NativeMath::LoadFloat3(closest->hit.point), local->world));
     return SurfaceHit{
         closest->hit.parameter,
         worldPoint,
@@ -540,7 +534,7 @@ std::optional<Ray3D> CreateWorldPointerRay(
     DirectX::XMVECTOR determinant{};
     const DirectX::XMMATRIX inverse = DirectX::XMMatrixInverse(
         &determinant,
-        NativeMath::LoadFloat4x4(&viewProjection));
+        NativeMath::LoadFloat4x4(viewProjection));
     if (std::abs(DirectX::XMVectorGetX(determinant)) <=
         std::numeric_limits<float>::epsilon())
     {
@@ -563,8 +557,8 @@ std::optional<Ray3D> CreateWorldPointerRay(
     direction = DirectX::XMVector3Normalize(direction);
 
     Ray3D result{};
-    NativeMath::StoreFloat3(&result.origin, nearPoint);
-    NativeMath::StoreFloat3(&result.direction, direction);
+    result.origin = NativeMath::StoreFloat3(nearPoint);
+    result.direction = NativeMath::StoreFloat3(direction);
     return result;
 }
 
