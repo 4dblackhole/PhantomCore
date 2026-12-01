@@ -10,12 +10,13 @@ namespace
 {
     [[nodiscard]] DrawPacket MakeRectangle(
         const Rect bounds,
-        const Color color)
+        const Color color,
+        const float cornerRadius = 0.0F)
     {
         DrawPacket packet{};
-        packet.type = DrawPacketType::Rectangle;
         packet.bounds = bounds;
         packet.color = color;
+        packet.content = RectanglePacket{cornerRadius};
         return packet;
     }
 
@@ -23,11 +24,9 @@ namespace
                                       const Point offset = {})
     {
         DrawPacket packet{};
-        packet.type = DrawPacketType::Text;
         packet.bounds = bounds;
         packet.color = color;
-        packet.text = std::move(text);
-        packet.textOffset = offset;
+        packet.content = TextPacket{std::move(text), offset};
         return packet;
     }
 
@@ -127,20 +126,14 @@ void SpriteVisualComponent::AppendDrawPackets(
     if (const ImageHandle image = CurrentImage(); image)
     {
         DrawPacket packet{};
-        packet.type = DrawPacketType::Image;
         packet.bounds = bounds;
         packet.color = color;
-        packet.image = image;
-        packet.uvScale = uvScale_;
-        packet.uvOffset = uvOffset_;
-        packet.cornerRadius = cornerRadius_;
+        packet.content = ImagePacket{image, uvScale_, uvOffset_, cornerRadius_};
         packets.push_back(std::move(packet));
     }
     else if (color.alpha > 0.0F)
     {
-        DrawPacket packet = MakeRectangle(bounds, color);
-        packet.cornerRadius = cornerRadius_;
-        packets.push_back(std::move(packet));
+        packets.push_back(MakeRectangle(bounds, color, cornerRadius_));
     }
 }
 
@@ -282,16 +275,14 @@ void TextVisualComponent::AppendDrawPackets(
         if (!content_)
             content_ =
                 std::make_shared<TextContent>(TextContent{text_, font_, fontSize_, alignment_, {}, fontWeight_});
-        packets.push_back(MakeText(ContentBounds(),
-                                   {textColor_.red, textColor_.green, textColor_.blue,
-                                    Owner().IsEnabled() ? textColor_.alpha : textColor_.alpha * 0.55F},
-                                   content_, textOffset_));
+        const Rect bounds = ContentBounds();
+        const Color color{textColor_.red, textColor_.green, textColor_.blue,
+                          Owner().IsEnabled() ? textColor_.alpha : textColor_.alpha * 0.55F};
+        packets.push_back(MakeText(bounds, color, content_, textOffset_));
         if (repeatOffset_)
         {
-            auto repeat = packets.back();
-            repeat.textOffset.x += repeatOffset_->x;
-            repeat.textOffset.y += repeatOffset_->y;
-            packets.push_back(std::move(repeat));
+            packets.push_back(MakeText(bounds, color, content_,
+                                       {textOffset_.x + repeatOffset_->x, textOffset_.y + repeatOffset_->y}));
         }
     }
 }

@@ -25,6 +25,19 @@ namespace
         }
     }
 
+    // The Text packet data of packet; throws for another kind.
+    [[nodiscard]] const TextPacket& TextOf(const DrawPacket& packet)
+    {
+        return std::get<TextPacket>(packet.content);
+    }
+
+    // The text content of a Text packet; null for another kind.
+    [[nodiscard]] const TextContent* TextContentOf(const DrawPacket& packet) noexcept
+    {
+        const auto* text = std::get_if<TextPacket>(&packet.content);
+        return text != nullptr ? text->text.get() : nullptr;
+    }
+
     [[nodiscard]] bool NearlyEqual(
         const float first,
         const float second,
@@ -854,8 +867,8 @@ namespace
             imageCommands.end(),
             [](const DrawPacket& command)
             {
-                return command.type == DrawPacketType::Image &&
-                    command.image.value == 123;
+                const auto* image = std::get_if<ImagePacket>(&command.content);
+                return image != nullptr && image->image.value == 123;
             });
         Check(
             imageCommandFound,
@@ -1032,9 +1045,9 @@ namespace
                 packets,
                 [](const DrawPacket& packet)
                 {
-                    return packet.type ==
-                            DrawPacketType::Rectangle &&
-                        NearlyEqual(packet.cornerRadius, 6.0F);
+                    const auto* rectangle = std::get_if<RectanglePacket>(&packet.content);
+                    return rectangle != nullptr &&
+                        NearlyEqual(rectangle->cornerRadius, 6.0F);
                 }),
             "Visual2D Sprite packets retain their local corner radius");
 
@@ -1079,7 +1092,7 @@ namespace
 
         const std::vector<DrawPacket> commands =
             canvas.BuildDrawList();
-        Check(!commands.empty() && commands.back().text && commands.back().text->value == L"Front",
+        Check(!commands.empty() && TextContentOf(commands.back()) && TextContentOf(commands.back())->value == L"Front",
               "larger sibling Z-index paints its complete subtree last");
 
         Visual2DInputRouter router;
@@ -1097,8 +1110,8 @@ namespace
         back.SetZIndex(20);
         const std::vector<DrawPacket> reorderedCommands =
             canvas.BuildDrawList();
-        Check(!reorderedCommands.empty() && reorderedCommands.back().text &&
-                  reorderedCommands.back().text->value == L"Back",
+        Check(!reorderedCommands.empty() && TextContentOf(reorderedCommands.back()) &&
+                  TextContentOf(reorderedCommands.back())->value == L"Back",
               "changing a sibling Z-index invalidates the cached paint order");
 
         router.Process(
@@ -1252,30 +1265,30 @@ int TestCollisionAndVisual2D()
         auto &label = CreateLabel(canvas.Root(), {0, 0, 120, 32}, L"Snapshot");
         auto &text = *label.GetComponent<TextVisualComponent>();
         auto first = canvas.BuildDrawList();
-        const auto source = first.back().text;
+        const auto source = TextOf(first.back()).text;
         text.SetText(L"Snapshot");
         text.SetFont(text.Font());
         text.SetTextColor({1, 0, 0, 1});
         text.SetTextOffset({-20, 0});
         text.SetRepeatOffset(Point{200, 0});
         const auto moved = canvas.BuildDrawList();
-        Check(moved.size() == 2 && moved[0].text == source && moved[1].text == source && moved[0].textOffset.x == -20 &&
-                  moved[1].textOffset.x == 180,
+        Check(moved.size() == 2 && TextOf(moved[0]).text == source && TextOf(moved[1]).text == source &&
+                  TextOf(moved[0]).textOffset.x == -20 && TextOf(moved[1]).textOffset.x == 180,
               "Position, color and a repeated copy preserve immutable text content");
         source->measuredSize = Size{220, 20};
         Check(text.MeasuredSize() && text.MeasuredSize()->width == 220,
               "Backend measurement is available in logical Canvas units");
         text.SetText(L"Changed");
         const auto changed = canvas.BuildDrawList();
-        Check(changed[0].text != source && source->value == L"Snapshot" && !text.MeasuredSize(),
+        Check(TextOf(changed[0]).text != source && source->value == L"Snapshot" && !text.MeasuredSize(),
               "Content changes publish a new snapshot and reset its measurement");
         text.SetFontWeight(800);
         const auto weighted = canvas.BuildDrawList();
-        Check(text.FontWeight() == 800 && weighted[0].text != changed[0].text && weighted[0].text->fontWeight == 800 &&
-                  changed[0].text->fontWeight == 400,
+        Check(text.FontWeight() == 800 && TextOf(weighted[0]).text != TextOf(changed[0]).text &&
+                  TextOf(weighted[0]).text->fontWeight == 800 && TextOf(changed[0]).text->fontWeight == 400,
               "Font weight changes invalidate shaping without mutating retained content");
         text.SetFontWeight(800);
-        Check(canvas.BuildDrawList()[0].text == weighted[0].text, "An unchanged weight preserves content");
+        Check(TextOf(canvas.BuildDrawList()[0]).text == TextOf(weighted[0]).text, "An unchanged weight preserves content");
         for (const auto invalid : std::array<std::uint16_t, 2>{0, 1000})
         {
             bool rejected = false;
@@ -1307,12 +1320,10 @@ int TestCollisionAndVisual2D()
             std::vector<RectanglePrimitive>{{{1, 2, 3, 4}, {1, 0, 0, .5F}, 2},
                                                {{5, 6, 7, 8}, {0, 1, 0, 1}, 0}});
         DrawPacket batch;
-        batch.type = DrawPacketType::RectangleBatch;
-        batch.rectangles = geometry;
+        batch.content = RectangleBatchPacket{geometry};
         DrawPacket text;
-        text.type = DrawPacketType::Text;
-        text.text =
-            std::make_shared<TextContent>(TextContent{L"after geometry", {}, 18, TextAlignment::Leading, {}});
+        text.content = TextPacket{
+            std::make_shared<TextContent>(TextContent{L"after geometry", {}, 18, TextAlignment::Leading, {}})};
         visual.commands = {batch, text};
         auto retained = canvas.BuildDrawList();
         visual.commands.clear();
@@ -1320,8 +1331,9 @@ int TestCollisionAndVisual2D()
         std::vector<DrawPacket> expanded;
         ForEachDrawPrimitive(retained, [&](const auto &primitive) { expanded.push_back(primitive); });
         Check(retained.size() == 2 && DrawPrimitiveCount(retained) == 3 && expanded.size() == 3 &&
-                  expanded[0].bounds.x == 1 && expanded[1].color.green == 1 && expanded[2].text &&
-                  expanded[2].text->value == L"after geometry" && expanded[0].cornerRadius == 2 &&
+                  expanded[0].bounds.x == 1 && expanded[1].color.green == 1 && TextContentOf(expanded[2]) &&
+                  TextContentOf(expanded[2])->value == L"after geometry" &&
+                  std::get<RectanglePacket>(expanded[0].content).cornerRadius == 2 &&
                   expanded[0].clipBounds && retained[0].clipBounds &&
                   expanded[0].clipBounds->x == retained[0].clipBounds->x &&
                   expanded[0].nodeTransform.m[3][0] == retained[0].nodeTransform.m[3][0],

@@ -1988,6 +1988,7 @@ private:
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 
@@ -2081,14 +2082,6 @@ enum class Anchor : std::uint8_t
     BottomRight,
 };
 
-enum class DrawPacketType : std::uint8_t
-{
-    Rectangle,
-    Image,
-    Text,
-    RectangleBatch,
-};
-
 enum class TextAlignment : std::uint8_t
 {
     Leading,
@@ -2131,57 +2124,81 @@ struct RectanglePrimitive
     float cornerRadius{};
 };
 
-// Bounds are local to the node. nodeTransform maps those local coordinates
-// into the Canvas; render backends never traverse or own the node tree.
-struct DrawPacket
+// The kinds of draw packet and the data only that kind uses.
+struct RectanglePacket
 {
-    DrawPacketType type{DrawPacketType::Rectangle};
-    Rect bounds{};
-    Float4x4 nodeTransform{};
-    Color color{};
-    TextContentHandle text;
-    Point textOffset{};
+    float cornerRadius{};
+};
+
+struct ImagePacket
+{
     ImageHandle image{};
     Float2 uvScale{1.0F, 1.0F};
     Float2 uvOffset{};
     float cornerRadius{};
+};
+
+struct TextPacket
+{
+    TextContentHandle text;
+    Point textOffset{};
+};
+
+// Immutable local geometry is shared across frames; tree collection copies
+// only this handle. Primitive order, transform and clipping are preserved.
+struct RectangleBatchPacket
+{
+    std::shared_ptr<const std::vector<RectanglePrimitive>> rectangles;
+};
+
+using DrawPacketContent = std::variant<RectanglePacket, ImagePacket, TextPacket, RectangleBatchPacket>;
+
+// Bounds are local to the node. nodeTransform maps those local coordinates
+// into the Canvas; render backends never traverse or own the node tree.
+struct DrawPacket
+{
+    Rect bounds{};
+    Float4x4 nodeTransform{};
+    Color color{};
     // Optional axis-aligned clip rectangle in Canvas coordinates. Core
     // resolves nested node-local clips before packets reach a backend.
     std::optional<Rect> clipBounds;
-    // Immutable local geometry is shared across frames; tree collection copies
-    // only this handle. Primitive order, transform and clipping are preserved.
-    std::shared_ptr<const std::vector<RectanglePrimitive>> rectangles;
+    DrawPacketContent content;
 };
 
 inline std::size_t DrawPrimitiveCount(std::span<const DrawPacket> packets) noexcept
 {
     std::size_t count = 0;
     for (const auto &packet : packets)
-        count += packet.type == DrawPacketType::RectangleBatch
-            ? (packet.rectangles ? packet.rectangles->size() : 0) : 1;
+    {
+        const auto* batch = std::get_if<RectangleBatchPacket>(&packet.content);
+        count += batch != nullptr ? (batch->rectangles ? batch->rectangles->size() : 0) : 1;
+    }
     return count;
 }
 
+// Visits each packet in order, a rectangle batch as one Rectangle packet per primitive.
 template<class Visitor>
 void ForEachDrawPrimitive(std::span<const DrawPacket> packets, Visitor &&visitor)
 {
     for (const auto &packet : packets)
     {
-        if (packet.type != DrawPacketType::RectangleBatch)
+        const auto* batch = std::get_if<RectangleBatchPacket>(&packet.content);
+        if (batch == nullptr)
         {
             visitor(packet);
             continue;
         }
-        if (!packet.rectangles)
+        if (!batch->rectangles)
             continue;
         DrawPacket primitive;
         primitive.nodeTransform = packet.nodeTransform;
         primitive.clipBounds = packet.clipBounds;
-        for (const auto &rectangle : *packet.rectangles)
+        for (const auto &rectangle : *batch->rectangles)
         {
             primitive.bounds = rectangle.bounds;
             primitive.color = rectangle.color;
-            primitive.cornerRadius = rectangle.cornerRadius;
+            primitive.content = RectanglePacket{rectangle.cornerRadius};
             visitor(primitive);
         }
     }

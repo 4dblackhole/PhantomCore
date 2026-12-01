@@ -1163,30 +1163,30 @@ struct D3D12Visual2DRenderer::Impl
                 }
 
                 const auto localToPixels = NativeMath::LoadFloat4x4(&command.nodeTransform) * pixelScale;
-                if (command.type == DrawPacketType::Text)
+                if (const auto* textPacket = std::get_if<TextPacket>(&command.content))
                 {
-                    if (!command.text)
+                    if (!textPacket->text)
                     {
                         throw std::invalid_argument("A text packet requires content.");
                     }
                     selectBatch(BatchType::Text);
                     TextDrawCommand draw{};
-                    draw.positionPixels = {(bounds.x + command.textOffset.x) * scaleX,
-                        -(bounds.y + bounds.height + command.textOffset.y) * scaleY};
+                    draw.positionPixels = {(bounds.x + textPacket->textOffset.x) * scaleX,
+                        -(bounds.y + bounds.height + textPacket->textOffset.y) * scaleY};
                     draw.layoutSizePixels = {bounds.width * scaleX, bounds.height * scaleY};
                     draw.depth = depth;
                     NativeMath::StoreFloat4x4(&draw.transform,
                         DirectX::XMMatrixScaling(1.0F / scaleX, -1.0F / scaleY, 1.0F) *
                         localToPixels * DirectX::XMMatrixTranslation(center.x, center.y, 0.0F));
                     draw.verticalAlignment = TextVerticalAlignment::Center;
-                    draw.style.fontSizePixels = command.text->fontSize * std::min(scaleX, scaleY);
+                    draw.style.fontSizePixels = textPacket->text->fontSize * std::min(scaleX, scaleY);
                     draw.style.color = ToFloat4(command.color);
                     draw.clipRectPixels = clip;
                     const auto layout = target.screen
                         ? ResolveLayout(*screenTextRendering, screenFont, screenFonts, screenTextCache,
-                                        command.text, draw, {scaleX, scaleY}, target.renderIndex)
+                                        textPacket->text, draw, {scaleX, scaleY}, target.renderIndex)
                         : ResolveLayout(textureTextRendering, textureFont, textureFonts, textureTextCache,
-                                        command.text, draw, {scaleX, scaleY}, target.renderIndex);
+                                        textPacket->text, draw, {scaleX, scaleY}, target.renderIndex);
                     text.push_back({layout, std::move(draw)});
                     return;
                 }
@@ -1196,22 +1196,29 @@ struct D3D12Visual2DRenderer::Impl
                     localToPixels * DirectX::XMMatrixTranslation(center.x, center.y, depth));
                 const Float4 instanceBounds{bounds.x, bounds.y, bounds.width, bounds.height};
                 const Float4 roundedRect{0.0F, 0.0F, bounds.width, bounds.height};
-                const float radius = std::min(command.cornerRadius, std::min(bounds.width, bounds.height) * 0.5F);
-                if (command.type == DrawPacketType::Rectangle)
+                const float maximumRadius = std::min(bounds.width, bounds.height) * 0.5F;
+                if (const auto* rectangle = std::get_if<RectanglePacket>(&command.content))
                 {
+                    const float radius = std::min(rectangle->cornerRadius, maximumRadius);
                     selectBatch(BatchType::Rectangles);
                     rectangles.push_back({instanceBounds, ToFloat4(command.color), transform, clip, roundedRect, radius});
                     return;
                 }
-                const auto image = imagesByHandle.find(command.image.value);
+                const auto* imagePacket = std::get_if<ImagePacket>(&command.content);
+                if (imagePacket == nullptr)
+                {
+                    return;
+                }
+                const auto image = imagesByHandle.find(imagePacket->image.value);
                 if (image == imagesByHandle.end())
                 {
                     return;
                 }
+                const float radius = std::min(imagePacket->cornerRadius, maximumRadius);
                 selectBatch(BatchType::Images, image->second.pageIndex);
                 images.push_back({instanceBounds, ToFloat4(command.color), transform,
-                    {command.uvScale.x, -command.uvScale.y, command.uvOffset.x,
-                     command.uvOffset.y + command.uvScale.y},
+                    {imagePacket->uvScale.x, -imagePacket->uvScale.y, imagePacket->uvOffset.x,
+                     imagePacket->uvOffset.y + imagePacket->uvScale.y},
                     clip, roundedRect, radius, image->second.textureIndex});
             });
         }
