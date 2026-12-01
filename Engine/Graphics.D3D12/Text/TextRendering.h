@@ -45,8 +45,9 @@ private:
     friend class TextRenderSystem;
     struct Impl;
 
-    explicit Font(std::shared_ptr<Impl> implementation);
-    std::shared_ptr<Impl> implementation_;
+    // One owner: the Font; sharing is FontHandle's job.
+    explicit Font(std::unique_ptr<Impl> implementation);
+    std::unique_ptr<Impl> implementation_;
 };
 
 // Shared by the Client's TextStyles, the layout and format caches (keyed by Font address), and
@@ -64,8 +65,9 @@ class TextLayout final
   private:
     friend class TextRenderSystem;
     struct Impl;
-    explicit TextLayout(std::shared_ptr<Impl> implementation);
-    std::shared_ptr<Impl> implementation_;
+    // One owner: the TextLayout; sharing is TextLayoutHandle's job.
+    explicit TextLayout(std::unique_ptr<Impl> implementation);
+    std::unique_ptr<Impl> implementation_;
 };
 // Shared by the Client, the layout cache (which may evict it while the Client still holds it),
 // and Visual2D's per-content text cache.
