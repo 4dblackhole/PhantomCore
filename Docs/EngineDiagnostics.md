@@ -211,7 +211,9 @@ graphics validation summary: 0 corruptions, 0 errors, 2 warnings, 2 recorded, 0 
 ```cpp
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
 {
-    PhantomCore::CrashDumpService dumps(PhantomCore::ExecutableDirectory() / L"Crash", L"mygame", 5, &observer);
+    // A folder or dump library that cannot be used is returned as text; the game then runs without dumps.
+    auto dumps = PhantomCore::CrashDumpService::Start(PhantomCore::ExecutableDirectory() / L"Crash", L"mygame", 5,
+                                                      &observer);
     return PhantomCore::Run(std::make_unique<MyGame>());
 }
 ```
@@ -228,8 +230,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
 - 프로세스 안에서만 처리합니다. 시스템 설정(오류 보고, 레지스트리)을 읽거나 바꾸지 않고, 파일은 PC 밖으로 나가지 않습니다.
   덤프를 쓴 뒤에는 Windows가 서비스가 없을 때와 같은 방식으로 프로세스를 끝냅니다.
 - 죽는 스레드는 미리 만들어 둔 덤프 스레드에 일을 넘기기만 합니다. 그래서 스택 넘침이나 잠금을 쥔 채 죽은 경우에도 쓸 수 있습니다.
-  덤프 라이브러리(`dbghelp.dll`, 시스템 폴더의 것)는 생성자에서 미리 로드합니다. Client는 import library를 추가하지 않습니다.
-- 생성자는 폴더를 만들고 같은 접두사의 오래된 덤프를 `keepNewest`개만 남깁니다. `WriteNow` 뒤에도 같은 한도를 지킵니다.
+  덤프 라이브러리(`dbghelp.dll`, 시스템 폴더의 것)는 `Start`에서 미리 로드합니다. Client는 import library를 추가하지 않습니다.
+- `Start`는 폴더를 만들고 같은 접두사의 오래된 덤프를 `keepNewest`개만 남깁니다. `WriteNow` 뒤에도 같은 한도를 지킵니다.
+- 폴더나 덤프 라이브러리를 쓸 수 없는 것은 예상할 수 있는 실패라서, `Start`는 예외 대신 이유 문자열을 담은
+  `std::variant<CrashDumpService, std::string>`을 돌려줍니다. 서비스는 옮길 수 없으므로 돌려받은 값을 그대로 보관합니다.
 - 서비스는 프로세스에 하나만 둘 수 있습니다.
 - `ICrashDumpObserver::OnCrashDump`는 덤프 시도 뒤 덤프 스레드에서 불립니다. 크래시 뒤에는 프로세스가 손상된 상태이므로
   미리 연 핸들과 고정 버퍼만 쓰고, 할당하거나 다른 스레드가 쥘 수 있는 잠금을 잡지 않습니다.
