@@ -137,6 +137,25 @@ namespace
                 "Cancelled stretch never publishes partial PCM.");
         Require(watch.Count() == 0, "Cancelling a stretch throws no exception.");
     }
+    // A file that cannot be opened is expected: the clip does not load, reports the decoder's reason, and nothing
+    // throws, whether the load is synchronous or runs on a worker.
+    void VerifyMissingFile(AudioSystem& audio)
+    {
+        const ThrownExceptionWatch watch;
+        for (const auto mode : {AudioLoadMode::Sample, AudioLoadMode::StreamAsyncAccurate})
+        {
+            std::string error;
+            auto clip = audio.LoadSound("missing-audio-file.ogg", mode, error);
+            if (clip)
+            {
+                WaitFailed(audio, *clip, error);
+                audio.RetireClip(std::move(clip));
+            }
+            Require(error.find("Could not open") != std::string::npos,
+                    "A missing audio file reports why it did not load: " + error);
+        }
+        Require(watch.Count() == 0, "A missing audio file throws no exception.");
+    }
     // CancelLoading: a clip dropped while it loads stops its worker, fails instead of becoming Ready, has no
     // duration or voice, and is released once retired. The same file loads normally again, cancelling a Ready
     // clip changes nothing, and a worker that finished before the cancel still has its result discarded.
@@ -302,6 +321,7 @@ namespace
         VerifyWorkMarks(audio, path);
         VerifyCancellation(audio, path, static_cast<std::uint64_t>(std::llround(
                                             static_cast<long double>(pcm.frames) * 1'000'000 / pcm.rate)));
+        VerifyMissingFile(audio);
         // Cancellation/shutdown must not leave a decoder referencing the device.
         auto cancelled = audio.LoadSound(path, AudioLoadMode::StreamAsyncAccurate, error);
         audio.RetireClip(std::move(cancelled));
