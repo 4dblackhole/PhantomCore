@@ -267,12 +267,12 @@
   "throw": 2
  },
  "Engine/Platform.Win32/System/CrashDump.cpp": {
-  "catch": 2,
+  "catch": 1,
   "enum-switch": 1,
   "global-mutable": 2,
   "raw-pointer-member": 2,
   "static-local": 3,
-  "throw": 2
+  "throw": 1
  },
  "Engine/Platform.Win32/System/CrashDump.h": {
   "raw-pointer-member": 1
