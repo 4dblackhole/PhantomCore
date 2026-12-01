@@ -6,6 +6,7 @@
 #include "Renderer/D3D12ResourceDescriptions.h"
 #include "Renderer/RenderFrameContext.h"
 #include "Renderer/FrameResources.h"
+#include "Renderer/MappedBuffer.h"
 #include "Renderer/FrameDrawRecord.h"
 #include "Mesh/D3D12MeshRendering.h"
 #include "Text/D3D12TextRendering.h"
@@ -200,8 +201,7 @@ struct D3D12Visual2DRenderer::Impl
 
     struct FrameBufferPage
     {
-        ComPtr<ID3D12Resource> resource;
-        std::byte* mappedData{};
+        D3D12Detail::MappedBuffer buffer;
         std::size_t capacity{};
         std::size_t used{};
     };
@@ -524,28 +524,11 @@ struct D3D12Visual2DRenderer::Impl
 
     void Shutdown() noexcept
     {
+        // The pages unmap as they are released.
         for (FrameUploadArena& arena : rectangleArenas)
-        {
-            for (const FrameBufferPage& page : arena.pages)
-            {
-                if (page.resource != nullptr && page.mappedData != nullptr)
-                {
-                    page.resource->Unmap(0, nullptr);
-                }
-            }
             arena = {};
-        }
         for (FrameUploadArena& arena : visualArenas)
-        {
-            for (const FrameBufferPage& page : arena.pages)
-            {
-                if (page.resource != nullptr && page.mappedData != nullptr)
-                {
-                    page.resource->Unmap(0, nullptr);
-                }
-            }
             arena = {};
-        }
         pendingBatch = {};
         screenCanvases.clear();
         screenCanvasCount = 0;
@@ -1079,6 +1062,7 @@ struct D3D12Visual2DRenderer::Impl
         const D3D12_RESOURCE_DESC description = BufferDescription(
             capacity * instanceSize);
         FrameBufferPage page{};
+        ComPtr<ID3D12Resource> resource;
         D3D12Detail::ThrowIfFailed(
             device->CreateCommittedResource(
                 &uploadHeap,
@@ -1086,17 +1070,12 @@ struct D3D12Visual2DRenderer::Impl
                 &description,
                 D3D12_RESOURCE_STATE_GENERIC_READ,
                 nullptr,
-                IID_PPV_ARGS(page.resource.ReleaseAndGetAddressOf())),
+                IID_PPV_ARGS(resource.ReleaseAndGetAddressOf())),
             operation);
-        D3D12Detail::SetDebugName(*page.resource.Get(), L"Visual2D upload page");
+        D3D12Detail::SetDebugName(*resource.Get(), L"Visual2D upload page");
         D3D12Detail::RecordFrameNote(frameDraws, "visual 2D instance page created (bytes, address)",
-            capacity * instanceSize, page.resource->GetGPUVirtualAddress());
-        D3D12Detail::ThrowIfFailed(
-            page.resource->Map(
-                0,
-                nullptr,
-                reinterpret_cast<void**>(&page.mappedData)),
-            "Map Visual2D upload arena page");
+            capacity * instanceSize, resource->GetGPUVirtualAddress());
+        page.buffer = D3D12Detail::MappedBuffer(std::move(resource), nullptr, "Map Visual2D upload arena page");
         page.capacity = capacity;
         page.used = required;
         firstInstance = 0;
@@ -1123,7 +1102,7 @@ struct D3D12Visual2DRenderer::Impl
             "Create Visual2D rectangle upload arena page",
             firstInstance);
         std::memcpy(
-            page.mappedData + firstInstance * sizeof(RectangleInstance),
+            page.buffer.Data() + firstInstance * sizeof(RectangleInstance),
             rectangles.data(),
             rectangles.size() * sizeof(RectangleInstance));
 
@@ -1132,7 +1111,7 @@ struct D3D12Visual2DRenderer::Impl
         bindings.Topology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         commandList.SetGraphicsRootShaderResourceView(
             0,
-            page.resource->GetGPUVirtualAddress() +
+            page.buffer.Resource()->GetGPUVirtualAddress() +
                 firstInstance * sizeof(RectangleInstance));
         const std::array constants{
             std::bit_cast<std::uint32_t>(static_cast<float>(target.width)),
@@ -1154,10 +1133,10 @@ struct D3D12Visual2DRenderer::Impl
             D3D12Detail::RecordedTarget{target.policy.screen, target.width, target.height},
             static_cast<std::uint32_t>(rectangles.size()),
             sizeof(RectangleInstance),
-            page.resource->GetGPUVirtualAddress() + firstInstance * sizeof(RectangleInstance),
+            page.buffer.Resource()->GetGPUVirtualAddress() + firstInstance * sizeof(RectangleInstance),
             page.capacity * sizeof(RectangleInstance),
             std::nullopt,
-            page.mappedData + firstInstance * sizeof(RectangleInstance)});
+            page.buffer.Data() + firstInstance * sizeof(RectangleInstance)});
     }
 
     void DrawVisuals(
@@ -1180,7 +1159,7 @@ struct D3D12Visual2DRenderer::Impl
             "Create Visual2D image upload arena page",
             firstInstance);
         std::memcpy(
-            page.mappedData + firstInstance * sizeof(VisualInstance),
+            page.buffer.Data() + firstInstance * sizeof(VisualInstance),
             visuals.data(),
             visuals.size() * sizeof(VisualInstance));
 
@@ -1192,7 +1171,7 @@ struct D3D12Visual2DRenderer::Impl
         bindings.Topology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         commandList.SetGraphicsRootShaderResourceView(
             0,
-            page.resource->GetGPUVirtualAddress() +
+            page.buffer.Resource()->GetGPUVirtualAddress() +
                 firstInstance * sizeof(VisualInstance));
         const std::array constants{
             std::bit_cast<std::uint32_t>(static_cast<float>(target.width)),
@@ -1215,10 +1194,10 @@ struct D3D12Visual2DRenderer::Impl
             D3D12Detail::RecordedTarget{target.policy.screen, target.width, target.height},
             static_cast<std::uint32_t>(visuals.size()),
             sizeof(VisualInstance),
-            page.resource->GetGPUVirtualAddress() + firstInstance * sizeof(VisualInstance),
+            page.buffer.Resource()->GetGPUVirtualAddress() + firstInstance * sizeof(VisualInstance),
             page.capacity * sizeof(VisualInstance),
             TextureRenderingBackend::GpuDescriptorStart(meshRendering->Textures(), textures).ptr,
-            page.mappedData + firstInstance * sizeof(VisualInstance)});
+            page.buffer.Data() + firstInstance * sizeof(VisualInstance)});
     }
 
     void RecordCanvases(

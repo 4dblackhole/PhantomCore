@@ -4,6 +4,7 @@
 #include "../../Math/DirectXMathBridge.h"
 #include "Mesh/D3D12MeshRendering.h"
 #include "Renderer/FrameResources.h"
+#include "Renderer/MappedBuffer.h"
 #include <wrl/client.h>
 #include "Texture/D3D12TextureRendering.h"
 #include "Renderer/D3D12Error.h"
@@ -321,8 +322,7 @@ struct MeshRenderSystem::Impl final
 
     struct FrameInstanceBuffer
     {
-        Microsoft::WRL::ComPtr<ID3D12Resource> resource;
-        std::byte* mappedData{};
+        D3D12Detail::MappedBuffer instances;
         std::size_t capacity{};
         // A scene may be destroyed immediately after it submits a frame.
         // Keep the referenced GPU objects alive until this frame index is
@@ -442,13 +442,8 @@ void MeshRenderSystem::Impl::Shutdown() noexcept
         buffer.retainedTextureSets.clear();
         buffer.retainedMeshes.clear();
         buffer.retiredBuffers.clear();
-        if (buffer.resource != nullptr && buffer.mappedData != nullptr)
-        {
-            buffer.resource->Unmap(0, nullptr);
-        }
-        buffer.mappedData = nullptr;
+        buffer.instances.Reset();
         buffer.capacity = 0;
-        buffer.resource.Reset();
     }
 
     premultipliedTextureTemplate_.reset();
@@ -710,7 +705,7 @@ void MeshRenderSystem::Impl::UploadPendingInstances(
     for (std::size_t index = 0; index < pendingItems_.size(); ++index)
     {
         std::memcpy(
-            instanceBuffer.mappedData + index * sizeof(InstanceData),
+            instanceBuffer.instances.Data() + index * sizeof(InstanceData),
             &pendingItems_[index].instance,
             sizeof(InstanceData));
     }
@@ -757,7 +752,7 @@ void MeshRenderSystem::Impl::DrawBatch(
 
     D3D12_VERTEX_BUFFER_VIEW instanceView{};
     instanceView.BufferLocation =
-        instanceBuffer.resource->GetGPUVirtualAddress() +
+        instanceBuffer.instances.Resource()->GetGPUVirtualAddress() +
         batchStart * sizeof(InstanceData);
     instanceView.SizeInBytes = static_cast<UINT>(
         batchCount * sizeof(InstanceData));
@@ -793,7 +788,7 @@ void MeshRenderSystem::Impl::DrawBatch(
         instanceView.BufferLocation,
         instanceBuffer.capacity * sizeof(InstanceData),
         textureDescriptors,
-        instanceBuffer.mappedData + batchStart * sizeof(InstanceData)});
+        instanceBuffer.instances.Data() + batchStart * sizeof(InstanceData)});
 }
 
 GpuMeshHandle MeshRenderSystem::Impl::CreateMeshData(
@@ -828,18 +823,14 @@ GpuMeshHandle MeshRenderSystem::Impl::CreateMeshData(
     mesh->implementation_->vertexBuffer_ =
         CreateUploadBuffer(*device_, vertexBytes.size());
     const D3D12_RANGE noReadRange{0, 0};
-    void* mappedVertices = nullptr;
-    D3D12Detail::ThrowIfFailed(
-        mesh->implementation_->vertexBuffer_->Map(
-            0,
-            &noReadRange,
-            &mappedVertices),
-        "Map mesh vertex buffer");
-    std::memcpy(
-        mappedVertices,
-        vertexBytes.data(),
-        vertexBytes.size());
-    mesh->implementation_->vertexBuffer_->Unmap(0, nullptr);
+    {
+        const D3D12Detail::ScopedMap vertices(*mesh->implementation_->vertexBuffer_.Get(), &noReadRange, true);
+        D3D12Detail::ThrowIfFailed(vertices.Result(), "Map mesh vertex buffer");
+        std::memcpy(
+            vertices.Data(),
+            vertexBytes.data(),
+            vertexBytes.size());
+    }
 
     mesh->implementation_->vertexBufferView_.BufferLocation =
         mesh->implementation_->vertexBuffer_->GetGPUVirtualAddress();
@@ -850,18 +841,14 @@ GpuMeshHandle MeshRenderSystem::Impl::CreateMeshData(
 
     mesh->implementation_->indexBuffer_ =
         CreateUploadBuffer(*device_, indices.size_bytes());
-    void* mappedIndices = nullptr;
-    D3D12Detail::ThrowIfFailed(
-        mesh->implementation_->indexBuffer_->Map(
-            0,
-            &noReadRange,
-            &mappedIndices),
-        "Map mesh index buffer");
-    std::memcpy(
-        mappedIndices,
-        indices.data(),
-        indices.size_bytes());
-    mesh->implementation_->indexBuffer_->Unmap(0, nullptr);
+    {
+        const D3D12Detail::ScopedMap mappedIndices(*mesh->implementation_->indexBuffer_.Get(), &noReadRange, true);
+        D3D12Detail::ThrowIfFailed(mappedIndices.Result(), "Map mesh index buffer");
+        std::memcpy(
+            mappedIndices.Data(),
+            indices.data(),
+            indices.size_bytes());
+    }
 
     mesh->implementation_->indexBufferView_.BufferLocation =
         mesh->implementation_->indexBuffer_->GetGPUVirtualAddress();
@@ -1276,31 +1263,19 @@ void MeshRenderSystem::Impl::EnsureInstanceCapacity(
         throw std::overflow_error(
             "The mesh instance buffer exceeds D3D12 limits.");
     }
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource = CreateUploadBuffer(
-        *device_,
-        capacity * sizeof(InstanceData));
-    std::byte* mappedData = nullptr;
     const D3D12_RANGE noReadRange{0, 0};
-    D3D12Detail::ThrowIfFailed(
-        resource->Map(
-            0,
-            &noReadRange,
-            reinterpret_cast<void**>(&mappedData)),
-        "Map mesh instance buffer");
+    D3D12Detail::MappedBuffer instances(
+        CreateUploadBuffer(*device_, capacity * sizeof(InstanceData)), &noReadRange, "Map mesh instance buffer");
     D3D12Detail::RecordFrameNote(frameDraws_, "mesh instance buffer grown (instances, address)", capacity,
-        resource->GetGPUVirtualAddress());
+        instances.Resource()->GetGPUVirtualAddress());
 
-    if (buffer.resource != nullptr && buffer.mappedData != nullptr)
+    // Draws already recorded in this frame may read the old buffer, so it stays (unmapped) until the slot is
+    // reused.
+    if (buffer.instances)
     {
-        buffer.resource->Unmap(0, nullptr);
+        buffer.retiredBuffers.push_back(buffer.instances.Release());
     }
-    // Draws already recorded in this frame may read the old buffer, so it stays until the slot is reused.
-    if (buffer.resource != nullptr)
-    {
-        buffer.retiredBuffers.push_back(std::move(buffer.resource));
-    }
-    buffer.resource = std::move(resource);
-    buffer.mappedData = mappedData;
+    buffer.instances = std::move(instances);
     buffer.capacity = capacity;
 }
 

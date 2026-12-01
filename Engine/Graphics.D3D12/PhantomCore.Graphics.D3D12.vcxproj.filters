@@ -96,6 +96,7 @@
     <ClInclude Include="Renderer\FenceWait.h"><Filter>Renderer</Filter></ClInclude>
     <ClInclude Include="Renderer\D3D12ResourceDescriptions.h"><Filter>Renderer</Filter></ClInclude>
     <ClInclude Include="Renderer\FrameResources.h"><Filter>Renderer</Filter></ClInclude>
+    <ClInclude Include="Renderer\MappedBuffer.h"><Filter>Renderer</Filter></ClInclude>
     <ClInclude Include="Renderer\RenderFrameContext.h"><Filter>Renderer</Filter></ClInclude>
     <ClInclude Include="Renderer\GraphicsBindings.h"><Filter>Renderer</Filter></ClInclude>
     <ClInclude Include="Mesh\D3D12MeshRendering.h"><Filter>Mesh</Filter></ClInclude>

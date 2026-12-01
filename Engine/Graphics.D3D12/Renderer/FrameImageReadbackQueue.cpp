@@ -1,5 +1,6 @@
 #include "Renderer/FrameImageReadbackQueue.h"
 #include "Renderer/D3D12ResourceDescriptions.h"
+#include "Renderer/MappedBuffer.h"
 
 #include <cstring>
 #include <exception>
@@ -91,17 +92,15 @@ void FrameImageReadbackQueue::MarkSubmitted() noexcept
 
 bool FrameImageReadbackQueue::CopyPixels(PendingImage& pending)
 {
-    void* mapped = nullptr;
     const D3D12_RANGE range{0, static_cast<SIZE_T>(pending.bufferSize)};
-    if (FAILED(pending.buffer->Map(0, &range, &mapped)))
+    const D3D12Detail::ScopedMap mapped(*pending.buffer.Get(), &range, false);
+    if (FAILED(mapped.Result()))
         return false;
-    const auto* bytes = static_cast<const std::uint8_t*>(mapped) + pending.footprint.Offset;
+    const std::byte* const bytes = mapped.Data() + pending.footprint.Offset;
     const std::size_t rowBytes = static_cast<std::size_t>(pending.image.width) * 4;
     for (std::uint32_t row = 0; row < pending.image.height; ++row)
         std::memcpy(pending.image.pixels.data() + row * rowBytes,
                     bytes + static_cast<std::size_t>(row) * pending.footprint.Footprint.RowPitch, rowBytes);
-    const D3D12_RANGE noWrites{0, 0};
-    pending.buffer->Unmap(0, &noWrites);
     return true;
 }
 
