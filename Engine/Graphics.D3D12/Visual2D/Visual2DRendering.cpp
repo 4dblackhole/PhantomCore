@@ -1405,6 +1405,8 @@ struct D3D12Visual2DRenderer::Impl
         TextRenderingBackend::Flush(textureTextRendering, target.bindings, target.width, target.height);
     }
 
+    // Borrowed siblings and device: D3D12Renderer owns them and declares this system after them, so it is
+    // destroyed (and shut down) first.
     MeshRenderSystem* meshRendering{};
     TextRenderSystem* screenTextRendering{};
     ID3D12Device* device{};

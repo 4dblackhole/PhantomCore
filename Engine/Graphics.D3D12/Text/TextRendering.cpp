@@ -1299,6 +1299,7 @@ namespace
 
 
     private:
+        // Borrowed from D3D12Renderer, which owns the device and releases its text system before it.
         ID3D12Device* device{};
         // Borrowed from the renderer, which keeps its TextureManager until this atlas is shut down.
         TextureManager* textures{};
@@ -1318,6 +1319,8 @@ namespace
         std::array<FrameInstanceBuffer, D3D12Detail::FrameCount> frameBuffers{};
         std::uint32_t currentFrameIndex{};
         std::uint64_t currentRenderIndex{};
+        // Borrowed from the owning Impl's LayoutCache. Shutdown releases that factory just before ResetState
+        // clears this pointer, and nothing between the two touches it.
         IDWriteFactory5* directWriteFactory{};
         TextRenderStatistics& statistics;
     };
