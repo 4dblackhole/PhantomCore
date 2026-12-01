@@ -55,6 +55,10 @@ public:
     [[nodiscard]] bool RemoveNode(NodeId id) noexcept;
 
     void Update(double elapsedSeconds);
+    // Replaces the contents of packets with the tree's packets in paint order. A renderer passes the same
+    // vector every frame, so the list reuses its capacity instead of allocating per Render.
+    void CollectDrawList(std::vector<DrawPacket>& packets) const;
+    // The same list in a new vector, for inspection and tests.
     [[nodiscard]] std::vector<DrawPacket> BuildDrawList() const;
     [[nodiscard]] std::vector<Action> TakeActions();
 

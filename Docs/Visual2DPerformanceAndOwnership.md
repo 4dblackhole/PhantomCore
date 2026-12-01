@@ -51,7 +51,7 @@ Scene의 Canvas dispatcher가 결정한다.
 
 1. `SubmitScreen(..., canvasZOrder)`의 Z 오름차순으로 Canvas를 합성한다.
    같은 Z에서는 제출 순서를 유지한다.
-2. `Visual2DCanvas::BuildDrawList`의 부모·자식 트리와 `ZIndex` 순서로
+2. `Visual2DCanvas::CollectDrawList`의 부모·자식 트리와 `ZIndex` 순서로
    사각형·이미지·글자를 기록한다.
 
 화면 요소는 깊이를 쓰지 않으며 월드 깊이 검사에는 기존 0.10 범위의 band를 사용한다.
@@ -95,7 +95,9 @@ append 권한은 현재 관리자 세대가 만든 집합의 약한 typed regist
 무효화될 수 있으므로 append 전후를 비교할 때는 TextureInfo 값을 복사합니다.
 화면 SubmitScreen은 크기·배율·화면 원점·Z와 불변 payload를 포함한 draw 목록을
 복사해 보관합니다. EndFrame에서 기록하므로 제출 뒤 Canvas와 node를 제거해도
-그 프레임의 내용은 유지됩니다. clip 밖의 primitive는 기록 시 텍스트 shaping/instance
+그 프레임의 내용은 유지됩니다. renderer는 `Visual2DCanvas::CollectDrawList`로 Canvas마다
+재사용하는 slot의 vector를 채우고, 기록한 뒤 packet만 비워 payload를 놓습니다. 그래서 Canvas 수와
+packet 수가 늘지 않는 프레임은 draw 목록을 새로 할당하지 않습니다. clip 밖의 primitive는 기록 시 텍스트 shaping/instance
 생성 전에 거릅니다.
 Canvas 트리 자체의 수집 비용은 남으므로 큰 목록은 Client에서 가시 항목만 생성해야 합니다.
 

@@ -173,14 +173,34 @@ struct D3D12Visual2DRenderer::Impl
         std::uint64_t reusableAt{};
     };
 
+    // One Canvas pass. The renderer keeps these as slots and refills commands each frame, so the packet
+    // vectors keep their capacity; a slot's packets are cleared once recorded, which drops their shared
+    // payloads at the same point as before.
     struct CanvasDrawing
     {
-        Size logicalSize;
-        Point origin;
-        float scaleX;
-        float scaleY;
-        std::uint32_t zOrder;
+        Size logicalSize{};
+        Point origin{};
+        float scaleX{};
+        float scaleY{};
+        std::uint32_t zOrder{};
         std::vector<DrawPacket> commands;
+    };
+
+    // Clears the packets collected for a pass when it ends, normally or by an exception.
+    struct RecordedPackets final
+    {
+        explicit RecordedPackets(std::vector<DrawPacket>& collected) noexcept : packets(collected)
+        {
+        }
+        ~RecordedPackets()
+        {
+            packets.clear();
+        }
+        RecordedPackets(const RecordedPackets&) = delete;
+        RecordedPackets& operator=(const RecordedPackets&) = delete;
+
+        // A slot of the Impl that runs the pass; it outlives this guard on the stack.
+        std::vector<DrawPacket>& packets;
     };
 
     struct CanvasTarget
@@ -376,6 +396,8 @@ struct D3D12Visual2DRenderer::Impl
             arena = {};
         }
         screenCanvases.clear();
+        screenCanvasCount = 0;
+        textureDrawing = {};
         planeDrawings.clear();
         planeDrawingCount = 0;
         screenRectanglePipeline.Reset();
@@ -409,6 +431,16 @@ struct D3D12Visual2DRenderer::Impl
         meshRendering = nullptr;
         device = nullptr;
         initialized = false;
+    }
+
+    // Ends the frame's screen Canvas list: the used slots drop their packets and keep their capacity.
+    void ReleaseScreenCanvases() noexcept
+    {
+        for (std::size_t index = 0; index < screenCanvasCount; ++index)
+        {
+            screenCanvases[index].commands.clear();
+        }
+        screenCanvasCount = 0;
     }
 
     [[nodiscard]] Rect TransformBounds(
@@ -1211,7 +1243,11 @@ struct D3D12Visual2DRenderer::Impl
     TextCache screenTextCache;
     TextCache textureTextCache;
     std::uint64_t textPruneIndex{};
+    // Screen Canvas slots; the first screenCanvasCount hold this frame's submissions in submission order.
     std::vector<CanvasDrawing> screenCanvases;
+    std::size_t screenCanvasCount{};
+    // The packets of the plane or texture pass being recorded; empty between passes.
+    CanvasDrawing textureDrawing;
     std::vector<PlaneDrawing> planeDrawings;
     std::size_t planeDrawingCount{};
     std::uint64_t screenRenderIndex{};
@@ -1302,7 +1338,7 @@ void D3D12Visual2DRenderer::BeginScreenFrame(
     auto& targets = implementation_->renderTargetsInFlight[frameIndex];
     targets.targets.clear();
     targets.renderIndex = renderIndex;
-    implementation_->screenCanvases.clear();
+    implementation_->ReleaseScreenCanvases();
     implementation_->planeDrawingCount = 0;
     implementation_->screenRenderIndex = renderIndex;
 }
@@ -1322,13 +1358,23 @@ void D3D12Visual2DRenderer::SubmitScreen(
         throw std::logic_error("The D3D12 Visual2D renderer is not initialized for this context.");
     }
 
-    auto commands = canvas.BuildDrawList();
-    if (!commands.empty())
+    if (state.screenCanvasCount == state.screenCanvases.size())
     {
-        const auto scale = canvas.PixelScale();
-        state.screenCanvases.push_back(
-            {canvas.LogicalSize(), screenOrigin, scale, scale, canvasZOrder, std::move(commands)});
+        state.screenCanvases.emplace_back();
     }
+    Impl::CanvasDrawing& drawing = state.screenCanvases[state.screenCanvasCount];
+    canvas.CollectDrawList(drawing.commands);
+    if (drawing.commands.empty())
+    {
+        return;
+    }
+    const auto scale = canvas.PixelScale();
+    drawing.logicalSize = canvas.LogicalSize();
+    drawing.origin = screenOrigin;
+    drawing.scaleX = scale;
+    drawing.scaleY = scale;
+    drawing.zOrder = canvasZOrder;
+    ++state.screenCanvasCount;
 }
 
 void D3D12Visual2DRenderer::DrawScreen(
@@ -1341,13 +1387,13 @@ void D3D12Visual2DRenderer::DrawScreen(
     // Mesh flush has retained submitted materials; fence retention owns old targets.
     state.planeDrawings.resize(state.planeDrawingCount);
     // Equal Z uses submission order. DrawList already contains tree paint order.
-    std::stable_sort(state.screenCanvases.begin(), state.screenCanvases.end(),
+    const std::span<Impl::CanvasDrawing> submitted{state.screenCanvases.data(), state.screenCanvasCount};
+    std::stable_sort(submitted.begin(), submitted.end(),
         [](const auto& left, const auto& right) { return left.zOrder < right.zOrder; });
-    if (!state.screenCanvases.empty())
+    if (!submitted.empty())
     {
-        state.RecordCanvases({bindings, frameIndex, width, height, state.screenRenderIndex, true},
-            state.screenCanvases);
-        state.screenCanvases.clear();
+        state.RecordCanvases({bindings, frameIndex, width, height, state.screenRenderIndex, true}, submitted);
+        state.ReleaseScreenCanvases();
     }
 }
 
@@ -1374,8 +1420,9 @@ void D3D12Visual2DRenderer::SubmitPlane(
     if (!IsPositiveFinite(canvasSize) || canvasSize.width > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION ||
         canvasSize.height > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION)
         throw std::invalid_argument("The world Canvas exceeds the texture dimensions.");
-    auto commands = canvas.BuildDrawList();
-    if (commands.empty()) return;
+    canvas.CollectDrawList(state.textureDrawing.commands);
+    const Impl::RecordedPackets recorded(state.textureDrawing.commands);
+    if (recorded.packets.empty()) return;
     const auto width = static_cast<std::uint32_t>(std::ceil(canvasSize.width));
     const auto height = static_cast<std::uint32_t>(std::ceil(canvasSize.height));
 
@@ -1392,7 +1439,7 @@ void D3D12Visual2DRenderer::SubmitPlane(
         material->SetTextureSet(target->Textures());
         drawing = {std::move(target), std::move(material)};
     }
-    RecordCanvasTexture(canvasSize, std::move(commands), drawing.target, context, true);
+    RecordCanvasTexture(canvasSize, drawing.target, context, true);
     Float4x4 world;
     NativeMath::StoreFloat4x4(&world,
         DirectX::XMMatrixScaling(surfaceWorldSize.width, surfaceWorldSize.height, 1.0F) *
@@ -1420,11 +1467,14 @@ void D3D12Visual2DRenderer::RenderToTexture(
     const RenderTargetTextureHandle& target,
     const RenderContext& context)
 {
-    RecordCanvasTexture(canvas.LogicalSize(), canvas.BuildDrawList(), target, context, false);
+    Impl& state = *implementation_;
+    canvas.CollectDrawList(state.textureDrawing.commands);
+    const Impl::RecordedPackets recorded(state.textureDrawing.commands);
+    RecordCanvasTexture(canvas.LogicalSize(), target, context, false);
 }
 
 void D3D12Visual2DRenderer::RecordCanvasTexture(
-    const Size canvasSize, std::vector<DrawPacket> commands,
+    const Size canvasSize,
     const RenderTargetTextureHandle& target, const RenderContext& context,
     const bool flattenDepth)
 {
@@ -1461,9 +1511,12 @@ void D3D12Visual2DRenderer::RecordCanvasTexture(
     const std::uint32_t targetWidth = target->Width();
     const std::uint32_t targetHeight = target->Height();
 
-    const Impl::CanvasDrawing drawing{canvasSize, {},
-        static_cast<float>(targetWidth) / canvasSize.width,
-        static_cast<float>(targetHeight) / canvasSize.height, 0, std::move(commands)};
+    Impl::CanvasDrawing& drawing = state.textureDrawing;
+    drawing.logicalSize = canvasSize;
+    drawing.origin = {};
+    drawing.scaleX = static_cast<float>(targetWidth) / canvasSize.width;
+    drawing.scaleY = static_cast<float>(targetHeight) / canvasSize.height;
+    drawing.zOrder = 0;
     state.RecordCanvases({bindings, context.frameIndex, targetWidth, targetHeight, context.renderIndex, false, flattenDepth},
         std::span{&drawing, 1});
 
