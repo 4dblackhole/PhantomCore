@@ -3,6 +3,7 @@
 #include "Text/D3D12TextRendering.h"
 #include "Renderer/FrameImageReadbackQueue.h"
 #include "Renderer/D3D12Error.h"
+#include "Renderer/FenceWait.h"
 #include "Renderer/FrameDrawRecord.h"
 #include "Renderer/D3D12ResourceDescriptions.h"
 #include "Renderer/GraphicsDeviceDiagnostics.h"
@@ -497,13 +498,10 @@ void D3D12Renderer::WaitForGpu()
         commandQueue_->Signal(fence_.Get(), signalValue),
         "ID3D12CommandQueue::Signal");
 
-    if (fence_->GetCompletedValue() < signalValue)
-    {
-        ThrowIfFailed(
-            fence_->SetEventOnCompletion(signalValue, fenceEvent_),
-            "ID3D12Fence::SetEventOnCompletion");
-        WaitForSingleObject(fenceEvent_, INFINITE);
-    }
+    // A lost device ends the wait and is reported like any failed call (FenceWait.h).
+    ThrowIfFailed(
+        D3D12Detail::WaitForFenceValue(*device_.Get(), *fence_.Get(), fenceEvent_, signalValue),
+        "Wait for the GPU");
     if (imageReadbacks_)
         imageReadbacks_->CompleteAll();
 }
@@ -948,9 +946,8 @@ void D3D12Renderer::WaitForFrame(const std::uint32_t frameIndex)
     }
 
     ThrowIfFailed(
-        fence_->SetEventOnCompletion(fenceValue, fenceEvent_),
-        "ID3D12Fence::SetEventOnCompletion");
-    WaitForSingleObject(fenceEvent_, INFINITE);
+        D3D12Detail::WaitForFenceValue(*device_.Get(), *fence_.Get(), fenceEvent_, fenceValue),
+        "Wait for a frame");
 }
 
 } // namespace PhantomCore
