@@ -453,29 +453,37 @@ struct D3D12Visual2DRenderer::Impl
     };
     using TextCache = std::unordered_map<const TextContent *, RetainedText>;
 
+    // What one text path (the screen's or the render textures') resolves layouts with, next to its
+    // TextRenderSystem: the default font, the fonts loaded by key and the retained layouts.
+    struct TextPath
+    {
+        FontHandle defaultFont;
+        std::unordered_map<std::wstring, FontHandle> fonts;
+        TextCache cache;
+    };
+
     void PruneTextCaches(std::uint64_t renderIndex)
     {
         if (textPruneIndex == renderIndex)
             return;
         textPruneIndex = renderIndex;
         const auto expired = [](const auto &item) { return item.second.source.expired(); };
-        std::erase_if(screenTextCache, expired);
-        std::erase_if(textureTextCache, expired);
+        std::erase_if(screenText.cache, expired);
+        std::erase_if(textureText.cache, expired);
     }
 
-    static TextLayoutHandle ResolveLayout(TextRenderSystem &rendering, const FontHandle &defaultFont,
-                                   std::unordered_map<std::wstring, FontHandle> &fonts, TextCache &cache,
-                                   const TextContentHandle &source, TextDrawCommand &command,
-                                   Float2 logicalScale, std::uint64_t renderIndex)
+    static TextLayoutHandle ResolveLayout(TextRenderSystem &rendering, TextPath &path,
+                                          const TextContentHandle &source, TextDrawCommand &command,
+                                          Float2 logicalScale, std::uint64_t renderIndex)
     {
         if (!source)
             throw std::invalid_argument("A Visual2D text packet requires content.");
-        auto &retained = cache[source.get()];
+        auto &retained = path.cache[source.get()];
         if (retained.source.expired())
         {
             // Publish only after font resolution succeeds, so a failed
             // file/font lookup cannot leave a partially initialized entry.
-            auto font = ResolveFont(rendering, defaultFont, fonts, source->font);
+            auto font = ResolveFont(rendering, path.defaultFont, path.fonts, source->font);
             retained = {};
             retained.source = source;
             retained.font = std::move(font);
@@ -529,7 +537,7 @@ struct D3D12Visual2DRenderer::Impl
         const RectangleShape rectangle(1.0F, 1.0F);
         imageMesh = meshes.CreateMesh<
             VertexPositionUvColor>(rectangle);
-        screenFont = text.LoadSystemFont(L"Segoe UI");
+        screenText.defaultFont = text.LoadSystemFont(L"Segoe UI");
 
         TextRenderingBackend::Initialize(
             textureTextRendering,
@@ -537,7 +545,7 @@ struct D3D12Visual2DRenderer::Impl
             meshes.Textures(),
             frameDraws,
             DXGI_FORMAT_R8G8B8A8_UNORM);
-        textureFont = textureTextRendering.LoadSystemFont(L"Segoe UI");
+        textureText.defaultFont = textureTextRendering.LoadSystemFont(L"Segoe UI");
         CreateRectanglePipeline(depthStencilFormat);
         CreateVisualPipeline(depthStencilFormat);
         initialized = true;
@@ -562,14 +570,14 @@ struct D3D12Visual2DRenderer::Impl
         rectangleRootSignature.Reset();
         visualPipeline.Reset();
         visualRootSignature.Reset();
-        textureFonts.clear();
-        textureTextCache.clear();
-        screenTextCache.clear();
+        textureText.fonts.clear();
+        textureText.cache.clear();
+        screenText.cache.clear();
         textPruneIndex = 0;
-        textureFont.reset();
+        textureText.defaultFont.reset();
         TextRenderingBackend::Shutdown(textureTextRendering);
-        screenFonts.clear();
-        screenFont.reset();
+        screenText.fonts.clear();
+        screenText.defaultFont.reset();
         imagesByHandle.clear();
         imageHandlesByPath.clear();
         imagePages.clear();
@@ -1411,15 +1419,13 @@ struct D3D12Visual2DRenderer::Impl
     [[nodiscard]] TextLayoutHandle ResolveScreenText(const TextContentHandle& source, TextDrawCommand& command,
                                                      const Float2 logicalScale, const std::uint64_t renderIndex)
     {
-        return ResolveLayout(*screenTextRendering, screenFont, screenFonts, screenTextCache,
-                             source, command, logicalScale, renderIndex);
+        return ResolveLayout(*screenTextRendering, screenText, source, command, logicalScale, renderIndex);
     }
 
     [[nodiscard]] TextLayoutHandle ResolveTextureText(const TextContentHandle& source, TextDrawCommand& command,
                                                       const Float2 logicalScale, const std::uint64_t renderIndex)
     {
-        return ResolveLayout(textureTextRendering, textureFont, textureFonts, textureTextCache,
-                             source, command, logicalScale, renderIndex);
+        return ResolveLayout(textureTextRendering, textureText, source, command, logicalScale, renderIndex);
     }
 
     void DrawScreenText(const CanvasTarget& target)
@@ -1455,13 +1461,11 @@ struct D3D12Visual2DRenderer::Impl
     std::uint64_t nextImageHandle{1};
     // Reused by D3D12Visual2DRenderer::PrepareImages.
     std::vector<std::filesystem::path> missingImagesScratch;
-    FontHandle screenFont;
-    std::unordered_map<std::wstring, FontHandle> screenFonts;
+    // Drawn with screenTextRendering.
+    TextPath screenText;
     TextRenderSystem textureTextRendering;
-    FontHandle textureFont;
-    std::unordered_map<std::wstring, FontHandle> textureFonts;
-    TextCache screenTextCache;
-    TextCache textureTextCache;
+    // Drawn with textureTextRendering; declared after it, so its layouts and fonts go first.
+    TextPath textureText;
     std::uint64_t textPruneIndex{};
     // Screen Canvas slots; the first screenCanvasCount hold this frame's submissions in submission order.
     std::vector<CanvasDrawing> screenCanvases;
