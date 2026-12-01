@@ -55,7 +55,7 @@ namespace
     class DrawStatisticsClient final : public IGameClient
     {
       public:
-        explicit DrawStatisticsClient(PerformanceStatistics &sample) : sample_(sample)
+        explicit DrawStatisticsClient(std::optional<PerformanceStatistics> &sample) : sample_(sample)
         {
         }
         EngineConfig GetEngineConfig() const override
@@ -75,9 +75,9 @@ namespace
         }
         bool Update(const UpdateContext &context) override
         {
-            if (context.performance.hasMeasurement)
+            if (context.performance)
                 sample_ = context.performance;
-            return !context.performance.hasMeasurement && context.totalSeconds < 10.0;
+            return !context.performance && context.totalSeconds < 10.0;
         }
         void Render(const RenderContext &context) override
         {
@@ -91,7 +91,7 @@ namespace
         }
 
       private:
-        PerformanceStatistics &sample_;
+        std::optional<PerformanceStatistics> &sample_;
         Visual2DCanvas canvas_{{64, 64}};
     };
 
@@ -101,7 +101,7 @@ namespace
     class DescriptorHeapClient final : public IGameClient
     {
       public:
-        explicit DescriptorHeapClient(PerformanceStatistics &sample) : sample_(sample)
+        explicit DescriptorHeapClient(std::optional<PerformanceStatistics> &sample) : sample_(sample)
         {
         }
         EngineConfig GetEngineConfig() const override
@@ -132,9 +132,9 @@ namespace
         }
         bool Update(const UpdateContext &context) override
         {
-            if (context.performance.hasMeasurement)
+            if (context.performance)
                 sample_ = context.performance;
-            return !context.performance.hasMeasurement && context.totalSeconds < 10.0;
+            return !context.performance && context.totalSeconds < 10.0;
         }
         void Render(const RenderContext &context) override
         {
@@ -149,7 +149,7 @@ namespace
         }
 
       private:
-        PerformanceStatistics &sample_;
+        std::optional<PerformanceStatistics> &sample_;
         Visual2DCanvas screen_{{128, 64}};
         Visual2DCanvas texture_{{128, 64}};
         RenderTargetTextureHandle target_;
@@ -270,12 +270,13 @@ int TestRenderRateModes()
 
 int TestDrawStatistics()
 {
-    PerformanceStatistics sample;
-    if (Run(std::make_unique<DrawStatisticsClient>(sample)) != EXIT_SUCCESS || !sample.hasMeasurement)
+    std::optional<PerformanceStatistics> measured;
+    if (Run(std::make_unique<DrawStatisticsClient>(measured)) != EXIT_SUCCESS || !measured)
     {
         std::cerr << "The draw statistics run must publish one performance sample.\n";
         return EXIT_FAILURE;
     }
+    const PerformanceStatistics &sample = *measured;
     if (sample.framesPerSecond == 0 || sample.drawCallsPerFrame != 1 || sample.peakDrawCallsPerFrame != 1)
     {
         std::cerr << "One batched rectangle Canvas must report one draw per frame: average "
@@ -295,12 +296,13 @@ int TestDrawStatistics()
 
 int TestDescriptorHeapBinds()
 {
-    PerformanceStatistics sample;
-    if (Run(std::make_unique<DescriptorHeapClient>(sample)) != EXIT_SUCCESS || !sample.hasMeasurement)
+    std::optional<PerformanceStatistics> measured;
+    if (Run(std::make_unique<DescriptorHeapClient>(measured)) != EXIT_SUCCESS || !measured)
     {
         std::cerr << "The descriptor heap run must publish one performance sample.\n";
         return EXIT_FAILURE;
     }
+    const PerformanceStatistics &sample = *measured;
     // Three images and three labels on each Canvas alternate, so a frame records at least twelve draws.
     if (sample.peakDrawCallsPerFrame < 12 || sample.peakDescriptorHeapBindsPerFrame != 1)
     {

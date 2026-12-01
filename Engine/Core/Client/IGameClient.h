@@ -10,12 +10,13 @@
 #include "Window/WindowControl.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 
 // Engine-owned measurement data. The Client decides whether, where, and
-// how to present these values; an unavailable sample has `hasMeasurement`
-// set to false during the first reporting interval.
+// how to present these values. UpdateContext::performance is empty during
+// the first reporting interval, before the first sample exists.
 namespace PhantomCore
 {
 struct PerformanceStatistics final
@@ -52,7 +53,6 @@ struct PerformanceStatistics final
     std::uint64_t textGlyphRasterizations{};
     std::uint64_t textAtlasEvictions{};
     std::uint64_t measurementIndex{};
-    bool hasMeasurement{};
 };
 
 // Returned before any runtime subsystem exists. It lets the Client
@@ -75,8 +75,8 @@ struct EngineConfig
     AudioBackendFactory audioBackendFactory{};
     AudioClipBackendFactory audioClipBackendFactory{};
     double audioUpdateRateHz{500.0};
-    // Base render rate in Hz; zero or less uses the display refresh rate.
-    double renderRateOverrideHz{};
+    // Base render rate in Hz. Empty uses the display refresh rate, and so does a rate of 1 or less.
+    std::optional<double> renderRateOverrideHz;
     // Frames per base-rate period, or one frame per Update (Unlimited).
     RenderRateMode renderRateMode{RenderRateMode::Display};
     // Most frames per second while the shown window is behind another
@@ -87,7 +87,8 @@ struct EngineConfig
 
     // Hidden runs also suppress modal fatal-error dialogs; errors remain logged.
     bool showWindow{true};
-    std::uint64_t autoExitAfterRenderedFrames{};
+    // Ends the run after this many rendered frames; empty runs until the Client stops.
+    std::optional<std::uint64_t> autoExitAfterRenderedFrames;
 
     // Where engine records, a lost graphics device and the fatal error go.
     EngineDiagnosticsConfig diagnostics{};
@@ -118,7 +119,8 @@ struct UpdateContext
     std::uint64_t updateIndex{};
     const InputState& input;
     AudioSystem& audio;
-    PerformanceStatistics performance;
+    // Empty until the first reporting interval has been measured.
+    std::optional<PerformanceStatistics> performance;
 };
 
 // Contract implemented by a game-specific Client project.

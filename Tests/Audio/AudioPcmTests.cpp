@@ -239,8 +239,8 @@ namespace
         const auto events = recorder.Events();
         Require(events.size() == 2, "Reading one sound is one piece of work: a start and an end.");
         const bool named = std::string_view(events[0].name) == "read sound" && events[0].name == events[1].name;
-        Require(named && !events[0].finished, "The piece is named and starts first.");
-        const bool ended = events[1].finished && events[1].outcome == BackgroundWorkOutcome::Succeeded;
+        Require(named && !events[0].end, "The piece is named and starts first.");
+        const bool ended = events[1].end && events[1].end->outcome == BackgroundWorkOutcome::Succeeded;
         Require(ended && events[1].threadId != GetCurrentThreadId(), "It succeeds on a thread of its own.");
     }
     void VerifyPlayback(const std::filesystem::path& path, const PcmProbe& pcm)
