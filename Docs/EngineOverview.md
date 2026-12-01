@@ -176,6 +176,10 @@ Client(YOUMU) 쪽 구조 그림은 Client 저장소 `Docs/Architecture/Overview.
 - Graphics의 frame resource는 제출된 mesh/material/texture handle을 fence 완료까지
   추가 보관하므로 동적 Scene 삭제 직후에도 GPU 참조가 안전하다.
 - raw pointer는 명시적으로 다르게 문서화되지 않는 한 비소유 참조다.
+- 가변 상태는 객체가 값 멤버로 소유하고 빌려준다. 싱글턴·정적·`thread_local` 상태를 두지 않는다. 예를 들어 프레임
+  draw call 수와 GPU 그리기 표시는 `D3D12Renderer`의 `FrameDrawRecorder`를, Visual2D 노드 ID는 `ScreenVisual2DManager`
+  (또는 독립 Canvas)의 `NodeIdSource`를 거친다. 크래시 처리기가 읽는 세 가지 예외는
+  [EngineDiagnostics.md](EngineDiagnostics.md)의 "프로세스 전체 상태"에 있다.
 
 상세 호출 순서와 종료 순서는 Client의 `Docs/Architecture/ExecutionFlow.md`에 있다.
 

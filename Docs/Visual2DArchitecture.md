@@ -70,6 +70,14 @@ Canvas의 `Visual2DNode` 트리가 모든 노드의 유일한 소유자다. 각 
 `TransformNode`를 값으로 소유하고 Transform의 부모·자식 연결은 비소유 관계다.
 따라서 노드와 Transform이 같은 자식을 각각 `unique_ptr`로 소유하지 않는다.
 
+노드 ID(`NodeId`)는 범위마다 하나인 `NodeIdSource`가 1부터 나눠 주고 다시 쓰지 않는다(0은 노드 없음).
+`ScreenVisual2DManager`가 원본 하나를 값으로 소유하고 자기 모든 화면 Canvas에 빌려주므로, 한 관리자의 Canvas끼리는
+ID가 겹치지 않는다. `Action::source`와 `Visual2DInputRouter`의 hovered·captured ID를 Canvas를 가리지 않고 비교해도 된다.
+관리자 밖에서 직접 만든 Canvas(`Visual2DCanvas canvas;`, `WorldSpaceVisual2DCanvas`)는 자기 원본을 소유하므로 그 ID는 그
+Canvas 안에서만 유일하다. 노드는 범위의 원본을 빌려 자식의 ID에도 쓰며, 소유자가 원본을 노드보다 먼저 선언하므로 원본이 더
+오래 산다. `AddChild`에 넘기는 노드는 부모의 원본으로 만든다
+(`std::make_unique<Visual2DNode>(parent.NodeIds(), "이름")`). 다른 원본의 노드는 `std::invalid_argument`로 거부한다.
+
 노드 위치는 부모 또는 화면 앵커에서 Pivot까지의 거리다. 실제 Transform의
 좌측 하단 위치는 다음과 같이 계산된다.
 
