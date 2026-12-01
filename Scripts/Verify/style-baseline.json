@@ -5,7 +5,7 @@
  },
  "Engine/Audio/Backend/Fmod/FmodAudioBackend.h": {
   "bool-out-error": 9,
-  "raw-pointer-member": 4,
+  "raw-pointer-member": 3,
   "shared-ptr-reason": 1
  },
  "Engine/Audio/Backend/Fmod/FmodAudioBus.cpp": {
@@ -33,7 +33,6 @@
   "throw": 4
  },
  "Engine/Audio/Decode/Submodules/Mp3Decode.cpp": {
-  "release": 1,
   "throw": 3
  },
  "Engine/Audio/Decode/Submodules/VorbisDecode.cpp": {
@@ -47,8 +46,7 @@
   "mutable": 1
  },
  "Engine/Audio/System/AudioPlayback.cpp": {
-  "bool-out-error": 13,
-  "raw-new": 1
+  "bool-out-error": 13
  },
  "Engine/Audio/System/AudioPlayback.h": {
   "bool-out-error": 26
@@ -64,14 +62,13 @@
  },
  "Engine/Audio/System/AudioSystem.cpp": {
   "bool-out-error": 9,
-  "catch": 1,
-  "raw-new": 3
+  "catch": 1
  },
  "Engine/Audio/System/AudioSystem.h": {
   "bool-out-error": 15,
   "raw-pointer-member": 1,
   "sentinel-default": 1,
-  "shared-ptr-reason": 3
+  "shared-ptr-reason": 1
  },
  "Engine/Core/App/Engine.cpp": {
   "catch": 7,
@@ -168,10 +165,8 @@
  "Engine/Graphics.D3D12/Mesh/MeshRendering.cpp": {
   "catch": 1,
   "enum-switch": 1,
-  "raw-new": 5,
-  "raw-pointer-member": 2,
   "shared-ptr-reason": 4,
-  "throw": 23
+  "throw": 21
  },
  "Engine/Graphics.D3D12/Renderer/D3D12Error.h": {
   "enum-switch": 1,
@@ -223,14 +218,14 @@
   "catch": 3,
   "enum-switch": 2,
   "raw-new": 5,
-  "raw-pointer-member": 4,
-  "throw": 25
+  "raw-pointer-member": 1,
+  "throw": 24
  },
  "Engine/Graphics.D3D12/Texture/TextureManager.cpp": {
   "bool-out-error": 3,
   "catch": 4,
   "mutable": 1,
-  "raw-pointer-member": 2,
+  "raw-pointer-member": 1,
   "shared-ptr-reason": 2,
   "throw": 31
  },
@@ -244,8 +239,8 @@
   "bool-out-error": 1,
   "catch": 1,
   "enum-switch": 2,
-  "raw-pointer-member": 4,
-  "throw": 19
+  "raw-pointer-member": 2,
+  "throw": 17
  },
  "Engine/Graphics.D3D12/Visual2D/Visual2DRendering.h": {
   "bool-out-error": 1
