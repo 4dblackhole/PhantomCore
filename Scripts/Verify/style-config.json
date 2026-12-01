@@ -1,0 +1,5 @@
+{
+ "dirs": ["Engine"],
+ "skip": ["/ThirdParty/", "/Shader/Generated/", "/Engine/SDK/PhantomCore.h"],
+ "allow": []
+}

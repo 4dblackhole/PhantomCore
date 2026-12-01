@@ -73,4 +73,13 @@
 테스트는 `PhantomCore.h`만 include합니다. 소스 파일을 추가·이동·삭제하면 기능 프로젝트, `Engine/SDK/PhantomCore.vcxproj`,
 두 `.filters` 파일, CPU 소스라면 `Tests/PhantomCore.Cpu.Tests.vcxproj`도 고칩니다.
 다른 빌드나 테스트가 PC를 쓰는 동안 시간에 민감한 장치 테스트를 돌리지 않습니다(Client 저장소의 공유 검증 잠금 참고).
+
+코드 구조 원칙(Rust식 소유권, 트리 참조, 정상 실행 예외 금지, 싱글턴 금지 등) 가운데 기계적으로 찾을 수 있는 위반은
+`python Scripts/Verify/check_style.py`가 파일별 기준치(`style-baseline.json`)보다 늘지 않게 막습니다. PR 전에는 `--changed`로
+바꾼 파일만 보고, 정말 필요한 자리는 `// style-allow(규칙): 이유`를 답니다. 규칙과 못 잡는 것은 `Docs/Testing.md`의 스타일 검사에 있습니다.
+CPU CI와 Client 저장소의 `VerifyAll.ps1`도 이 검사를 돌립니다.
+
+`PhantomCore.StressClient`처럼 자원·시간이 오래 걸리는 시험은 그 경로(그리기, 오디오 등)를 바꿨을 때만 돌립니다(사용자 결정 12-02).
+새 기능·바꾼 기능은 그 동작을 빠르게 되풀이하는 대상 시험(임시 코드나 숨은 경로)으로 자원 해제·재할당, 재생, 버벅임을 확인하고,
+건너뛴 장시간 시험은 이유와 함께 보고합니다. 일반 검증(Code Analysis 빌드, 두 테스트 실행 파일)은 엔진을 바꿀 때마다 그대로 합니다.
 자동 검사와 사람이 한 화면·입력·청음 확인을 구분해 보고합니다.
