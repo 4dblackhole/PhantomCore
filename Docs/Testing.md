@@ -71,3 +71,32 @@ GPU·오디오 실행의 검증을 대신하지 않습니다.
 
 새 CPU 구현 의존성이 생기면 CPU 프로젝트의 소스/필터 목록도 함께 갱신하고,
 장치 초기화가 필요한 검사는 통합 실행 경로에 둡니다.
+
+## 스타일 검사
+
+`Scripts/Verify/check_style.py`는 코드 구조 원칙을 어긴 자리 가운데 기계적으로 찾을 수 있는 것을 셉니다(사용자 요청 12-02).
+- 범위는 `style-config.json`이 정합니다: `Engine/`, 서드파티·생성 셰이더·생성 `PhantomCore.h` 제외.
+- Client 저장소(YOUMU)에 같은 파일이 있습니다. 규칙 표와 못 잡는 것은 그쪽 `Docs/Contributing/Verification.md`의 스타일 검사에 있습니다.
+- 세는 것: 싱글턴·함수 안 가변 `static`·전역 가변 상태, 이유 주석 없는 `shared_ptr`·raw pointer 멤버, `new`·`.release()`,
+  `throw`·`catch`, `mutable` 멤버, `const_cast`, bool+out 오류 인자, `-1` sentinel 기본값, `switch`.
+
+**기준치(ratchet)**
+- 처음 도입할 때 남아 있던 자리는 파일·규칙별 기준치(`style-baseline.json`)로 둡니다.
+- 기준치보다 늘면 실패합니다. 새 파일의 기준치는 0입니다.
+- 줄면 `--update-baseline`으로 낮춰 같은 PR에 커밋합니다. 이 명령은 기준치를 낮추기만 합니다.
+- 정말 필요한 자리(실제 오류의 `throw`, OS API가 요구하는 `const_cast` 등)는 그 줄이나 바로 윗줄에 `// style-allow(규칙): 이유`를 답니다.
+
+```powershell
+python Scripts/Verify/check_style.py --changed      # PR 전: origin/main과 다른 파일과 새 파일만
+python Scripts/Verify/check_style.py                # 전체(CPU CI와 Client VerifyAll이 돌림)
+python Scripts/Verify/check_style.py --self-test    # 규칙마다 일부러 넣은 위반을 잡는지
+```
+
+문법을 정확히 분석하지 않으므로 오탐이 적은 쪽으로 좁혔습니다. 다음은 잡지 못해 리뷰에서 봅니다.
+- 참조 순환
+- `new` 밖의 동적 할당과 프레임마다 되풀이되는 할당
+- `switch`가 enum으로 동작을 가르는지 여부
+- 괄호로 초기화한 전역(`T g(1);`)
+- 참조·`span`·`string_view` 멤버의 수명 근거
+- 이유 주석의 내용이 맞는지
+- `const` 기본(clang-tidy `misc-const-correctness`로 봄)

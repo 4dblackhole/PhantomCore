@@ -1,0 +1,302 @@
+{
+ "Engine/Audio/Backend/Fmod/FmodAudioBackend.cpp": {
+  "bool-out-error": 9,
+  "enum-switch": 3
+ },
+ "Engine/Audio/Backend/Fmod/FmodAudioBackend.h": {
+  "bool-out-error": 9,
+  "raw-pointer-member": 4,
+  "shared-ptr-reason": 1
+ },
+ "Engine/Audio/Backend/Fmod/FmodAudioBus.cpp": {
+  "bool-out-error": 8,
+  "enum-switch": 2
+ },
+ "Engine/Audio/Backend/Fmod/FmodAudioBus.h": {
+  "bool-out-error": 7,
+  "shared-ptr-reason": 2
+ },
+ "Engine/Audio/Backend/Fmod/FmodAudioClip.cpp": {
+  "bool-out-error": 9,
+  "raw-pointer-member": 1
+ },
+ "Engine/Audio/Backend/Fmod/FmodPcmClip.cpp": {
+  "bool-out-error": 7,
+  "catch": 2,
+  "throw": 4
+ },
+ "Engine/Audio/Decode/AudioPcmDecoder.cpp": {
+  "throw": 4
+ },
+ "Engine/Audio/Decode/Submodules/MediaFoundationDecode.cpp": {
+  "raw-pointer-member": 1,
+  "throw": 4
+ },
+ "Engine/Audio/Decode/Submodules/Mp3Decode.cpp": {
+  "release": 1,
+  "throw": 3
+ },
+ "Engine/Audio/Decode/Submodules/VorbisDecode.cpp": {
+  "throw": 5
+ },
+ "Engine/Audio/Processing/TimeStretch.cpp": {
+  "raw-pointer-member": 2,
+  "throw": 2
+ },
+ "Engine/Audio/System/AudioMixerClock.h": {
+  "mutable": 1
+ },
+ "Engine/Audio/System/AudioPlayback.cpp": {
+  "bool-out-error": 13,
+  "raw-new": 1
+ },
+ "Engine/Audio/System/AudioPlayback.h": {
+  "bool-out-error": 26
+ },
+ "Engine/Audio/System/AudioPlaybackManager.cpp": {
+  "bool-out-error": 2,
+  "catch": 2,
+  "throw": 1
+ },
+ "Engine/Audio/System/AudioPlaybackManager.h": {
+  "bool-out-error": 2,
+  "shared-ptr-reason": 2
+ },
+ "Engine/Audio/System/AudioSystem.cpp": {
+  "bool-out-error": 9,
+  "catch": 1,
+  "raw-new": 3
+ },
+ "Engine/Audio/System/AudioSystem.h": {
+  "bool-out-error": 15,
+  "raw-pointer-member": 1,
+  "sentinel-default": 1,
+  "shared-ptr-reason": 3
+ },
+ "Engine/Core/App/Engine.cpp": {
+  "catch": 7,
+  "enum-switch": 3,
+  "throw": 3
+ },
+ "Engine/Core/App/MainLoopWatch.cpp": {
+  "throw": 1
+ },
+ "Engine/Core/App/MainLoopWatch.h": {
+  "raw-pointer-member": 1
+ },
+ "Engine/Core/App/RenderSchedule.h": {
+  "enum-switch": 1
+ },
+ "Engine/Core/Client/SceneGameClient.cpp": {
+  "catch": 1,
+  "throw": 3
+ },
+ "Engine/Core/Diagnostics/EngineDiagnostics.h": {
+  "raw-pointer-member": 1
+ },
+ "Engine/Core/Rendering/RenderContext.h": {
+  "raw-pointer-member": 4
+ },
+ "Engine/Core/Scene/SceneManager.cpp": {
+  "catch": 1,
+  "throw": 6
+ },
+ "Engine/Core/System/Camera.cpp": {
+  "throw": 4
+ },
+ "Engine/Core/System/Camera.h": {
+  "mutable": 8
+ },
+ "Engine/Core/System/HighResolutionClock.cpp": {
+  "throw": 1
+ },
+ "Engine/Core/System/MeshInstance.cpp": {
+  "throw": 5
+ },
+ "Engine/Core/System/TransformNode.cpp": {
+  "throw": 1
+ },
+ "Engine/Core/System/TransformNode.h": {
+  "mutable": 2,
+  "raw-pointer-member": 1
+ },
+ "Engine/Core/Visual2D/ScreenVisual2DManager.cpp": {
+  "const-cast": 1,
+  "throw": 6
+ },
+ "Engine/Core/Visual2D/ScreenVisual2DManager.h": {
+  "raw-pointer-member": 1
+ },
+ "Engine/Core/Visual2D/Visual2DCanvas.cpp": {
+  "throw": 3
+ },
+ "Engine/Core/Visual2D/Visual2DComponents.cpp": {
+  "throw": 15
+ },
+ "Engine/Core/Visual2D/Visual2DComponents.h": {
+  "mutable": 3
+ },
+ "Engine/Core/Visual2D/Visual2DNode.cpp": {
+  "const-cast": 1,
+  "throw": 8
+ },
+ "Engine/Core/Visual2D/Visual2DNode.h": {
+  "const-cast": 1,
+  "mutable": 3,
+  "raw-pointer-member": 3,
+  "shared-ptr-reason": 1,
+  "throw": 1
+ },
+ "Engine/Core/Visual2D/Visual2DSurface.cpp": {
+  "throw": 5
+ },
+ "Engine/Geometry/Primitive/CubeShape.cpp": {
+  "throw": 1
+ },
+ "Engine/Geometry/Primitive/CurvedRectangleShape.cpp": {
+  "throw": 3
+ },
+ "Engine/Geometry/Primitive/RectangleShape.cpp": {
+  "throw": 1
+ },
+ "Engine/Geometry/Primitive/SphereShape.cpp": {
+  "throw": 3
+ },
+ "Engine/Geometry/Shape/Shape.cpp": {
+  "throw": 2
+ },
+ "Engine/Graphics.D3D12/Mesh/MeshRendering.cpp": {
+  "catch": 1,
+  "enum-switch": 1,
+  "raw-new": 5,
+  "raw-pointer-member": 2,
+  "shared-ptr-reason": 4,
+  "throw": 23
+ },
+ "Engine/Graphics.D3D12/Renderer/D3D12Error.h": {
+  "enum-switch": 1,
+  "throw": 2
+ },
+ "Engine/Graphics.D3D12/Renderer/D3D12Renderer.cpp": {
+  "catch": 1,
+  "throw": 5
+ },
+ "Engine/Graphics.D3D12/Renderer/D3D12Renderer.h": {
+  "mutable": 1
+ },
+ "Engine/Graphics.D3D12/Renderer/FrameDrawRecord.cpp": {
+  "catch": 2,
+  "enum-switch": 1
+ },
+ "Engine/Graphics.D3D12/Renderer/FrameDrawRecord.h": {
+  "raw-pointer-member": 2
+ },
+ "Engine/Graphics.D3D12/Renderer/FrameImageReadbackQueue.cpp": {
+  "throw": 3
+ },
+ "Engine/Graphics.D3D12/Renderer/GpuCrashDumps.cpp": {
+  "catch": 1,
+  "enum-switch": 2
+ },
+ "Engine/Graphics.D3D12/Renderer/GpuHangTest.cpp": {
+  "throw": 1
+ },
+ "Engine/Graphics.D3D12/Renderer/GraphicsBindings.h": {
+  "raw-pointer-member": 4,
+  "throw": 1
+ },
+ "Engine/Graphics.D3D12/Renderer/GraphicsDeviceDiagnostics.cpp": {
+  "enum-switch": 2
+ },
+ "Engine/Graphics.D3D12/Renderer/GraphicsValidation.cpp": {
+  "catch": 3,
+  "enum-switch": 1
+ },
+ "Engine/Graphics.D3D12/Renderer/RenderFrameContext.h": {
+  "raw-pointer-member": 2
+ },
+ "Engine/Graphics.D3D12/Shader/ShaderCompiler.cpp": {
+  "enum-switch": 1,
+  "throw": 2
+ },
+ "Engine/Graphics.D3D12/Text/TextRendering.cpp": {
+  "catch": 3,
+  "enum-switch": 2,
+  "raw-new": 5,
+  "raw-pointer-member": 4,
+  "throw": 25
+ },
+ "Engine/Graphics.D3D12/Texture/TextureManager.cpp": {
+  "bool-out-error": 3,
+  "catch": 4,
+  "mutable": 1,
+  "raw-pointer-member": 2,
+  "shared-ptr-reason": 2,
+  "throw": 31
+ },
+ "Engine/Graphics.D3D12/Texture/TextureManager.h": {
+  "bool-out-error": 1
+ },
+ "Engine/Graphics.D3D12/Visual2D/D3D12Visual2DRenderer.h": {
+  "bool-out-error": 1
+ },
+ "Engine/Graphics.D3D12/Visual2D/Visual2DRendering.cpp": {
+  "bool-out-error": 1,
+  "catch": 1,
+  "enum-switch": 2,
+  "raw-pointer-member": 4,
+  "throw": 19
+ },
+ "Engine/Graphics.D3D12/Visual2D/Visual2DRendering.h": {
+  "bool-out-error": 1
+ },
+ "Engine/Platform.Win32/Input/Input.cpp": {
+  "catch": 2
+ },
+ "Engine/Platform.Win32/Input/Win32TextInput.cpp": {
+  "throw": 9
+ },
+ "Engine/Platform.Win32/System/BackgroundWork.cpp": {
+  "global-mutable": 3,
+  "throw": 1
+ },
+ "Engine/Platform.Win32/System/BackgroundWork.h": {
+  "raw-pointer-member": 2
+ },
+ "Engine/Platform.Win32/System/ComApartment.cpp": {
+  "throw": 2
+ },
+ "Engine/Platform.Win32/System/CrashDump.cpp": {
+  "catch": 2,
+  "enum-switch": 1,
+  "global-mutable": 2,
+  "raw-pointer-member": 2,
+  "static-local": 3,
+  "throw": 2
+ },
+ "Engine/Platform.Win32/System/CrashDump.h": {
+  "raw-pointer-member": 1
+ },
+ "Engine/Platform.Win32/System/RuntimePaths.cpp": {
+  "throw": 2
+ },
+ "Engine/Platform.Win32/System/ThrownExceptionWatch.cpp": {
+  "global-mutable": 1,
+  "throw": 2
+ },
+ "Engine/Platform.Win32/System/ThrownExceptionWatch.h": {
+  "raw-pointer-member": 1
+ },
+ "Engine/Platform.Win32/Window/Win32Window.cpp": {
+  "bool-out-error": 4,
+  "catch": 1,
+  "enum-switch": 1,
+  "throw": 10
+ },
+ "Engine/Platform.Win32/Window/Win32Window.h": {
+  "bool-out-error": 4
+ },
+ "Engine/Platform.Win32/Window/WindowControl.h": {
+  "bool-out-error": 3
+ }
+}
