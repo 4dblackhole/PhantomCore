@@ -473,12 +473,7 @@ void AnimatorComponent::Update(const double elapsedSeconds)
 
 void ButtonBehaviorComponent::OnPointerClick(const PointerEvent& event, std::vector<Action>& actions)
 {
-    actions.push_back(Action{
-        ActionType::Clicked,
-        Owner().Id(),
-        0.0F,
-        0,
-        event.timestampTicks});
+    actions.push_back(Action{Owner().Id(), Action::Clicked{}, event.timestampTicks});
 }
 
 ToggleBehaviorComponent::ToggleBehaviorComponent(const bool checked)
@@ -514,12 +509,7 @@ void ToggleBehaviorComponent::AppendDrawPackets(
 void ToggleBehaviorComponent::OnPointerClick(const PointerEvent& event, std::vector<Action>& actions)
 {
     checked_ = !checked_;
-    actions.push_back(Action{
-        ActionType::ValueChanged,
-        Owner().Id(),
-        checked_ ? 1.0F : 0.0F,
-        0,
-        event.timestampTicks});
+    actions.push_back(Action{Owner().Id(), Action::ValueChanged{checked_ ? 1.0F : 0.0F}, event.timestampTicks});
 }
 
 SliderBehaviorComponent::SliderBehaviorComponent(const float value)
@@ -587,12 +577,7 @@ void SliderBehaviorComponent::UpdateFromPointer(
         return;
     }
     value_ = updated;
-    actions.push_back(Action{
-        ActionType::ValueChanged,
-        Owner().Id(),
-        value_,
-        0,
-        event.timestampTicks});
+    actions.push_back(Action{Owner().Id(), Action::ValueChanged{value_}, event.timestampTicks});
 }
 
 void CycleSelectorBehaviorComponent::SetItems(
@@ -637,12 +622,7 @@ void CycleSelectorBehaviorComponent::OnPointerClick(const PointerEvent& event, s
     }
     selectedIndex_ = (selectedIndex_ + 1) % items_.size();
     RefreshText();
-    actions.push_back(Action{
-        ActionType::SelectionChanged,
-        Owner().Id(),
-        static_cast<float>(selectedIndex_),
-        selectedIndex_,
-        event.timestampTicks});
+    actions.push_back(Action{Owner().Id(), Action::SelectionChanged{selectedIndex_}, event.timestampTicks});
 }
 
 void CycleSelectorBehaviorComponent::RefreshText()
@@ -1028,12 +1008,7 @@ void ComboBoxBehaviorComponent::OnPointerClick(
     {
         selectedIndex_ = *selected;
         Collapse();
-        actions.push_back(Action{
-            ActionType::SelectionChanged,
-            Owner().Id(),
-            static_cast<float>(selectedIndex_),
-            selectedIndex_,
-            event.timestampTicks});
+        actions.push_back(Action{Owner().Id(), Action::SelectionChanged{selectedIndex_}, event.timestampTicks});
         return;
     }
     if (NodeRect(Owner()).Contains(event.localPosition))

@@ -2233,6 +2233,7 @@ struct PointerEvent
     float wheelDelta{};
 };
 
+// Names the kinds of Action, in the order of Action::Change.
 enum class ActionType : std::uint8_t
 {
     Clicked,
@@ -2240,14 +2241,44 @@ enum class ActionType : std::uint8_t
     SelectionChanged,
 };
 
+// What a behavior component reports, with the data only that kind carries.
 struct Action
 {
-    ActionType type{};
+    struct Clicked
+    {
+    };
+    struct ValueChanged
+    {
+        float value{};
+    };
+    struct SelectionChanged
+    {
+        std::size_t index{};
+    };
+    using Change = std::variant<Clicked, ValueChanged, SelectionChanged>;
+
     NodeId source{};
-    float value{};
-    std::size_t selectedIndex{};
+    Change change;
     std::int64_t timestampTicks{};
+
+    [[nodiscard]] ActionType Type() const noexcept
+    {
+        return static_cast<ActionType>(change.index());
+    }
+    // The new value of a ValueChanged action; empty for another kind.
+    [[nodiscard]] std::optional<float> Value() const noexcept
+    {
+        const auto* changed = std::get_if<ValueChanged>(&change);
+        return changed != nullptr ? std::optional<float>{changed->value} : std::nullopt;
+    }
+    // The new index of a SelectionChanged action; empty for another kind.
+    [[nodiscard]] std::optional<std::size_t> SelectedIndex() const noexcept
+    {
+        const auto* selected = std::get_if<SelectionChanged>(&change);
+        return selected != nullptr ? std::optional<std::size_t>{selected->index} : std::nullopt;
+    }
 };
+static_assert(std::variant_size_v<Action::Change> == static_cast<std::size_t>(ActionType::SelectionChanged) + 1);
 
 class Visual2DNode;
 class Visual2DCanvas;

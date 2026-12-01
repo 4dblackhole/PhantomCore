@@ -829,7 +829,7 @@ namespace
         Check(!button.IsPressed(), "UI button releases pointer capture");
         Check(
             actions.size() == 1 &&
-                actions[0].type == ActionType::Clicked &&
+                actions[0].Type() == ActionType::Clicked &&
                 actions[0].source == button.Id(),
             "press and release on one button emits a click");
 
@@ -970,7 +970,7 @@ namespace
         Check(
             comboBehavior->SelectedIndex() == 2 &&
                 !comboActions.empty() &&
-                comboActions.back().type ==
+                comboActions.back().Type() ==
                     ActionType::SelectionChanged,
             "combo box wheel scrolling selects the shifted visible item");
 

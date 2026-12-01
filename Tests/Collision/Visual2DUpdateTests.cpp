@@ -265,7 +265,7 @@ namespace
         Require(button.destroyed == 1 && button.ownerAvailable && sibling.destroyed == 1 && sibling.ownerAvailable,
             "Process destroys the removed panel after the handlers return");
         const auto actions = canvas.TakeActions();
-        Require(actions.size() == 1 && actions[0].type == ActionType::Clicked,
+        Require(actions.size() == 1 && actions[0].Type() == ActionType::Clicked,
             "the button's own Click before the handler still reports its action");
 
         input.leftButtonReleased = false;
