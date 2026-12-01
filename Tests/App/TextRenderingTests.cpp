@@ -163,10 +163,10 @@ namespace
             std::memcpy(memoryFontBytes_.data(), read.data(), read.size());
 
             auto loaded = renderer_->TryLoadFontMemory(memoryFontBytes_);
-            const FontHandle *const font = std::get_if<FontHandle>(&loaded);
-            Require(font != nullptr && *font != nullptr, "Font bytes in memory must load.");
-            Require((*font)->FamilyName() == L"Segoe UI", "A memory font must name the family of its bytes.");
-            memoryFont_ = *font;
+            Require(std::holds_alternative<FontHandle>(loaded), "Font bytes in memory must load.");
+            memoryFont_ = std::get<FontHandle>(std::move(loaded));
+            Require(memoryFont_ != nullptr && memoryFont_->FamilyName() == L"Segoe UI",
+                    "A memory font must name the family of its bytes.");
             Require(std::holds_alternative<std::string>(renderer_->TryLoadFontMemory({})),
                     "Empty font bytes must be returned as a reason.");
             const std::vector<std::byte> notAFont(256, std::byte{0x5A});
