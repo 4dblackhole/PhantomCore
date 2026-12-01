@@ -25,6 +25,8 @@
 draw call 하나는 mesh·text·Visual2D 백엔드가 기록한 `DrawInstanced`/`DrawIndexedInstanced` 하나이며, 프레임이 열린 동안 기록한
 render texture 패스도 포함합니다. 파이프라인과 텍스처 페이지가 같은 연속 primitive는 draw 하나로 묶이므로, 이 수는 화면의 그리기 순서가
 사각형·그림·글자를 얼마나 번갈아 섞는지를 보여 줍니다. GPU 시간 측정이 아니라 기록 횟수입니다.
+수는 `D3D12Renderer`가 소유하고 백엔드에 빌려주는 프레임 그리기 기록(`FrameDrawRecorder`)이 셉니다. 렌더러의 `BeginFrame`이
+0으로 돌리고, 그리기 자리마다 하나씩 더합니다.
 
 `longestLoopSeconds`는 초당 횟수로는 보이지 않는 한 번의 끊김을 보여 줍니다. 추가로 시각을 재지 않고 루프가 이미 재는 한 바퀴 간격의 최댓값을 씁니다.
 그래픽 메모리는 1초에 한 번 어댑터에 묻습니다. 사용량이 예산을 넘으면 Windows가 자원을 시스템 메모리로 옮기기 시작해 그리기가 느려집니다.

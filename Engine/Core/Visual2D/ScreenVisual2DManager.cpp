@@ -87,9 +87,10 @@ void ScreenCanvasHandle::Reset() noexcept
 }
 
 ScreenVisual2DManager::ScreenCanvas::ScreenCanvas(
+    NodeIdSource& nodeIds,
     const ScreenCanvasSettings& settings,
     const Size viewportSize)
-    : canvas(settings.referenceSize, settings.scaleMode),
+    : canvas(nodeIds, settings.referenceSize, settings.scaleMode),
       screenOrigin(settings.screenOrigin),
       zOrder(settings.zOrder),
       visible(settings.visible)
@@ -138,7 +139,7 @@ ScreenCanvasId ScreenVisual2DManager::CreateCanvas(
     }
 
     const ScreenCanvasId id = nextCanvasId_++;
-    canvases_.try_emplace(id, settings, viewportSize_);
+    canvases_.try_emplace(id, nodeIds_, settings, viewportSize_);
     return id;
 }
 

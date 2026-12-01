@@ -136,6 +136,7 @@ private:
     GraphicsDeviceDiagnosticsConfig graphics_;
     std::uint32_t swapChainBuffers_{D3D12Detail::FrameCount};
     D3D12Detail::ValidationState validation_;
+    // Lent to frameDraws_ (declared below, so these outlive it), through which the passes mark the GPU.
     D3D12Detail::GpuCrashDumps gpuCrashDumps_;
     D3D12Detail::GpuHangObjects gpuHang_;
     // "default", "WARP", "index 1 (not found, default used)", ...
@@ -172,8 +173,8 @@ private:
     std::array<std::uint64_t, D3D12Detail::FrameCount> frameFenceValues_{};
     std::uint64_t nextFenceValue_{1};
     HANDLE fenceEvent_{};
-    // What the last frames drew, for a lost device's report. Declared before the render features it is lent to,
-    // so it outlives them.
+    // What the last frames drew, for a lost device's report, and this frame's draw count and GPU draw markers.
+    // Declared before the render features it is lent to, so it outlives them.
     D3D12Detail::FrameDrawRecorder frameDraws_;
     std::unique_ptr<MeshRenderSystem> meshRenderSystem_;
     std::unique_ptr<TextRenderSystem> textRenderSystem_;

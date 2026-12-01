@@ -2,7 +2,6 @@
 #include "../../Math/DirectXMathBridge.h"
 
 #include <algorithm>
-#include <atomic>
 #include <cmath>
 #include <limits>
 #include <ranges>
@@ -14,8 +13,6 @@ using namespace DirectX;
 
 namespace
 {
-    std::atomic<NodeId> nextNodeId{1};
-
     [[nodiscard]] bool IsFinite(const Point point) noexcept
     {
         return std::isfinite(point.x) && std::isfinite(point.y);
@@ -151,8 +148,9 @@ void Visual2DComponent::OnPointerEvent(
 {
 }
 
-Visual2DNode::Visual2DNode(std::string name)
-    : id_(nextNodeId.fetch_add(1, std::memory_order_relaxed)),
+Visual2DNode::Visual2DNode(NodeIdSource& nodeIds, std::string name)
+    : nodeIds_(nodeIds),
+      id_(nodeIds.Next()),
       name_(std::move(name))
 {
 }
@@ -162,6 +160,11 @@ Visual2DNode::~Visual2DNode() = default;
 NodeId Visual2DNode::Id() const noexcept
 {
     return id_;
+}
+
+NodeIdSource& Visual2DNode::NodeIds() noexcept
+{
+    return nodeIds_;
 }
 
 const std::string& Visual2DNode::Name() const noexcept
@@ -377,6 +380,12 @@ Visual2DNode& Visual2DNode::AddChild(
         throw std::invalid_argument(
             "A Visual2D child must be non-null and unattached.");
     }
+    // Ids are unique only within one source, and Find and RemoveChild look children up by id.
+    if (&child->nodeIds_ != &nodeIds_)
+    {
+        throw std::invalid_argument(
+            "A Visual2D child must take its id from its parent's NodeIdSource.");
+    }
     child->parent_ = this;
     child->transform_.SetParent(&transform_);
     Visual2DNode& result = *child;
@@ -387,7 +396,7 @@ Visual2DNode& Visual2DNode::AddChild(
 
 Visual2DNode& Visual2DNode::CreateChild(std::string name)
 {
-    return AddChild(std::make_unique<Visual2DNode>(std::move(name)));
+    return AddChild(std::make_unique<Visual2DNode>(nodeIds_, std::move(name)));
 }
 
 bool Visual2DNode::RemoveChild(const NodeId id) noexcept

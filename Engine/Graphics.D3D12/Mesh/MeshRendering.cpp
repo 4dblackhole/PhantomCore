@@ -1,5 +1,4 @@
 #include "Renderer/FrameDrawRecord.h"
-#include "Renderer/GpuCrashDumps.h"
 #include "Renderer/GraphicsBindings.h"
 #include "Mesh/MeshRendering.h"
 #include "../../Math/DirectXMathBridge.h"
@@ -773,14 +772,14 @@ void MeshRenderSystem::Impl::DrawBatch(
         static_cast<UINT>(vertexViews.size()),
         vertexViews.data());
     commandList.IASetIndexBuffer(&first.mesh->implementation_->indexBufferView_);
-    D3D12Detail::MarkGpuDraw(static_cast<std::uint32_t>(D3D12Detail::RecordedDrawCalls()));
+    D3D12Detail::MarkGpuDraw(frameDraws_);
     commandList.DrawIndexedInstanced(
         first.mesh->indexCount_,
         static_cast<UINT>(batchCount),
         0,
         0,
         0);
-    ++D3D12Detail::RecordedDrawCalls();
+    D3D12Detail::CountDraw(frameDraws_);
     std::uint64_t textureDescriptors = 0;
     if (materialTemplate->usesTextureSet_)
     {

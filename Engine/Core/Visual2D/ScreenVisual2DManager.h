@@ -124,7 +124,7 @@ private:
     // Built in place in canvases_, whose map node keeps the Canvas address stable for FindCanvas.
     struct ScreenCanvas
     {
-        ScreenCanvas(const ScreenCanvasSettings& settings, Size viewportSize);
+        ScreenCanvas(NodeIdSource& nodeIds, const ScreenCanvasSettings& settings, Size viewportSize);
 
         Visual2DCanvas canvas;
         Point screenOrigin{};
@@ -136,6 +136,9 @@ private:
     // after the Client's Shutdown, and Shutdown clears this.
     Visual2DRenderSystem* rendering_{};
     Size viewportSize_{};
+    // One id scope for every canvas of this manager, lent to each; declared before canvases_, so it outlives
+    // their nodes.
+    NodeIdSource nodeIds_;
     std::map<ScreenCanvasId, ScreenCanvas> canvases_;
     std::map<std::wstring, ImageHandle, std::less<>> images_;
     ScreenCanvasId nextCanvasId_{1};
