@@ -1100,14 +1100,12 @@ struct D3D12Visual2DRenderer::Impl
         D3D12Detail::CountDraw(frameDraws);
         D3D12Detail::RecordDraw(frameDraws, {
             D3D12Detail::RecordedDrawKind::Rectangles,
-            target.policy.screen,
-            target.width,
-            target.height,
+            D3D12Detail::RecordedTarget{target.policy.screen, target.width, target.height},
             static_cast<std::uint32_t>(rectangles.size()),
             sizeof(RectangleInstance),
             page.resource->GetGPUVirtualAddress() + firstInstance * sizeof(RectangleInstance),
             page.capacity * sizeof(RectangleInstance),
-            0,
+            std::nullopt,
             page.mappedData + firstInstance * sizeof(RectangleInstance)});
     }
 
@@ -1163,9 +1161,7 @@ struct D3D12Visual2DRenderer::Impl
         D3D12Detail::CountDraw(frameDraws);
         D3D12Detail::RecordDraw(frameDraws, {
             D3D12Detail::RecordedDrawKind::Images,
-            target.policy.screen,
-            target.width,
-            target.height,
+            D3D12Detail::RecordedTarget{target.policy.screen, target.width, target.height},
             static_cast<std::uint32_t>(visuals.size()),
             sizeof(VisualInstance),
             page.resource->GetGPUVirtualAddress() + firstInstance * sizeof(VisualInstance),
