@@ -176,35 +176,39 @@ bool FmodAudioBackend::Initialize(
     maxVirtualChannels_ = config.maxVirtualChannels;
     nativeWindowHandle_ = config.nativeWindowHandle;
 
-    if (!CreateSystem(errorMessage) ||
+    if (std::optional<std::string> failure = OpenConfiguredSystem(config))
+    {
+        errorMessage = std::move(*failure);
+        Shutdown();
+        return false;
+    }
+    errorMessage.clear();
+    return true;
+}
+
+std::optional<std::string> FmodAudioBackend::OpenConfiguredSystem(const AudioConfig& config)
+{
+    // Every step that fails says why in error.
+    std::string error;
+    if (!CreateSystem(error) ||
         !InitializeMixer(
             requestedOutput_,
             requestedSampleRate_,
             dspBufferLength_,
             dspBufferCount_,
             std::nullopt,
-            errorMessage))
+            error))
     {
-        Shutdown();
-        return false;
+        return error;
     }
 
     // The first driver query occurs only after System::init succeeds and
     // is scoped to the one output API that FMOD actually selected.
-    if (!EnumerateCurrentDrivers(errorMessage))
-    {
-        Shutdown();
-        return false;
-    }
-    if (config.driverIndex.has_value() &&
-        !SetOutputDriver(*config.driverIndex, errorMessage))
-    {
-        Shutdown();
-        return false;
-    }
-
-    errorMessage.clear();
-    return true;
+    if (!EnumerateCurrentDrivers(error))
+        return error;
+    if (config.driverIndex.has_value() && !SetOutputDriver(*config.driverIndex, error))
+        return error;
+    return std::nullopt;
 }
 
 void FmodAudioBackend::Update()
@@ -270,8 +274,7 @@ void FmodAudioBackend::Shutdown() noexcept
         {
             static_cast<void>(system_->close());
         }
-        static_cast<void>(system_->release());
-        system_ = nullptr;
+        system_.reset();
     }
 
     lifetime_.reset();
@@ -557,7 +560,7 @@ std::unique_ptr<IAudioBusBackend> FmodAudioBackend::CreateBus(
 
 FMOD::System* FmodAudioBackend::NativeSystem() const noexcept
 {
-    return initialized_ ? system_ : nullptr;
+    return initialized_ ? system_.get() : nullptr;
 }
 
 const std::shared_ptr<FmodSystemLifetime>&
@@ -573,13 +576,14 @@ bool FmodAudioBackend::IsMixerInitialized() const noexcept
 
 bool FmodAudioBackend::CreateSystem(std::string& errorMessage)
 {
-    FMOD_RESULT result = FMOD::System_Create(&system_);
-    if (result != FMOD_OK || system_ == nullptr)
+    FMOD::System* created = nullptr;
+    FMOD_RESULT result = FMOD::System_Create(&created);
+    if (result != FMOD_OK || created == nullptr)
     {
         errorMessage = FmodDetail::MakeFmodError("FMOD::System_Create", result);
-        system_ = nullptr;
         return false;
     }
+    system_.reset(created);
 
     unsigned int runtimeVersion = 0;
     result = system_->getVersion(&runtimeVersion);
@@ -667,7 +671,7 @@ bool FmodAudioBackend::InitializeMixer(
     initialized_ = true;
     if (lifetime_ != nullptr)
     {
-        lifetime_->system = system_;
+        lifetime_->system = system_.get();
     }
     RefreshRuntimeState();
     if (!OutputMatchesRequest(output, activeOutput_))
@@ -924,7 +928,7 @@ void FmodAudioBackend::ResetMixerClock() noexcept
 
 void FmodAudioBackend::AttachMixerClockProbe() noexcept
 {
-    if (mixerClockProbe_ != nullptr || masterChannelGroup_ == nullptr)
+    if (mixerClockProbe_.Get() != nullptr || masterChannelGroup_ == nullptr)
     {
         return;
     }
@@ -953,21 +957,21 @@ void FmodAudioBackend::AttachMixerClockProbe() noexcept
         static_cast<void>(probe->release());
         return;
     }
-    mixerClockProbe_ = probe;
+    mixerClockProbe_ = FmodHandle<FMOD::DSP>(probe, FmodSystemGeneration(lifetime_));
 }
 
 void FmodAudioBackend::ReleaseMixerClockProbe() noexcept
 {
-    if (mixerClockProbe_ == nullptr)
+    if (mixerClockProbe_.Get() == nullptr)
     {
         return;
     }
     if (masterChannelGroup_ != nullptr)
     {
-        static_cast<void>(masterChannelGroup_->removeDSP(mixerClockProbe_));
+        static_cast<void>(masterChannelGroup_->removeDSP(mixerClockProbe_.Get()));
     }
-    static_cast<void>(mixerClockProbe_->release());
-    mixerClockProbe_ = nullptr;
+    // Called before InvalidateNativeObjects, so the probe's generation is still live and it is released.
+    mixerClockProbe_.Reset();
 }
 
 } // namespace PhantomCore

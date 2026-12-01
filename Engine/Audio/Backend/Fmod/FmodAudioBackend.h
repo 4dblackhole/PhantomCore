@@ -105,6 +105,15 @@ private:
     FmodSystemGeneration system_;
 };
 
+// Releases an FMOD system. FmodAudioBackend::Shutdown closes the mixer first when it is initialized.
+struct FmodSystemRelease final
+{
+    void operator()(FMOD::System* const system) const noexcept
+    {
+        static_cast<void>(system->release());
+    }
+};
+
 class FmodAudioBackend final : public IAudioBackend
 {
 public:
@@ -162,6 +171,9 @@ public:
     [[nodiscard]] bool IsMixerInitialized() const noexcept;
 
 private:
+    // The steps of Initialize after its checks: the reason the first failed step gave, or empty when all
+    // succeeded. A failed step leaves what it opened for Shutdown.
+    [[nodiscard]] std::optional<std::string> OpenConfiguredSystem(const AudioConfig& config);
     [[nodiscard]] bool CreateSystem(std::string& errorMessage);
     [[nodiscard]] bool InitializeMixer(
         AudioOutputBackend output,
@@ -192,11 +204,12 @@ private:
     void AttachMixerClockProbe() noexcept;
     void ReleaseMixerClockProbe() noexcept;
 
-    FMOD::System* system_{};
+    // Null until CreateSystem and after Shutdown, which closes the mixer before this releases the system.
+    std::unique_ptr<FMOD::System, FmodSystemRelease> system_;
     FMOD::ChannelGroup* masterChannelGroup_{};
     // Records every mixed block for EstimateDspClock. The estimator is a
     // member so it outlives the probe DSP, which is released before close.
-    FMOD::DSP* mixerClockProbe_{};
+    FmodHandle<FMOD::DSP> mixerClockProbe_;
     AudioMixerClockEstimator mixerClock_;
     std::shared_ptr<FmodSystemLifetime> lifetime_;
     AudioOutputBackend requestedOutput_{AudioOutputBackend::Automatic};
