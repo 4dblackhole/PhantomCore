@@ -3400,10 +3400,10 @@ public:
         const Ray3D& worldRay) const noexcept override;
 
 private:
-    float width_{};
-    float height_{};
+    const float width_;
+    const float height_;
     Float4x4 worldTransform_{};
-    bool twoSided_{};
+    const bool twoSided_;
 };
 
 // Copies CPU positions/UVs from a Shape and builds an immutable local-space
@@ -4346,10 +4346,11 @@ class RenderSchedule final
         nextRenderTime_ = now;
     }
 
-    // Cap while in the background. Rates of 1 Hz or less turn the cap off.
-    void SetBackgroundRate(const double hz) noexcept
+    // Cap while in the background. Empty, or a rate of 1 Hz or less, turns the cap off.
+    void SetBackgroundRate(const std::optional<double> hz) noexcept
     {
-        backgroundRateHz_ = hz > 1.0 ? std::optional<double>{hz} : std::nullopt;
+        const bool capped = hz.has_value() && *hz > 1.0;
+        backgroundRateHz_ = capped ? hz : std::nullopt;
     }
 
     // A change takes effect at once: the next frame is due at `now`, so a
@@ -4658,13 +4659,15 @@ struct EngineDiagnosticsConfig
     // window's own loops (moving, sizing, menus, dialogs) are never reported.
     std::optional<double> mainLoopStallSeconds;
     // Test hook: removes the graphics device after this many rendered frames
-    // so the loss path can be exercised on purpose. Zero never does.
-    std::uint64_t removeGraphicsDeviceAfterRenderedFrames{};
+    // so the loss path can be exercised on purpose. Empty never does, and
+    // neither does zero.
+    std::optional<std::uint64_t> removeGraphicsDeviceAfterRenderedFrames;
     // Test hook: after this many rendered frames, draws something the GPU
     // never finishes. Windows resets the graphics driver about two seconds
     // later: the screen goes dark for a moment and other programs may lose
-    // their graphics devices. Only for a run a person asked for. Zero never does.
-    std::uint64_t hangGraphicsDeviceAfterRenderedFrames{};
+    // their graphics devices. Only for a run a person asked for. Empty never
+    // does, and neither does zero.
+    std::optional<std::uint64_t> hangGraphicsDeviceAfterRenderedFrames;
     // Validation, adapter and swap-chain switches for crash experiments.
     GraphicsDeviceDiagnosticsConfig graphics;
 };
@@ -4746,9 +4749,10 @@ struct EngineConfig
     // Frames per base-rate period, or one frame per Update (Unlimited).
     RenderRateMode renderRateMode{RenderRateMode::Display};
     // Most frames per second while the shown window is behind another
-    // program's window; 1 or less renders at the normal rate. Update, input,
-    // and audio keep their rates. Hidden and minimized windows are not affected.
-    double backgroundRenderRateHz{DefaultBackgroundRenderRateHz};
+    // program's window. Empty renders at the normal rate, and so does a rate of
+    // 1 or less. Update, input, and audio keep their rates. Hidden and
+    // minimized windows are not affected.
+    std::optional<double> backgroundRenderRateHz{DefaultBackgroundRenderRateHz};
     double maximumUpdateDeltaSeconds{0.1};
 
     // Hidden runs also suppress modal fatal-error dialogs; errors remain logged.

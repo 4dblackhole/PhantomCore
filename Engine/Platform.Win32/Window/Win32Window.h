@@ -62,8 +62,9 @@ public:
     [[nodiscard]] bool IsInBackground() const noexcept;
     [[nodiscard]] double RefreshRateHz() const noexcept;
 
-    [[nodiscard]] bool ConsumeResize(WindowSize& size) noexcept;
-    [[nodiscard]] bool ConsumeRefreshRateChange(double& refreshRateHz) noexcept;
+    // Each returns the value once after it changes, then empty until the next change.
+    [[nodiscard]] std::optional<WindowSize> ConsumeResize() noexcept;
+    [[nodiscard]] std::optional<double> ConsumeRefreshRateChange() noexcept;
 
 private:
     static LRESULT CALLBACK StaticWindowProcedure(
@@ -106,13 +107,15 @@ private:
     InputState* input_{};
     std::uint32_t clientWidth_{};
     std::uint32_t clientHeight_{};
-    bool resizePending_{};
+    // Last non-empty client size Run has not taken yet.
+    std::optional<WindowSize> pendingResize_{};
     bool minimized_{};
     bool visible_{};
     bool processInFront_{};
     bool mouseCaptured_{};
-    bool refreshRateChanged_{};
     double refreshRateHz_{60.0};
+    // Changed rate Run has not taken yet.
+    std::optional<double> pendingRefreshRateHz_{};
     // Monitor and whole-number rate the exact rate was last read for.
     HMONITOR rateMonitor_{};
     DWORD nominalRateHz_{};

@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -329,9 +330,9 @@ namespace
         const IRenderRateControl& renderRate,
         MainLoopState& state)
     {
-        WindowSize newSize{};
-        if (window.ConsumeResize(newSize))
+        if (const std::optional<WindowSize> resized = window.ConsumeResize(); resized.has_value())
         {
+            const WindowSize newSize = *resized;
             // The window reports its size once at start; only a new size is news.
             if (std::string size = Size(newSize.width, newSize.height); size != state.recordedSize)
             {
@@ -342,9 +343,9 @@ namespace
             client.OnResize(newSize.width, newSize.height);
         }
 
-        double newRefreshRate = 0.0;
-        if (window.ConsumeRefreshRateChange(newRefreshRate))
+        if (const std::optional<double> changedRate = window.ConsumeRefreshRateChange(); changedRate.has_value())
         {
+            const double newRefreshRate = *changedRate;
             // The window reports its rate once at start; only a new value is news.
             if (std::string rate = Hertz(newRefreshRate); rate != state.recordedRefreshRate)
             {
@@ -450,14 +451,22 @@ namespace
         return !exitAfter.has_value() || state.renderedFrames < *exitAfter;
     }
 
+    // A device test hook set to a frame count above zero fires once that many frames are rendered.
+    [[nodiscard]] bool ReachedTestHookFrame(
+        const std::optional<std::uint64_t>& afterFrames,
+        const MainLoopState& state) noexcept
+    {
+        return afterFrames.has_value() && *afterFrames > 0 && state.renderedFrames >= *afterFrames;
+    }
+
     // Test hook of EngineDiagnosticsConfig: loses the device once, on purpose.
     void RemoveDeviceIfRequested(
         D3D12Renderer& renderer,
         const EngineConfig& config,
         MainLoopState& state)
     {
-        const std::uint64_t after = config.diagnostics.removeGraphicsDeviceAfterRenderedFrames;
-        if (after == 0 || state.deviceRemovedForTest || state.renderedFrames < after)
+        if (state.deviceRemovedForTest ||
+            !ReachedTestHookFrame(config.diagnostics.removeGraphicsDeviceAfterRenderedFrames, state))
             return;
         state.deviceRemovedForTest = true;
         renderer.RemoveDeviceForDiagnosticsTest();
@@ -469,8 +478,8 @@ namespace
         const EngineConfig& config,
         MainLoopState& state)
     {
-        const std::uint64_t after = config.diagnostics.hangGraphicsDeviceAfterRenderedFrames;
-        if (after == 0 || state.deviceHungForTest || state.renderedFrames < after)
+        if (state.deviceHungForTest ||
+            !ReachedTestHookFrame(config.diagnostics.hangGraphicsDeviceAfterRenderedFrames, state))
             return;
         state.deviceHungForTest = true;
         renderer.HangDeviceForDiagnosticsTest();

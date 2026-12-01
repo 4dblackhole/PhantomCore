@@ -224,13 +224,15 @@ struct EngineDiagnosticsConfig
     // window's own loops (moving, sizing, menus, dialogs) are never reported.
     std::optional<double> mainLoopStallSeconds;
     // Test hook: removes the graphics device after this many rendered frames
-    // so the loss path can be exercised on purpose. Zero never does.
-    std::uint64_t removeGraphicsDeviceAfterRenderedFrames{};
+    // so the loss path can be exercised on purpose. Empty never does, and
+    // neither does zero.
+    std::optional<std::uint64_t> removeGraphicsDeviceAfterRenderedFrames;
     // Test hook: after this many rendered frames, draws something the GPU
     // never finishes. Windows resets the graphics driver about two seconds
     // later: the screen goes dark for a moment and other programs may lose
-    // their graphics devices. Only for a run a person asked for. Zero never does.
-    std::uint64_t hangGraphicsDeviceAfterRenderedFrames{};
+    // their graphics devices. Only for a run a person asked for. Empty never
+    // does, and neither does zero.
+    std::optional<std::uint64_t> hangGraphicsDeviceAfterRenderedFrames;
     // Validation, adapter and swap-chain switches for crash experiments.
     GraphicsDeviceDiagnosticsConfig graphics;
 };
