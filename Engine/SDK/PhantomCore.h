@@ -23,8 +23,10 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <span>
 #include <stop_token>
+#include <string>
 
 // Interleaved float PCM in source sample frames. Codec priming/padding is
 // handled by the decoder; intentional silence remains part of the source.
@@ -36,8 +38,13 @@ using AudioPcmConsumer = std::function<void(
     std::uint32_t channels, std::uint32_t sampleRate, std::span<const float> samples)>;
 
 // Independent of AudioSystem/device lifetime; suitable for analysis workers.
-// Throws std::runtime_error on I/O/codec/format errors. A cancelled read may
+// A file that cannot be opened (missing, locked, no access) is expected: the
+// reason is returned and consume is never called. Throws std::runtime_error on
+// codec/format errors in the data. A cancelled read returns nothing and may
 // have delivered a prefix; callers must discard it rather than publish it.
+[[nodiscard]] std::optional<std::string> TryDecodeAudioPcm(const std::filesystem::path& path,
+                                                         std::stop_token stop, const AudioPcmConsumer& consume);
+// The same, throwing the reason a file cannot be opened as std::runtime_error too.
 void DecodeAudioPcm(const std::filesystem::path& path,
                     std::stop_token stop, const AudioPcmConsumer& consume);
 
@@ -835,7 +842,9 @@ namespace PhantomCore
 
 #include <cstdint>
 #include <filesystem>
+#include <string>
 #include <string_view>
+#include <variant>
 
 namespace PhantomCore
 {
@@ -879,20 +888,30 @@ protected:
 //
 // The crashing thread only hands over to a thread the service started
 // beforehand, so a stack overflow or a crash inside a lock can still be
-// written. The library that writes dumps is loaded in the constructor.
+// written. The library that writes dumps is loaded by Start.
 class CrashDumpService final
 {
+    struct ConstructionKey
+    {
+        explicit ConstructionKey() = default;
+    };
+
 public:
-    // Creates the directory when it is missing and deletes the oldest dumps
-    // of this prefix beyond keepNewest. Throws std::runtime_error when the
-    // directory or the dump library cannot be used, std::logic_error when a
-    // service already exists. observer may be null and must outlive the
-    // service.
-    CrashDumpService(
+    // Creates the directory when it is missing, deletes the oldest dumps of
+    // this prefix beyond keepNewest and starts the service. A directory or
+    // dump library that cannot be used is expected (a read-only folder, a
+    // stripped system): the reason is returned instead and nothing is
+    // installed, so the caller can run on without dumps. Throws
+    // std::logic_error when a service already exists. observer may be null
+    // and must outlive the service. The service stays where it is made
+    // (it cannot move): keep the returned variant itself.
+    [[nodiscard]] static std::variant<CrashDumpService, std::string> Start(
         const std::filesystem::path& directory,
         std::wstring_view filePrefix,
         std::uint32_t keepNewest,
         ICrashDumpObserver* observer);
+    // Only Start makes a service, once the writer is ready; this installs the handlers.
+    explicit CrashDumpService(ConstructionKey) noexcept;
     ~CrashDumpService();
 
     CrashDumpService(const CrashDumpService&) = delete;
@@ -2641,7 +2660,9 @@ public:
 
     // Paths are cached until ReleaseImage or the end of this Client lifetime: every RegisterImage of
     // one path returns the same handle. The backend still owns the GPU texture while this manager owns
-    // the game-facing registry.
+    // the game-facing registry. A file that is missing or does not decode throws std::runtime_error with
+    // the decoder's reason and registers nothing: for files that may be absent (user content), ask
+    // Visual2DRenderSystem::PrepareImages first and AliasImage a fallback for a path that failed.
     [[nodiscard]] ImageHandle RegisterImage(const std::filesystem::path& path);
     // Makes RegisterImage(path) return an image this manager already has, for example a fallback for a file
     // that does not decode, without opening the file. The path keeps it until ReleaseImage of that image. A
@@ -3273,7 +3294,9 @@ namespace PhantomCore
 #include <filesystem>
 #include <memory>
 #include <span>
+#include <string>
 #include <string_view>
+#include <variant>
 
 
 namespace PhantomCore
@@ -3306,8 +3329,9 @@ private:
     friend class TextRenderSystem;
     struct Impl;
 
-    explicit Font(std::shared_ptr<Impl> implementation);
-    std::shared_ptr<Impl> implementation_;
+    // One owner: the Font; sharing is FontHandle's job.
+    explicit Font(std::unique_ptr<Impl> implementation);
+    std::unique_ptr<Impl> implementation_;
 };
 
 // Shared by the Client's TextStyles, the layout and format caches (keyed by Font address), and
@@ -3325,8 +3349,9 @@ class TextLayout final
   private:
     friend class TextRenderSystem;
     struct Impl;
-    explicit TextLayout(std::shared_ptr<Impl> implementation);
-    std::shared_ptr<Impl> implementation_;
+    // One owner: the TextLayout; sharing is TextLayoutHandle's job.
+    explicit TextLayout(std::unique_ptr<Impl> implementation);
+    std::unique_ptr<Impl> implementation_;
 };
 // Shared by the Client, the layout cache (which may evict it while the Client still holds it),
 // and Visual2D's per-content text cache.
@@ -3393,6 +3418,13 @@ public:
     TextRenderSystem(const TextRenderSystem&) = delete;
     TextRenderSystem& operator=(const TextRenderSystem&) = delete;
 
+    // A family that is not installed, or a file that is missing or is not a font, is expected (user content):
+    // the Try calls return the reason. The calls without Try throw it as std::runtime_error, for fonts that must
+    // exist. A failing DirectWrite throws from both.
+    [[nodiscard]] std::variant<FontHandle, std::string> TryLoadSystemFont(
+        std::wstring_view familyName);
+    [[nodiscard]] std::variant<FontHandle, std::string> TryLoadFontFile(
+        const std::filesystem::path& fontFile);
     [[nodiscard]] FontHandle LoadSystemFont(
         std::wstring_view familyName);
     [[nodiscard]] FontHandle LoadFontFile(
@@ -3426,7 +3458,9 @@ private:
 #include <filesystem>
 #include <string>
 #include <memory>
+#include <optional>
 #include <span>
+#include <variant>
 #include <vector>
 
 
@@ -3535,9 +3569,16 @@ public:
     bool PrepareImages(std::span<const std::filesystem::path> paths, std::string& error);
     // Drops prepared pixels nobody took, also of a decoding still running (its result is dropped on arrival).
     void ReleasePreparedImages(std::span<const std::filesystem::path> paths);
+    // An image file that is missing or does not decode is expected (user content): the Try calls return the
+    // reason, the text of the first such file, and change nothing. A failing device or WIC itself still throws.
+    // The calls without Try throw that reason as std::runtime_error, for files that must exist.
+    [[nodiscard]] std::variant<TextureSetHandle, std::string> TryLoadTextureSet(
+        std::span<const std::filesystem::path> paths);
     [[nodiscard]] TextureSetHandle LoadTextureSet(
         std::span<const std::filesystem::path> paths);
     // Append into the same descriptor table while retaining existing slots.
+    [[nodiscard]] std::variant<TextureSetHandle, std::string> TryAppendTexture(
+        const TextureSetHandle& textureSet, const std::filesystem::path& path);
     [[nodiscard]] TextureSetHandle AppendTexture(
         const TextureSetHandle& textureSet, const std::filesystem::path& path);
     // Pixel textures: tightly packed RGBA8 rows, top row first, exactly width * height * 4 bytes.
@@ -3552,7 +3593,10 @@ public:
     void ReplaceTexture(const TextureSetHandle& textureSet, std::size_t index,
         std::uint32_t width, std::uint32_t height, std::span<const std::uint8_t> rgba8);
     // The same for an image file, decoded like LoadTextureSet (prepared pixels are used when present).
-    // A file that cannot be decoded throws before the slot changes.
+    // A file that cannot be decoded leaves the slot as it was: TryReplaceTexture returns the reason,
+    // ReplaceTexture throws it.
+    [[nodiscard]] std::optional<std::string> TryReplaceTexture(const TextureSetHandle& textureSet,
+        std::size_t index, const std::filesystem::path& path);
     void ReplaceTexture(const TextureSetHandle& textureSet, std::size_t index, const std::filesystem::path& path);
     [[nodiscard]] RenderTargetTextureHandle CreateRenderTargetTexture(
         std::uint32_t width, std::uint32_t height);
