@@ -64,6 +64,42 @@ namespace
         return std::get<FontHandle>(std::move(loaded));
     }
 
+    // The owner object handed to DirectWrite's in-memory loader for borrowed font bytes. Without an owner the
+    // loader copies the bytes; with one it reads them in place and keeps this object alive as long as it does.
+    // It owns nothing: the caller of TryLoadFontMemory keeps the bytes alive (see TextRendering.h).
+    class BorrowedFontBytes final : public IUnknown
+    {
+    public:
+        HRESULT STDMETHODCALLTYPE QueryInterface(REFIID interfaceId, void** object) override
+        {
+            if (object == nullptr)
+                return E_POINTER;
+            *object = nullptr;
+            if (interfaceId != __uuidof(IUnknown))
+                return E_NOINTERFACE;
+            *object = static_cast<IUnknown*>(this);
+            AddRef();
+            return S_OK;
+        }
+
+        ULONG STDMETHODCALLTYPE AddRef() override
+        {
+            return ++referenceCount_;
+        }
+
+        ULONG STDMETHODCALLTYPE Release() override
+        {
+            const ULONG remaining = --referenceCount_;
+            if (remaining == 0)
+                delete this;
+            return remaining;
+        }
+
+    private:
+        ~BorrowedFontBytes() = default;
+        std::atomic<ULONG> referenceCount_{1};
+    };
+
     [[nodiscard]] D3D12_HEAP_PROPERTIES HeapProperties(
         const D3D12_HEAP_TYPE type) noexcept
     {
@@ -1299,10 +1335,13 @@ struct TextRenderSystem::Impl final
         [[nodiscard]] IDWriteFactory5* Factory() const noexcept;
         [[nodiscard]] std::variant<FontHandle, std::string> LoadSystemFont(std::wstring_view familyName);
         [[nodiscard]] std::variant<FontHandle, std::string> LoadFontFile(const std::filesystem::path& fontFile);
+        [[nodiscard]] std::variant<FontHandle, std::string> LoadFontMemory(std::span<const std::byte> fontBytes);
         [[nodiscard]] TextLayoutHandle FindOrCreateLayout(std::wstring_view text,
             const TextDrawCommand& command, TextRenderStatistics& statistics);
 
     private:
+        [[nodiscard]] std::variant<FontHandle, std::string> LoadFontFromFile(IDWriteFontFile& fontFile);
+
         struct LayoutKey final
         {
             // Compared by address. Sharing the font keeps that address from being reused by another font
@@ -1386,6 +1425,9 @@ struct TextRenderSystem::Impl final
         TextLayoutHandle CompileLayout(std::wstring_view text, const TextDrawCommand& command,
             const ComPtr<IDWriteTextFormat>& format);
         ComPtr<IDWriteFactory5> directWriteFactory;
+        // Registered with directWriteFactory from Initialize to ReleaseFactory. It reads the borrowed bytes of
+        // every memory font; each font file made from it holds a reference to it as well.
+        ComPtr<IDWriteInMemoryFontFileLoader> memoryFontLoader;
         struct LayoutEntry
         {
             TextLayoutHandle layout;
@@ -1453,6 +1495,12 @@ struct TextRenderSystem::Impl final
         return layouts.LoadFontFile(fontFile);
     }
 
+    [[nodiscard]] std::variant<FontHandle, std::string> LoadFontMemory(const std::span<const std::byte> fontBytes)
+    {
+        RequireInitialized();
+        return layouts.LoadFontMemory(fontBytes);
+    }
+
     void BeginFrame(
         const std::uint32_t frameIndex,
         const std::uint64_t renderIndex)
@@ -1508,7 +1556,7 @@ struct TextRenderSystem::Impl final
 
     static bool IntersectsClip(const Float4 &localBounds, const TextDrawCommand &command)
     {
-        const auto matrix = NativeMath::LoadFloat4x4(&command.transform);
+        const auto matrix = NativeMath::LoadFloat4x4(command.transform);
         float left = std::numeric_limits<float>::infinity(), top = left;
         float right = -left, bottom = -left;
         for (const auto x : {localBounds.x, localBounds.z})
@@ -1796,6 +1844,12 @@ void TextRenderSystem::Impl::LayoutCache::Initialize()
             reinterpret_cast<IUnknown**>(
                 directWriteFactory.ReleaseAndGetAddressOf())),
         "DWriteCreateFactory");
+    ThrowIfFailed(
+        directWriteFactory->CreateInMemoryFontFileLoader(memoryFontLoader.ReleaseAndGetAddressOf()),
+        "IDWriteFactory5::CreateInMemoryFontFileLoader");
+    ThrowIfFailed(
+        directWriteFactory->RegisterFontFileLoader(memoryFontLoader.Get()),
+        "IDWriteFactory::RegisterFontFileLoader");
 }
 
 void TextRenderSystem::Impl::LayoutCache::ClearCaches() noexcept
@@ -1808,6 +1862,11 @@ void TextRenderSystem::Impl::LayoutCache::ClearCaches() noexcept
 
 void TextRenderSystem::Impl::LayoutCache::ReleaseFactory() noexcept
 {
+    // The shared factory would keep a registered loader for the rest of the process. A font that outlives this
+    // keeps its own reference to the loader object.
+    if (directWriteFactory != nullptr && memoryFontLoader != nullptr)
+        static_cast<void>(directWriteFactory->UnregisterFontFileLoader(memoryFontLoader.Get()));
+    memoryFontLoader.Reset();
     directWriteFactory.Reset();
 }
 
@@ -1873,13 +1932,47 @@ IDWriteFactory5* TextRenderSystem::Impl::LayoutCache::Factory() const noexcept
     {
         return D3D12Detail::FailureMessage(referenced, "IDWriteFactory::CreateFontFileReference");
     }
+    return LoadFontFromFile(*directWriteFontFile.Get());
+}
 
+// Bytes that are empty or are not a font are a result; a failing DirectWrite throws. DirectWrite reads the bytes
+// in place for as long as the font lives.
+[[nodiscard]] std::variant<FontHandle, std::string> TextRenderSystem::Impl::LayoutCache::LoadFontMemory(
+    const std::span<const std::byte> fontBytes)
+{
+    if (fontBytes.empty())
+        return std::string("The font bytes are empty.");
+    if (fontBytes.size() > std::numeric_limits<UINT32>::max())
+        return std::string("The font bytes are too large for DirectWrite.");
+
+    ComPtr<IUnknown> borrowed;
+    borrowed.Attach(new BorrowedFontBytes());
+    ComPtr<IDWriteFontFile> directWriteFontFile;
+    if (const HRESULT referenced = memoryFontLoader->CreateInMemoryFontFileReference(
+            directWriteFactory.Get(),
+            fontBytes.data(),
+            static_cast<UINT32>(fontBytes.size()),
+            borrowed.Get(),
+            directWriteFontFile.ReleaseAndGetAddressOf());
+        FAILED(referenced))
+    {
+        return D3D12Detail::FailureMessage(
+            referenced, "IDWriteInMemoryFontFileLoader::CreateInMemoryFontFileReference");
+    }
+    return LoadFontFromFile(*directWriteFontFile.Get());
+}
+
+// The font set, collection and family of one font file, shared by file and memory fonts. A file that is not a
+// font is a result; a failing DirectWrite throws.
+[[nodiscard]] std::variant<FontHandle, std::string> TextRenderSystem::Impl::LayoutCache::LoadFontFromFile(
+    IDWriteFontFile& fontFile)
+{
     ComPtr<IDWriteFontSetBuilder1> fontSetBuilder;
     ThrowIfFailed(
         directWriteFactory->CreateFontSetBuilder(
             fontSetBuilder.ReleaseAndGetAddressOf()),
         "IDWriteFactory5::CreateFontSetBuilder");
-    if (const HRESULT added = fontSetBuilder->AddFontFile(directWriteFontFile.Get()); FAILED(added))
+    if (const HRESULT added = fontSetBuilder->AddFontFile(&fontFile); FAILED(added))
         return D3D12Detail::FailureMessage(added, "IDWriteFontSetBuilder1::AddFontFile");
 
     ComPtr<IDWriteFontSet> fontSet;
@@ -2076,6 +2169,12 @@ std::variant<FontHandle, std::string> TextRenderSystem::TryLoadFontFile(
     const std::filesystem::path& fontFile)
 {
     return implementation_->LoadFontFile(fontFile);
+}
+
+std::variant<FontHandle, std::string> TextRenderSystem::TryLoadFontMemory(
+    const std::span<const std::byte> fontBytes)
+{
+    return implementation_->LoadFontMemory(fontBytes);
 }
 
 FontHandle TextRenderSystem::LoadSystemFont(

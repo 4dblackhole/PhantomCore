@@ -81,10 +81,14 @@ namespace
             {
                 state_.lost = true;
                 std::ofstream text(options_.out / "loss.txt");
-                text << report.operation << " failed, reason " << report.removedReasonName << "\nframe "
-                     << report.renderIndex << ", " << report.lastFrameDrawCalls << " draws in the last frame\n";
-                for (const auto &line : report.extendedData)
-                    text << line << '\n';
+                const std::string operation = report.failedCall ? report.failedCall->operation : std::string();
+                text << operation << " failed, reason " << report.removedReasonName << "\nframe " << report.renderIndex
+                     << ", " << report.lastFrameDrawCalls << " draws in the last frame\n";
+                if (report.extendedData)
+                {
+                    for (const auto &line : *report.extendedData)
+                        text << line << '\n';
+                }
             }
             catch (...)
             {

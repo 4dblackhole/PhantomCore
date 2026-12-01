@@ -12,12 +12,20 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <variant>
 #include <vector>
 
 using namespace PhantomCore;
 
 namespace
 {
+    // These images are fixtures that exist; a reason means the test is broken.
+    [[nodiscard]] PhantomCore::ImageHandle RequireImage(std::variant<PhantomCore::ImageHandle, std::string> loaded)
+    {
+        if (std::string* const failure = std::get_if<std::string>(&loaded))
+            throw std::runtime_error(*failure);
+        return std::get<PhantomCore::ImageHandle>(loaded);
+    }
     constexpr std::uint32_t Extent = 128;
     constexpr Color Blue{0, 0, 1, 1}, Red{1, 0, 0, 1}, Green{0, 1, 0, 1}, White{1, 1, 1, 1};
     enum class Primitive { Rectangle, Image, Text };
@@ -93,7 +101,7 @@ namespace
         void Initialize(const EngineServices& services) override
         {
             const TextFont font{TextFontSource::System, L"Segoe UI"};
-            const auto image = services.visual2DRendering.LoadImageFile(imagePath_);
+            const auto image = RequireImage(services.visual2DRendering.LoadImageFile(imagePath_));
             if (test_.directText)
                 directFont_ = services.textRendering.LoadSystemFont(L"Segoe UI");
             for (const auto& layer : test_.layers)
@@ -218,7 +226,7 @@ namespace
             // Internal child Z must not create depth layers outside the flat panel.
             const auto position = overlay.Transform().Position();
             overlay.Transform().SetPosition(position.x, position.y, 100000.0F);
-            CreateSprite(root, {8, 8, 12, 12}, services.visual2DRendering.LoadImageFile(imagePath_))
+            CreateSprite(root, {8, 8, 12, 12}, RequireImage(services.visual2DRendering.LoadImageFile(imagePath_)))
                 .GetComponent<SpriteVisualComponent>()->SetTint(Green);
             auto& label = CreateLabel(root, {-10, -10, 20, 20}, L"M");
             auto& text = *label.GetComponent<TextVisualComponent>();

@@ -167,7 +167,8 @@ namespace
         if (state.exception != nullptr && state.exception->ExceptionRecord != nullptr)
         {
             const EXCEPTION_RECORD& record = *state.exception->ExceptionRecord;
-            report.exceptionCode = record.ExceptionCode == NoExceptionCode ? 0 : record.ExceptionCode;
+            if (record.ExceptionCode != NoExceptionCode)
+                report.exceptionCode = record.ExceptionCode;
             report.exceptionAddress = reinterpret_cast<std::uint64_t>(record.ExceptionAddress);
         }
         report.threadId = state.threadId;
