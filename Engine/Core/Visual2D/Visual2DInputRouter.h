@@ -51,8 +51,7 @@ private:
     static void Dispatch(
         const Pass& pass,
         Visual2DNode& node,
-        PointerEventType type,
-        PointerButton button = PointerButton::None);
+        PointerEvent::Kind kind);
     // The steps of Process. Each takes node ids and looks the node up itself, since a handler of an earlier
     // step may have removed it.
     void ChangeHovered(const Pass& pass, NodeId next);
