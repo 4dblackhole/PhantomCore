@@ -66,7 +66,8 @@ public:
         const RenderContext& context) override;
 
 private:
-    void RecordCanvasTexture(Size logicalSize, std::vector<DrawPacket> commands,
+    // Records the packets the caller collected into the texture pass slot.
+    void RecordCanvasTexture(Size logicalSize,
         const RenderTargetTextureHandle& target, const RenderContext& context,
         bool flattenDepth);
     [[nodiscard]] bool IsInitialized() const noexcept;
