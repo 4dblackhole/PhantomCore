@@ -66,17 +66,20 @@ std::unique_ptr<PhantomCore::AudioVoice> voice =
     clip->Play(playback, hitSoundBus.get(), error);
 ```
 
-`startDspClock == 0`은 즉시 재생이다. `AudioVoice`는 pause, stop, volume과 pitch를
+`startDspClock`이 비어 있으면 즉시 재생하고, `endDspClock`이 비어 있으면 원본 끝까지 재생한다.
+`AudioPlaybackManager::Play`는 재생 ID를 `std::optional`로 돌려주며 시작하지 못하면 비어 있다.
+`AudioVoice`는 pause, stop, volume과 pitch를
 제어한다. `Restart()`는 기존 native Voice/Channel의 재생 위치를 지정한 시작 위치(기본 0)로 되돌리고
 새 설정과 Bus를 적용하므로, 같은 짧은 효과음을 겹치지 않고 다시 시작할 때 별도
 Channel을 만들지 않는다. Voice 객체를 버려도 재생은 계속되며 명시적으로
-`Stop()`한 경우에만 정지한다. 긴 음악은 `AudioLoadMode::Stream`, 짧은 히트사운드는
+`Stop()`한 경우에만 정지한다. Voice는 Clip의 native sound를 빌리므로 Clip은 그 Voice가 파괴될
+때까지 살아 있어야 한다. `AudioPlaybackManager`는 Voice마다 Clip을 함께 붙잡아 이 계약을 지킨다. 긴 음악은 `AudioLoadMode::Stream`, 짧은 히트사운드는
 `AudioLoadMode::Sample`로 로드한다.
 
 ## SceneGameClient 공통 재생 관리
 
 `SampleAsync`는 Sample의 CREATESAMPLE에 NONBLOCKING을 적용합니다. StreamAsync처럼
-LoadState가 Ready인지 확인한 뒤 재생해야 하며 기존 동기 Sample/Stream 값은 유지합니다.
+Poll이 Ready를 알린 뒤 재생해야 하며 기존 동기 Sample/Stream 값은 유지합니다.
 SceneGameClient는 native Voice 종료 확인을 최대 500Hz(2ms 주기)로 실행합니다.
 AudioPlaybackManager를 직접 사용하는 호출자의 Update는 즉시 검사하며, 입력 timestamp나
 DSP 예약 정밀도에는 영향이 없습니다.
@@ -87,7 +90,8 @@ Client의 에디터 회귀는 실제 MP3의 정확한 비동기 열기/끝부분
 위치 거부를 FMOD NoSound로 검사한다. 물리 장치 청취나 수동 UI 검증은 아니다.
 
 `AudioLoadMode::StreamAsync`는 FMOD 비동기 파일 열기를 사용한다. 생성 직후의 clip은
-재생 준비가 끝나지 않았을 수 있으므로 `AudioClip::LoadState(error)`를 polling한다.
+재생 준비가 끝나지 않았을 수 있으므로 `AudioClip::Poll(error)`를 polling한다. Poll만 로딩을 진행하고,
+const인 `GetDurationMicroseconds`는 마지막 Poll이 도달한 상태를 읽기만 한다.
 `Ready`에서 재생하고 `Failed`의 오류를 처리한다. `Loading`은 열기/버퍼 작업 중,
 `Playing`은 mixer가 사용 중인 상태다. 기존 Sample/Stream의 동기 로드는 유지한다.
 Clip을 Loading/Playing에서 해제하면 native I/O 또는 mixer를 기다릴 수 있으므로
@@ -99,25 +103,26 @@ UI caller는 준비가 끝날 때까지 소유권을 유지하고, 정지한 cli
 
 `StreamAsyncAccurate`는 비동기 열기에 `FMOD_ACCURATETIME`을 더한다. VBR 파일의
 전체 길이/PCM seek 테이블 준비도 비동기 작업에 포함되므로 Ready까지 기다린다.
-`AudioClip::GetDurationMicroseconds`는 원본 PCM frame 수와 기본 주파수로 길이를 계산한다.
+`AudioClip::GetDurationMicroseconds`는 원본 PCM frame 수와 기본 주파수로 길이를 계산하고,
+준비 전이나 실패하면 비어 있는 `std::optional`과 이유를 돌려준다.
 `AudioPlaybackSettings::startPositionMicroseconds`는 출력 DSP clock과 독립적인 파일 위치이며
 가장 가까운 원본 PCM frame으로 변환한다. 파일 끝 이상은 오류다.
 원본 sample rate와 정확한 VBR seek 요건은 [FMOD Sound API](https://www.fmod.com/docs/2.03/api/core-api-sound.html)를 따른다.
-비동기 stream seek도 Loading 상태를 거칠 수 있다. paused Voice로 준비하고 LoadState가
+비동기 stream seek도 Loading 상태를 거칠 수 있다. paused Voice로 준비하고 Poll이
 Ready/Playing이 된 후 `AudioVoice::SetDelay(startDspClock, endDspClock, error)`와 SetPaused(false)로
 실제 시작을 예약한다. 기본 시작 위치 0인 새 Voice는 불필요한 seek를 수행하지 않는다.
 
 UI 소유자가 취소/정지한 Clip은 `AudioSystem::RetireClip(shared_ptr)`로 소유권을 넘길 수 있다.
-AudioSystem::Update는 Ready/Failed가 된 Clip을 해제하며 Loading/Playing은 유지한다.
+AudioSystem::Update는 Clip을 Poll하여 Ready/Failed가 된 Clip을 해제하며 Loading/Playing은 유지한다.
 
 더 필요 없는 비동기 Clip은 유지·retire하기 전에 `AudioClip::CancelLoading()`을 부른다.
 worker 단계(디코딩, 이어서 고정 속도 변환)의 정지를 요청하며, worker는 PCM 블록 사이에서 멈춘다.
-취소된 Clip은 Ready가 되지 않는다. worker가 멈출 때까지 LoadState는 Loading이고 그 뒤 Failed이므로
+취소된 Clip은 Ready가 되지 않는다. worker가 멈출 때까지 Poll은 Loading이고 그 뒤 Failed이므로
 polling이나 RetireClip이 곡 전체 디코딩을 기다리지 않고 해제한다. 취소된 Clip은 native sound를 열지 않으므로
-Voice를 만들지 않는다. worker가 이미 끝났어도 LoadState가 결과를 게시하기 전이면 그 PCM을 버리고 Failed로 끝낸다.
-native sound를 연 뒤(LoadState가 한 번 결과를 게시한 뒤)와 Failed인 Clip은 취소할 것이 없어 false를 돌려주고 그대로다.
+Voice를 만들지 않는다. worker가 이미 끝났어도 Poll이 결과를 게시하기 전이면 그 PCM을 버리고 Failed로 끝낸다.
+native sound를 연 뒤(Poll이 한 번 결과를 게시한 뒤)와 Failed인 Clip은 취소할 것이 없어 false를 돌려주고 그대로다.
 같은 파일을 다시 요청하면 새 Clip이 자기 worker로 처음부터 디코딩한다. 취소는 반복해 불러도 true를 돌려준다.
-취소는 예상된 결과이므로 예외를 쓰지 않는다. 멈춘 worker는 PCM 없이 돌아오고, LoadState는 그것을 Failed와
+취소는 예상된 결과이므로 예외를 쓰지 않는다. 멈춘 worker는 PCM 없이 돌아오고, Poll은 그것을 Failed와
 "PCM source loading was cancelled."로 알린다. worker·Client thread 어디서도 C++ 예외가 던져지지 않는다.
 디코딩 자체가 실패한 경우(깨진 파일 등)만 예외로 알려 Failed가 된다.
 Clip을 그냥 해제해도 소멸자가 정지를 요청하지만 worker가 멈출 때까지 기다리므로, Client thread에서는
@@ -228,7 +233,7 @@ Media Foundation은 첫 디코드가 켠 뒤 프로세스가 끝날 때까지 �
 FMOD clip factory는 압축 파일을 다시 디코딩하지 않습니다. 공통 PCM을 소유하고
 FMOD OPENRAW/OPENMEMORY로 전달합니다. Stream 계열도 PCM은 메모리에 먼저
 준비되며 raw-memory 스트림과 PCM 소유권은 clip이 유지합니다. Async 계열은 worker에서
-디코딩한 뒤 Client 스레드의 LoadState에서 native sound 생성을 시작합니다. 기존
+디코딩한 뒤 Client 스레드의 Poll에서 native sound 생성을 시작합니다. 기존
 Loading/Ready/Failed, Voice 준비, DSP 예약과 RetireClip 계약은 유지합니다.
 긴 음악의 메모리는 float PCM의 프레임 수 × 채널 수 × 4바이트이며 디스크 캐시는 없습니다.
 샘플 수/byte 길이 범위를 검사하고 초기 탐색/재개/재시작 모두 동일한 PCM 좌표를 사용합니다.
@@ -239,8 +244,8 @@ Loading/Ready/Failed, Voice 준비, DSP 예약과 RetireClip 계약은 유지합
 ## 고정 속도와 음정 유지
 
 `AudioClip::PrepareTimeStretch(rate, error)`는 비동기 clip을 로드한 직후,
-LoadState polling이나 Play 전에 한 번 설정합니다. 0.5..2.0의 고정 속도로
-원본 PCM을 worker에서 변환하며, LoadState는 변환과 native 열기가 끝날 때까지
+Poll이나 Play 전에 한 번 설정합니다. 0.5..2.0의 고정 속도로
+원본 PCM을 worker에서 변환하며, Poll은 변환과 native 열기가 끝날 때까지
 Loading입니다. 완료 후 변경 요청은 거절합니다. 공개 duration과 Play/Restart의
 startPositionMicroseconds는 계속 원본 곡의 좌표입니다. 변환된 PCM의 좌표로
 변환하는 것은 backend의 책임이고 DSP 예약 시각은 그대로 전달합니다.

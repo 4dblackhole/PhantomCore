@@ -184,7 +184,8 @@ graphics validation summary: 0 corruptions, 0 errors, 2 warnings, 2 recorded, 0 
 
 ## 메인 루프 멈춤 감시
 
-`EngineConfig::diagnostics.mainLoopStallSeconds`에 0보다 큰 값을 넣으면 엔진이 메인 루프를 지켜봅니다.
+`EngineConfig::diagnostics.mainLoopStallSeconds`(`std::optional<double>`)에 0보다 큰 값을 넣으면 엔진이 메인 루프를 지켜봅니다.
+비어 있거나 0 이하면 지켜보지 않습니다.
 루프는 한 바퀴마다 숫자 하나를 올리고, 감시 스레드가 0.25초마다 그 숫자를 봅니다. 정한 시간 동안 그대로면 `OnMainLoopStalled`를 부릅니다.
 이때 Client가 덤프를 쓰면(아래 `CrashDumpService::WriteNow`) 메인 스레드가 어디에서 기다리는지 남습니다.
 
@@ -264,7 +265,7 @@ cdb -z mygame-20261125-061530-crash.dmp -y <PDB가 있는 폴더> -c ".ecxr; k; 
   표는 동시에 32개까지 담습니다. 넘치는 덩어리는 표에서만 빠지고 알림은 그대로 갑니다.
 - 끝난 모습은 셋입니다: 성공, 실패(예외가 빠져나가거나 `Failed()`를 부름), 취소(`Cancelled()`를 부름).
 - 프로그램이 `IBackgroundWorkObserver`를 `BackgroundWorkObservation`으로 걸어 두면 덩어리마다 시작과 끝을
-  작업 스레드에서 알려 줍니다(끝에는 결과와 걸린 ms). 한 번에 하나만 걸 수 있고, 소멸자는 진행 중인 알림이 끝난 뒤에
+  작업 스레드에서 알려 줍니다. 끝 알림의 `BackgroundWorkEvent::end`에 결과와 걸린 ms가 있고, 시작 알림에서는 비어 있습니다. 한 번에 하나만 걸 수 있고, 소멸자는 진행 중인 알림이 끝난 뒤에
   돌아옵니다. 걸지 않으면 덩어리 하나의 비용은 atomic 쓰기 몇 번입니다.
 - 엔진이 표시하는 작업: 그림 준비(`prepare images`, `PrepareImages`의 디코딩), 소리 읽기(`read sound`),
   소리 속도 변환(`stretch sound`). 동기 로드 모드의 소리 읽기는 부른 스레드에서 돌고 그 스레드 번호로 표시됩니다.

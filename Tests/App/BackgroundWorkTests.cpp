@@ -74,12 +74,12 @@ namespace
         if (RunningCount() != 0)
             return Fail("A piece that ended is no longer listed.");
         const auto events = recorder.Take();
-        if (events.size() != 2 || events[0].finished || !events[1].finished)
+        if (events.size() != 2 || events[0].end.has_value() || !events[1].end.has_value())
             return Fail("The observer hears one start and one end.");
         const bool sameWork = std::string_view(events[1].name) == TestWork && events[0].threadId == workerId;
         if (!sameWork || events[1].threadId != workerId)
             return Fail("Both events name the work and the worker's thread.");
-        if (events[1].outcome != BackgroundWorkOutcome::Succeeded || events[1].milliseconds < 0.0)
+        if (events[1].end->outcome != BackgroundWorkOutcome::Succeeded || events[1].end->milliseconds < 0.0)
             return Fail("A piece that just ends succeeded, with the time it took.");
         return true;
     }
@@ -87,7 +87,8 @@ namespace
     [[nodiscard]] BackgroundWorkOutcome LastOutcome(Recorder &recorder)
     {
         const auto events = recorder.Take();
-        return events.empty() ? BackgroundWorkOutcome::Succeeded : events.back().outcome;
+        const bool ended = !events.empty() && events.back().end.has_value();
+        return ended ? events.back().end->outcome : BackgroundWorkOutcome::Succeeded;
     }
 
     [[nodiscard]] bool Named(const BackgroundWorkOutcome outcome, const std::string_view name)

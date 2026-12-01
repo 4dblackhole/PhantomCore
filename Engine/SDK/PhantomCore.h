@@ -76,6 +76,7 @@ std::optional<std::vector<float>> TimeStretchPcm(std::span<const float> source, 
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -127,10 +128,10 @@ struct AudioPlaybackSettings
     float volume{1.0F};
     float pitch{1.0F};
     bool startPaused{};
-    // Zero means immediate playback. Non-zero values use the same DSP
+    // Empty starts at once and plays to the end. Set clocks use the same DSP
     // clock domain returned by AudioSystem::CaptureClockSnapshot().
-    std::uint64_t startDspClock{};
-    std::uint64_t endDspClock{};
+    std::optional<std::uint64_t> startDspClock;
+    std::optional<std::uint64_t> endDspClock;
     // Source-file position, independent of the output mixer's DSP clock.
     // Converted to the nearest source PCM frame by the backend.
     std::uint64_t startPositionMicroseconds{};
@@ -184,8 +185,9 @@ public:
     [[nodiscard]] virtual bool SetPitch(
         float pitch,
         std::string& errorMessage) = 0;
+    // An empty end plays to the end of the source.
     [[nodiscard]] virtual bool SetDelay(std::uint64_t startDspClock,
-        std::uint64_t endDspClock, std::string& errorMessage) = 0;
+        std::optional<std::uint64_t> endDspClock, std::string& errorMessage) = 0;
 };
 
 class IAudioEffectBackend
@@ -230,6 +232,8 @@ public:
         std::string& errorMessage) = 0;
 };
 
+// Plays one AudioClip. It borrows the clip's native sound, so the clip must outlive the voice:
+// destroy (or let AudioPlaybackManager drop) every voice of a clip before the clip itself.
 class AudioVoice final
 {
 public:
@@ -251,8 +255,9 @@ public:
     [[nodiscard]] bool SetPaused(bool paused, std::string& errorMessage);
     [[nodiscard]] bool SetVolume(float volume, std::string& errorMessage);
     [[nodiscard]] bool SetPitch(float pitch, std::string& errorMessage);
+    // An empty end plays to the end of the source.
     [[nodiscard]] bool SetDelay(std::uint64_t startDspClock,
-        std::uint64_t endDspClock, std::string& errorMessage);
+        std::optional<std::uint64_t> endDspClock, std::string& errorMessage);
 
 private:
     friend class AudioClip;
@@ -469,6 +474,7 @@ private:
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -496,7 +502,8 @@ struct AudioDeviceInfo
 struct AudioConfig
 {
     AudioOutputBackend preferredBackend{AudioOutputBackend::Automatic};
-    int driverIndex{-1};
+    // Empty uses the output API's default device.
+    std::optional<int> driverIndex;
     int maxVirtualChannels{256};
     // Zero keeps the output driver's preferred mixer rate. Set an explicit
     // value only when the game needs a fixed software-mixer rate.
@@ -523,9 +530,11 @@ public:
         error = "This clip backend does not support time stretching.";
         return false;
     }
-    [[nodiscard]] virtual bool GetDurationMicroseconds(
-        std::uint64_t& duration, std::string& errorMessage) const = 0;
-    [[nodiscard]] virtual AudioClipLoadState LoadState(std::string& errorMessage) const
+    // Reads the state the last Poll reached; empty with the reason while loading or after a failure.
+    [[nodiscard]] virtual std::optional<std::uint64_t> GetDurationMicroseconds(
+        std::string& errorMessage) const = 0;
+    // Advances the loading work and reports its state. Backends that open synchronously are Ready at once.
+    [[nodiscard]] virtual AudioClipLoadState Poll(std::string& errorMessage)
     {
         errorMessage.clear();
         return AudioClipLoadState::Ready;
@@ -549,26 +558,30 @@ public:
     AudioClip& operator=(AudioClip&&) = delete;
 
     // Call immediately after asynchronous loading, before polling or playback.
-    // Fixed rate 0.5..2.0, preserving pitch. LoadState includes conversion.
+    // Fixed rate 0.5..2.0, preserving pitch. Poll includes conversion.
     // Duration and all voice start positions remain in original source time.
     [[nodiscard]] bool PrepareTimeStretch(double playbackRate, std::string &error);
     [[nodiscard]] bool IsValid() const noexcept;
-    [[nodiscard]] bool GetDurationMicroseconds(
-        std::uint64_t& duration, std::string& errorMessage) const;
-    // Async streams may only be played after Ready. Releasing Loading or
+    // The source duration once Poll has reached Ready or Playing; empty with the reason before that or after a
+    // failure. Reads only: it does not advance loading.
+    [[nodiscard]] std::optional<std::uint64_t> GetDurationMicroseconds(std::string& errorMessage) const;
+    // Advances asynchronous loading (decoding, time stretch, opening the native sound) and reports its state.
+    // Poll until Ready before playing an async stream. Releasing Loading or
     // Playing streams can wait for native I/O or the mixer to finish.
-    [[nodiscard]] AudioClipLoadState LoadState(std::string& errorMessage) const;
+    [[nodiscard]] AudioClipLoadState Poll(std::string& errorMessage);
     // Stops the decoding or time-stretch work of an async clip the caller no longer wants, before its native
-    // sound is opened. A cancelled clip never becomes Ready: LoadState stays Loading until the worker has
-    // stopped (it checks between PCM blocks), then reports Failed, so polling or RetireClip releases it
+    // sound is opened. A cancelled clip never becomes Ready: Poll reports Loading until the worker has
+    // stopped (it checks between PCM blocks), then Failed, so polling or RetireClip releases it
     // without waiting for the whole file. Returns true when the load is cancelled (again on repeated calls),
     // false when the native sound already exists, the clip failed, or the backend has no such work.
-    // Call on the Client thread, like LoadState.
+    // Call on the Client thread, like Poll.
     bool CancelLoading() noexcept;
     [[nodiscard]] bool Play(std::string& errorMessage);
     // Async source seeks may return a preparing, inaudible voice. Retain it
     // and poll PreparationState before scheduling/unpausing. The playback
     // manager also advances preparation during Update.
+    // The voice borrows this clip's native sound: keep the clip alive until the voice is destroyed.
+    // AudioPlaybackManager does this by holding the clip with each voice it plays.
     [[nodiscard]] std::unique_ptr<AudioVoice> Play(
         const AudioPlaybackSettings& settings,
         AudioBus* bus,
@@ -581,6 +594,7 @@ private:
         std::unique_ptr<IAudioClipBackend> implementation,
         std::shared_ptr<std::atomic_size_t> liveObjectCount);
 
+    // Never null: only AudioSystem::LoadSound constructs a clip, from a backend clip it checked.
     std::unique_ptr<IAudioClipBackend> implementation_;
     std::shared_ptr<std::atomic_size_t> liveObjectCount_;
 };
@@ -614,7 +628,8 @@ public:
     [[nodiscard]] virtual int DriverCount() const noexcept = 0;
     [[nodiscard]] virtual const std::vector<AudioDeviceInfo>&
         OutputDrivers() const noexcept = 0;
-    [[nodiscard]] virtual int ActiveDriverIndex() const noexcept = 0;
+    // Empty when the output has no device in use.
+    [[nodiscard]] virtual std::optional<int> ActiveDriverIndex() const noexcept = 0;
     [[nodiscard]] virtual bool SetOutputDriver(
         int driverIndex,
         std::string& errorMessage) = 0;
@@ -683,7 +698,7 @@ public:
     // Lines for the engine record from the backend since the last call (the engine writes them to its sink).
     [[nodiscard]] std::vector<std::string> TakeRecords();
     // Retain a stopped/cancelled async clip until native I/O has settled.
-    // Call only on the Client thread; Update releases Ready/Failed clips.
+    // Call only on the Client thread; Update polls it and releases it once Ready or Failed.
     void RetireClip(std::shared_ptr<AudioClip> clip);
     // Lets go of a clip nobody will hear (a song left behind by a song change, a play or an editor source that
     // ends). When this was its last owner, its decoding or time-stretch stops now (AudioClip::CancelLoading)
@@ -703,7 +718,8 @@ public:
     [[nodiscard]] int DriverCount() const noexcept;
     [[nodiscard]] const std::vector<AudioDeviceInfo>&
         OutputDrivers() const noexcept;
-    [[nodiscard]] int ActiveDriverIndex() const noexcept;
+    // Empty when no device is in use (no backend, or the output has none).
+    [[nodiscard]] std::optional<int> ActiveDriverIndex() const noexcept;
     [[nodiscard]] bool SetOutputDriver(
         int driverIndex,
         std::string& errorMessage);
@@ -742,11 +758,10 @@ private:
         std::string& errorMessage);
     [[nodiscard]] bool CanRestartMixer(std::string& errorMessage) const;
 
+    // Null until Initialize succeeds and after Shutdown; a backend that failed to initialize is never kept.
     std::unique_ptr<IAudioBackend> backend_;
     AudioClipBackendFactory clipFactory_{};
-    AudioConfig config_{};
     std::shared_ptr<std::atomic_size_t> liveObjectCount_;
-    bool initialized_{};
     std::vector<std::shared_ptr<AudioClip>> retiredClips_;
 };
 
@@ -757,12 +772,12 @@ private:
 
 
 #include <map>
+#include <optional>
 
 
 namespace PhantomCore
 {
 using AudioPlaybackId = std::uint64_t;
-inline constexpr AudioPlaybackId InvalidAudioPlaybackId = 0;
 
 // Game-wide playback ownership. Call on the Client thread. IDs belong to
 // this manager and are never reused, including after StopAll().
@@ -776,7 +791,8 @@ public:
 
     // Retains the clip and optional bus until playback ends or is stopped.
     // The caller must keep any parent buses and attached effects alive.
-    [[nodiscard]] AudioPlaybackId Play(
+    // Empty, with the reason in errorMessage, when playback could not start.
+    [[nodiscard]] std::optional<AudioPlaybackId> Play(
         std::shared_ptr<AudioClip> clip,
         const AudioPlaybackSettings& settings,
         std::shared_ptr<AudioBus> bus,
@@ -806,7 +822,8 @@ private:
         std::unique_ptr<AudioVoice> voice;
     };
     std::map<AudioPlaybackId, Playback> playbacks_;
-    AudioPlaybackId nextId_{1};
+    // Empty once every ID has been handed out.
+    std::optional<AudioPlaybackId> nextId_{1};
 };
 
 } // namespace PhantomCore
@@ -1012,15 +1029,20 @@ enum class BackgroundWorkOutcome : std::uint8_t
 
 [[nodiscard]] const char* BackgroundWorkOutcomeName(BackgroundWorkOutcome outcome) noexcept;
 
-// The start (finished is false) or the end of one piece of work.
+// How one piece of work ended and how long it ran.
+struct BackgroundWorkEnd
+{
+    BackgroundWorkOutcome outcome{};
+    double milliseconds{};
+};
+
+// The start or the end of one piece of work.
 struct BackgroundWorkEvent
 {
     const char* name{}; // has static storage
     std::uint32_t threadId{};
-    bool finished{};
-    // Only for an end.
-    BackgroundWorkOutcome outcome{};
-    double milliseconds{};
+    // Empty for the start.
+    std::optional<BackgroundWorkEnd> end;
 };
 
 // One piece that has started and not ended.
@@ -1224,6 +1246,7 @@ private:
 
 // ===== BEGIN Engine\Platform.Win32\Input\TextInput.h =====
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -1252,8 +1275,9 @@ class ITextInput
     virtual void Focus(bool selectAll = false) noexcept = 0;
     virtual void Blur() noexcept = 0;
     [[nodiscard]] virtual bool HasFocus() const noexcept = 0;
-    // Reports committed text only; composition remains visible in the editor.
-    virtual bool TakeText(std::wstring &text) = 0;
+    // The whole text once after it changed, or empty. Reports committed text only;
+    // composition remains visible in the editor.
+    [[nodiscard]] virtual std::optional<std::wstring> TakeText() = 0;
     virtual bool TakeSubmit() noexcept = 0;
     virtual bool TakeCancel() noexcept = 0;
 };
@@ -1315,8 +1339,8 @@ class IWindowControl
         error = "This window cannot change its mode.";
         return mode == Mode();
     }
-    // Pixel size of the monitor the window is on; zero when there is none.
-    [[nodiscard]] virtual WindowResolution MonitorSize() const noexcept { return {}; }
+    // Pixel size of the monitor the window is on; empty when there is none.
+    [[nodiscard]] virtual std::optional<WindowResolution> MonitorSize() const noexcept { return std::nullopt; }
     // Where the client area is now.
     [[nodiscard]] virtual WindowPosition Position() const noexcept { return {}; }
     // Remembers a position and moves the window there; an empty value forgets
@@ -1330,12 +1354,11 @@ class IWindowControl
         error = "This window cannot be moved.";
         return !position.has_value();
     }
-    // True once after the user finished dragging the framed window; the
-    // position is where it ended up and is remembered like SetPosition.
-    [[nodiscard]] virtual bool TakeUserMove(WindowPosition &position) noexcept
+    // Once after the user finished dragging the framed window: where it ended
+    // up, remembered like SetPosition. Empty otherwise.
+    [[nodiscard]] virtual std::optional<WindowPosition> TakeUserMove() noexcept
     {
-        static_cast<void>(position);
-        return false;
+        return std::nullopt;
     }
     // Optional for offscreen/test implementations. The caller owns the editor.
     [[nodiscard]] virtual std::unique_ptr<ITextInput> CreateTextInput() { return {}; }
@@ -1516,8 +1539,9 @@ struct TriangleHit3D
 
 // Transforms a sphere by an affine world matrix. The radius uses the
 // largest world-axis scale and falls back to a conservative matrix-norm
-// bound when a transform hierarchy introduces shear.
-[[nodiscard]] Sphere3D TransformSphere(
+// bound when a transform hierarchy introduces shear. Empty when the sphere
+// or the matrix is not finite, or the result would not be.
+[[nodiscard]] std::optional<Sphere3D> TransformSphere(
     const Sphere3D& sphere,
     const Float4x4& world) noexcept;
 
@@ -1928,6 +1952,7 @@ public:
 // System feature: reusable hierarchical local and world transforms.
 
 
+#include <span>
 #include <vector>
 
 
@@ -1967,12 +1992,15 @@ public:
     // Transform links never own either endpoint. The object/scene tree is
     // the single lifetime owner and must outlive its TransformNode links.
     void SetParent(TransformNode* parent);
-    [[nodiscard]] TransformNode* Parent() const noexcept;
-    [[nodiscard]] const std::vector<TransformNode*>&
-        Children() const noexcept;
+    // A const node lends its links read-only; changing a linked node needs a non-const one.
+    [[nodiscard]] TransformNode* Parent() noexcept;
+    [[nodiscard]] const TransformNode* Parent() const noexcept;
+    [[nodiscard]] std::span<TransformNode* const> Children() noexcept;
+    [[nodiscard]] std::span<const TransformNode* const> Children() const noexcept;
 
     [[nodiscard]] const Float4x4& WorldMatrix() const;
-    void UpdateWorldRecursive();
+    // Fills the cached world matrices of this subtree; the transforms themselves do not change.
+    void UpdateWorldRecursive() const;
 
 private:
     void MarkWorldDirty() noexcept;
@@ -4172,6 +4200,7 @@ class RenderSchedule final
 // ===== BEGIN Engine\Core\Diagnostics\EngineDiagnostics.h =====
 
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -4370,10 +4399,10 @@ struct EngineDiagnosticsConfig
     // graphicsDeviceRemovedData is left off: the two are not used together.
     bool gpuCrashDumps{};
     // A main loop pass that takes longer than this is reported as a stall.
-    // Zero or less does not watch. A value well above any honest pause (a
+    // Empty does not watch, and neither does zero or less. A value well above any honest pause (a
     // synchronous load) keeps the report for real hangs. A debugger and the
     // window's own loops (moving, sizing, menus, dialogs) are never reported.
-    double mainLoopStallSeconds{};
+    std::optional<double> mainLoopStallSeconds;
     // Test hook: removes the graphics device after this many rendered frames
     // so the loss path can be exercised on purpose. Zero never does.
     std::uint64_t removeGraphicsDeviceAfterRenderedFrames{};
@@ -4393,12 +4422,13 @@ struct EngineDiagnosticsConfig
 
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 
 // Engine-owned measurement data. The Client decides whether, where, and
-// how to present these values; an unavailable sample has `hasMeasurement`
-// set to false during the first reporting interval.
+// how to present these values. UpdateContext::performance is empty during
+// the first reporting interval, before the first sample exists.
 namespace PhantomCore
 {
 struct PerformanceStatistics final
@@ -4435,7 +4465,6 @@ struct PerformanceStatistics final
     std::uint64_t textGlyphRasterizations{};
     std::uint64_t textAtlasEvictions{};
     std::uint64_t measurementIndex{};
-    bool hasMeasurement{};
 };
 
 // Returned before any runtime subsystem exists. It lets the Client
@@ -4458,8 +4487,8 @@ struct EngineConfig
     AudioBackendFactory audioBackendFactory{};
     AudioClipBackendFactory audioClipBackendFactory{};
     double audioUpdateRateHz{500.0};
-    // Base render rate in Hz; zero or less uses the display refresh rate.
-    double renderRateOverrideHz{};
+    // Base render rate in Hz. Empty uses the display refresh rate, and so does a rate of 1 or less.
+    std::optional<double> renderRateOverrideHz;
     // Frames per base-rate period, or one frame per Update (Unlimited).
     RenderRateMode renderRateMode{RenderRateMode::Display};
     // Most frames per second while the shown window is behind another
@@ -4470,7 +4499,8 @@ struct EngineConfig
 
     // Hidden runs also suppress modal fatal-error dialogs; errors remain logged.
     bool showWindow{true};
-    std::uint64_t autoExitAfterRenderedFrames{};
+    // Ends the run after this many rendered frames; empty runs until the Client stops.
+    std::optional<std::uint64_t> autoExitAfterRenderedFrames;
 
     // Where engine records, a lost graphics device and the fatal error go.
     EngineDiagnosticsConfig diagnostics{};
@@ -4501,7 +4531,8 @@ struct UpdateContext
     std::uint64_t updateIndex{};
     const InputState& input;
     AudioSystem& audio;
-    PerformanceStatistics performance;
+    // Empty until the first reporting interval has been measured.
+    std::optional<PerformanceStatistics> performance;
 };
 
 // Contract implemented by a game-specific Client project.
@@ -4744,6 +4775,7 @@ public:
 
 
 #include <cstdint>
+#include <optional>
 
 
 // Reusable wrapper that combines one GPU mesh, one material,
@@ -4772,7 +4804,8 @@ public:
     [[nodiscard]] const Float4& Color() const noexcept;
     void SetTextureIndex(std::uint32_t textureIndex) noexcept;
     void ClearTexture() noexcept;
-    [[nodiscard]] std::uint32_t TextureIndex() const noexcept;
+    // Empty when the instance draws without a texture.
+    [[nodiscard]] std::optional<std::uint32_t> TextureIndex() const noexcept;
     void SetUvTransform(
         const Float2& scale,
         const Float2& offset) noexcept;
@@ -4783,7 +4816,9 @@ public:
     [[nodiscard]] bool IsReady() const noexcept;
     [[nodiscard]] const Sphere3D&
         LocalBoundingSphere() const;
-    [[nodiscard]] Sphere3D WorldBoundingSphere() const;
+    // Empty when the bounds cannot be placed in the world (a non-finite
+    // transform); such an instance is never visible.
+    [[nodiscard]] std::optional<Sphere3D> WorldBoundingSphere() const;
     [[nodiscard]] bool IsVisible(const Camera& camera) const;
 
     // Queues this instance when its world bounding sphere is not outside
@@ -4791,7 +4826,7 @@ public:
     // pairs and performs DrawIndexedInstanced in EndFrame.
     void Submit(
         const RenderContext& context,
-        const Camera& camera);
+        const Camera& camera) const;
 
 private:
     // Shared: several instances may draw one mesh or material, and the renderer's frame resources keep each
@@ -4802,7 +4837,7 @@ private:
     Float4 color_{1.0F, 1.0F, 1.0F, 1.0F};
     Float2 uvScale_{1.0F, 1.0F};
     Float2 uvOffset_{0.0F, 0.0F};
-    std::uint32_t textureIndex_{NoTextureIndex};
+    std::optional<std::uint32_t> textureIndex_;
 };
 
 } // namespace PhantomCore
@@ -4916,7 +4951,9 @@ public:
     // lazily created object does not exist yet.
     [[nodiscard]] bool ContainsScene(std::string_view sceneId) const;
     [[nodiscard]] std::string_view CurrentSceneId() const noexcept;
-    [[nodiscard]] GameScene* CurrentScene() const noexcept;
+    // A const manager lends its scene read-only; changing the scene needs a non-const manager.
+    [[nodiscard]] GameScene* CurrentScene() noexcept;
+    [[nodiscard]] const GameScene* CurrentScene() const noexcept;
     [[nodiscard]] bool IsCurrentSceneTransient() const noexcept;
 
 private:

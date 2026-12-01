@@ -11,6 +11,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <thread>
 #include <type_traits>
 
@@ -20,8 +21,8 @@ class MainLoopWatch final
 {
 public:
     // Watches the thread that constructs it, which must own window. Does
-    // nothing when sink is null or stallSeconds is zero or less.
-    MainLoopWatch(HWND window, double stallSeconds, IEngineDiagnosticSink* sink);
+    // nothing when sink is null or stallSeconds is empty, zero or less.
+    MainLoopWatch(HWND window, std::optional<double> stallSeconds, IEngineDiagnosticSink* sink);
     ~MainLoopWatch();
 
     MainLoopWatch(const MainLoopWatch&) = delete;
@@ -50,6 +51,7 @@ private:
     // Borrowed for the watch thread. RunMainLoop keeps this watch as a local, so Run's window and the sink
     // (EngineDiagnosticsConfig::sink must outlive Run) outlive it.
     const HWND window_;
+    // Read only by the watch thread, which runs only for a positive limit.
     const double stallSeconds_;
     IEngineDiagnosticSink* const sink_;
     const DWORD watchedThreadId_;

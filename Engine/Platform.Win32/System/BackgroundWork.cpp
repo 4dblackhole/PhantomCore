@@ -91,7 +91,7 @@ BackgroundWork::BackgroundWork(const char* name) noexcept
     : name_(name), startTicks_(Ticks()), slot_(TakeSlot(name, GetCurrentThreadId(), startTicks_)),
       exceptions_(std::uncaught_exceptions())
 {
-    Tell({name_, GetCurrentThreadId(), false, {}, 0.0});
+    Tell({name_, GetCurrentThreadId(), std::nullopt});
 }
 
 BackgroundWork::~BackgroundWork()
@@ -103,7 +103,7 @@ BackgroundWork::~BackgroundWork()
         slots[*slot_].name.store(nullptr);
         slots[*slot_].threadId.store(0);
     }
-    Tell({name_, GetCurrentThreadId(), true, outcome_, MillisecondsSince(startTicks_)});
+    Tell({name_, GetCurrentThreadId(), BackgroundWorkEnd{outcome_, MillisecondsSince(startTicks_)}});
 }
 
 std::size_t BackgroundWork::Running(const std::span<RunningBackgroundWork> running) noexcept

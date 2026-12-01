@@ -24,7 +24,7 @@ namespace
         std::vector<std::string> fatalErrors;
         // Whether the engine thread still had a quit message queued when the fatal error arrived.
         bool quitQueuedAtFatalError = false;
-        PerformanceStatistics sample;
+        std::optional<PerformanceStatistics> sample;
     };
 
     class RecordingSink final : public IEngineDiagnosticSink
@@ -114,9 +114,9 @@ namespace
         }
         bool Update(const UpdateContext &context) override
         {
-            if (context.performance.hasMeasurement)
+            if (context.performance)
                 log_.sample = context.performance;
-            const bool sampled = !removeDevice_ && context.performance.hasMeasurement;
+            const bool sampled = !removeDevice_ && context.performance.has_value();
             return !sampled && context.totalSeconds < 10.0;
         }
         void Render(const RenderContext &context) override
@@ -195,14 +195,15 @@ namespace
             return Fail("A working device must report neither a loss nor a fatal error.");
         if (log.records.size() != 5)
             return Fail("A run in which nothing changes must record only its five start lines.");
-        if (!log.sample.hasMeasurement || log.sample.longestLoopSeconds <= 0.0)
+        if (!log.sample || log.sample->longestLoopSeconds <= 0.0)
             return Fail("The performance sample must carry the longest main-loop pass of its interval.");
-        if (log.sample.graphicsMemoryUsageBytes > 0 && log.sample.graphicsMemoryBudgetBytes == 0)
+        const PerformanceStatistics &sample = *log.sample;
+        if (sample.graphicsMemoryUsageBytes > 0 && sample.graphicsMemoryBudgetBytes == 0)
             return Fail("Graphics memory use must come with the budget it is measured against.");
         std::cout << "Healthy run: " << log.records.size() << " start records, longest pass "
-                  << log.sample.longestLoopSeconds * 1000.0 << " ms, graphics memory "
-                  << log.sample.graphicsMemoryUsageBytes / (1024 * 1024) << " of "
-                  << log.sample.graphicsMemoryBudgetBytes / (1024 * 1024) << " MB.\n";
+                  << sample.longestLoopSeconds * 1000.0 << " ms, graphics memory "
+                  << sample.graphicsMemoryUsageBytes / (1024 * 1024) << " of "
+                  << sample.graphicsMemoryBudgetBytes / (1024 * 1024) << " MB.\n";
         for (const std::string &record : log.records)
             std::cout << "  " << record << '\n';
         return true;

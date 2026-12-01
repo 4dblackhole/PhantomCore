@@ -437,7 +437,7 @@ ViewFrustum MakeViewFrustum(
     return frustum;
 }
 
-Sphere3D TransformSphere(
+std::optional<Sphere3D> TransformSphere(
     const Sphere3D& sphere,
     const Float4x4& world) noexcept
 {
@@ -446,13 +446,13 @@ Sphere3D TransformSphere(
         !HasFiniteCoordinates(sphere.center) ||
         !HasFiniteCoordinates(translation))
     {
-        return {{}, -1.0F};
+        return std::nullopt;
     }
 
     const std::optional<float> worldScale = MaximumWorldScale(world);
     if (!worldScale.has_value())
     {
-        return {{}, -1.0F};
+        return std::nullopt;
     }
 
     Float3 center{};
@@ -463,9 +463,9 @@ Sphere3D TransformSphere(
             NativeMath::LoadFloat4x4(&world)));
     if (!HasFiniteCoordinates(center))
     {
-        return {{}, -1.0F};
+        return std::nullopt;
     }
-    return {center, sphere.radius * *worldScale};
+    return Sphere3D{center, sphere.radius * *worldScale};
 }
 
 VolumeIntersection Classify(

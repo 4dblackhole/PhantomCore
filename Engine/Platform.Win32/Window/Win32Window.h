@@ -47,10 +47,10 @@ public:
     [[nodiscard]] bool SetClientSize(WindowResolution size, std::string &error) override;
     [[nodiscard]] WindowMode Mode() const noexcept override;
     [[nodiscard]] bool SetMode(WindowMode mode, std::string &error) override;
-    [[nodiscard]] WindowResolution MonitorSize() const noexcept override;
+    [[nodiscard]] std::optional<WindowResolution> MonitorSize() const noexcept override;
     [[nodiscard]] WindowPosition Position() const noexcept override;
     [[nodiscard]] bool SetPosition(std::optional<WindowPosition> position, std::string &error) override;
-    [[nodiscard]] bool TakeUserMove(WindowPosition &position) noexcept override;
+    [[nodiscard]] std::optional<WindowPosition> TakeUserMove() noexcept override;
     [[nodiscard]] std::unique_ptr<ITextInput> CreateTextInput() override;
 
     [[nodiscard]] HWND Handle() const noexcept;

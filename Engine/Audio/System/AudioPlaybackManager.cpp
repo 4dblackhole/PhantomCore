@@ -1,5 +1,6 @@
 #include "System/AudioPlaybackManager.h"
 
+#include <limits>
 #include <utility>
 
 
@@ -10,7 +11,7 @@ AudioPlaybackManager::~AudioPlaybackManager()
     StopAll();
 }
 
-AudioPlaybackId AudioPlaybackManager::Play(
+std::optional<AudioPlaybackId> AudioPlaybackManager::Play(
     std::shared_ptr<AudioClip> clip,
     const AudioPlaybackSettings& settings,
     std::shared_ptr<AudioBus> bus,
@@ -20,16 +21,18 @@ AudioPlaybackId AudioPlaybackManager::Play(
     if (!validClip || (bus != nullptr && !bus->IsValid()))
     {
         errorMessage = "Playback requires a valid clip and optional bus.";
-        return InvalidAudioPlaybackId;
+        return std::nullopt;
     }
-    if (nextId_ == InvalidAudioPlaybackId)
+    if (!nextId_)
     {
         errorMessage = "Audio playback IDs are exhausted.";
-        return InvalidAudioPlaybackId;
+        return std::nullopt;
     }
 
     // Allocate the owning entry before starting native playback.
-    const AudioPlaybackId id = nextId_++;
+    const AudioPlaybackId id = *nextId_;
+    const bool lastId = id == std::numeric_limits<AudioPlaybackId>::max();
+    nextId_ = lastId ? std::nullopt : std::optional<AudioPlaybackId>(id + 1);
     auto [entry, inserted] = playbacks_.emplace(
         id, Playback{std::move(clip), std::move(bus), nullptr});
     static_cast<void>(inserted);
@@ -41,7 +44,7 @@ AudioPlaybackId AudioPlaybackManager::Play(
         if (playback.voice == nullptr)
         {
             playbacks_.erase(entry);
-            return InvalidAudioPlaybackId;
+            return std::nullopt;
         }
     }
     catch (...)

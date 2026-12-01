@@ -107,7 +107,9 @@ public:
     // lazily created object does not exist yet.
     [[nodiscard]] bool ContainsScene(std::string_view sceneId) const;
     [[nodiscard]] std::string_view CurrentSceneId() const noexcept;
-    [[nodiscard]] GameScene* CurrentScene() const noexcept;
+    // A const manager lends its scene read-only; changing the scene needs a non-const manager.
+    [[nodiscard]] GameScene* CurrentScene() noexcept;
+    [[nodiscard]] const GameScene* CurrentScene() const noexcept;
     [[nodiscard]] bool IsCurrentSceneTransient() const noexcept;
 
 private:

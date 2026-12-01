@@ -50,7 +50,7 @@ namespace
         while (true)
         {
             audio.Update();
-            const auto state = clip.LoadState(error);
+            const auto state = clip.Poll(error);
             Require(state != AudioClipLoadState::Failed, error);
             if (state != AudioClipLoadState::Loading)
                 return;
@@ -65,7 +65,7 @@ namespace
         while (true)
         {
             audio.Update();
-            const auto state = clip.LoadState(error);
+            const auto state = clip.Poll(error);
             Require(state == AudioClipLoadState::Loading || state == AudioClipLoadState::Failed,
                     "A cancelled clip never becomes Ready or Playing.");
             if (state == AudioClipLoadState::Failed)
@@ -155,25 +155,24 @@ namespace
         WaitFailed(audio, *cancelled, error);
         const auto cancelledAfter = std::chrono::steady_clock::now() - started;
         Require(error.find("cancelled") != std::string::npos, "A cancelled clip reports the cancellation: " + error);
-        std::uint64_t duration{};
-        Require(!cancelled->GetDurationMicroseconds(duration, error), "A cancelled clip has no duration.");
+        Require(!cancelled->GetDurationMicroseconds(error), "A cancelled clip has no duration.");
         AudioPlaybackSettings settings;
         settings.startPaused = true;
         Require(cancelled->Play(settings, nullptr, error) == nullptr, "A cancelled clip never gets a voice.");
         const bool stillCancelled = cancelled->CancelLoading();
-        Require(stillCancelled && cancelled->LoadState(error) == AudioClipLoadState::Failed,
+        Require(stillCancelled && cancelled->Poll(error) == AudioClipLoadState::Failed,
                 "Cancelling a failed cancelled clip reports the cancellation and leaves it failed.");
 
         // The same file requested again decodes on its own worker to the full source.
         WaitReady(audio, *again);
         const auto fullLoad = std::chrono::steady_clock::now() - started;
-        Require(again->GetDurationMicroseconds(duration, error) && duration == expectedDuration,
+        Require(again->GetDurationMicroseconds(error) == expectedDuration,
                 "A file loads completely after an earlier load of it was cancelled.");
         // A long source (the optional --audio-pcm path) shows that the worker stopped early, not at the end.
         if (fullLoad > std::chrono::milliseconds{300})
             Require(cancelledAfter < fullLoad / 2, "Cancellation stops decoding before the whole file is read.");
         Require(!again->CancelLoading(), "A Ready clip has nothing left to cancel.");
-        Require(again->LoadState(error) == AudioClipLoadState::Ready, "Cancelling a Ready clip leaves it Ready.");
+        Require(again->Poll(error) == AudioClipLoadState::Ready, "Cancelling a Ready clip leaves it Ready.");
         auto voice = again->Play(settings, nullptr, error);
         Require(voice != nullptr, error);
         WaitVoice(audio, *voice);
@@ -240,8 +239,8 @@ namespace
         const auto events = recorder.Events();
         Require(events.size() == 2, "Reading one sound is one piece of work: a start and an end.");
         const bool named = std::string_view(events[0].name) == "read sound" && events[0].name == events[1].name;
-        Require(named && !events[0].finished, "The piece is named and starts first.");
-        const bool ended = events[1].finished && events[1].outcome == BackgroundWorkOutcome::Succeeded;
+        Require(named && !events[0].end, "The piece is named and starts first.");
+        const bool ended = events[1].end && events[1].end->outcome == BackgroundWorkOutcome::Succeeded;
         Require(ended && events[1].threadId != GetCurrentThreadId(), "It succeeds on a thread of its own.");
     }
     void VerifyPlayback(const std::filesystem::path& path, const PcmProbe& pcm)
@@ -257,8 +256,9 @@ namespace
             auto clip = audio.LoadSound(path, AudioLoadMode::StreamAsyncAccurate, error);
             Require(clip && clip->PrepareTimeStretch(speed, error), error);
             WaitReady(audio, *clip);
-            std::uint64_t duration{};
-            Require(clip->GetDurationMicroseconds(duration, error), error);
+            const std::optional<std::uint64_t> sourceDuration = clip->GetDurationMicroseconds(error);
+            Require(sourceDuration.has_value(), error);
+            const std::uint64_t duration = *sourceDuration;
             Require(duration == static_cast<std::uint64_t>(std::llround(static_cast<long double>(pcm.frames) * 1'000'000 / pcm.rate)),
                     "Stretched clips expose original source duration.");
             AudioPlaybackSettings settings; settings.startPaused = true; settings.startPositionMicroseconds = duration / 3;
@@ -276,8 +276,9 @@ namespace
             auto clip = audio.LoadSound(path, mode, error);
             Require(clip != nullptr, error);
             WaitReady(audio, *clip);
-            std::uint64_t duration{};
-            Require(clip->GetDurationMicroseconds(duration, error), error);
+            const std::optional<std::uint64_t> sourceDuration = clip->GetDurationMicroseconds(error);
+            Require(sourceDuration.has_value(), error);
+            const std::uint64_t duration = *sourceDuration;
             const auto expected = static_cast<std::uint64_t>(std::llround(
                 static_cast<long double>(pcm.frames) * 1'000'000 / pcm.rate));
             Require(duration == expected, "Playback and analysis expose exactly the same PCM frame count.");

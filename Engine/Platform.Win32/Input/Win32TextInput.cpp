@@ -128,13 +128,12 @@ namespace
         }
         bool HasFocus() const noexcept override { return window_ && GetFocus() == window_; }
         void Blur() noexcept override { if (HasFocus()) SetFocus(parent_); }
-        bool TakeText(std::wstring &text) override
+        std::optional<std::wstring> TakeText() override
         {
-            if (!changed_ || IsComposing()) return false;
+            if (!changed_ || IsComposing()) return std::nullopt;
             auto value = ReadText();
             changed_ = false;
-            text = std::move(value);
-            return true;
+            return value;
         }
         bool TakeSubmit() noexcept override { return std::exchange(submit_, false); }
         bool TakeCancel() noexcept override { return std::exchange(cancel_, false); }

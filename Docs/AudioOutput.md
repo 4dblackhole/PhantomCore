@@ -37,7 +37,9 @@ audio.ActiveOutput();    // FMOD가 보고한 실제 output
 
 - `DriverCount()`: FMOD가 보고한 원래 driver 개수
 - `OutputDrivers()`: 정보를 정상적으로 읽은 driver와 해당 FMOD index
-- `ActiveDriverIndex()`: 현재 사용 중인 driver index
+- `ActiveDriverIndex()`: 현재 사용 중인 driver index. 쓰는 장치가 없으면 비어 있는 `std::optional`
+
+`AudioConfig::driverIndex`가 비어 있으면 output API의 기본 장치를 쓴다.
 
 `SetOutputDriver()`는 캐시한 개수로 index를 검증한 뒤 `setDriver`를 호출하며
 목록을 다시 조사하지 않는다. 따라서 Client의 위 ComboBox는 output API를 실제로
