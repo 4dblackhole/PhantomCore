@@ -31,7 +31,7 @@ namespace
 
 TransformNode::TransformNode()
 {
-    NativeMath::StoreFloat4x4(&world_, XMMatrixIdentity());
+    world_ = NativeMath::StoreFloat4x4(XMMatrixIdentity());
 }
 
 TransformNode::~TransformNode()
@@ -88,10 +88,7 @@ void TransformNode::SetRotationRollPitchYaw(
     const float yaw,
     const float roll) noexcept
 {
-    Float4 rotation{};
-    NativeMath::StoreFloat4(
-        &rotation,
-        XMQuaternionRotationRollPitchYaw(pitch, yaw, roll));
+    const Float4 rotation = NativeMath::StoreFloat4(XMQuaternionRotationRollPitchYaw(pitch, yaw, roll));
     if (Equal(rotation_, rotation))
     {
         return;
@@ -106,10 +103,7 @@ void TransformNode::SetRotationQuaternion(
     const float z,
     const float w) noexcept
 {
-    Float4 rotation{};
-    NativeMath::StoreFloat4(
-        &rotation,
-        XMQuaternionNormalize(XMVectorSet(x, y, z, w)));
+    const Float4 rotation = NativeMath::StoreFloat4(XMQuaternionNormalize(XMVectorSet(x, y, z, w)));
     if (Equal(rotation_, rotation))
     {
         return;
@@ -228,7 +222,7 @@ void TransformNode::UpdateWorld() const
     const XMMATRIX local =
         XMMatrixTranslation(-pivot_.x, -pivot_.y, -pivot_.z) *
         XMMatrixScaling(scale_.x, scale_.y, scale_.z) *
-        XMMatrixRotationQuaternion(NativeMath::LoadFloat4(&rotation_)) *
+        XMMatrixRotationQuaternion(NativeMath::LoadFloat4(rotation_)) *
         XMMatrixTranslation(
             position_.x + pivot_.x,
             position_.y + pivot_.y,
@@ -237,13 +231,11 @@ void TransformNode::UpdateWorld() const
     if (parent_ != nullptr)
     {
         parent_->UpdateWorld();
-        NativeMath::StoreFloat4x4(
-            &world_,
-            local * NativeMath::LoadFloat4x4(&parent_->world_));
+        world_ = NativeMath::StoreFloat4x4(local * NativeMath::LoadFloat4x4(parent_->world_));
     }
     else
     {
-        NativeMath::StoreFloat4x4(&world_, local);
+        world_ = NativeMath::StoreFloat4x4(local);
     }
 
     worldDirty_ = false;

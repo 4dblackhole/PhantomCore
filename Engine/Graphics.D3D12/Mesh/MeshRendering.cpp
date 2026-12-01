@@ -594,10 +594,9 @@ void MeshRenderSystem::Impl::Submit(
     }
 
     InstanceData instance{};
-    NativeMath::StoreFloat4x4(
-        &instance.worldViewProjection,
-        NativeMath::LoadFloat4x4(&world) *
-            NativeMath::LoadFloat4x4(&viewProjection));
+    instance.worldViewProjection = NativeMath::StoreFloat4x4(
+        NativeMath::LoadFloat4x4(world) *
+            NativeMath::LoadFloat4x4(viewProjection));
     instance.color = color;
     instance.uvTransform = {
         uvScale.x,
