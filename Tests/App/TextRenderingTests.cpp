@@ -4,6 +4,8 @@
 #include <iostream>
 #include <memory>
 #include <stdexcept>
+#include <string>
+#include <variant>
 #include <vector>
 
 using namespace PhantomCore;
@@ -34,6 +36,11 @@ namespace
         {
             renderer_ = &services.textRendering;
             font_ = renderer_->LoadSystemFont(L"Segoe UI");
+            // Fonts that are not there are results, not exceptions.
+            Require(std::holds_alternative<std::string>(renderer_->TryLoadFontFile(L"missing-font-file.ttf")),
+                    "A missing font file must be returned as a reason.");
+            Require(std::holds_alternative<std::string>(renderer_->TryLoadSystemFont(L"No Such Font Family 0x7f")),
+                    "An uninstalled font family must be returned as a reason.");
         }
         bool Update(const UpdateContext &) override
         {

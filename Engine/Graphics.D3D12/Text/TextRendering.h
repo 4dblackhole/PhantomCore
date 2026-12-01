@@ -10,7 +10,9 @@
 #include <filesystem>
 #include <memory>
 #include <span>
+#include <string>
 #include <string_view>
+#include <variant>
 
 
 namespace PhantomCore
@@ -130,6 +132,13 @@ public:
     TextRenderSystem(const TextRenderSystem&) = delete;
     TextRenderSystem& operator=(const TextRenderSystem&) = delete;
 
+    // A family that is not installed, or a file that is missing or is not a font, is expected (user content):
+    // the Try calls return the reason. The calls without Try throw it as std::runtime_error, for fonts that must
+    // exist. A failing DirectWrite throws from both.
+    [[nodiscard]] std::variant<FontHandle, std::string> TryLoadSystemFont(
+        std::wstring_view familyName);
+    [[nodiscard]] std::variant<FontHandle, std::string> TryLoadFontFile(
+        const std::filesystem::path& fontFile);
     [[nodiscard]] FontHandle LoadSystemFont(
         std::wstring_view familyName);
     [[nodiscard]] FontHandle LoadFontFile(
