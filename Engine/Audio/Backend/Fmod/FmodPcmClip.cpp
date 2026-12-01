@@ -34,6 +34,7 @@ namespace
     // still throws and fails the clip.
     using SourceResult = std::variant<SourcePcm, SourceCancelled, std::string>;
     constexpr const char* CancelledMessage = "PCM source loading was cancelled.";
+    constexpr long double MicrosecondsPerSecond = 1'000'000;
 
     [[nodiscard]] bool IsSupportedFormat(const std::uint32_t channels, const std::uint32_t rate) noexcept
     {
@@ -112,6 +113,32 @@ namespace
         std::uint64_t duration_, physicalDuration_;
     };
 
+    // The load stages of a PCM clip. A worker decodes the file, then (when a rate was set) another stretches it,
+    // then Poll opens the native sound.
+    struct DecodingStage
+    {
+        std::future<SourceResult> work;
+    };
+    struct StretchingStage
+    {
+        std::future<SourceResult> work;
+        // The decoded source's duration, which is the clip's.
+        std::uint64_t sourceDuration{};
+    };
+    // The native sound exists; a non-blocking one may still be opening.
+    struct OpenedStage
+    {
+        std::uint64_t sourceDuration{};
+        // Declared before the clip, so the sound is released before the memory it was opened from.
+        SourcePcm pcm;
+        std::unique_ptr<FmodAudioClip> clip;
+    };
+    struct FailedStage
+    {
+        std::string reason;
+    };
+    using LoadStage = std::variant<DecodingStage, StretchingStage, OpenedStage, FailedStage>;
+
     // The public clip retains the decoded source for raw-memory streams.
     // FMOD owns only playback/mixing; it never parses this compressed file.
     class FmodPcmClip final : public IAudioClipBackend
@@ -120,8 +147,8 @@ namespace
         FmodPcmClip(std::shared_ptr<FmodSystemLifetime> lifetime,
                     const std::filesystem::path& path, const AudioLoadMode mode)
             : system_(std::move(lifetime)), mode_(mode),
-              pending_(std::async(IsAsync(mode) ? std::launch::async : std::launch::deferred,
-                                  [path, stop = cancellation_.get_token()] { return ReadSource(path, stop); }))
+              stage_(DecodingStage{std::async(IsAsync(mode) ? std::launch::async : std::launch::deferred,
+                                              [path, stop = cancellation_.get_token()] { return ReadSource(path, stop); })})
         {
         }
         ~FmodPcmClip() override { cancellation_.request_stop(); }
@@ -130,11 +157,10 @@ namespace
         // clip finishes opening as usual; a decoded result that Poll has not published yet is discarded.
         bool CancelLoading() noexcept override
         {
-            if (cancelled_)
+            if (cancellation_.stop_requested())
                 return true;
-            if (clip_ || !failure_.empty())
+            if (!IsWorking())
                 return false;
-            cancelled_ = true;
             cancellation_.request_stop();
             return true;
         }
@@ -143,7 +169,7 @@ namespace
         {
             if (!std::isfinite(rate) || rate < 0.5 || rate > 2.0)
             { error = "Time-stretch rate must be 0.5..2.0."; return false; }
-            if (clip_ || converting_ || !failure_.empty())
+            if (!std::holds_alternative<DecodingStage>(stage_))
             { error = "Time stretch must be configured before polling the clip."; return false; }
             stretchRate_ = rate;
             error.clear();
@@ -154,8 +180,7 @@ namespace
         // stretch, then opens the native sound. Each stage runs on the Client thread that polls.
         AudioClipLoadState Poll(std::string& error) override
         {
-            const bool awaitingWorker = !clip_ && failure_.empty();
-            if (awaitingWorker && system_.IsLive())
+            if (IsWorking() && system_.IsLive())
                 AdvanceLoad();
             return ReachedState(error);
         }
@@ -171,7 +196,8 @@ namespace
             }
             if (state == AudioClipLoadState::Failed) return std::nullopt;
             error.clear();
-            return sourceDuration_;
+            // Neither loading nor failed: the sound is open.
+            return std::get<OpenedStage>(stage_).sourceDuration;
         }
 
         std::unique_ptr<IAudioVoiceBackend> Play(const AudioPlaybackSettings& settings,
@@ -182,24 +208,39 @@ namespace
                 error = "The PCM source is still loading.";
             if (state != AudioClipLoadState::Ready && state != AudioClipLoadState::Playing)
                 return nullptr;
-            if (settings.startPositionMicroseconds >= sourceDuration_)
+            const OpenedStage& opened = std::get<OpenedStage>(stage_);
+            if (settings.startPositionMicroseconds >= opened.sourceDuration)
             { error = "Source position is past the clip end."; return nullptr; }
-            const std::optional<std::uint64_t> physicalDuration = clip_->GetDurationMicroseconds(error);
+            const std::optional<std::uint64_t> physicalDuration = opened.clip->GetDurationMicroseconds(error);
             if (!physicalDuration || *physicalDuration == 0) return nullptr;
             auto mapped = settings;
             mapped.startPositionMicroseconds = std::min(static_cast<std::uint64_t>(settings.startPositionMicroseconds / stretchRate_), *physicalDuration - 1);
-            auto voice = clip_->Play(mapped, bus, error);
+            auto voice = opened.clip->Play(mapped, bus, error);
             if (!voice || stretchRate_ == 1.0) return voice;
-            return std::make_unique<StretchedVoice>(std::move(voice), stretchRate_, sourceDuration_, *physicalDuration);
+            return std::make_unique<StretchedVoice>(std::move(voice), stretchRate_, opened.sourceDuration, *physicalDuration);
         }
 
     private:
+        // A worker is decoding or stretching the source.
+        [[nodiscard]] bool IsWorking() const noexcept
+        {
+            return std::holds_alternative<DecodingStage>(stage_) || std::holds_alternative<StretchingStage>(stage_);
+        }
+
+        // Call only while IsWorking.
+        [[nodiscard]] std::future<SourceResult>& Work()
+        {
+            if (DecodingStage* const decoding = std::get_if<DecodingStage>(&stage_))
+                return decoding->work;
+            return std::get<StretchingStage>(stage_).work;
+        }
+
         // The state Poll last reached, without advancing: Loading until the native sound exists.
         [[nodiscard]] AudioClipLoadState ReachedState(std::string& error) const
         {
-            if (!failure_.empty())
+            if (const FailedStage* const failed = std::get_if<FailedStage>(&stage_))
             {
-                error = failure_;
+                error = failed->reason;
                 return AudioClipLoadState::Failed;
             }
             if (!system_.IsLive())
@@ -207,93 +248,93 @@ namespace
                 error = "The PCM clip no longer belongs to a live audio system.";
                 return AudioClipLoadState::Failed;
             }
-            if (!clip_)
+            const OpenedStage* const opened = std::get_if<OpenedStage>(&stage_);
+            if (opened == nullptr)
             {
                 error.clear();
                 return AudioClipLoadState::Loading;
             }
-            return clip_->OpenState(error);
+            return opened->clip->OpenState(error);
         }
 
-        // Takes the worker's result once it is ready. A failure is kept in failure_, which ReachedState reports.
+        // Takes the worker's result once it is ready. A failure becomes FailedStage, which ReachedState reports.
         void AdvanceLoad()
         {
-            if (pending_.wait_for(std::chrono::seconds{0}) == std::future_status::timeout)
+            std::future<SourceResult>& work = Work();
+            if (work.wait_for(std::chrono::seconds{0}) == std::future_status::timeout)
                 return;
-            if (cancelled_)
+            if (cancellation_.stop_requested())
             {
-                DiscardCancelledWork();
+                // The stopped worker returned no PCM, or finished (or failed) just before the request; nothing is
+                // published. The future is ready, so releasing it neither waits nor rethrows a failure it may hold.
+                stage_ = FailedStage{CancelledMessage};
                 return;
             }
             try
             {
-                auto result = pending_.get();
+                auto result = work.get();
                 if (std::holds_alternative<SourceCancelled>(result))
                 {
                     // Only CancelLoading and the destructor stop a worker; either way nothing is published.
-                    failure_ = CancelledMessage;
+                    stage_ = FailedStage{CancelledMessage};
                     return;
                 }
                 if (std::string* const unopened = std::get_if<std::string>(&result))
                 {
-                    failure_ = std::move(*unopened);
+                    stage_ = FailedStage{std::move(*unopened)};
                     return;
                 }
-                pcm_ = std::get<SourcePcm>(std::move(result));
-                // The decoded source comes first: its duration is the clip's, and a stretch starts from it.
-                if (!converting_)
+                SourcePcm pcm = std::get<SourcePcm>(std::move(result));
+                if (const StretchingStage* const stretching = std::get_if<StretchingStage>(&stage_))
                 {
-                    sourceDuration_ = static_cast<std::uint64_t>(std::llround(
-                        static_cast<long double>(pcm_.samples.size() / pcm_.channels) * 1'000'000 / pcm_.rate));
-                    if (stretchRate_ != 1.0)
-                    {
-                        StartTimeStretch();
-                        return;
-                    }
+                    OpenPcm(std::move(pcm), stretching->sourceDuration);
+                    return;
                 }
-                OpenPcm();
+                // The decoded source comes first: its duration is the clip's, and a stretch starts from it.
+                const auto sourceDuration = static_cast<std::uint64_t>(std::llround(
+                    static_cast<long double>(pcm.samples.size() / pcm.channels) * MicrosecondsPerSecond / pcm.rate));
+                if (stretchRate_ != 1.0)
+                {
+                    StartTimeStretch(std::move(pcm), sourceDuration);
+                    return;
+                }
+                OpenPcm(std::move(pcm), sourceDuration);
             }
             catch (const std::exception& exception)
             {
-                failure_ = exception.what();
+                stage_ = FailedStage{exception.what()};
             }
         }
 
-        // The stopped worker returned no PCM, or finished (or failed) just before the request; nothing is published.
-        // The future is ready, so releasing it neither waits nor rethrows a failure it may hold.
-        void DiscardCancelledWork()
+        // Hands the decoded source to a worker that stretches it; Poll takes its result as it took the decoding's.
+        void StartTimeStretch(SourcePcm source, const std::uint64_t sourceDuration)
         {
-            pending_ = {};
-            pcm_ = {};
-            failure_ = CancelledMessage;
+            stage_ = StretchingStage{
+                std::async(std::launch::async,
+                    [pcm = std::move(source), rate = stretchRate_, stop = cancellation_.get_token()]() mutable
+                        -> SourceResult {
+                        BackgroundWork work("stretch sound");
+                        auto stretched = TimeStretchPcm(pcm.samples, pcm.channels, pcm.rate, rate, stop);
+                        if (!stretched)
+                        {
+                            work.Cancelled();
+                            return SourceCancelled{};
+                        }
+                        pcm.samples = std::move(*stretched);
+                        return std::move(pcm); // A captured copy is not moved implicitly.
+                    }),
+                sourceDuration};
         }
 
-        // Hands the decoded source to a worker that stretches it; its result arrives through pending_ again.
-        void StartTimeStretch()
+        void OpenPcm(SourcePcm source, const std::uint64_t sourceDuration)
         {
-            converting_ = true;
-            pending_ = std::async(std::launch::async,
-                [pcm = std::move(pcm_), rate = stretchRate_, stop = cancellation_.get_token()]() mutable
-                    -> SourceResult {
-                    BackgroundWork work("stretch sound");
-                    auto stretched = TimeStretchPcm(pcm.samples, pcm.channels, pcm.rate, rate, stop);
-                    if (!stretched)
-                    {
-                        work.Cancelled();
-                        return SourceCancelled{};
-                    }
-                    pcm.samples = std::move(*stretched);
-                    return std::move(pcm); // A captured copy is not moved implicitly.
-                });
-        }
-
-        void OpenPcm()
-        {
+            OpenedStage opened{sourceDuration, std::move(source), nullptr};
+            const SourcePcm& pcm = opened.pcm;
             FMOD_CREATESOUNDEXINFO info{};
             info.cbsize = sizeof(info);
-            info.length = static_cast<unsigned int>(pcm_.samples.size() * sizeof(float));
-            info.numchannels = static_cast<int>(pcm_.channels);
-            info.defaultfrequency = static_cast<int>(pcm_.rate);
+            info.length = static_cast<unsigned int>(pcm.samples.size() * sizeof(float));
+            info.numchannels = static_cast<int>(pcm.channels);
+            info.defaultfrequency = static_cast<int>(pcm.rate);
             info.format = FMOD_SOUND_FORMAT_PCMFLOAT;
             const bool sample = mode_ == AudioLoadMode::Sample || mode_ == AudioLoadMode::SampleAsync;
             const FMOD_MODE flags = FMOD_OPENMEMORY | FMOD_OPENRAW |
@@ -301,27 +342,25 @@ namespace
                                     (IsAsync(mode_) ? FMOD_NONBLOCKING : 0);
             FMOD::Sound* sound{};
             const auto result = system_.Native().createSound(
-                reinterpret_cast<const char*>(pcm_.samples.data()), flags, &info, &sound);
+                reinterpret_cast<const char*>(pcm.samples.data()), flags, &info, &sound);
             if (result != FMOD_OK || !sound)
                 throw std::runtime_error(std::string("FMOD PCM source creation failed: ") +
                                          FMOD_ErrorString(result));
             // The handle releases the sound if allocating its wrapper fails.
             FmodHandle<FMOD::Sound> owned(sound, system_);
-            clip_ = std::make_unique<FmodAudioClip>(std::move(owned));
+            opened.clip = std::make_unique<FmodAudioClip>(std::move(owned));
+            // Moving the samples' vector keeps the buffer the sound was opened from.
+            stage_ = std::move(opened);
         }
 
         FmodSystemGeneration system_;
         AudioLoadMode mode_;
+        // Stopped by CancelLoading or the destructor; once stop_requested, nothing more is published.
         std::stop_source cancellation_;
-        bool cancelled_{};
         double stretchRate_{1.0};
-        // The load stages, advanced only by Poll on the Client thread.
-        bool converting_{};
-        std::uint64_t sourceDuration_{};
-        std::future<SourceResult> pending_;
-        SourcePcm pcm_;
-        std::unique_ptr<FmodAudioClip> clip_;
-        std::string failure_;
+        // Advanced only by Poll on the Client thread. Declared after cancellation_, whose token the first
+        // worker takes.
+        LoadStage stage_;
     };
 }
 
