@@ -31,6 +31,7 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #pragma comment(lib, "dwrite.lib")
@@ -54,6 +55,14 @@ namespace
 
     using D3D12Detail::BufferDescription;
     using D3D12Detail::ThrowIfFailed;
+
+    // The throwing loads: a font that cannot be loaded is reported as before, a std::runtime_error with its reason.
+    [[nodiscard]] FontHandle RequireFont(std::variant<FontHandle, std::string> loaded)
+    {
+        if (std::string* const failure = std::get_if<std::string>(&loaded))
+            throw std::runtime_error(std::move(*failure));
+        return std::get<FontHandle>(std::move(loaded));
+    }
 
     [[nodiscard]] D3D12_HEAP_PROPERTIES HeapProperties(
         const D3D12_HEAP_TYPE type) noexcept
@@ -1278,8 +1287,8 @@ struct TextRenderSystem::Impl final
         void ClearCaches() noexcept;
         void ReleaseFactory() noexcept;
         [[nodiscard]] IDWriteFactory5* Factory() const noexcept;
-        [[nodiscard]] FontHandle LoadSystemFont(std::wstring_view familyName);
-        [[nodiscard]] FontHandle LoadFontFile(const std::filesystem::path& fontFile);
+        [[nodiscard]] std::variant<FontHandle, std::string> LoadSystemFont(std::wstring_view familyName);
+        [[nodiscard]] std::variant<FontHandle, std::string> LoadFontFile(const std::filesystem::path& fontFile);
         [[nodiscard]] TextLayoutHandle FindOrCreateLayout(std::wstring_view text,
             const TextDrawCommand& command, TextRenderStatistics& statistics);
 
@@ -1418,14 +1427,14 @@ struct TextRenderSystem::Impl final
         frameOpen = false;
     }
 
-    [[nodiscard]] FontHandle LoadSystemFont(
+    [[nodiscard]] std::variant<FontHandle, std::string> LoadSystemFont(
         const std::wstring_view familyName)
     {
         RequireInitialized();
         return layouts.LoadSystemFont(familyName);
     }
 
-    [[nodiscard]] FontHandle LoadFontFile(
+    [[nodiscard]] std::variant<FontHandle, std::string> LoadFontFile(
         const std::filesystem::path& fontFile)
     {
         RequireInitialized();
@@ -1793,7 +1802,8 @@ IDWriteFactory5* TextRenderSystem::Impl::LayoutCache::Factory() const noexcept
     return directWriteFactory.Get();
 }
 
-[[nodiscard]] FontHandle TextRenderSystem::Impl::LayoutCache::LoadSystemFont(
+// A family that is not installed is a result; a failing DirectWrite throws.
+[[nodiscard]] std::variant<FontHandle, std::string> TextRenderSystem::Impl::LayoutCache::LoadSystemFont(
     const std::wstring_view familyName)
 {
     if (familyName.empty())
@@ -1818,8 +1828,7 @@ IDWriteFactory5* TextRenderSystem::Impl::LayoutCache::Factory() const noexcept
         "IDWriteFontCollection::FindFamilyName");
     if (!exists)
     {
-        throw std::runtime_error(
-            "The requested system font family is unavailable.");
+        return std::string("The requested system font family is unavailable.");
     }
 
     auto fontImplementation = std::make_shared<Font::Impl>();
@@ -1828,51 +1837,52 @@ IDWriteFactory5* TextRenderSystem::Impl::LayoutCache::Factory() const noexcept
         new Font(std::move(fontImplementation)));
 }
 
-[[nodiscard]] FontHandle TextRenderSystem::Impl::LayoutCache::LoadFontFile(
+// A file that is missing or is not a font is a result, with the text ThrowIfFailed would report; a failing
+// DirectWrite throws.
+[[nodiscard]] std::variant<FontHandle, std::string> TextRenderSystem::Impl::LayoutCache::LoadFontFile(
     const std::filesystem::path& fontFile)
 {
     const std::filesystem::path absolutePath =
         std::filesystem::absolute(fontFile);
     if (!std::filesystem::is_regular_file(absolutePath))
     {
-        throw std::runtime_error(
-            "Font file was not found: " +
-            absolutePath.string());
+        return "Font file was not found: " +
+            absolutePath.string();
     }
 
     ComPtr<IDWriteFontFile> directWriteFontFile;
-    ThrowIfFailed(
-        directWriteFactory->CreateFontFileReference(
+    if (const HRESULT referenced = directWriteFactory->CreateFontFileReference(
             absolutePath.c_str(),
             nullptr,
-            directWriteFontFile.ReleaseAndGetAddressOf()),
-        "IDWriteFactory::CreateFontFileReference");
+            directWriteFontFile.ReleaseAndGetAddressOf());
+        FAILED(referenced))
+    {
+        return D3D12Detail::FailureMessage(referenced, "IDWriteFactory::CreateFontFileReference");
+    }
 
     ComPtr<IDWriteFontSetBuilder1> fontSetBuilder;
     ThrowIfFailed(
         directWriteFactory->CreateFontSetBuilder(
             fontSetBuilder.ReleaseAndGetAddressOf()),
         "IDWriteFactory5::CreateFontSetBuilder");
-    ThrowIfFailed(
-        fontSetBuilder->AddFontFile(directWriteFontFile.Get()),
-        "IDWriteFontSetBuilder1::AddFontFile");
+    if (const HRESULT added = fontSetBuilder->AddFontFile(directWriteFontFile.Get()); FAILED(added))
+        return D3D12Detail::FailureMessage(added, "IDWriteFontSetBuilder1::AddFontFile");
 
     ComPtr<IDWriteFontSet> fontSet;
-    ThrowIfFailed(
-        fontSetBuilder->CreateFontSet(
-            fontSet.ReleaseAndGetAddressOf()),
-        "IDWriteFontSetBuilder::CreateFontSet");
+    if (const HRESULT built = fontSetBuilder->CreateFontSet(fontSet.ReleaseAndGetAddressOf()); FAILED(built))
+        return D3D12Detail::FailureMessage(built, "IDWriteFontSetBuilder::CreateFontSet");
 
     ComPtr<IDWriteFontCollection1> fontCollection;
-    ThrowIfFailed(
-        directWriteFactory->CreateFontCollectionFromFontSet(
+    if (const HRESULT collected = directWriteFactory->CreateFontCollectionFromFontSet(
             fontSet.Get(),
-            fontCollection.ReleaseAndGetAddressOf()),
-        "IDWriteFactory3::CreateFontCollectionFromFontSet");
+            fontCollection.ReleaseAndGetAddressOf());
+        FAILED(collected))
+    {
+        return D3D12Detail::FailureMessage(collected, "IDWriteFactory3::CreateFontCollectionFromFontSet");
+    }
     if (fontCollection->GetFontFamilyCount() == 0)
     {
-        throw std::runtime_error(
-            "The font file contains no font families.");
+        return std::string("The font file contains no font families.");
     }
 
     ComPtr<IDWriteFontFamily> family;
@@ -2042,16 +2052,28 @@ void TextRenderingBackend::Shutdown(TextRenderSystem& text) noexcept
     text.implementation_->Shutdown();
 }
 
-FontHandle TextRenderSystem::LoadSystemFont(
+std::variant<FontHandle, std::string> TextRenderSystem::TryLoadSystemFont(
     const std::wstring_view familyName)
 {
     return implementation_->LoadSystemFont(familyName);
 }
 
-FontHandle TextRenderSystem::LoadFontFile(
+std::variant<FontHandle, std::string> TextRenderSystem::TryLoadFontFile(
     const std::filesystem::path& fontFile)
 {
     return implementation_->LoadFontFile(fontFile);
+}
+
+FontHandle TextRenderSystem::LoadSystemFont(
+    const std::wstring_view familyName)
+{
+    return RequireFont(implementation_->LoadSystemFont(familyName));
+}
+
+FontHandle TextRenderSystem::LoadFontFile(
+    const std::filesystem::path& fontFile)
+{
+    return RequireFont(implementation_->LoadFontFile(fontFile));
 }
 
 TextLayout::TextLayout(std::shared_ptr<Impl> implementation) : implementation_(std::move(implementation))
