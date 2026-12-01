@@ -7,7 +7,9 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
+#include <string>
 #include <thread>
+#include <variant>
 
 using namespace PhantomCore;
 
@@ -104,6 +106,9 @@ namespace
             });
             Require(wrongThread.get() && report_.retained->Size() == originalSize,
                 "A foreign thread must be rejected before texture mutation.");
+            const auto missing = textures_->TryAppendTexture(report_.retained, imagePath_.parent_path() / L"missing.png");
+            Require(std::holds_alternative<std::string>(missing) && report_.retained->Size() == originalSize,
+                "A missing image file must be returned as a reason and leave the set unchanged.");
         }
         bool Update(const UpdateContext &context) override
         {
