@@ -211,15 +211,16 @@ namespace
 
     bool CheckLossReport(const GraphicsDeviceLossReport &report, const bool extendedData)
     {
-        const bool named = !report.operation.empty() && report.resultCode != 0;
+        const bool named =
+            report.failedCall && !report.failedCall->operation.empty() && report.failedCall->resultCode != 0;
         if (!named || report.removedReason == 0 || report.removedReasonName.empty())
             return Fail("The loss report must name the failed call, its result and the removal reason.");
         const bool sized = report.width == 64 && report.height == 64;
         if (!sized || report.renderIndex < FramesBeforeRemoval)
             return Fail("The loss report must carry the back buffer size and the last frame begun.");
-        if (report.extendedDataEnabled != extendedData)
+        if (report.extendedData.has_value() != extendedData)
             return Fail("The loss report must say whether device removed data was collected.");
-        if (extendedData == report.extendedData.empty())
+        if (extendedData && report.extendedData->empty())
             return Fail("Device removed data must have lines exactly when it was requested.");
         return true;
     }
@@ -247,10 +248,11 @@ namespace
         const GraphicsDeviceLossReport &report = log.losses.front();
         if (!CheckLossReport(report, extendedData))
             return false;
+        const std::vector<std::string> lines = report.extendedData.value_or(std::vector<std::string>{});
         std::cout << "Removed device (device removed data " << (extendedData ? "on" : "off") << "): "
-                  << report.operation << " -> " << report.removedReasonName << ", frame " << report.renderIndex << ", "
-                  << report.extendedData.size() << " extended lines.\n";
-        for (const std::string &line : report.extendedData)
+                  << report.failedCall->operation << " -> " << report.removedReasonName << ", frame "
+                  << report.renderIndex << ", " << lines.size() << " extended lines.\n";
+        for (const std::string &line : lines)
             std::cout << "  " << line << '\n';
         return true;
     }

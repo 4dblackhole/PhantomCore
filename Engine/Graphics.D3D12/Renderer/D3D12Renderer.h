@@ -78,7 +78,7 @@ public:
     // HangDeviceForDiagnosticsTest makes the next frame one the GPU never
     // finishes, so that Windows resets the driver.
     [[nodiscard]] std::vector<std::string> StartupRecord() const;
-    [[nodiscard]] GraphicsMemoryInfo MemoryInfo() const noexcept;
+    [[nodiscard]] std::optional<GraphicsMemoryInfo> MemoryInfo() const noexcept;
     [[nodiscard]] TextureDescriptorUsage DescriptorUsage() const noexcept;
     [[nodiscard]] std::optional<GraphicsDeviceLossReport> DeviceLossReport(
         const char* operation,

@@ -506,7 +506,8 @@ namespace
         performance.peakDrawCallsPerFrame = state.peakDrawCallsSinceStatisticsReport;
         performance.peakDescriptorHeapBindsPerFrame = state.peakHeapBindsSinceStatisticsReport;
         performance.longestLoopSeconds = state.longestLoopSinceStatisticsReport;
-        const GraphicsMemoryInfo memory = renderer.MemoryInfo();
+        // Zero when the adapter could not be asked.
+        const GraphicsMemoryInfo memory = renderer.MemoryInfo().value_or(GraphicsMemoryInfo{});
         performance.graphicsMemoryUsageBytes = memory.usageBytes;
         performance.graphicsMemoryBudgetBytes = memory.budgetBytes;
         const TextureDescriptorUsage descriptors = renderer.DescriptorUsage();
