@@ -6,6 +6,7 @@
 #include <fstream>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 
 namespace PhantomCore
 {
@@ -22,17 +23,17 @@ namespace
     }
 }
 
-void DecodeAudioPcm(const std::filesystem::path& path,
-                    const std::stop_token stop, const AudioPcmConsumer& consume)
+std::optional<std::string> TryDecodeAudioPcm(const std::filesystem::path& path,
+                                             const std::stop_token stop, const AudioPcmConsumer& consume)
 {
     if (stop.stop_requested())
-        return;
+        return std::nullopt;
     if (!consume)
         throw std::invalid_argument("PCM decoding requires a consumer.");
 
     std::ifstream input(path, std::ios::binary);
     if (!input)
-        throw std::runtime_error("Could not open the audio file for PCM decoding.");
+        return "Could not open the audio file for PCM decoding.";
     FileHeader header{};
     input.read(reinterpret_cast<char*>(header.data()), header.size());
     if (input.gcount() < 4)
@@ -40,7 +41,7 @@ void DecodeAudioPcm(const std::filesystem::path& path,
     if (StartsWith(header, "OggS"))
     {
         DecodeVorbis(path, stop, consume);
-        return;
+        return std::nullopt;
     }
 
     // Probe the codec after ID3 rather than trusting the filename extension.
@@ -68,6 +69,14 @@ void DecodeAudioPcm(const std::filesystem::path& path,
         DecodeMp3(path, stop, consume);
     else
         DecodeMediaFoundation(path, stop, consume);
+    return std::nullopt;
+}
+
+void DecodeAudioPcm(const std::filesystem::path& path,
+                    const std::stop_token stop, const AudioPcmConsumer& consume)
+{
+    if (std::optional<std::string> failure = TryDecodeAudioPcm(path, stop, consume))
+        throw std::runtime_error(std::move(*failure));
 }
 
 } // namespace PhantomCore
