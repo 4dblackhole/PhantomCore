@@ -161,21 +161,20 @@ namespace
             TestUnchangedBounds(child, *editor);
             TestPlaceholder(child, *editor);
             editor->SetText(L"Angel Dream");
-            std::wstring text;
-            Check(editor->TakeText(text) && text == L"Angel Dream", "Committed text notification.");
-            Check(!editor->TakeText(text), "Text notifications are consumed once.");
+            Check(editor->TakeText() == L"Angel Dream", "Committed text notification.");
+            Check(!editor->TakeText(), "Text notifications are consumed once.");
             SendMessageW(child, EM_SETSEL, 0, -1);
             const wchar_t *foreign = L"천사의 꿈 天使の夢 café \U0001F3B5";
             SendMessageW(child, EM_REPLACESEL, TRUE, reinterpret_cast<LPARAM>(foreign));
-            Check(editor->TakeText(text) && text == foreign, "Unicode insertion preserves foreign text and surrogate pairs.");
+            Check(editor->TakeText() == std::wstring(foreign), "Unicode insertion preserves foreign text and surrogate pairs.");
             SendMessageW(child, WM_IME_STARTCOMPOSITION, 0, 0);
             editor->SetText(L"조합");
-            Check(!editor->TakeText(text), "Composition is not published as a committed query.");
+            Check(!editor->TakeText(), "Composition is not published as a committed query.");
             SendMessageW(child, WM_KEYDOWN, VK_RETURN, 0);
             SendMessageW(child, WM_KEYDOWN, VK_ESCAPE, 0);
             Check(!editor->TakeSubmit() && !editor->TakeCancel(), "IME commands do not submit/cancel editor.");
             SendMessageW(child, WM_IME_ENDCOMPOSITION, 0, 0);
-            Check(editor->TakeText(text) && text == L"조합", "Composition publishes when committed.");
+            Check(editor->TakeText() == L"조합", "Composition publishes when committed.");
             SendMessageW(child, WM_KEYDOWN, VK_RETURN, 0);
             Check(editor->TakeSubmit() && !editor->TakeSubmit(), "Enter submit is consumed once.");
             SendMessageW(child, WM_KEYDOWN, VK_ESCAPE, 0);
@@ -292,13 +291,13 @@ namespace
                       outer().top >= work.top,
                   "A framed window is not moved above or left of the work area.");
 
-            WindowPosition moved{};
-            Check(!window_->TakeUserMove(moved), "No user move is reported before one happens.");
+            Check(!window_->TakeUserMove(), "No user move is reported before one happens.");
             SetWindowPos(native, nullptr, work.left + 40, work.top + 30, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             SendMessageW(native, WM_EXITSIZEMOVE, 0, 0);
-            Check(window_->TakeUserMove(moved) && moved == window_->Position(),
-                  "A finished drag reports where the window ended up.");
-            Check(!window_->TakeUserMove(moved), "A user move is reported once.");
+            const std::optional<WindowPosition> userMove = window_->TakeUserMove();
+            Check(userMove == window_->Position(), "A finished drag reports where the window ended up.");
+            const WindowPosition moved = userMove.value_or(WindowPosition{});
+            Check(!window_->TakeUserMove(), "A user move is reported once.");
             Check(window_->SetClientSize({800, 450}, error) && window_->Position() == moved,
                   "A size change keeps the position the user dragged to.");
             Check(window_->SetClientSize({960, 540}, error) && window_->SetPosition(std::nullopt, error),

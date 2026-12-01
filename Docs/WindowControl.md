@@ -30,7 +30,7 @@
   - 다른 프로그램의 창이 앞에 오면(`WM_ACTIVATEAPP`) 입력을 비우고 마우스 캡처를 풀며, 보이는 창이면 Render를 초당 30회
     이하로 줄입니다(Update는 그대로, [렌더 스케줄](EngineOverview.md#5-시간입력렌더-스케줄)). 배경 창을 누르면 게임 창이
     다시 앞에 오므로 이 제한도 풀립니다.
-- `MonitorSize()`는 창이 있는 모니터의 픽셀 크기, `Position()`은 client 영역(게임 화면)의 왼쪽 위가 그 모니터의 왼쪽 위에서
+- `MonitorSize()`는 창이 있는 모니터의 픽셀 크기(모니터가 없으면 빈 `std::optional`), `Position()`은 client 영역(게임 화면)의 왼쪽 위가 그 모니터의 왼쪽 위에서
   떨어진 픽셀(`WindowPosition`)입니다.
 - `SetPosition(position, error)`는 위치를 기억하고 창을 그곳으로 옮깁니다. 시작 값은 `EngineConfig::windowPosition`입니다.
   - 기억한 위치는 이후의 크기·모드 변경에도 적용됩니다. 빈 값(`std::nullopt`)을 주면 위치를 잊고 모드의 기본 배치
@@ -38,7 +38,7 @@
   - 들어가지 않는 위치는 가장 가까운 들어가는 위치로 고칩니다. `Borderless`는 게임 화면 전체가 모니터 안에,
     `Windowed`는 테두리를 포함한 창이 작업 영역 안에 있게 합니다.
   - client 크기가 모니터를 덮으면 위치와 상관없이 모니터 왼쪽 위에 놓습니다.
-- `TakeUserMove(position)`은 사용자가 테두리 있는 창을 끌어 옮기기를 마치면 한 번 true를 주고 옮겨진 위치를 알려 줍니다.
+- `TakeUserMove()`는 사용자가 테두리 있는 창을 끌어 옮기기를 마치면 한 번 옮겨진 위치를 돌려주고, 그 밖에는 비어 있습니다.
   그 위치는 `SetPosition`처럼 기억됩니다. 저장은 Client의 일입니다.
 
 Win32Window가 HWND와 메시지 처리를 소유합니다. WM_SIZE가 만든 변경 요청을
@@ -62,7 +62,7 @@ View가 Update마다 같은 값으로 불러도 되도록, `SetBounds`·`SetFont
 시스템 호출이고 합성기에도 알려지므로, 바뀌지 않은 값이 창까지 가면 루프가 크게 느려집니다.
 
 OS가 IME 조합·후보창, 커서·선택, 삭제와 클립보드 편집을 처리합니다.
-`Focus`/`Blur`로 포커스를 제어하고 `TakeText`로 변경된 확정 문자열만 가져옵니다.
+`Focus`/`Blur`로 포커스를 제어하고 `TakeText()`로 변경된 확정 문자열만 가져옵니다(바뀌지 않았으면 빈 `std::optional`).
 조합 중 Enter/Escape는 편집기 명령으로 보고하지 않으며, 조합 밖의 Enter/Escape는
 `TakeSubmit`/`TakeCancel`에서 한 번 소비합니다. 편집 중 게임별 단축키 차단은 Client 책임입니다.
 빈 편집기의 안내 문구는 포커스가 없을 때 표시하며, common-controls v6 manifest가 없는

@@ -53,8 +53,8 @@ class IWindowControl
         error = "This window cannot change its mode.";
         return mode == Mode();
     }
-    // Pixel size of the monitor the window is on; zero when there is none.
-    [[nodiscard]] virtual WindowResolution MonitorSize() const noexcept { return {}; }
+    // Pixel size of the monitor the window is on; empty when there is none.
+    [[nodiscard]] virtual std::optional<WindowResolution> MonitorSize() const noexcept { return std::nullopt; }
     // Where the client area is now.
     [[nodiscard]] virtual WindowPosition Position() const noexcept { return {}; }
     // Remembers a position and moves the window there; an empty value forgets
@@ -68,12 +68,11 @@ class IWindowControl
         error = "This window cannot be moved.";
         return !position.has_value();
     }
-    // True once after the user finished dragging the framed window; the
-    // position is where it ended up and is remembered like SetPosition.
-    [[nodiscard]] virtual bool TakeUserMove(WindowPosition &position) noexcept
+    // Once after the user finished dragging the framed window: where it ended
+    // up, remembered like SetPosition. Empty otherwise.
+    [[nodiscard]] virtual std::optional<WindowPosition> TakeUserMove() noexcept
     {
-        static_cast<void>(position);
-        return false;
+        return std::nullopt;
     }
     // Optional for offscreen/test implementations. The caller owns the editor.
     [[nodiscard]] virtual std::unique_ptr<ITextInput> CreateTextInput() { return {}; }
