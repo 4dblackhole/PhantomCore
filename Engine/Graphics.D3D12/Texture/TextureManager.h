@@ -121,15 +121,10 @@ public:
     void ReleasePreparedImages(std::span<const std::filesystem::path> paths);
     // An image file that is missing or does not decode is expected (user content): the Try calls return the
     // reason, the text of the first such file, and change nothing. A failing device or WIC itself still throws.
-    // The calls without Try throw that reason as std::runtime_error, for files that must exist.
     [[nodiscard]] std::variant<TextureSetHandle, std::string> TryLoadTextureSet(
-        std::span<const std::filesystem::path> paths);
-    [[nodiscard]] TextureSetHandle LoadTextureSet(
         std::span<const std::filesystem::path> paths);
     // Append into the same descriptor table while retaining existing slots.
     [[nodiscard]] std::variant<TextureSetHandle, std::string> TryAppendTexture(
-        const TextureSetHandle& textureSet, const std::filesystem::path& path);
-    [[nodiscard]] TextureSetHandle AppendTexture(
         const TextureSetHandle& textureSet, const std::filesystem::path& path);
     // Pixel textures: tightly packed RGBA8 rows, top row first, exactly width * height * 4 bytes.
     // The pixels are copied. Like files, they must be created on the render thread; a wrong size
@@ -142,12 +137,10 @@ public:
     // samples that slot (Visual2D retires released image slots through its frame ring first).
     void ReplaceTexture(const TextureSetHandle& textureSet, std::size_t index,
         std::uint32_t width, std::uint32_t height, std::span<const std::uint8_t> rgba8);
-    // The same for an image file, decoded like LoadTextureSet (prepared pixels are used when present).
-    // A file that cannot be decoded leaves the slot as it was: TryReplaceTexture returns the reason,
-    // ReplaceTexture throws it.
+    // The same for an image file, decoded like TryLoadTextureSet (prepared pixels are used when present).
+    // A file that cannot be decoded leaves the slot as it was and its reason is returned.
     [[nodiscard]] std::optional<std::string> TryReplaceTexture(const TextureSetHandle& textureSet,
         std::size_t index, const std::filesystem::path& path);
-    void ReplaceTexture(const TextureSetHandle& textureSet, std::size_t index, const std::filesystem::path& path);
     [[nodiscard]] RenderTargetTextureHandle CreateRenderTargetTexture(
         std::uint32_t width, std::uint32_t height);
     // Zero before initialization.
