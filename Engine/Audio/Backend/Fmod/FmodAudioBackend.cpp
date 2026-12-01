@@ -182,7 +182,7 @@ bool FmodAudioBackend::Initialize(
             requestedSampleRate_,
             dspBufferLength_,
             dspBufferCount_,
-            -1,
+            std::nullopt,
             errorMessage))
     {
         Shutdown();
@@ -196,8 +196,8 @@ bool FmodAudioBackend::Initialize(
         Shutdown();
         return false;
     }
-    if (config.driverIndex >= 0 &&
-        !SetOutputDriver(config.driverIndex, errorMessage))
+    if (config.driverIndex.has_value() &&
+        !SetOutputDriver(*config.driverIndex, errorMessage))
     {
         Shutdown();
         return false;
@@ -226,8 +226,8 @@ void FmodAudioBackend::Update()
 // playing when it is still there (its index may have moved), and the system default takes over when it is gone.
 void FmodAudioBackend::FollowDeviceListChange()
 {
-    const bool hadDevice = activeDriverIndex_ >= 0 && activeDriverIndex_ < static_cast<int>(currentDrivers_.size());
-    const std::string previous = hadDevice ? currentDrivers_[static_cast<std::size_t>(activeDriverIndex_)].name
+    const bool hadDevice = activeDriverIndex_.has_value() && *activeDriverIndex_ < static_cast<int>(currentDrivers_.size());
+    const std::string previous = hadDevice ? currentDrivers_[static_cast<std::size_t>(*activeDriverIndex_)].name
                                            : std::string{};
     std::string error;
     if (!EnumerateCurrentDrivers(error))
@@ -280,7 +280,7 @@ void FmodAudioBackend::Shutdown() noexcept
     requestedOutput_ = AudioOutputBackend::Automatic;
     activeOutput_ = AudioOutputBackend::NoSound;
     driverCount_ = 0;
-    activeDriverIndex_ = -1;
+    activeDriverIndex_.reset();
     currentDrivers_.clear();
     requestedSampleRate_ = 0;
     sampleRate_ = 0;
@@ -359,7 +359,7 @@ FmodAudioBackend::OutputDrivers() const noexcept
     return currentDrivers_;
 }
 
-int FmodAudioBackend::ActiveDriverIndex() const noexcept
+std::optional<int> FmodAudioBackend::ActiveDriverIndex() const noexcept
 {
     return activeDriverIndex_;
 }
@@ -608,7 +608,7 @@ bool FmodAudioBackend::InitializeMixer(
     const int sampleRate,
     const std::uint32_t bufferLength,
     const int bufferCount,
-    const int driverIndex,
+    const std::optional<int> driverIndex,
     std::string& errorMessage)
 {
     FMOD_RESULT result = system_->setOutput(ToFmodOutput(output));
@@ -642,9 +642,9 @@ bool FmodAudioBackend::InitializeMixer(
         return false;
     }
 
-    if (driverIndex >= 0 && output != AudioOutputBackend::NoSound)
+    if (driverIndex.has_value() && output != AudioOutputBackend::NoSound)
     {
-        result = system_->setDriver(driverIndex);
+        result = system_->setDriver(*driverIndex);
         if (result != FMOD_OK)
         {
             errorMessage = FmodDetail::MakeFmodError("FMOD::System::setDriver", result);
@@ -736,7 +736,7 @@ bool FmodAudioBackend::RestartMixer(
     const int previousActualSampleRate = sampleRate_;
     const std::uint32_t previousBufferLength = dspBufferLength_;
     const int previousBufferCount = dspBufferCount_;
-    const int previousDriver = activeDriverIndex_;
+    const std::optional<int> previousDriver = activeDriverIndex_;
     const AudioOutputBackend previousActiveOutput = activeOutput_;
 
     const FMOD_RESULT closeResult = CloseMixer();
@@ -858,10 +858,10 @@ void FmodAudioBackend::RefreshRuntimeState() noexcept
         ? FromFmodOutput(output)
         : requestedOutput_;
 
-    if (system_->getDriver(&activeDriverIndex_) != FMOD_OK)
-    {
-        activeDriverIndex_ = -1;
-    }
+    // FMOD reports a negative index when the output has no device in use.
+    int driver = -1;
+    const bool hasDriver = system_->getDriver(&driver) == FMOD_OK && driver >= 0;
+    activeDriverIndex_ = hasDriver ? std::optional<int>(driver) : std::nullopt;
 
     FMOD_SPEAKERMODE speakerMode = FMOD_SPEAKERMODE_DEFAULT;
     int rawSpeakers = 0;

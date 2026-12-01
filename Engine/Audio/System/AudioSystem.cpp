@@ -47,9 +47,9 @@ bool AudioClip::IsValid() const noexcept
     return implementation_ != nullptr;
 }
 
-AudioClipLoadState AudioClip::LoadState(std::string& errorMessage) const
+AudioClipLoadState AudioClip::Poll(std::string& errorMessage)
 {
-    return implementation_->LoadState(errorMessage);
+    return implementation_->Poll(errorMessage);
 }
 
 bool AudioClip::CancelLoading() noexcept
@@ -57,9 +57,9 @@ bool AudioClip::CancelLoading() noexcept
     return implementation_->CancelLoading();
 }
 
-bool AudioClip::GetDurationMicroseconds(std::uint64_t& duration, std::string& errorMessage) const
+std::optional<std::uint64_t> AudioClip::GetDurationMicroseconds(std::string& errorMessage) const
 {
-    return implementation_->GetDurationMicroseconds(duration, errorMessage);
+    return implementation_->GetDurationMicroseconds(errorMessage);
 }
 
 bool AudioClip::Play(std::string& errorMessage)
@@ -127,7 +127,7 @@ bool AudioSystem::Initialize(
         fallback.preferredBackend = AudioOutputBackend::Wasapi;
         // Driver indices belong to one output API and cannot be reused
         // when falling back to another API.
-        fallback.driverIndex = -1;
+        fallback.driverIndex.reset();
         std::string fallbackError;
         if (InitializeExactBackend(
                 fallback,
@@ -144,7 +144,7 @@ bool AudioSystem::Initialize(
     {
         AudioConfig fallback = config;
         fallback.preferredBackend = AudioOutputBackend::NoSound;
-        fallback.driverIndex = -1;
+        fallback.driverIndex.reset();
         std::string fallbackError;
         if (InitializeExactBackend(
                 fallback,
@@ -176,7 +176,7 @@ void AudioSystem::Update()
     }
     std::erase_if(retiredClips_, [](const auto& clip) {
         std::string error;
-        const auto state = clip->LoadState(error);
+        const auto state = clip->Poll(error);
         return state == AudioClipLoadState::Ready || state == AudioClipLoadState::Failed;
     });
 }
@@ -270,9 +270,9 @@ AudioSystem::OutputDrivers() const noexcept
     return backend_ != nullptr ? backend_->OutputDrivers() : empty;
 }
 
-int AudioSystem::ActiveDriverIndex() const noexcept
+std::optional<int> AudioSystem::ActiveDriverIndex() const noexcept
 {
-    return backend_ != nullptr ? backend_->ActiveDriverIndex() : -1;
+    return backend_ != nullptr ? backend_->ActiveDriverIndex() : std::nullopt;
 }
 
 bool AudioSystem::SetOutputDriver(

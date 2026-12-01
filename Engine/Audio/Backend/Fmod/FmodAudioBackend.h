@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <utility>
 
 
@@ -126,7 +127,7 @@ public:
     [[nodiscard]] int DriverCount() const noexcept override;
     [[nodiscard]] const std::vector<AudioDeviceInfo>&
         OutputDrivers() const noexcept override;
-    [[nodiscard]] int ActiveDriverIndex() const noexcept override;
+    [[nodiscard]] std::optional<int> ActiveDriverIndex() const noexcept override;
     [[nodiscard]] bool SetOutputDriver(
         int driverIndex,
         std::string& errorMessage) override;
@@ -167,7 +168,7 @@ private:
         int sampleRate,
         std::uint32_t bufferLength,
         int bufferCount,
-        int driverIndex,
+        std::optional<int> driverIndex,
         std::string& errorMessage);
     [[nodiscard]] bool RestartMixer(
         int sampleRate,
@@ -201,7 +202,7 @@ private:
     AudioOutputBackend requestedOutput_{AudioOutputBackend::Automatic};
     AudioOutputBackend activeOutput_{AudioOutputBackend::NoSound};
     int driverCount_{};
-    int activeDriverIndex_{-1};
+    std::optional<int> activeDriverIndex_;
     std::vector<AudioDeviceInfo> currentDrivers_;
     int requestedSampleRate_{};
     int sampleRate_{};

@@ -3,12 +3,12 @@
 #include "System/AudioSystem.h"
 
 #include <map>
+#include <optional>
 
 
 namespace PhantomCore
 {
 using AudioPlaybackId = std::uint64_t;
-inline constexpr AudioPlaybackId InvalidAudioPlaybackId = 0;
 
 // Game-wide playback ownership. Call on the Client thread. IDs belong to
 // this manager and are never reused, including after StopAll().
@@ -22,7 +22,8 @@ public:
 
     // Retains the clip and optional bus until playback ends or is stopped.
     // The caller must keep any parent buses and attached effects alive.
-    [[nodiscard]] AudioPlaybackId Play(
+    // Empty, with the reason in errorMessage, when playback could not start.
+    [[nodiscard]] std::optional<AudioPlaybackId> Play(
         std::shared_ptr<AudioClip> clip,
         const AudioPlaybackSettings& settings,
         std::shared_ptr<AudioBus> bus,
@@ -52,7 +53,8 @@ private:
         std::unique_ptr<AudioVoice> voice;
     };
     std::map<AudioPlaybackId, Playback> playbacks_;
-    AudioPlaybackId nextId_{1};
+    // Empty once every ID has been handed out.
+    std::optional<AudioPlaybackId> nextId_{1};
 };
 
 } // namespace PhantomCore

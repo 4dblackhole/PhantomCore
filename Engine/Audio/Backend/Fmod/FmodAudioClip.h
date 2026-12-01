@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 
 
 // Owns one FMOD sound for as long as the Client-owned AudioClip exists.
@@ -15,8 +16,10 @@ class FmodAudioClip final : public IAudioClipBackend
 {
 public:
     explicit FmodAudioClip(FmodHandle<FMOD::Sound> sound) noexcept;
-    AudioClipLoadState LoadState(std::string& errorMessage) const override;
-    bool GetDurationMicroseconds(std::uint64_t& duration, std::string& errorMessage) const override;
+    // FMOD opens the sound by itself, so polling only reads its open state.
+    AudioClipLoadState Poll(std::string& errorMessage) override;
+    [[nodiscard]] AudioClipLoadState OpenState(std::string& errorMessage) const;
+    std::optional<std::uint64_t> GetDurationMicroseconds(std::string& errorMessage) const override;
 
     [[nodiscard]] std::unique_ptr<IAudioVoiceBackend> Play(
         const AudioPlaybackSettings& settings,
