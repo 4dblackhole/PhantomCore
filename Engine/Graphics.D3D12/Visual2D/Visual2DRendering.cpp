@@ -1424,6 +1424,8 @@ struct D3D12Visual2DRenderer::Impl
     std::vector<ImageResource> freeFileSlots;
     std::deque<RetiredImageSlot> retiredFileSlots;
     std::uint64_t nextImageHandle{1};
+    // Reused by D3D12Visual2DRenderer::PrepareImages.
+    std::vector<std::filesystem::path> missingImagesScratch;
     FontHandle screenFont;
     std::unordered_map<std::wstring, FontHandle> screenFonts;
     TextRenderSystem textureTextRendering;
@@ -1509,11 +1511,22 @@ bool D3D12Visual2DRenderer::PrepareImages(std::span<const std::filesystem::path>
 {
     if (!IsInitialized())
         throw std::logic_error("Image preparation requires an initialized Visual2D renderer.");
-    std::vector<std::filesystem::path> missing;
+    // The Client polls this until its images are ready, so the scratch keeps its elements (and their buffers)
+    // between calls and only its first missingCount are this call's.
+    std::vector<std::filesystem::path> &missing = implementation_->missingImagesScratch;
+    std::size_t missingCount = 0;
     for (const auto &path : paths)
-        if (!implementation_->imageHandlesByPath.contains(Visual2DDetail::ImageCacheKey(path.lexically_normal())))
+    {
+        if (implementation_->imageHandlesByPath.contains(Visual2DDetail::ImageCacheKey(path)))
+            continue;
+        if (missingCount < missing.size())
+            missing[missingCount] = path;
+        else
             missing.push_back(path);
-    return implementation_->meshRendering->Textures().PrepareImages(missing, error);
+        ++missingCount;
+    }
+    return implementation_->meshRendering->Textures().PrepareImages(
+        std::span<const std::filesystem::path>(missing).first(missingCount), error);
 }
 
 void D3D12Visual2DRenderer::ReleasePreparedImages(std::span<const std::filesystem::path> paths)
