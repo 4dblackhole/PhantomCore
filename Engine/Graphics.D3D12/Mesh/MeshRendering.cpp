@@ -349,14 +349,14 @@ struct MeshRenderSystem::Impl final
             BuiltInMaterial materialType,
             bool alphaBlended, bool premultiplied = false);
     void SortPendingItems();
-    void UploadPendingInstances(FrameInstanceBuffer& instanceBuffer);
+    void UploadPendingInstances(FrameInstanceBuffer& instanceBuffer) const;
     [[nodiscard]] std::size_t FindBatchEnd(
         std::size_t batchStart) const noexcept;
     void DrawBatch(
         D3D12Detail::GraphicsBindings& bindings,
         const FrameInstanceBuffer& instanceBuffer,
         std::size_t batchStart,
-        std::size_t batchEnd);
+        std::size_t batchEnd) const;
     void EnsureInstanceCapacity(
         std::uint32_t frameIndex,
         std::size_t requiredInstanceCount);
@@ -706,7 +706,7 @@ void MeshRenderSystem::Impl::SortPendingItems()
 }
 
 void MeshRenderSystem::Impl::UploadPendingInstances(
-    FrameInstanceBuffer& instanceBuffer)
+    FrameInstanceBuffer& instanceBuffer) const
 {
     for (std::size_t index = 0; index < pendingItems_.size(); ++index)
     {
@@ -735,7 +735,7 @@ void MeshRenderSystem::Impl::DrawBatch(
     D3D12Detail::GraphicsBindings& bindings,
     const FrameInstanceBuffer& instanceBuffer,
     const std::size_t batchStart,
-    const std::size_t batchEnd)
+    const std::size_t batchEnd) const
 {
     const std::size_t batchCount = batchEnd - batchStart;
     if (batchCount > std::numeric_limits<UINT>::max())

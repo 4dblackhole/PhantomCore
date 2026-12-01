@@ -338,7 +338,7 @@ struct D3D12Visual2DRenderer::Impl
     // once: the first resolve throws its reason as std::runtime_error, as it did before failures were kept, and
     // the cache keeps an empty handle for it, so later resolves return that empty handle and its text is not
     // drawn rather than failing every frame. No other font takes its place.
-    [[nodiscard]] FontHandle ResolveFont(
+    [[nodiscard]] static FontHandle ResolveFont(
         TextRenderSystem& rendering,
         const FontHandle& defaultFont,
         std::unordered_map<std::wstring, FontHandle>& cache,
@@ -391,7 +391,7 @@ struct D3D12Visual2DRenderer::Impl
         std::erase_if(textureTextCache, expired);
     }
 
-    TextLayoutHandle ResolveLayout(TextRenderSystem &rendering, const FontHandle &defaultFont,
+    static TextLayoutHandle ResolveLayout(TextRenderSystem &rendering, const FontHandle &defaultFont,
                                    std::unordered_map<std::wstring, FontHandle> &fonts, TextCache &cache,
                                    const TextContentHandle &source, TextDrawCommand &command,
                                    Float2 logicalScale, std::uint64_t renderIndex)
@@ -544,7 +544,7 @@ struct D3D12Visual2DRenderer::Impl
         screenCanvasCount = 0;
     }
 
-    [[nodiscard]] Rect TransformBounds(
+    [[nodiscard]] static Rect TransformBounds(
         const Rect bounds,
         const Float4x4& transform) noexcept
     {
@@ -648,7 +648,7 @@ struct D3D12Visual2DRenderer::Impl
     }
 
     // Slots released before the frame ring passed are free again.
-    void ReclaimRetiredSlots(std::deque<RetiredImageSlot>& retired, std::vector<ImageResource>& free)
+    void ReclaimRetiredSlots(std::deque<RetiredImageSlot>& retired, std::vector<ImageResource>& free) const
     {
         while (!retired.empty() && retired.front().reusableAt <= screenRenderIndex)
         {
