@@ -212,7 +212,7 @@ namespace
     bool CheckAdapters()
     {
         GraphicsDeviceDiagnosticsConfig warp;
-        warp.adapter = GraphicsAdapterRequest::Warp;
+        warp.adapter = WarpAdapter{};
         OptionRun warpRun;
         if (!RunRendered("WARP", warpRun, warp))
             return false;
@@ -222,8 +222,7 @@ namespace
             return Fail("A WARP request must create the device on Microsoft's software adapter.");
 
         GraphicsDeviceDiagnosticsConfig missing;
-        missing.adapter = GraphicsAdapterRequest::Index;
-        missing.adapterIndex = 99;
+        missing.adapter = AdapterIndex{99};
         OptionRun missingRun;
         if (!RunRendered("Missing adapter index", missingRun, missing))
             return false;
