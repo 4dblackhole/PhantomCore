@@ -391,6 +391,8 @@ int TestAudioPcm(const char* source)
         DecodeAudioPcm("must-not-open-a-cancelled-file", stop.get_token(),
                                   [&](auto, auto, auto) { called = true; });
         Require(!called, "Cancelled reads do not open the file or invoke consumers.");
+        const auto unopened = TryDecodeAudioPcm("missing-audio-file.ogg", {}, [&](auto, auto, auto) { called = true; });
+        Require(unopened.has_value() && !called, "A file that cannot be opened is returned as a reason, unread.");
         std::stop_source partial;
         std::uint64_t frames{};
         DecodeAudioPcm(fixture, partial.get_token(), [&](auto channels, auto, auto samples)
