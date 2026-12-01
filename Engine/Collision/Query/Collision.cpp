@@ -455,12 +455,10 @@ std::optional<Sphere3D> TransformSphere(
         return std::nullopt;
     }
 
-    Float3 center{};
-    NativeMath::StoreFloat3(
-        &center,
+    const Float3 center = NativeMath::StoreFloat3(
         XMVector3TransformCoord(
-            NativeMath::LoadFloat3(&sphere.center),
-            NativeMath::LoadFloat4x4(&world)));
+            NativeMath::LoadFloat3(sphere.center),
+            NativeMath::LoadFloat4x4(world)));
     if (!HasFiniteCoordinates(center))
     {
         return std::nullopt;
