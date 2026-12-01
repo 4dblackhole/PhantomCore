@@ -253,14 +253,15 @@ namespace
         bool Update(const UpdateContext &context) override
         {
             state_.seconds = context.totalSeconds;
-            if (context.performance.hasMeasurement && context.performance.measurementIndex != measurement_)
+            if (context.performance && context.performance->measurementIndex != measurement_)
             {
-                measurement_ = context.performance.measurementIndex;
+                const PerformanceStatistics &performance = *context.performance;
+                measurement_ = performance.measurementIndex;
                 sink_.Write("engine.log", "  " + std::to_string(static_cast<int>(context.totalSeconds)) + "s fps " +
-                                              std::to_string(context.performance.framesPerSecond) + " draws " +
-                                              std::to_string(context.performance.drawCallsPerFrame) + "/" +
-                                              std::to_string(context.performance.peakDrawCallsPerFrame) + " atlas pages " +
-                                              std::to_string(context.performance.textAtlasPages));
+                                              std::to_string(performance.framesPerSecond) + " draws " +
+                                              std::to_string(performance.drawCallsPerFrame) + "/" +
+                                              std::to_string(performance.peakDrawCallsPerFrame) + " atlas pages " +
+                                              std::to_string(performance.textAtlasPages));
             }
             if (swapSprite_ != nullptr && context.totalSeconds >= nextSwap_)
             {

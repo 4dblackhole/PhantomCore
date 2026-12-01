@@ -426,13 +426,14 @@ bool Win32Window::SetMode(const WindowMode mode, std::string &error)
     return Place(ClientSize(), mode, error);
 }
 
-WindowResolution Win32Window::MonitorSize() const noexcept
+std::optional<WindowResolution> Win32Window::MonitorSize() const noexcept
 {
     MONITORINFO monitor{};
     monitor.cbSize = sizeof(monitor);
     if (!window_ || !GetMonitorInfoW(MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST), &monitor))
-        return {};
-    return {static_cast<std::uint32_t>(Width(monitor.rcMonitor)), static_cast<std::uint32_t>(Height(monitor.rcMonitor))};
+        return std::nullopt;
+    return WindowResolution{static_cast<std::uint32_t>(Width(monitor.rcMonitor)),
+                            static_cast<std::uint32_t>(Height(monitor.rcMonitor))};
 }
 
 WindowPosition Win32Window::Position() const noexcept
@@ -463,13 +464,12 @@ bool Win32Window::SetPosition(const std::optional<WindowPosition> position, std:
     return false;
 }
 
-bool Win32Window::TakeUserMove(WindowPosition &position) noexcept
+std::optional<WindowPosition> Win32Window::TakeUserMove() noexcept
 {
     if (!userMoved_)
-        return false;
+        return std::nullopt;
     userMoved_ = false;
-    position = Position();
-    return true;
+    return Position();
 }
 
 // Gives the window the frame and position its mode asks for:

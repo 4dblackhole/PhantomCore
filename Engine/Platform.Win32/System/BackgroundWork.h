@@ -23,15 +23,20 @@ enum class BackgroundWorkOutcome : std::uint8_t
 
 [[nodiscard]] const char* BackgroundWorkOutcomeName(BackgroundWorkOutcome outcome) noexcept;
 
-// The start (finished is false) or the end of one piece of work.
+// How one piece of work ended and how long it ran.
+struct BackgroundWorkEnd
+{
+    BackgroundWorkOutcome outcome{};
+    double milliseconds{};
+};
+
+// The start or the end of one piece of work.
 struct BackgroundWorkEvent
 {
     const char* name{}; // has static storage
     std::uint32_t threadId{};
-    bool finished{};
-    // Only for an end.
-    BackgroundWorkOutcome outcome{};
-    double milliseconds{};
+    // Empty for the start.
+    std::optional<BackgroundWorkEnd> end;
 };
 
 // One piece that has started and not ended.

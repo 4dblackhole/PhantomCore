@@ -378,9 +378,11 @@ namespace
             QuarterPi,
             0.0F);
 
-        const Sphere3D initialWorldSphere = TransformSphere(
+        const std::optional<Sphere3D> placedInitialSphere = TransformSphere(
             localSphere,
             instanceTransform.WorldMatrix());
+        Check(placedInitialSphere.has_value(), "a finite transform places the sphere in the world");
+        const Sphere3D initialWorldSphere = placedInitialSphere.value_or(Sphere3D{});
         Check(
             NearlyEqual(initialWorldSphere.center.x, 5.0F) &&
                 NearlyEqual(initialWorldSphere.center.y, 2.0F) &&
@@ -397,7 +399,7 @@ namespace
         parent.SetPosition(20.0F, 2.0F, 5.0F);
         const Sphere3D movedWorldSphere = TransformSphere(
             localSphere,
-            instanceTransform.WorldMatrix());
+            instanceTransform.WorldMatrix()).value_or(Sphere3D{});
         Check(
             movedWorldSphere.center.x > initialWorldSphere.center.x + 10.0F,
             "world sphere refreshes after its parent moves");
@@ -417,7 +419,7 @@ namespace
             ScalingMatrix(-2.0F, 3.0F, 4.0F), RotationYMatrix(QuarterPi));
         const Sphere3D rotatedWorldSphere = TransformSphere(
             Sphere3D{{1.0F, 0.0F, 0.0F}, 2.0F},
-            rotatedNonuniformWorld);
+            rotatedNonuniformWorld).value_or(Sphere3D{});
         Check(
             NearlyEqual(rotatedWorldSphere.radius, 8.0F),
             "rotated sphere radius uses the largest absolute axis scale");

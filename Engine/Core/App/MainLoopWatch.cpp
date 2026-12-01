@@ -13,10 +13,13 @@ namespace
     constexpr UINT WindowAnswerMilliseconds = 500;
 }
 
-MainLoopWatch::MainLoopWatch(const HWND window, const double stallSeconds, IEngineDiagnosticSink* sink)
-    : window_(window), stallSeconds_(stallSeconds), sink_(sink), watchedThreadId_(GetCurrentThreadId())
+MainLoopWatch::MainLoopWatch(const HWND window, const std::optional<double> stallSeconds,
+                             IEngineDiagnosticSink* sink)
+    : window_(window), stallSeconds_(stallSeconds.value_or(0.0)), sink_(sink),
+      watchedThreadId_(GetCurrentThreadId())
 {
-    if (sink_ == nullptr || stallSeconds_ <= 0.0)
+    const bool watches = stallSeconds.has_value() && *stallSeconds > 0.0;
+    if (sink_ == nullptr || !watches)
         return;
     stopEvent_.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
     if (stopEvent_ == nullptr)

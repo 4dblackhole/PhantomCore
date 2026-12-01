@@ -168,13 +168,22 @@ void TransformNode::SetParent(TransformNode* parent)
     MarkWorldDirty();
 }
 
-TransformNode* TransformNode::Parent() const noexcept
+TransformNode* TransformNode::Parent() noexcept
 {
     return parent_;
 }
 
-const std::vector<TransformNode*>&
-TransformNode::Children() const noexcept
+const TransformNode* TransformNode::Parent() const noexcept
+{
+    return parent_;
+}
+
+std::span<TransformNode* const> TransformNode::Children() noexcept
+{
+    return children_;
+}
+
+std::span<const TransformNode* const> TransformNode::Children() const noexcept
 {
     return children_;
 }
@@ -185,10 +194,10 @@ const Float4x4& TransformNode::WorldMatrix() const
     return world_;
 }
 
-void TransformNode::UpdateWorldRecursive()
+void TransformNode::UpdateWorldRecursive() const
 {
     UpdateWorld();
-    for (TransformNode* child : children_)
+    for (const TransformNode* child : children_)
     {
         child->UpdateWorldRecursive();
     }

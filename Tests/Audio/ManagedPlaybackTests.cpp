@@ -28,7 +28,7 @@ namespace
         bool failRestart{};
         int stops{};
         int restarts{};
-        std::uint64_t startDspClock{};
+        std::optional<std::uint64_t> startDspClock;
         std::uint64_t startPositionMicroseconds{};
         IAudioBusBackend* restartBus{};
     };
@@ -84,7 +84,7 @@ namespace
         }
         bool SetVolume(float, std::string&) override { return true; }
         bool SetPitch(float, std::string&) override { return true; }
-        bool SetDelay(std::uint64_t start, std::uint64_t, std::string&) override
+        bool SetDelay(std::uint64_t start, std::optional<std::uint64_t>, std::string&) override
         { probe_->startDspClock = start; return true; }
     private:
         std::shared_ptr<PlaybackProbe> probe_;
@@ -93,9 +93,9 @@ namespace
     class TestClip final : public IAudioClipBackend
     {
     public:
-        bool GetDurationMicroseconds(std::uint64_t& duration, std::string&) const override
-        { duration = 1'000'000; return true; }
-        AudioClipLoadState LoadState(std::string&) const override { return testClipState; }
+        std::optional<std::uint64_t> GetDurationMicroseconds(std::string&) const override
+        { return 1'000'000; }
+        AudioClipLoadState Poll(std::string&) override { return testClipState; }
         std::unique_ptr<IAudioVoiceBackend> Play(
             const AudioPlaybackSettings& settings,
             IAudioBusBackend*, std::string& error) override
@@ -134,14 +134,13 @@ namespace
         if (!initialized) { return; }
 
         AudioPlaybackManager manager;
-        Check(manager.Play(nullptr, {}, nullptr, error) == InvalidAudioPlaybackId,
+        Check(!manager.Play(nullptr, {}, nullptr, error).has_value(),
             "managed playback rejects null clips");
         std::shared_ptr<AudioClip> clip = audio.LoadSound("probe", error);
         std::shared_ptr<AudioBus> bus = audio.CreateBus("probe", nullptr, error);
         Check(clip != nullptr && bus != nullptr, "audio test creates resources");
         if (clip == nullptr || bus == nullptr) { return; }
-        std::uint64_t duration = 0;
-        Check(clip->GetDurationMicroseconds(duration, error) && duration == 1'000'000,
+        Check(clip->GetDurationMicroseconds(error) == std::uint64_t{1'000'000},
             "clip forwards source duration in microseconds");
         const std::weak_ptr<AudioClip> weakClip = clip;
         const std::weak_ptr<AudioBus> weakBus = bus;
@@ -149,11 +148,14 @@ namespace
         settings.startPaused = true;
         settings.startDspClock = 123456;
         settings.startPositionMicroseconds = 456789;
-        const auto first = manager.Play(clip, settings, bus, error);
-        const auto second = manager.Play(clip, {}, bus, error);
-        Check(first != 0 && second != 0 && first != second,
+        const auto firstPlayback = manager.Play(clip, settings, bus, error);
+        const auto secondPlayback = manager.Play(clip, {}, bus, error);
+        const bool bothStarted = firstPlayback.has_value() && secondPlayback.has_value();
+        Check(bothStarted && firstPlayback != secondPlayback,
             "overlapping playback has independent IDs");
-        if (first == 0 || second == 0) { return; }
+        if (!bothStarted) { return; }
+        const AudioPlaybackId first = *firstPlayback;
+        const AudioPlaybackId second = *secondPlayback;
         clip.reset();
         bus.reset();
         manager.Update();
@@ -162,7 +164,7 @@ namespace
             playbackProbes[0]->startDspClock == 123456,
             "manager retains assets and paused/scheduled voices after owner releases them");
         Check(playbackProbes[0]->startPositionMicroseconds == 456789 &&
-            manager.FindVoice(first)->SetDelay(222222, 0, error) &&
+            manager.FindVoice(first)->SetDelay(222222, std::nullopt, error) &&
             playbackProbes[0]->startDspClock == 222222,
             "source seek and prepared-voice DSP start are forwarded independently");
         Check(manager.FindVoice(first)->SetPaused(false, error) &&
@@ -206,13 +208,13 @@ namespace
 
         clip = audio.LoadSound("probe", error);
         failTestPlayback = true;
-        Check(manager.Play(clip, {}, nullptr, error) == 0 &&
+        Check(!manager.Play(clip, {}, nullptr, error).has_value() &&
             manager.PlaybackCount() == 0 && error == "test playback failure",
             "failed playback leaves no entry and preserves the backend error");
         failTestPlayback = false;
-        const auto third = manager.Play(clip, {}, nullptr, error);
+        const AudioPlaybackId third = manager.Play(clip, {}, nullptr, error).value_or(0);
         manager.StopAll();
-        const auto fourth = manager.Play(clip, {}, nullptr, error);
+        const AudioPlaybackId fourth = manager.Play(clip, {}, nullptr, error).value_or(0);
         Check(third > second && fourth > third && playbackProbes[2]->stops == 1,
             "StopAll explicitly stops voices without reusing IDs");
         manager.StopAll();
@@ -220,12 +222,12 @@ namespace
             "shutdown clears remaining managed playback");
         {
             AudioPlaybackManager temporary;
-            Check(temporary.Play(clip, {}, nullptr, error) != 0,
+            Check(temporary.Play(clip, {}, nullptr, error).has_value(),
                 "temporary manager starts playback");
         }
         Check(playbackProbes.back()->stops == 1,
             "manager destructor explicitly stops playback");
-        const auto recovered = manager.Play(clip, {}, nullptr, error);
+        const AudioPlaybackId recovered = manager.Play(clip, {}, nullptr, error).value_or(0);
         const auto ended = playbackProbes.back();
         ended->finishOnRestart = true;
         Check(manager.Restart(recovered, settings, nullptr, error) &&

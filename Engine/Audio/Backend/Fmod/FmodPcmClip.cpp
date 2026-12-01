@@ -96,7 +96,7 @@ namespace
         bool SetPaused(bool v, std::string &e) override { return voice_->SetPaused(v, e); }
         bool SetVolume(float v, std::string &e) override { return voice_->SetVolume(v, e); }
         bool SetPitch(float v, std::string &e) override { return voice_->SetPitch(v, e); }
-        bool SetDelay(std::uint64_t a, std::uint64_t b, std::string &e) override { return voice_->SetDelay(a, b, e); }
+        bool SetDelay(std::uint64_t a, std::optional<std::uint64_t> b, std::string &e) override { return voice_->SetDelay(a, b, e); }
     private:
         std::unique_ptr<IAudioVoiceBackend> voice_;
         double rate_;
@@ -118,7 +118,7 @@ namespace
         ~FmodPcmClip() override { cancellation_.request_stop(); }
 
         // Only the worker stage (decoding, then time stretch) can stop early. Once the native sound exists the
-        // clip finishes opening as usual; a decoded result that LoadState has not published yet is discarded.
+        // clip finishes opening as usual; a decoded result that Poll has not published yet is discarded.
         bool CancelLoading() noexcept override
         {
             if (cancelled_)
@@ -141,7 +141,52 @@ namespace
             return true;
         }
 
-        AudioClipLoadState LoadState(std::string& error) const override
+        // Advances the load one step when its work is done: publishes the decoded source, starts the time
+        // stretch, then opens the native sound. Each stage runs on the Client thread that polls.
+        AudioClipLoadState Poll(std::string& error) override
+        {
+            const bool awaitingWorker = !clip_ && failure_.empty();
+            if (awaitingWorker && system_.IsLive())
+                AdvanceLoad();
+            return ReachedState(error);
+        }
+
+        // Reads the stage the last Poll reached; a finished worker is not published here.
+        std::optional<std::uint64_t> GetDurationMicroseconds(std::string& error) const override
+        {
+            const auto state = ReachedState(error);
+            if (state == AudioClipLoadState::Loading)
+            {
+                error = "The PCM source is still loading.";
+                return std::nullopt;
+            }
+            if (state == AudioClipLoadState::Failed) return std::nullopt;
+            error.clear();
+            return sourceDuration_;
+        }
+
+        std::unique_ptr<IAudioVoiceBackend> Play(const AudioPlaybackSettings& settings,
+                                                IAudioBusBackend* bus, std::string& error) override
+        {
+            const auto state = Poll(error);
+            if (state == AudioClipLoadState::Loading)
+                error = "The PCM source is still loading.";
+            if (state != AudioClipLoadState::Ready && state != AudioClipLoadState::Playing)
+                return nullptr;
+            if (settings.startPositionMicroseconds >= sourceDuration_)
+            { error = "Source position is past the clip end."; return nullptr; }
+            const std::optional<std::uint64_t> physicalDuration = clip_->GetDurationMicroseconds(error);
+            if (!physicalDuration || *physicalDuration == 0) return nullptr;
+            auto mapped = settings;
+            mapped.startPositionMicroseconds = std::min(static_cast<std::uint64_t>(settings.startPositionMicroseconds / stretchRate_), *physicalDuration - 1);
+            auto voice = clip_->Play(mapped, bus, error);
+            if (!voice || stretchRate_ == 1.0) return voice;
+            return std::make_unique<StretchedVoice>(std::move(voice), stretchRate_, sourceDuration_, *physicalDuration);
+        }
+
+    private:
+        // The state Poll last reached, without advancing: Loading until the native sound exists.
+        [[nodiscard]] AudioClipLoadState ReachedState(std::string& error) const
         {
             if (!failure_.empty())
             {
@@ -155,91 +200,54 @@ namespace
             }
             if (!clip_)
             {
-                const auto state = pending_.wait_for(std::chrono::seconds{0});
-                if (state == std::future_status::timeout)
-                {
-                    error.clear();
-                    return AudioClipLoadState::Loading;
-                }
-                if (cancelled_)
-                {
-                    DiscardCancelledWork();
-                    error = failure_;
-                    return AudioClipLoadState::Failed;
-                }
-                try
-                {
-                    auto result = pending_.get();
-                    if (!result)
-                    {
-                        // Only CancelLoading and the destructor stop a worker; either way nothing is published.
-                        failure_ = CancelledMessage;
-                        error = failure_;
-                        return AudioClipLoadState::Failed;
-                    }
-                    pcm_ = std::move(*result);
-                    // The decoded source comes first: its duration is the clip's, and a stretch starts from it.
-                    if (!converting_)
-                    {
-                        sourceDuration_ = static_cast<std::uint64_t>(std::llround(
-                            static_cast<long double>(pcm_.samples.size() / pcm_.channels) * 1'000'000 / pcm_.rate));
-                        if (stretchRate_ != 1.0)
-                        {
-                            StartTimeStretch();
-                            error.clear();
-                            return AudioClipLoadState::Loading;
-                        }
-                    }
-                    OpenPcm();
-                }
-                catch (const std::exception& exception)
-                {
-                    failure_ = exception.what();
-                    error = failure_;
-                    return AudioClipLoadState::Failed;
-                }
+                error.clear();
+                return AudioClipLoadState::Loading;
             }
-            return clip_->LoadState(error);
+            return clip_->OpenState(error);
         }
 
-        bool GetDurationMicroseconds(std::uint64_t& duration, std::string& error) const override
+        // Takes the worker's result once it is ready. A failure is kept in failure_, which ReachedState reports.
+        void AdvanceLoad()
         {
-            duration = 0;
-            const auto state = LoadState(error);
-            if (state == AudioClipLoadState::Loading)
+            if (pending_.wait_for(std::chrono::seconds{0}) == std::future_status::timeout)
+                return;
+            if (cancelled_)
             {
-                error = "The PCM source is still loading.";
-                return false;
+                DiscardCancelledWork();
+                return;
             }
-            if (state == AudioClipLoadState::Failed) return false;
-            duration = sourceDuration_;
-            error.clear();
-            return true;
+            try
+            {
+                auto result = pending_.get();
+                if (!result)
+                {
+                    // Only CancelLoading and the destructor stop a worker; either way nothing is published.
+                    failure_ = CancelledMessage;
+                    return;
+                }
+                pcm_ = std::move(*result);
+                // The decoded source comes first: its duration is the clip's, and a stretch starts from it.
+                if (!converting_)
+                {
+                    sourceDuration_ = static_cast<std::uint64_t>(std::llround(
+                        static_cast<long double>(pcm_.samples.size() / pcm_.channels) * 1'000'000 / pcm_.rate));
+                    if (stretchRate_ != 1.0)
+                    {
+                        StartTimeStretch();
+                        return;
+                    }
+                }
+                OpenPcm();
+            }
+            catch (const std::exception& exception)
+            {
+                failure_ = exception.what();
+            }
         }
 
-        std::unique_ptr<IAudioVoiceBackend> Play(const AudioPlaybackSettings& settings,
-                                                IAudioBusBackend* bus, std::string& error) override
-        {
-            const auto state = LoadState(error);
-            if (state == AudioClipLoadState::Loading)
-                error = "The PCM source is still loading.";
-            if (state != AudioClipLoadState::Ready && state != AudioClipLoadState::Playing)
-                return nullptr;
-            if (settings.startPositionMicroseconds >= sourceDuration_)
-            { error = "Source position is past the clip end."; return nullptr; }
-            std::uint64_t physicalDuration{};
-            if (!clip_->GetDurationMicroseconds(physicalDuration, error) || physicalDuration == 0) return nullptr;
-            auto mapped = settings;
-            mapped.startPositionMicroseconds = std::min(static_cast<std::uint64_t>(settings.startPositionMicroseconds / stretchRate_), physicalDuration - 1);
-            auto voice = clip_->Play(mapped, bus, error);
-            if (!voice || stretchRate_ == 1.0) return voice;
-            return std::make_unique<StretchedVoice>(std::move(voice), stretchRate_, sourceDuration_, physicalDuration);
-        }
-
-    private:
         // The stopped worker returned no PCM, or finished (or failed) just before the request; nothing is published.
         // The future is ready, so releasing it neither waits nor rethrows a failure it may hold.
-        void DiscardCancelledWork() const
+        void DiscardCancelledWork()
         {
             pending_ = {};
             pcm_ = {};
@@ -247,7 +255,7 @@ namespace
         }
 
         // Hands the decoded source to a worker that stretches it; its result arrives through pending_ again.
-        void StartTimeStretch() const
+        void StartTimeStretch()
         {
             converting_ = true;
             pending_ = std::async(std::launch::async,
@@ -265,7 +273,7 @@ namespace
                 });
         }
 
-        void OpenPcm() const
+        void OpenPcm()
         {
             FMOD_CREATESOUNDEXINFO info{};
             info.cbsize = sizeof(info);
@@ -293,12 +301,13 @@ namespace
         std::stop_source cancellation_;
         bool cancelled_{};
         double stretchRate_{1.0};
-        mutable bool converting_{};
-        mutable std::uint64_t sourceDuration_{};
-        mutable std::future<SourceResult> pending_;
-        mutable SourcePcm pcm_;
-        mutable std::unique_ptr<FmodAudioClip> clip_;
-        mutable std::string failure_;
+        // The load stages, advanced only by Poll on the Client thread.
+        bool converting_{};
+        std::uint64_t sourceDuration_{};
+        std::future<SourceResult> pending_;
+        SourcePcm pcm_;
+        std::unique_ptr<FmodAudioClip> clip_;
+        std::string failure_;
     };
 }
 
@@ -309,7 +318,7 @@ std::unique_ptr<IAudioClipBackend> CreateFmodPcmClip(
     try
     {
         auto result = std::make_unique<FmodPcmClip>(backend.Lifetime(), path, mode);
-        if (!IsAsync(mode) && result->LoadState(error) == AudioClipLoadState::Failed)
+        if (!IsAsync(mode) && result->Poll(error) == AudioClipLoadState::Failed)
             return nullptr;
         error.clear();
         return result;

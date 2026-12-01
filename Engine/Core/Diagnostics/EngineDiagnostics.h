@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -199,10 +200,10 @@ struct EngineDiagnosticsConfig
     // graphicsDeviceRemovedData is left off: the two are not used together.
     bool gpuCrashDumps{};
     // A main loop pass that takes longer than this is reported as a stall.
-    // Zero or less does not watch. A value well above any honest pause (a
+    // Empty does not watch, and neither does zero or less. A value well above any honest pause (a
     // synchronous load) keeps the report for real hangs. A debugger and the
     // window's own loops (moving, sizing, menus, dialogs) are never reported.
-    double mainLoopStallSeconds{};
+    std::optional<double> mainLoopStallSeconds;
     // Test hook: removes the graphics device after this many rendered frames
     // so the loss path can be exercised on purpose. Zero never does.
     std::uint64_t removeGraphicsDeviceAfterRenderedFrames{};

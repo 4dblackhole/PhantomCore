@@ -20,7 +20,8 @@
 | `textGlyphRasterizations` | 구간 동안 새로 구운 글자 수 |
 | `textAtlasEvictions` | 구간 동안 다시 쓰려고 비운 아틀라스 장 수 |
 | `measurementIndex` | 표본을 게시할 때마다 1씩 늘어남 |
-| `hasMeasurement` | 첫 구간이 끝날 때까지 false |
+
+`UpdateContext::performance`는 `std::optional<PerformanceStatistics>`이며 첫 구간이 끝날 때까지 비어 있습니다.
 
 draw call 하나는 mesh·text·Visual2D 백엔드가 기록한 `DrawInstanced`/`DrawIndexedInstanced` 하나이며, 프레임이 열린 동안 기록한
 render texture 패스도 포함합니다. 파이프라인과 텍스처 페이지가 같은 연속 primitive는 draw 하나로 묶이므로, 이 수는 화면의 그리기 순서가

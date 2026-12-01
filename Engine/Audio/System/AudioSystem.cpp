@@ -39,9 +39,7 @@ AudioClip::~AudioClip()
 
 bool AudioClip::PrepareTimeStretch(double rate, std::string &error)
 {
-    if (implementation_) return implementation_->PrepareTimeStretch(rate, error);
-    error = "The audio clip is not initialized.";
-    return false;
+    return implementation_->PrepareTimeStretch(rate, error);
 }
 
 bool AudioClip::IsValid() const noexcept
@@ -49,26 +47,19 @@ bool AudioClip::IsValid() const noexcept
     return implementation_ != nullptr;
 }
 
-AudioClipLoadState AudioClip::LoadState(std::string& errorMessage) const
+AudioClipLoadState AudioClip::Poll(std::string& errorMessage)
 {
-    if (implementation_)
-        return implementation_->LoadState(errorMessage);
-    errorMessage = "The audio clip is not initialized.";
-    return AudioClipLoadState::Failed;
+    return implementation_->Poll(errorMessage);
 }
 
 bool AudioClip::CancelLoading() noexcept
 {
-    return implementation_ != nullptr && implementation_->CancelLoading();
+    return implementation_->CancelLoading();
 }
 
-bool AudioClip::GetDurationMicroseconds(std::uint64_t& duration, std::string& errorMessage) const
+std::optional<std::uint64_t> AudioClip::GetDurationMicroseconds(std::string& errorMessage) const
 {
-    if (implementation_)
-        return implementation_->GetDurationMicroseconds(duration, errorMessage);
-    duration = 0;
-    errorMessage = "The audio clip is not initialized.";
-    return false;
+    return implementation_->GetDurationMicroseconds(errorMessage);
 }
 
 bool AudioClip::Play(std::string& errorMessage)
@@ -81,12 +72,6 @@ std::unique_ptr<AudioVoice> AudioClip::Play(
     AudioBus* const bus,
     std::string& errorMessage)
 {
-    if (implementation_ == nullptr)
-    {
-        errorMessage = "The audio clip is not initialized.";
-        return nullptr;
-    }
-
     IAudioBusBackend* const busImplementation =
         bus != nullptr ? bus->implementation_.get() : nullptr;
     std::unique_ptr<IAudioVoiceBackend> voice = implementation_->Play(
@@ -142,7 +127,7 @@ bool AudioSystem::Initialize(
         fallback.preferredBackend = AudioOutputBackend::Wasapi;
         // Driver indices belong to one output API and cannot be reused
         // when falling back to another API.
-        fallback.driverIndex = -1;
+        fallback.driverIndex.reset();
         std::string fallbackError;
         if (InitializeExactBackend(
                 fallback,
@@ -159,7 +144,7 @@ bool AudioSystem::Initialize(
     {
         AudioConfig fallback = config;
         fallback.preferredBackend = AudioOutputBackend::NoSound;
-        fallback.driverIndex = -1;
+        fallback.driverIndex.reset();
         std::string fallbackError;
         if (InitializeExactBackend(
                 fallback,
@@ -180,18 +165,18 @@ bool AudioSystem::Initialize(
 
 std::vector<std::string> AudioSystem::TakeRecords()
 {
-    return initialized_ && backend_ != nullptr ? backend_->TakeRecords() : std::vector<std::string>{};
+    return backend_ != nullptr ? backend_->TakeRecords() : std::vector<std::string>{};
 }
 
 void AudioSystem::Update()
 {
-    if (initialized_ && backend_ != nullptr)
+    if (backend_ != nullptr)
     {
         backend_->Update();
     }
     std::erase_if(retiredClips_, [](const auto& clip) {
         std::string error;
-        const auto state = clip->LoadState(error);
+        const auto state = clip->Poll(error);
         return state == AudioClipLoadState::Ready || state == AudioClipLoadState::Failed;
     });
 }
@@ -229,15 +214,13 @@ void AudioSystem::Shutdown() noexcept
         backend_->Shutdown();
         backend_.reset();
     }
-    initialized_ = false;
     clipFactory_ = nullptr;
-    config_ = {};
     liveObjectCount_.reset();
 }
 
 bool AudioSystem::IsInitialized() const noexcept
 {
-    return initialized_;
+    return backend_ != nullptr;
 }
 
 std::string_view AudioSystem::BackendName() const noexcept
@@ -263,7 +246,7 @@ bool AudioSystem::SetOutputBackend(
     const AudioOutputBackend backend,
     std::string& errorMessage)
 {
-    if (!initialized_ || backend_ == nullptr)
+    if (backend_ == nullptr)
     {
         errorMessage = "The audio system is not initialized.";
         return false;
@@ -272,8 +255,6 @@ bool AudioSystem::SetOutputBackend(
     {
         return false;
     }
-    config_.preferredBackend = backend;
-    config_.driverIndex = backend_->ActiveDriverIndex();
     return true;
 }
 
@@ -289,16 +270,16 @@ AudioSystem::OutputDrivers() const noexcept
     return backend_ != nullptr ? backend_->OutputDrivers() : empty;
 }
 
-int AudioSystem::ActiveDriverIndex() const noexcept
+std::optional<int> AudioSystem::ActiveDriverIndex() const noexcept
 {
-    return backend_ != nullptr ? backend_->ActiveDriverIndex() : -1;
+    return backend_ != nullptr ? backend_->ActiveDriverIndex() : std::nullopt;
 }
 
 bool AudioSystem::SetOutputDriver(
     const int driverIndex,
     std::string& errorMessage)
 {
-    if (!initialized_ || backend_ == nullptr)
+    if (backend_ == nullptr)
     {
         errorMessage = "The audio system is not initialized.";
         return false;
@@ -307,7 +288,6 @@ bool AudioSystem::SetOutputDriver(
     {
         return false;
     }
-    config_.driverIndex = driverIndex;
     return true;
 }
 
@@ -350,7 +330,6 @@ bool AudioSystem::SetSampleRate(
     {
         return false;
     }
-    config_.sampleRate = sampleRate;
     return true;
 }
 
@@ -370,8 +349,6 @@ bool AudioSystem::SetDspBufferSize(
     {
         return false;
     }
-    config_.dspBufferLength = bufferLength;
-    config_.dspBufferCount = bufferCount;
     return true;
 }
 
@@ -402,7 +379,7 @@ std::unique_ptr<AudioClip> AudioSystem::LoadSound(
     const AudioLoadMode loadMode,
     std::string& errorMessage)
 {
-    if (!initialized_ || backend_ == nullptr)
+    if (backend_ == nullptr)
     {
         errorMessage = "The audio system is not initialized.";
         return nullptr;
@@ -436,7 +413,7 @@ std::unique_ptr<AudioBus> AudioSystem::CreateBus(
     AudioBus* const parent,
     std::string& errorMessage)
 {
-    if (!initialized_ || backend_ == nullptr)
+    if (backend_ == nullptr)
     {
         errorMessage = "The audio system is not initialized.";
         return nullptr;
@@ -470,24 +447,22 @@ bool AudioSystem::InitializeExactBackend(
     if (backend_ == nullptr)
     {
         errorMessage = "The audio backend factory returned null.";
-        initialized_ = false;
         return false;
     }
 
-    initialized_ = backend_->Initialize(config, errorMessage);
-    if (!initialized_)
+    // A backend is kept only when it initialized, so backend_ alone says whether the system is initialized.
+    if (!backend_->Initialize(config, errorMessage))
     {
         backend_->Shutdown();
         backend_.reset();
         return false;
     }
-    config_ = config;
     return true;
 }
 
 bool AudioSystem::CanRestartMixer(std::string& errorMessage) const
 {
-    if (!initialized_ || backend_ == nullptr)
+    if (backend_ == nullptr)
     {
         errorMessage = "The audio system is not initialized.";
         return false;
