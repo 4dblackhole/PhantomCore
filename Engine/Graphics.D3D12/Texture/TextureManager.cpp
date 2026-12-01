@@ -226,7 +226,8 @@ struct TextureManager::Impl final
 
     void Initialize(
         ID3D12Device& device,
-        ID3D12CommandQueue& commandQueue);
+        ID3D12CommandQueue& commandQueue,
+        D3D12Detail::FrameDrawRecorder* frameDraws);
     void Shutdown() noexcept;
     bool PrepareImages(std::span<const std::filesystem::path> paths, std::string &error);
     void CollectCompletedUploads();
@@ -332,6 +333,8 @@ struct TextureManager::Impl final
 
     ID3D12Device* device_{};
     ID3D12CommandQueue* commandQueue_{};
+    // Lent by the renderer, which outlives this manager.
+    D3D12Detail::FrameDrawRecorder* frameDraws_{};
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> descriptorHeap_;
     Microsoft::WRL::ComPtr<ID3D12CommandAllocator> uploadAllocator_;
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> uploadCommandList_;
@@ -627,7 +630,8 @@ TextureManager::Impl::~Impl()
 
 void TextureManager::Impl::Initialize(
     ID3D12Device& device,
-    ID3D12CommandQueue& commandQueue)
+    ID3D12CommandQueue& commandQueue,
+    D3D12Detail::FrameDrawRecorder* const frameDraws)
 {
     RequireOwnerThread();
     if (initialized_)
@@ -638,6 +642,7 @@ void TextureManager::Impl::Initialize(
 
     device_ = &device;
     commandQueue_ = &commandQueue;
+    frameDraws_ = frameDraws;
     try
     {
         D3D12_DESCRIPTOR_HEAP_DESC heapDescription{};
@@ -755,6 +760,7 @@ void TextureManager::Impl::Shutdown() noexcept
     descriptorHeap_.Reset();
     device_ = nullptr;
     commandQueue_ = nullptr;
+    frameDraws_ = nullptr;
     nextUploadFenceValue_ = 1;
     descriptorSize_ = 0;
     descriptorBlocks_.reset();
@@ -1329,7 +1335,7 @@ void TextureManager::Impl::RecordTextureUpload(
 
     // A slot below the set's size is a replacement; the slot at its end is an append.
     auto& target = RequireTextureSet(textureSet);
-    D3D12Detail::RecordFrameNote(descriptorIndex < target.Size()
+    D3D12Detail::RecordFrameNote(frameDraws_, descriptorIndex < target.Size()
             ? "image texture replaced (slot in its block, width and height)"
             : "image texture added (slot in its block, width and height)",
         descriptorIndex, (static_cast<std::uint64_t>(image.width) << 32) | image.height);
@@ -1357,7 +1363,7 @@ void TextureManager::Impl::CollectCompletedUploads()
         ++released;
     }
     if (released != 0)
-        D3D12Detail::RecordFrameNote("finished texture uploads released (count, 0)", released);
+        D3D12Detail::RecordFrameNote(frameDraws_, "finished texture uploads released (count, 0)", released);
 }
 
 void TextureManager::Impl::ExecuteUpload(std::vector<ComPtr<ID3D12Resource>> buffers, TextureSetHandle target)
@@ -1559,9 +1565,9 @@ RenderTargetTextureHandle TextureManager::CreateRenderTargetTexture(
 }
 
 void TextureRenderingBackend::Initialize(TextureManager& textures,
-    ID3D12Device& device, ID3D12CommandQueue& commandQueue)
+    ID3D12Device& device, ID3D12CommandQueue& commandQueue, D3D12Detail::FrameDrawRecorder* const frameDraws)
 {
-    textures.implementation_->Initialize(device, commandQueue);
+    textures.implementation_->Initialize(device, commandQueue, frameDraws);
 }
 
 void TextureRenderingBackend::Shutdown(TextureManager& textures) noexcept

@@ -315,8 +315,10 @@ struct D3D12Visual2DRenderer::Impl
         return layout;
     }
 
-    void Initialize(MeshRenderSystem &meshes, TextRenderSystem &text, const DXGI_FORMAT depthStencilFormat)
+    void Initialize(MeshRenderSystem &meshes, TextRenderSystem &text, const DXGI_FORMAT depthStencilFormat,
+                    D3D12Detail::FrameDrawRecorder *const recorder)
     {
+        frameDraws = recorder;
         if (initialized)
         {
             throw std::logic_error("The D3D12 Visual2D renderer is already initialized.");
@@ -342,6 +344,7 @@ struct D3D12Visual2DRenderer::Impl
             textureTextRendering,
             *device,
             meshes.Textures(),
+            frameDraws,
             DXGI_FORMAT_R8G8B8A8_UNORM);
         textureFont = textureTextRendering.LoadSystemFont(L"Segoe UI");
         CreateRectanglePipeline(depthStencilFormat);
@@ -594,7 +597,7 @@ struct D3D12Visual2DRenderer::Impl
         // The frame now being built and the ring before it may still sample the slot.
         const ImageResource resource = found->second;
         imagesByHandle.erase(found);
-        D3D12Detail::RecordFrameNote("image slot retired (page, slot)", resource.pageIndex, resource.textureIndex);
+        D3D12Detail::RecordFrameNote(frameDraws, "image slot retired (page, slot)", resource.pageIndex, resource.textureIndex);
         try
         {
             retired.push_back(
@@ -894,7 +897,7 @@ struct D3D12Visual2DRenderer::Impl
                 IID_PPV_ARGS(page.resource.ReleaseAndGetAddressOf())),
             operation);
         D3D12Detail::SetDebugName(*page.resource.Get(), L"Visual2D upload page");
-        D3D12Detail::RecordFrameNote("visual 2D instance page created (bytes, address)",
+        D3D12Detail::RecordFrameNote(frameDraws, "visual 2D instance page created (bytes, address)",
             capacity * instanceSize, page.resource->GetGPUVirtualAddress());
         D3D12Detail::ThrowIfFailed(
             page.resource->Map(
@@ -954,7 +957,7 @@ struct D3D12Visual2DRenderer::Impl
             0,
             0);
         ++D3D12Detail::RecordedDrawCalls();
-        D3D12Detail::RecordDraw({
+        D3D12Detail::RecordDraw(frameDraws, {
             D3D12Detail::RecordedDrawKind::Rectangles,
             target.screen,
             target.width,
@@ -1017,7 +1020,7 @@ struct D3D12Visual2DRenderer::Impl
             0,
             0);
         ++D3D12Detail::RecordedDrawCalls();
-        D3D12Detail::RecordDraw({
+        D3D12Detail::RecordDraw(frameDraws, {
             D3D12Detail::RecordedDrawKind::Images,
             target.screen,
             target.width,
@@ -1224,6 +1227,8 @@ struct D3D12Visual2DRenderer::Impl
     std::array<FrameUploadArena, D3D12Detail::FrameCount> visualArenas{};
     std::array<FrameRenderTargetLifetime, D3D12Detail::FrameCount>
         renderTargetsInFlight{};
+    // Lent by the renderer, which outlives this Visual2D renderer.
+    D3D12Detail::FrameDrawRecorder* frameDraws{};
     bool initialized{};
 };
 
@@ -1237,9 +1242,10 @@ D3D12Visual2DRenderer::~D3D12Visual2DRenderer() = default;
 void D3D12Visual2DRenderer::Initialize(
     MeshRenderSystem& meshRendering,
     TextRenderSystem& textRendering,
-    const DXGI_FORMAT depthStencilFormat)
+    const DXGI_FORMAT depthStencilFormat,
+    D3D12Detail::FrameDrawRecorder* const frameDraws)
 {
-    implementation_->Initialize(meshRendering, textRendering, depthStencilFormat);
+    implementation_->Initialize(meshRendering, textRendering, depthStencilFormat, frameDraws);
 }
 
 void D3D12Visual2DRenderer::Shutdown() noexcept
