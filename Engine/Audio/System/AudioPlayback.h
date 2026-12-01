@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -56,10 +57,10 @@ struct AudioPlaybackSettings
     float volume{1.0F};
     float pitch{1.0F};
     bool startPaused{};
-    // Zero means immediate playback. Non-zero values use the same DSP
+    // Empty starts at once and plays to the end. Set clocks use the same DSP
     // clock domain returned by AudioSystem::CaptureClockSnapshot().
-    std::uint64_t startDspClock{};
-    std::uint64_t endDspClock{};
+    std::optional<std::uint64_t> startDspClock;
+    std::optional<std::uint64_t> endDspClock;
     // Source-file position, independent of the output mixer's DSP clock.
     // Converted to the nearest source PCM frame by the backend.
     std::uint64_t startPositionMicroseconds{};
@@ -113,8 +114,9 @@ public:
     [[nodiscard]] virtual bool SetPitch(
         float pitch,
         std::string& errorMessage) = 0;
+    // An empty end plays to the end of the source.
     [[nodiscard]] virtual bool SetDelay(std::uint64_t startDspClock,
-        std::uint64_t endDspClock, std::string& errorMessage) = 0;
+        std::optional<std::uint64_t> endDspClock, std::string& errorMessage) = 0;
 };
 
 class IAudioEffectBackend
@@ -159,6 +161,8 @@ public:
         std::string& errorMessage) = 0;
 };
 
+// Plays one AudioClip. It borrows the clip's native sound, so the clip must outlive the voice:
+// destroy (or let AudioPlaybackManager drop) every voice of a clip before the clip itself.
 class AudioVoice final
 {
 public:
@@ -180,8 +184,9 @@ public:
     [[nodiscard]] bool SetPaused(bool paused, std::string& errorMessage);
     [[nodiscard]] bool SetVolume(float volume, std::string& errorMessage);
     [[nodiscard]] bool SetPitch(float pitch, std::string& errorMessage);
+    // An empty end plays to the end of the source.
     [[nodiscard]] bool SetDelay(std::uint64_t startDspClock,
-        std::uint64_t endDspClock, std::string& errorMessage);
+        std::optional<std::uint64_t> endDspClock, std::string& errorMessage);
 
 private:
     friend class AudioClip;

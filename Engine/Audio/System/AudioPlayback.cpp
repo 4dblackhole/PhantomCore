@@ -91,7 +91,7 @@ bool AudioVoice::SetPitch(
 }
 
 bool AudioVoice::SetDelay(const std::uint64_t startDspClock,
-    const std::uint64_t endDspClock, std::string& errorMessage)
+    const std::optional<std::uint64_t> endDspClock, std::string& errorMessage)
 {
     return implementation_->SetDelay(startDspClock, endDspClock, errorMessage);
 }

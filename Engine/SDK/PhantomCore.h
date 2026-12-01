@@ -69,6 +69,7 @@ std::optional<std::vector<float>> TimeStretchPcm(std::span<const float> source, 
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -120,10 +121,10 @@ struct AudioPlaybackSettings
     float volume{1.0F};
     float pitch{1.0F};
     bool startPaused{};
-    // Zero means immediate playback. Non-zero values use the same DSP
+    // Empty starts at once and plays to the end. Set clocks use the same DSP
     // clock domain returned by AudioSystem::CaptureClockSnapshot().
-    std::uint64_t startDspClock{};
-    std::uint64_t endDspClock{};
+    std::optional<std::uint64_t> startDspClock;
+    std::optional<std::uint64_t> endDspClock;
     // Source-file position, independent of the output mixer's DSP clock.
     // Converted to the nearest source PCM frame by the backend.
     std::uint64_t startPositionMicroseconds{};
@@ -177,8 +178,9 @@ public:
     [[nodiscard]] virtual bool SetPitch(
         float pitch,
         std::string& errorMessage) = 0;
+    // An empty end plays to the end of the source.
     [[nodiscard]] virtual bool SetDelay(std::uint64_t startDspClock,
-        std::uint64_t endDspClock, std::string& errorMessage) = 0;
+        std::optional<std::uint64_t> endDspClock, std::string& errorMessage) = 0;
 };
 
 class IAudioEffectBackend
@@ -223,6 +225,8 @@ public:
         std::string& errorMessage) = 0;
 };
 
+// Plays one AudioClip. It borrows the clip's native sound, so the clip must outlive the voice:
+// destroy (or let AudioPlaybackManager drop) every voice of a clip before the clip itself.
 class AudioVoice final
 {
 public:
@@ -244,8 +248,9 @@ public:
     [[nodiscard]] bool SetPaused(bool paused, std::string& errorMessage);
     [[nodiscard]] bool SetVolume(float volume, std::string& errorMessage);
     [[nodiscard]] bool SetPitch(float pitch, std::string& errorMessage);
+    // An empty end plays to the end of the source.
     [[nodiscard]] bool SetDelay(std::uint64_t startDspClock,
-        std::uint64_t endDspClock, std::string& errorMessage);
+        std::optional<std::uint64_t> endDspClock, std::string& errorMessage);
 
 private:
     friend class AudioClip;
@@ -462,6 +467,7 @@ private:
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -489,7 +495,8 @@ struct AudioDeviceInfo
 struct AudioConfig
 {
     AudioOutputBackend preferredBackend{AudioOutputBackend::Automatic};
-    int driverIndex{-1};
+    // Empty uses the output API's default device.
+    std::optional<int> driverIndex;
     int maxVirtualChannels{256};
     // Zero keeps the output driver's preferred mixer rate. Set an explicit
     // value only when the game needs a fixed software-mixer rate.
@@ -516,9 +523,11 @@ public:
         error = "This clip backend does not support time stretching.";
         return false;
     }
-    [[nodiscard]] virtual bool GetDurationMicroseconds(
-        std::uint64_t& duration, std::string& errorMessage) const = 0;
-    [[nodiscard]] virtual AudioClipLoadState LoadState(std::string& errorMessage) const
+    // Reads the state the last Poll reached; empty with the reason while loading or after a failure.
+    [[nodiscard]] virtual std::optional<std::uint64_t> GetDurationMicroseconds(
+        std::string& errorMessage) const = 0;
+    // Advances the loading work and reports its state. Backends that open synchronously are Ready at once.
+    [[nodiscard]] virtual AudioClipLoadState Poll(std::string& errorMessage)
     {
         errorMessage.clear();
         return AudioClipLoadState::Ready;
@@ -542,26 +551,30 @@ public:
     AudioClip& operator=(AudioClip&&) = delete;
 
     // Call immediately after asynchronous loading, before polling or playback.
-    // Fixed rate 0.5..2.0, preserving pitch. LoadState includes conversion.
+    // Fixed rate 0.5..2.0, preserving pitch. Poll includes conversion.
     // Duration and all voice start positions remain in original source time.
     [[nodiscard]] bool PrepareTimeStretch(double playbackRate, std::string &error);
     [[nodiscard]] bool IsValid() const noexcept;
-    [[nodiscard]] bool GetDurationMicroseconds(
-        std::uint64_t& duration, std::string& errorMessage) const;
-    // Async streams may only be played after Ready. Releasing Loading or
+    // The source duration once Poll has reached Ready or Playing; empty with the reason before that or after a
+    // failure. Reads only: it does not advance loading.
+    [[nodiscard]] std::optional<std::uint64_t> GetDurationMicroseconds(std::string& errorMessage) const;
+    // Advances asynchronous loading (decoding, time stretch, opening the native sound) and reports its state.
+    // Poll until Ready before playing an async stream. Releasing Loading or
     // Playing streams can wait for native I/O or the mixer to finish.
-    [[nodiscard]] AudioClipLoadState LoadState(std::string& errorMessage) const;
+    [[nodiscard]] AudioClipLoadState Poll(std::string& errorMessage);
     // Stops the decoding or time-stretch work of an async clip the caller no longer wants, before its native
-    // sound is opened. A cancelled clip never becomes Ready: LoadState stays Loading until the worker has
-    // stopped (it checks between PCM blocks), then reports Failed, so polling or RetireClip releases it
+    // sound is opened. A cancelled clip never becomes Ready: Poll reports Loading until the worker has
+    // stopped (it checks between PCM blocks), then Failed, so polling or RetireClip releases it
     // without waiting for the whole file. Returns true when the load is cancelled (again on repeated calls),
     // false when the native sound already exists, the clip failed, or the backend has no such work.
-    // Call on the Client thread, like LoadState.
+    // Call on the Client thread, like Poll.
     bool CancelLoading() noexcept;
     [[nodiscard]] bool Play(std::string& errorMessage);
     // Async source seeks may return a preparing, inaudible voice. Retain it
     // and poll PreparationState before scheduling/unpausing. The playback
     // manager also advances preparation during Update.
+    // The voice borrows this clip's native sound: keep the clip alive until the voice is destroyed.
+    // AudioPlaybackManager does this by holding the clip with each voice it plays.
     [[nodiscard]] std::unique_ptr<AudioVoice> Play(
         const AudioPlaybackSettings& settings,
         AudioBus* bus,
@@ -608,7 +621,8 @@ public:
     [[nodiscard]] virtual int DriverCount() const noexcept = 0;
     [[nodiscard]] virtual const std::vector<AudioDeviceInfo>&
         OutputDrivers() const noexcept = 0;
-    [[nodiscard]] virtual int ActiveDriverIndex() const noexcept = 0;
+    // Empty when the output has no device in use.
+    [[nodiscard]] virtual std::optional<int> ActiveDriverIndex() const noexcept = 0;
     [[nodiscard]] virtual bool SetOutputDriver(
         int driverIndex,
         std::string& errorMessage) = 0;
@@ -677,7 +691,7 @@ public:
     // Lines for the engine record from the backend since the last call (the engine writes them to its sink).
     [[nodiscard]] std::vector<std::string> TakeRecords();
     // Retain a stopped/cancelled async clip until native I/O has settled.
-    // Call only on the Client thread; Update releases Ready/Failed clips.
+    // Call only on the Client thread; Update polls it and releases it once Ready or Failed.
     void RetireClip(std::shared_ptr<AudioClip> clip);
     // Lets go of a clip nobody will hear (a song left behind by a song change, a play or an editor source that
     // ends). When this was its last owner, its decoding or time-stretch stops now (AudioClip::CancelLoading)
@@ -697,7 +711,8 @@ public:
     [[nodiscard]] int DriverCount() const noexcept;
     [[nodiscard]] const std::vector<AudioDeviceInfo>&
         OutputDrivers() const noexcept;
-    [[nodiscard]] int ActiveDriverIndex() const noexcept;
+    // Empty when no device is in use (no backend, or the output has none).
+    [[nodiscard]] std::optional<int> ActiveDriverIndex() const noexcept;
     [[nodiscard]] bool SetOutputDriver(
         int driverIndex,
         std::string& errorMessage);
@@ -750,12 +765,12 @@ private:
 
 
 #include <map>
+#include <optional>
 
 
 namespace PhantomCore
 {
 using AudioPlaybackId = std::uint64_t;
-inline constexpr AudioPlaybackId InvalidAudioPlaybackId = 0;
 
 // Game-wide playback ownership. Call on the Client thread. IDs belong to
 // this manager and are never reused, including after StopAll().
@@ -769,7 +784,8 @@ public:
 
     // Retains the clip and optional bus until playback ends or is stopped.
     // The caller must keep any parent buses and attached effects alive.
-    [[nodiscard]] AudioPlaybackId Play(
+    // Empty, with the reason in errorMessage, when playback could not start.
+    [[nodiscard]] std::optional<AudioPlaybackId> Play(
         std::shared_ptr<AudioClip> clip,
         const AudioPlaybackSettings& settings,
         std::shared_ptr<AudioBus> bus,
@@ -799,7 +815,8 @@ private:
         std::unique_ptr<AudioVoice> voice;
     };
     std::map<AudioPlaybackId, Playback> playbacks_;
-    AudioPlaybackId nextId_{1};
+    // Empty once every ID has been handed out.
+    std::optional<AudioPlaybackId> nextId_{1};
 };
 
 } // namespace PhantomCore

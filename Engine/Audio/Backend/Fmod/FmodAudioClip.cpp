@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -234,10 +235,11 @@ namespace
                 errorMessage);
         }
 
-        bool SetDelay(const std::uint64_t start, const std::uint64_t end, std::string& error) override
+        bool SetDelay(const std::uint64_t start, const std::optional<std::uint64_t> end, std::string& error) override
         {
+            const std::uint64_t endClock = end.value_or(0);
             return Apply("FMOD::Channel::setDelay", HasLiveSystem()
-                ? channel_->setDelay(start, end, end != 0) : FMOD_ERR_INVALID_HANDLE, error);
+                ? channel_->setDelay(start, endClock, endClock != 0) : FMOD_ERR_INVALID_HANDLE, error);
         }
 
     private:
@@ -258,9 +260,10 @@ namespace
                 return false;
             if (!Apply("FMOD::Channel::setPitch", channel_->setPitch(settings.pitch), errorMessage))
                 return false;
+            const std::uint64_t endClock = settings.endDspClock.value_or(0);
             return Apply(
                 "FMOD::Channel::setDelay",
-                channel_->setDelay(settings.startDspClock, settings.endDspClock, settings.endDspClock != 0),
+                channel_->setDelay(settings.startDspClock.value_or(0), endClock, endClock != 0),
                 errorMessage);
         }
 
@@ -303,7 +306,9 @@ namespace
 
         FmodSystemGeneration system_;
         FMOD::Channel* channel_{};
-        FMOD::Sound* sound_{}; // The caller/PlaybackManager retains the clip.
+        // Borrowed from the FmodAudioClip that played this voice. The public contract (AudioClip::Play) keeps that
+        // clip alive until the voice is destroyed; AudioPlaybackManager holds the clip with each voice.
+        FMOD::Sound* sound_{};
         SeekStage seekStage_{};
         std::uint64_t sourcePosition_{};
         bool pausedAfterSeek_{};
@@ -332,10 +337,10 @@ std::unique_ptr<IAudioVoiceBackend> FmodAudioClip::Play(
     // implicit async rewind. Invalid requests must not allocate a channel.
     if (settings.startPositionMicroseconds != 0)
     {
-        std::uint64_t duration{};
-        if (!GetDurationMicroseconds(duration, errorMessage))
+        const std::optional<std::uint64_t> duration = GetDurationMicroseconds(errorMessage);
+        if (!duration)
             return nullptr;
-        if (settings.startPositionMicroseconds >= duration)
+        if (settings.startPositionMicroseconds >= *duration)
         {
             errorMessage = FmodDetail::MakeFmodError("FMOD source position", FMOD_ERR_INVALID_POSITION);
             return nullptr;
@@ -388,12 +393,14 @@ std::unique_ptr<IAudioVoiceBackend> FmodAudioClip::Play(
     {
         return failPlayback("FMOD::Channel::setPitch", result);
     }
-    if (settings.startDspClock != 0 || settings.endDspClock != 0)
+    const std::uint64_t startClock = settings.startDspClock.value_or(0);
+    const std::uint64_t endClock = settings.endDspClock.value_or(0);
+    if (startClock != 0 || endClock != 0)
     {
         result = channel->setDelay(
-            settings.startDspClock,
-            settings.endDspClock,
-            settings.endDspClock != 0);
+            startClock,
+            endClock,
+            endClock != 0);
         if (result != FMOD_OK)
         {
             return failPlayback("FMOD::Channel::setDelay", result);
@@ -419,7 +426,12 @@ std::unique_ptr<IAudioVoiceBackend> FmodAudioClip::Play(
     return voice;
 }
 
-AudioClipLoadState FmodAudioClip::LoadState(std::string& errorMessage) const
+AudioClipLoadState FmodAudioClip::Poll(std::string& errorMessage)
+{
+    return OpenState(errorMessage);
+}
+
+AudioClipLoadState FmodAudioClip::OpenState(std::string& errorMessage) const
 {
     if (!sound_.IsLive())
     {
@@ -441,13 +453,12 @@ AudioClipLoadState FmodAudioClip::LoadState(std::string& errorMessage) const
     return AudioClipLoadState::Loading;
 }
 
-bool FmodAudioClip::GetDurationMicroseconds(std::uint64_t& duration, std::string& error) const
+std::optional<std::uint64_t> FmodAudioClip::GetDurationMicroseconds(std::string& error) const
 {
-    duration = 0;
     if (!sound_.IsLive())
     {
         error = "The audio clip no longer belongs to a live audio system.";
-        return false;
+        return std::nullopt;
     }
     unsigned int frames = 0;
     float frequency = 0;
@@ -455,17 +466,16 @@ bool FmodAudioClip::GetDurationMicroseconds(std::uint64_t& duration, std::string
     if (result != FMOD_OK)
     {
         error = FmodDetail::MakeFmodError("FMOD sound timing", result);
-        return false;
+        return std::nullopt;
     }
     const long double microseconds = std::round(static_cast<long double>(frames) * 1'000'000 / frequency);
     if (microseconds >= static_cast<long double>(std::numeric_limits<std::uint64_t>::max()))
     {
         error = "The audio duration exceeds the microsecond range.";
-        return false;
+        return std::nullopt;
     }
-    duration = static_cast<std::uint64_t>(microseconds);
     error.clear();
-    return true;
+    return static_cast<std::uint64_t>(microseconds);
 }
 
 std::unique_ptr<IAudioClipBackend> CreateFmodAudioClipBackend(
