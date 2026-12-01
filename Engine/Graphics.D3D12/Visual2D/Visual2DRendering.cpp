@@ -33,7 +33,6 @@
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -231,6 +230,28 @@ struct D3D12Visual2DRenderer::Impl
         std::uint32_t pageIndex{};
         std::uint32_t textureIndex{};
         std::uint64_t reusableAt{};
+    };
+
+    // The released slots of one kind of image page: retired ones wait for their frames, then become free for
+    // the next image of that kind.
+    struct ImageSlotPool
+    {
+        std::vector<ImageResource> free;
+        std::deque<RetiredImageSlot> retired;
+
+        void Clear() noexcept
+        {
+            free.clear();
+            retired.clear();
+        }
+    };
+
+    // A live image: its slot and, for a file image, the cache key of its path (to forget the path on release).
+    // A pixel image has no key.
+    struct LiveImage
+    {
+        ImageResource slot;
+        std::optional<std::wstring> fileKey;
     };
 
     // One Canvas pass. The renderer keeps these as slots and refills commands each frame, so the packet
@@ -553,12 +574,8 @@ struct D3D12Visual2DRenderer::Impl
         imageHandlesByPath.clear();
         imagePages.clear();
         fileImagePage.reset();
-        pixelImages.clear();
-        freePixelSlots.clear();
-        retiredPixelSlots.clear();
-        fileImageKeys.clear();
-        freeFileSlots.clear();
-        retiredFileSlots.clear();
+        pixelSlots.Clear();
+        fileSlots.Clear();
         renderTargetsInFlight = {};
         nextImageHandle = 1;
         imageMesh.reset();
@@ -631,17 +648,17 @@ struct D3D12Visual2DRenderer::Impl
 
         // File images fill their own pages; pixel pages may sit between them. A released file slot whose
         // frames have completed is filled first, so loading and releasing keeps the descriptor blocks bounded.
-        ReclaimRetiredSlots(retiredFileSlots, freeFileSlots);
+        ReclaimRetiredSlots(fileSlots);
         TextureManager& textures = meshRendering->Textures();
-        if (!freeFileSlots.empty())
+        if (!fileSlots.free.empty())
         {
-            const ImageResource resource = freeFileSlots.back();
+            const ImageResource resource = fileSlots.free.back();
             if (std::optional<std::string> failure = textures.TryReplaceTexture(
                     imagePages[resource.pageIndex].textures, resource.textureIndex, normalized))
             {
                 return std::move(*failure);
             }
-            freeFileSlots.pop_back();
+            fileSlots.free.pop_back();
             return RememberFileImage(cacheKey, resource);
         }
         const bool requiresNewPage = !fileImagePage ||
@@ -676,18 +693,17 @@ struct D3D12Visual2DRenderer::Impl
     {
         const std::uint64_t handleValue = nextImageHandle++;
         imageHandlesByPath.emplace(cacheKey, handleValue);
-        imagesByHandle.emplace(handleValue, resource);
-        fileImageKeys.emplace(handleValue, cacheKey);
+        imagesByHandle.emplace(handleValue, LiveImage{resource, cacheKey});
         return ImageHandle{handleValue};
     }
 
     // Slots released before the frame ring passed are free again.
-    void ReclaimRetiredSlots(std::deque<RetiredImageSlot>& retired, std::vector<ImageResource>& free) const
+    void ReclaimRetiredSlots(ImageSlotPool& pool) const
     {
-        while (!retired.empty() && retired.front().reusableAt <= screenRenderIndex)
+        while (!pool.retired.empty() && pool.retired.front().reusableAt <= screenRenderIndex)
         {
-            free.push_back({retired.front().pageIndex, retired.front().textureIndex});
-            retired.pop_front();
+            pool.free.push_back({pool.retired.front().pageIndex, pool.retired.front().textureIndex});
+            pool.retired.pop_front();
         }
     }
 
@@ -704,14 +720,14 @@ struct D3D12Visual2DRenderer::Impl
             throw std::invalid_argument(
                 "A pixel image needs a positive size and exactly width * height * 4 RGBA8 bytes.");
         }
-        ReclaimRetiredSlots(retiredPixelSlots, freePixelSlots);
+        ReclaimRetiredSlots(pixelSlots);
         TextureManager& textures = meshRendering->Textures();
         ImageResource resource{};
-        if (!freePixelSlots.empty())
+        if (!pixelSlots.free.empty())
         {
-            resource = freePixelSlots.back();
+            resource = pixelSlots.free.back();
             textures.ReplaceTexture(imagePages[resource.pageIndex].textures, resource.textureIndex, width, height, rgba8);
-            freePixelSlots.pop_back();
+            pixelSlots.free.pop_back();
         }
         else
         {
@@ -741,8 +757,7 @@ struct D3D12Visual2DRenderer::Impl
             }
         }
         const std::uint64_t handleValue = nextImageHandle++;
-        imagesByHandle.emplace(handleValue, resource);
-        pixelImages.insert(handleValue);
+        imagesByHandle.emplace(handleValue, LiveImage{resource, std::nullopt});
         return ImageHandle{handleValue};
     }
 
@@ -750,32 +765,25 @@ struct D3D12Visual2DRenderer::Impl
     {
         if (!image)
             return;
-        if (pixelImages.erase(image.value) != 0)
-        {
-            RetireSlot(image, retiredPixelSlots);
-            return;
-        }
-        const auto file = fileImageKeys.find(image.value);
-        if (file == fileImageKeys.end())
-            return;
-        // The path loads again (a new handle) after this.
-        imageHandlesByPath.erase(file->second);
-        fileImageKeys.erase(file);
-        RetireSlot(image, retiredFileSlots);
-    }
-
-    void RetireSlot(const ImageHandle image, std::deque<RetiredImageSlot>& retired) noexcept
-    {
         const auto found = imagesByHandle.find(image.value);
         if (found == imagesByHandle.end())
             return;
         // The frame now being built and the ring before it may still sample the slot.
-        const ImageResource resource = found->second;
+        const ImageResource resource = found->second.slot;
+        const bool fileImage = found->second.fileKey.has_value();
+        // The path loads again (a new handle) after this.
+        if (fileImage)
+            imageHandlesByPath.erase(*found->second.fileKey);
         imagesByHandle.erase(found);
+        RetireSlot(resource, fileImage ? fileSlots : pixelSlots);
+    }
+
+    void RetireSlot(const ImageResource resource, ImageSlotPool& pool) noexcept
+    {
         D3D12Detail::RecordFrameNote(frameDraws, "image slot retired (page, slot)", resource.pageIndex, resource.textureIndex);
         try
         {
-            retired.push_back(
+            pool.retired.push_back(
                 {resource.pageIndex, resource.textureIndex, screenRenderIndex + D3D12Detail::FrameCount + 1});
         }
         catch (...)
@@ -793,7 +801,7 @@ struct D3D12Visual2DRenderer::Impl
             return {};
         }
 
-        const ImageResource& resource = found->second;
+        const ImageResource& resource = found->second.slot;
         const TextureInfo& info = imagePages[resource.pageIndex].textures->
             Info(resource.textureIndex);
         return {
@@ -1316,12 +1324,12 @@ struct D3D12Visual2DRenderer::Impl
             return;
         }
         const Rect bounds = packet.bounds;
-        StartImageBatch(target, found->second.pageIndex);
+        StartImageBatch(target, found->second.slot.pageIndex);
         pendingBatch.images.push_back({{bounds.x, bounds.y, bounds.width, bounds.height}, ToFloat4(packet.color),
             PlacedTransform(placed),
             {image.uvScale.x, -image.uvScale.y, image.uvOffset.x, image.uvOffset.y + image.uvScale.y},
             placed.clip, {0.0F, 0.0F, bounds.width, bounds.height}, CornerRadius(image.cornerRadius, bounds),
-            found->second.textureIndex});
+            found->second.slot.textureIndex});
     }
 
     void AddText(const CanvasTarget& target, const DrawPacket& packet, const TextPacket& text,
@@ -1437,18 +1445,13 @@ struct D3D12Visual2DRenderer::Impl
     TextRenderSystem* screenTextRendering{};
     ID3D12Device* device{};
     GpuMeshHandle imageMesh;
-    std::unordered_map<std::uint64_t, ImageResource> imagesByHandle;
+    std::unordered_map<std::uint64_t, LiveImage> imagesByHandle;
     std::unordered_map<std::wstring, std::uint64_t> imageHandlesByPath;
     std::vector<ImagePage> imagePages;
     std::optional<std::size_t> fileImagePage;
-    std::unordered_set<std::uint64_t> pixelImages;
-    std::vector<ImageResource> freePixelSlots;
-    std::deque<RetiredImageSlot> retiredPixelSlots;
-    // File images: the cache key of each live one (to forget its path on release), and released slots of the
-    // file pages, which a later LoadImageFile fills before it appends.
-    std::unordered_map<std::uint64_t, std::wstring> fileImageKeys;
-    std::vector<ImageResource> freeFileSlots;
-    std::deque<RetiredImageSlot> retiredFileSlots;
+    ImageSlotPool pixelSlots;
+    // Released slots of the file pages, which a later LoadImageFile fills before it appends.
+    ImageSlotPool fileSlots;
     std::uint64_t nextImageHandle{1};
     // Reused by D3D12Visual2DRenderer::PrepareImages.
     std::vector<std::filesystem::path> missingImagesScratch;
