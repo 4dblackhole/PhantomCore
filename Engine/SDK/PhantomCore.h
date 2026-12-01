@@ -255,6 +255,8 @@ private:
         std::shared_ptr<std::atomic_size_t> liveObjectCount);
 
     std::unique_ptr<IAudioVoiceBackend> implementation_;
+    // Shared with the AudioSystem and its other live objects: a voice may outlive a Shutdown or a
+    // new Initialize, and must still decrement the counter it incremented.
     std::shared_ptr<std::atomic_size_t> liveObjectCount_;
 };
 
@@ -282,6 +284,7 @@ private:
         std::shared_ptr<std::atomic_size_t> liveObjectCount);
 
     std::unique_ptr<IAudioEffectBackend> implementation_;
+    // Shared like AudioVoice's: the counter must outlive every object that counted itself.
     std::shared_ptr<std::atomic_size_t> liveObjectCount_;
 };
 
@@ -321,6 +324,7 @@ private:
         std::shared_ptr<std::atomic_size_t> liveObjectCount);
 
     std::unique_ptr<IAudioBusBackend> implementation_;
+    // Shared like AudioVoice's; effects added here take a copy for themselves.
     std::shared_ptr<std::atomic_size_t> liveObjectCount_;
 };
 
@@ -335,6 +339,7 @@ private:
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 
 namespace PhantomCore
@@ -424,14 +429,14 @@ private:
         double samplesPerTick,
         WindowSummary& summary) noexcept;
 
-    [[nodiscard]] bool SummarizeRecentWindow(
+    // Empty when there is no history yet or the producer overwrote a slot it read.
+    [[nodiscard]] std::optional<WindowSummary> SummarizeRecentWindow(
         double samplesPerTick,
-        std::int64_t windowTicks,
-        WindowSummary& summary) const noexcept;
-    [[nodiscard]] bool EstimateSmoothed(
+        std::int64_t windowTicks) const noexcept;
+    // Empty when the recent wakes cannot be trusted or the estimate strays from the raw clock.
+    [[nodiscard]] std::optional<double> EstimateSmoothed(
         std::int64_t performanceCounterTicks,
-        std::uint64_t rawDspClock,
-        double& estimate) const noexcept;
+        std::uint64_t rawDspClock) const noexcept;
     [[nodiscard]] std::uint64_t ApplyMonotonicFloor(
         std::uint64_t candidate,
         std::uint64_t rawDspClock) const noexcept;
@@ -969,6 +974,7 @@ private:
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 
 namespace PhantomCore
@@ -1055,10 +1061,11 @@ public:
     [[nodiscard]] static std::size_t Running(std::span<RunningBackgroundWork> running) noexcept;
 
 private:
-    const char* name_;
-    std::int64_t startTicks_;
-    std::size_t slot_;
-    int exceptions_;
+    const char* const name_;
+    const std::int64_t startTicks_;
+    // The table row it shows in; empty when the table was full.
+    const std::optional<std::size_t> slot_;
+    const int exceptions_;
     BackgroundWorkOutcome outcome_{BackgroundWorkOutcome::Succeeded};
 };
 
@@ -2225,6 +2232,8 @@ protected:
 
 private:
     friend class Visual2DNode;
+    // The node that holds this component. A removed component is destroyed while that node is still alive,
+    // deferred removals included (DestroyRetired destroys components before nodes).
     Visual2DNode* owner_{};
     std::unique_ptr<Visual2DComponent> retiredNext_;
     bool updatePending_{};
@@ -2350,9 +2359,9 @@ private:
     [[nodiscard]] HitResult HitTest(
         Point canvasPosition,
         const std::optional<Rect>& inheritedClip = std::nullopt);
-    [[nodiscard]] bool MapCanvasPointToLocal(
-        Point canvasPosition,
-        Point& localPosition) noexcept;
+    // Empty when the transform cannot be inverted or the point does not reach the node's plane.
+    [[nodiscard]] std::optional<Point> MapCanvasPointToLocal(
+        Point canvasPosition) const noexcept;
     [[nodiscard]] Visual2DNode* Find(NodeId id) noexcept;
     [[nodiscard]] const Visual2DNode* Find(NodeId id) const noexcept;
     struct UpdateContext;
@@ -2374,14 +2383,17 @@ private:
     void SetPressed(bool pressed) noexcept;
     void UpdateTransformLayout() noexcept;
 
-    NodeId id_{};
+    const NodeId id_;
     std::string name_;
     TransformNode transform_;
     Point position_{};
     Size size_{};
     Point pivot_{};
     std::int32_t zIndex_{};
+    // The node whose children_ owns this node; RemoveChild clears it when it detaches this node.
     Visual2DNode* parent_{};
+    // The UpdateContext on the stack of a running Update: set on its root and on each node it defers. The
+    // context clears the root's pointer and destroys the deferred nodes when it ends, so it outlives both.
     UpdateContext* activeUpdate_{};
     std::unique_ptr<Visual2DNode> retiredNext_;
     bool retired_{};
@@ -2604,14 +2616,19 @@ public:
     [[nodiscard]] std::size_t ImageCount() const noexcept;
 
 private:
+    // Built in place in canvases_, whose map node keeps the Canvas address stable for FindCanvas.
     struct ScreenCanvas
     {
-        std::unique_ptr<Visual2DCanvas> canvas;
+        ScreenCanvas(const ScreenCanvasSettings& settings, Size viewportSize);
+
+        Visual2DCanvas canvas;
         Point screenOrigin{};
         std::uint32_t zOrder{};
         bool visible{};
     };
 
+    // The renderer's Visual2D system, borrowed from Run's EngineServices. Run keeps the renderer alive until
+    // after the Client's Shutdown, and Shutdown clears this.
     Visual2DRenderSystem* rendering_{};
     Size viewportSize_{};
     std::map<ScreenCanvasId, ScreenCanvas> canvases_;
@@ -2874,6 +2891,18 @@ public:
         std::vector<Action>& actions) override;
 
 private:
+    void AppendPopupRows(
+        std::vector<DrawPacket>& packets,
+        Rect popup,
+        std::size_t visibleCount) const;
+    void AppendScrollbar(
+        std::vector<DrawPacket>& packets,
+        Rect popup,
+        std::size_t visibleCount) const;
+    void OnPointerMove(const PointerEvent& event) noexcept;
+    void OnWheel(const PointerEvent& event) noexcept;
+    void OnPress(const PointerEvent& event) noexcept;
+    void OnClick(const PointerEvent& event, std::vector<Action>& actions);
     [[nodiscard]] Rect PopupBounds() const noexcept;
     void EnsureTextContent() const;
     [[nodiscard]] std::size_t VisibleItemCount() const noexcept;
@@ -2890,17 +2919,22 @@ private:
     std::size_t selectedIndex_{};
     std::size_t firstVisibleIndex_{};
     std::size_t maxVisibleItems_{4};
-    std::size_t hoveredItemIndex_{static_cast<std::size_t>(-1)};
+    std::optional<std::size_t> hoveredItemIndex_;
     float itemHeight_{36.0F};
     TextFont font_;
     float fontSize_{17.0F};
     Color textColor_{1.0F, 1.0F, 1.0F, 1.0F};
     Color selectedTextColor_{1.0F, 1.0F, 1.0F, 1.0F};
     Color popupBackgroundColor_{0.055F, 0.070F, 0.105F, 0.98F};
-    float dragStartY_{};
-    std::size_t dragStartFirstVisibleIndex_{};
+    // Where a press in the popup started a drag; empty when no drag is tracked.
+    struct DragStart
+    {
+        float y{};
+        std::size_t firstVisibleIndex{};
+    };
+    std::optional<DragStart> drag_;
     bool expanded_{};
-    bool trackingDrag_{};
+    // Read by the Click that follows the Release, after drag_ is already empty.
     bool dragMoved_{};
 };
 
@@ -2909,6 +2943,8 @@ private:
 
 // ===== BEGIN Engine\Core\Visual2D\Visual2DInputRouter.h =====
 
+
+#include <optional>
 
 
 namespace PhantomCore
@@ -2938,22 +2974,46 @@ public:
     [[nodiscard]] NodeId CapturedNode() const noexcept;
 
 private:
-    void Dispatch(
+    struct PointerSnapshot
+    {
+        Point position{};
+        bool available{};
+    };
+
+    [[nodiscard]] bool PointerChanged(const PointerInput& input) const noexcept;
+    static void Dispatch(
         Visual2DCanvas& canvas,
         Visual2DNode& node,
         PointerEventType type,
         const PointerInput& input,
         PointerButton button = PointerButton::None);
+    // The steps of Process. Each takes node ids and looks the node up itself.
     void ChangeHovered(
         Visual2DCanvas& canvas,
-        Visual2DNode* next,
+        NodeId next,
+        const PointerInput& input);
+    static void DispatchWheel(
+        Visual2DCanvas& canvas,
+        NodeId hitId,
+        const PointerInput& input);
+    void DispatchPress(
+        Visual2DCanvas& canvas,
+        NodeId hitId,
+        const PointerInput& input);
+    static void DispatchMove(
+        Visual2DCanvas& canvas,
+        NodeId targetId,
+        const PointerInput& input);
+    void DispatchRelease(
+        Visual2DCanvas& canvas,
+        NodeId hitId,
+        NodeId capturedId,
         const PointerInput& input);
 
     NodeId hovered_{};
     NodeId captured_{};
-    Point previousPosition_{};
-    bool previousAvailable_{};
-    bool hasPointerSnapshot_{};
+    // The pointer of the last Process; empty before the first one and after Reset.
+    std::optional<PointerSnapshot> previousPointer_;
     bool hitTestInvalidated_{true};
 };
 
@@ -3200,6 +3260,8 @@ private:
     std::shared_ptr<Impl> implementation_;
 };
 
+// Shared by the Client's TextStyles, the layout and format caches (keyed by Font address), and
+// every TextLayout made with the font.
 using FontHandle = std::shared_ptr<const Font>;
 
 // Immutable shaping/placement result. Atlas locations are resolved only
@@ -3216,6 +3278,8 @@ class TextLayout final
     explicit TextLayout(std::shared_ptr<Impl> implementation);
     std::shared_ptr<Impl> implementation_;
 };
+// Shared by the Client, the layout cache (which may evict it while the Client still holds it),
+// and Visual2D's per-content text cache.
 using TextLayoutHandle = std::shared_ptr<const TextLayout>;
 
 struct TextRenderStatistics
@@ -3364,6 +3428,8 @@ private:
     std::vector<TextureInfo> textureInfo_;
 };
 
+// Shared by the Client, the materials that sample it, the uploads that fill it until their
+// fences, and the render target that owns its texture.
 using TextureSetHandle = std::shared_ptr<const TextureSet>;
 
 // One GPU texture that can alternate between a render target and a
@@ -3386,6 +3452,8 @@ protected:
     RenderTargetTexture() = default;
 };
 
+// Shared by the Client and by Visual2D, which keeps each target it drew into until that
+// frame's fence.
 using RenderTargetTextureHandle =
     std::shared_ptr<RenderTargetTexture>;
 
@@ -3540,6 +3608,8 @@ private:
     Sphere3D localBoundingSphere_{};
 };
 
+// Shared: many MeshInstances (and Visual2D's image quad) draw one mesh, and each
+// frame that drew it keeps it until its fence.
 using GpuMeshHandle = std::shared_ptr<const GpuMesh>;
 
 enum class BuiltInMaterial : std::uint8_t
@@ -3601,6 +3671,8 @@ private:
     TextureSetHandle textureSet_;
 };
 
+// Shared: MeshInstances that use one material (and Visual2D's world planes) hold
+// it, and each frame that drew it keeps it until its fence.
 using MaterialInstanceHandle = std::shared_ptr<MaterialInstance>;
 
 // Owns common material pipelines, uploads Shape data, batches submitted
@@ -3860,6 +3932,7 @@ protected:
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 
 
 namespace PhantomCore
@@ -3919,7 +3992,7 @@ class RenderSchedule final
     // Cap while in the background. Rates of 1 Hz or less turn the cap off.
     void SetBackgroundRate(const double hz) noexcept
     {
-        backgroundRateHz_ = hz > 1.0 ? hz : 0.0;
+        backgroundRateHz_ = hz > 1.0 ? std::optional<double>{hz} : std::nullopt;
     }
 
     // A change takes effect at once: the next frame is due at `now`, so a
@@ -3947,7 +4020,7 @@ class RenderSchedule final
     // True while the background cap slows rendering down.
     [[nodiscard]] bool IsBackgroundLimited() const noexcept
     {
-        return background_ && backgroundRateHz_ > 0.0;
+        return background_ && backgroundRateHz_.has_value();
     }
 
     // Seconds between frames; zero when every loop iteration renders.
@@ -3958,7 +4031,7 @@ class RenderSchedule final
         {
             return interval;
         }
-        return std::max(interval, 1.0 / backgroundRateHz_);
+        return std::max(interval, 1.0 / *backgroundRateHz_);
     }
 
     [[nodiscard]] bool IsDue(const double now) const noexcept
@@ -3993,7 +4066,8 @@ class RenderSchedule final
 
     RenderRateMode mode_{RenderRateMode::Display};
     double baseRateHz_{60.0};
-    double backgroundRateHz_{};
+    // The background cap; empty when it is off.
+    std::optional<double> backgroundRateHz_;
     bool background_{};
     double nextRenderTime_{};
 };
@@ -4626,6 +4700,8 @@ public:
         const Camera& camera);
 
 private:
+    // Shared: several instances may draw one mesh or material, and the renderer's frame resources keep each
+    // submitted handle until the GPU fence of that frame completes.
     GpuMeshHandle mesh_;
     MaterialInstanceHandle material_;
     TransformNode transform_;
@@ -4642,15 +4718,18 @@ private:
 
 
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
+#include <variant>
 
 // Scene lifetime is a route-registration policy, not a decision made by
 // the Scene object itself.
@@ -4754,11 +4833,24 @@ private:
         std::unique_ptr<GameScene> retainedScene;
     };
 
-    enum class PendingAction
+    // A transition asked for during Update; it is applied after Update returns.
+    struct PendingChange final
     {
-        None,
-        Change,
-        Quit,
+        std::string sceneId;
+    };
+    struct PendingQuit final
+    {
+    };
+    using PendingAction = std::variant<PendingChange, PendingQuit>;
+
+    // Lets registrations_ be searched with a string_view, without building a std::string.
+    struct SceneIdHash final
+    {
+        using is_transparent = void;
+        [[nodiscard]] std::size_t operator()(const std::string_view sceneId) const noexcept
+        {
+            return std::hash<std::string_view>{}(sceneId);
+        }
     };
 
     [[nodiscard]] RegisteredScene* FindRegistration(
@@ -4771,19 +4863,23 @@ private:
         RegisteredScene& registration,
         std::unique_ptr<GameScene>& transientScene);
     [[nodiscard]] bool ApplyPendingAction();
+    void ApplyQuit();
+    void ApplySceneChange(std::string nextSceneId);
     void ActivateScene(GameScene& scene, std::string sceneId);
     void EndCurrentScene();
     void DestroyActiveTransientScene() noexcept;
 
+    // Borrowed from Run, which keeps the services valid from Initialize through the start of Shutdown
+    // (EngineServices contract). Only CreateScene reads it; Shutdown clears it.
     const EngineServices* services_{};
-    std::unordered_map<std::string, RegisteredScene> registrations_;
+    std::unordered_map<std::string, RegisteredScene, SceneIdHash, std::equal_to<>> registrations_;
     std::unique_ptr<GameScene> transientScene_;
+    // A Scene this manager owns (a retainedScene or transientScene_); cleared before that Scene is destroyed.
     GameScene* currentScene_{};
     std::string currentSceneId_;
-    std::string pendingSceneId_;
+    std::optional<PendingAction> pendingAction_;
     std::uint32_t width_{};
     std::uint32_t height_{};
-    PendingAction pendingAction_{PendingAction::None};
     bool initialized_{};
     bool started_{};
 };
@@ -4842,6 +4938,7 @@ protected:
 private:
     // Declared before scenes_ so it also outlives Scene destructors.
     AudioPlaybackManager audioPlayback_;
+    // Also declared before scenes_: a destroyed Scene's ScreenCanvasHandle removes its Canvas here.
     ScreenVisual2DManager screenVisuals_;
     SceneManager scenes_;
     bool initialized_{};

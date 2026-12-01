@@ -53,6 +53,7 @@ protected:
 private:
     // Declared before scenes_ so it also outlives Scene destructors.
     AudioPlaybackManager audioPlayback_;
+    // Also declared before scenes_: a destroyed Scene's ScreenCanvasHandle removes its Canvas here.
     ScreenVisual2DManager screenVisuals_;
     SceneManager scenes_;
     bool initialized_{};

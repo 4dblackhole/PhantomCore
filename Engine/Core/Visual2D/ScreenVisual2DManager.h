@@ -121,14 +121,19 @@ public:
     [[nodiscard]] std::size_t ImageCount() const noexcept;
 
 private:
+    // Built in place in canvases_, whose map node keeps the Canvas address stable for FindCanvas.
     struct ScreenCanvas
     {
-        std::unique_ptr<Visual2DCanvas> canvas;
+        ScreenCanvas(const ScreenCanvasSettings& settings, Size viewportSize);
+
+        Visual2DCanvas canvas;
         Point screenOrigin{};
         std::uint32_t zOrder{};
         bool visible{};
     };
 
+    // The renderer's Visual2D system, borrowed from Run's EngineServices. Run keeps the renderer alive until
+    // after the Client's Shutdown, and Shutdown clears this.
     Visual2DRenderSystem* rendering_{};
     Size viewportSize_{};
     std::map<ScreenCanvasId, ScreenCanvas> canvases_;

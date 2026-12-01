@@ -251,6 +251,18 @@ public:
         std::vector<Action>& actions) override;
 
 private:
+    void AppendPopupRows(
+        std::vector<DrawPacket>& packets,
+        Rect popup,
+        std::size_t visibleCount) const;
+    void AppendScrollbar(
+        std::vector<DrawPacket>& packets,
+        Rect popup,
+        std::size_t visibleCount) const;
+    void OnPointerMove(const PointerEvent& event) noexcept;
+    void OnWheel(const PointerEvent& event) noexcept;
+    void OnPress(const PointerEvent& event) noexcept;
+    void OnClick(const PointerEvent& event, std::vector<Action>& actions);
     [[nodiscard]] Rect PopupBounds() const noexcept;
     void EnsureTextContent() const;
     [[nodiscard]] std::size_t VisibleItemCount() const noexcept;
@@ -267,17 +279,22 @@ private:
     std::size_t selectedIndex_{};
     std::size_t firstVisibleIndex_{};
     std::size_t maxVisibleItems_{4};
-    std::size_t hoveredItemIndex_{static_cast<std::size_t>(-1)};
+    std::optional<std::size_t> hoveredItemIndex_;
     float itemHeight_{36.0F};
     TextFont font_;
     float fontSize_{17.0F};
     Color textColor_{1.0F, 1.0F, 1.0F, 1.0F};
     Color selectedTextColor_{1.0F, 1.0F, 1.0F, 1.0F};
     Color popupBackgroundColor_{0.055F, 0.070F, 0.105F, 0.98F};
-    float dragStartY_{};
-    std::size_t dragStartFirstVisibleIndex_{};
+    // Where a press in the popup started a drag; empty when no drag is tracked.
+    struct DragStart
+    {
+        float y{};
+        std::size_t firstVisibleIndex{};
+    };
+    std::optional<DragStart> drag_;
     bool expanded_{};
-    bool trackingDrag_{};
+    // Read by the Click that follows the Release, after drag_ is already empty.
     bool dragMoved_{};
 };
 

@@ -86,6 +86,18 @@ void ScreenCanvasHandle::Reset() noexcept
     id_ = InvalidScreenCanvasId;
 }
 
+ScreenVisual2DManager::ScreenCanvas::ScreenCanvas(
+    const ScreenCanvasSettings& settings,
+    const Size viewportSize)
+    : canvas(settings.referenceSize, settings.scaleMode),
+      screenOrigin(settings.screenOrigin),
+      zOrder(settings.zOrder),
+      visible(settings.visible)
+{
+    // Throwing here leaves no entry in canvases_.
+    canvas.SetViewportSize(viewportSize);
+}
+
 ScreenVisual2DManager::~ScreenVisual2DManager()
 {
     Shutdown();
@@ -126,17 +138,7 @@ ScreenCanvasId ScreenVisual2DManager::CreateCanvas(
     }
 
     const ScreenCanvasId id = nextCanvasId_++;
-    auto canvas = std::make_unique<Visual2DCanvas>(
-        settings.referenceSize,
-        settings.scaleMode);
-    canvas->SetViewportSize(viewportSize_);
-    canvases_.emplace(
-        id,
-        ScreenCanvas{
-            std::move(canvas),
-            settings.screenOrigin,
-            settings.zOrder,
-            settings.visible});
+    canvases_.try_emplace(id, settings, viewportSize_);
     return id;
 }
 
@@ -150,7 +152,7 @@ Visual2DCanvas* ScreenVisual2DManager::FindCanvas(
     const ScreenCanvasId id) noexcept
 {
     const auto canvas = canvases_.find(id);
-    return canvas == canvases_.end() ? nullptr : canvas->second.canvas.get();
+    return canvas == canvases_.end() ? nullptr : &canvas->second.canvas;
 }
 
 const Visual2DCanvas* ScreenVisual2DManager::FindCanvas(
@@ -247,7 +249,7 @@ void ScreenVisual2DManager::Update(const double elapsedSeconds)
         static_cast<void>(id);
         if (entry.visible)
         {
-            entry.canvas->Update(elapsedSeconds);
+            entry.canvas.Update(elapsedSeconds);
         }
     }
 }
@@ -265,7 +267,7 @@ void ScreenVisual2DManager::Render(
         if (entry.visible)
         {
             rendering_->SubmitScreen(
-                *entry.canvas,
+                entry.canvas,
                 context,
                 entry.screenOrigin,
                 entry.zOrder);
@@ -283,7 +285,7 @@ void ScreenVisual2DManager::OnResize(
     for (auto& [id, entry] : canvases_)
     {
         static_cast<void>(id);
-        entry.canvas->SetViewportSize(viewportSize_);
+        entry.canvas.SetViewportSize(viewportSize_);
     }
 }
 

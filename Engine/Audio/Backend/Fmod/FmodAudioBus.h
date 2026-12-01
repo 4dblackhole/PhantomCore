@@ -11,13 +11,12 @@
 
 namespace PhantomCore
 {
+// Shared by the bus and each of its effects: an effect calls removeDSP on the group when it is
+// released, so the group must not be released before the last effect.
 struct FmodBusLifetime final
 {
-    ~FmodBusLifetime();
-
-    std::shared_ptr<FmodSystemLifetime> systemLifetime;
-    FMOD::ChannelGroup* group{};
-    std::uint64_t generation{};
+    // Released with the last owner while its generation lives.
+    FmodHandle<FMOD::ChannelGroup> group;
 
     [[nodiscard]] bool IsValid() const noexcept;
 };
@@ -27,7 +26,7 @@ class FmodAudioEffect final : public IAudioEffectBackend
 public:
     FmodAudioEffect(
         std::shared_ptr<FmodBusLifetime> busLifetime,
-        FMOD::DSP* dsp,
+        FmodHandle<FMOD::DSP> dsp,
         AudioEffectType type) noexcept;
     ~FmodAudioEffect() override;
 
@@ -46,18 +45,17 @@ private:
         AudioEffectParameter parameter) const noexcept;
 
     std::shared_ptr<FmodBusLifetime> busLifetime_;
-    FMOD::DSP* dsp_{};
+    // Declared after busLifetime_: it is released after the destructor removed it from the group.
+    FmodHandle<FMOD::DSP> dsp_;
     AudioEffectType type_{};
-    std::uint64_t generation_{};
 };
 
 class FmodAudioBus final : public IAudioBusBackend
 {
 public:
     FmodAudioBus(
-        std::shared_ptr<FmodSystemLifetime> lifetime,
-        FMOD::ChannelGroup* group,
-        std::string name) noexcept;
+        FmodHandle<FMOD::ChannelGroup> group,
+        std::string name);
     ~FmodAudioBus() override;
 
     [[nodiscard]] std::string_view Name() const noexcept override;

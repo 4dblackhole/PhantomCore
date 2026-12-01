@@ -250,7 +250,7 @@ namespace
         double statisticsReportStartSeconds{};
         PerformanceStatistics performance{};
         // Diagnostics: the last values recorded, so only a change adds a line.
-        IEngineDiagnosticSink* diagnosticSink{};
+        IEngineDiagnosticSink* const diagnosticSink;
         std::string recordedRefreshRate;
         std::string recordedSize;
         WindowMode recordedWindowMode{};
@@ -263,7 +263,7 @@ namespace
         bool deviceRemovedForTest{};
         bool deviceHungForTest{};
         RenderSchedule schedule;
-        double audioInterval{};
+        const double audioInterval;
         double nextAudioUpdateTime{};
     };
 
@@ -522,7 +522,7 @@ namespace
 
     void RunMainLoop(
         IGameClient& client,
-        InputState& input,
+        const InputState& input,
         Win32Window& window,
         D3D12Renderer& renderer,
         AudioSystem& audioSystem,
@@ -572,6 +572,95 @@ namespace
             RefreshPerformanceStatistics(renderer, state);
         }
     }
+
+    // Window, renderer and audio, each after the one it needs. The Client is
+    // initialized only after all three exist.
+    void InitializeSubsystems(
+        EngineConfig& config,
+        InputState& input,
+        Win32Window& window,
+        D3D12Renderer& renderer,
+        AudioSystem& audioSystem,
+        IEngineDiagnosticSink* diagnosticSink,
+        Microsoft::WRL::ComPtr<ID3D12InfoQueue>* diagnosticsQueue)
+    {
+        window.Initialize(
+            WindowConfig{
+                config.windowTitle,
+                config.windowWidth,
+                config.windowHeight,
+                config.showWindow,
+                config.windowMode,
+                config.windowPosition},
+            input);
+
+        renderer.Initialize(
+            window.Handle(),
+            window.ClientWidth(),
+            window.ClientHeight(),
+            config.diagnostics);
+        RecordStart(diagnosticSink, renderer, window, config.renderRateMode);
+
+        if (diagnosticsQueue != nullptr)
+        {
+            static_cast<void>(renderer.Device()->QueryInterface(
+                IID_PPV_ARGS(diagnosticsQueue->GetAddressOf())));
+        }
+
+        config.audio.nativeWindowHandle = window.Handle();
+        std::string audioError;
+        if (!audioSystem.Initialize(
+                config.audio,
+                config.audioBackendFactory,
+                config.audioClipBackendFactory,
+                audioError))
+        {
+            throw std::runtime_error(
+                "Audio initialization failed: " + audioError);
+        }
+    }
+
+    [[nodiscard]] EngineServices MakeServices(
+        D3D12Renderer& renderer,
+        AudioSystem& audioSystem,
+        Win32Window& window,
+        RenderRateService& renderRate)
+    {
+        return EngineServices{renderer.MeshRendering(),
+                              renderer.TextRendering(),
+                              renderer.Visual2DRendering(),
+                              audioSystem,
+                              window.ClientWidth(),
+                              window.ClientHeight(),
+                              &window,
+                              &renderRate};
+    }
+
+    // Called from the handler of a failed run while the services still exist;
+    // the caller rethrows the original exception afterwards.
+    void ShutdownAfterFailure(
+        IGameClient& client,
+        const bool clientInitialized,
+        D3D12Renderer& renderer,
+        AudioSystem& audioSystem,
+        IEngineDiagnosticSink* diagnosticSink) noexcept
+    {
+        ReportDeviceLoss(renderer, diagnosticSink);
+        if (clientInitialized)
+        {
+            // Preserve the original failure if the device cannot wait.
+            // Client cleanup must still happen before service teardown.
+            try
+            {
+                renderer.WaitForGpu();
+            }
+            catch (...)
+            {
+            }
+            client.Shutdown();
+        }
+        audioSystem.Shutdown();
+    }
 }
 
 static int RunClient(std::unique_ptr<IGameClient> client,
@@ -609,49 +698,17 @@ static int RunClient(std::unique_ptr<IGameClient> client,
         // their owners had already been destroyed.
         try
         {
-            window.Initialize(
-                WindowConfig{
-                    config.windowTitle,
-                    config.windowWidth,
-                    config.windowHeight,
-                    config.showWindow,
-                    config.windowMode,
-                    config.windowPosition},
-                input);
+            InitializeSubsystems(
+                config,
+                input,
+                window,
+                renderer,
+                audioSystem,
+                diagnosticSink,
+                diagnosticsQueue);
 
-            renderer.Initialize(
-                window.Handle(),
-                window.ClientWidth(),
-                window.ClientHeight(),
-                config.diagnostics);
-            RecordStart(diagnosticSink, renderer, window, config.renderRateMode);
-
-            if (diagnosticsQueue != nullptr)
-            {
-                static_cast<void>(renderer.Device()->QueryInterface(
-                    IID_PPV_ARGS(diagnosticsQueue->GetAddressOf())));
-            }
-
-            config.audio.nativeWindowHandle = window.Handle();
-            std::string audioError;
-            if (!audioSystem.Initialize(
-                    config.audio,
-                    config.audioBackendFactory,
-                    config.audioClipBackendFactory,
-                    audioError))
-            {
-                throw std::runtime_error(
-                    "Audio initialization failed: " + audioError);
-            }
-
-            const EngineServices services{renderer.MeshRendering(),
-                                          renderer.TextRendering(),
-                                          renderer.Visual2DRendering(),
-                                          audioSystem,
-                                          window.ClientWidth(),
-                                          window.ClientHeight(),
-                                          &window,
-                                          &renderRate};
+            const EngineServices services =
+                MakeServices(renderer, audioSystem, window, renderRate);
             // Client resource creation uses the high-level mesh/material
             // service; root signatures and PSOs remain owned by Graphics.
             client->Initialize(services);
@@ -677,22 +734,12 @@ static int RunClient(std::unique_ptr<IGameClient> client,
         }
         catch (...)
         {
-            ReportDeviceLoss(renderer, diagnosticSink);
-            if (clientInitialized)
-            {
-                // Preserve the original failure if the device cannot wait.
-                // Client cleanup must still happen before service teardown.
-                try
-                {
-                    renderer.WaitForGpu();
-                }
-                catch (...)
-                {
-                }
-                client->Shutdown();
-                clientInitialized = false;
-            }
-            audioSystem.Shutdown();
+            ShutdownAfterFailure(
+                *client,
+                clientInitialized,
+                renderer,
+                audioSystem,
+                diagnosticSink);
             throw;
         }
     }

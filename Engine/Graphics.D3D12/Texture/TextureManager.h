@@ -60,6 +60,8 @@ private:
     std::vector<TextureInfo> textureInfo_;
 };
 
+// Shared by the Client, the materials that sample it, the uploads that fill it until their
+// fences, and the render target that owns its texture.
 using TextureSetHandle = std::shared_ptr<const TextureSet>;
 
 // One GPU texture that can alternate between a render target and a
@@ -82,6 +84,8 @@ protected:
     RenderTargetTexture() = default;
 };
 
+// Shared by the Client and by Visual2D, which keeps each target it drew into until that
+// frame's fence.
 using RenderTargetTextureHandle =
     std::shared_ptr<RenderTargetTexture>;
 

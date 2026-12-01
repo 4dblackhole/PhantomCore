@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 
 
 namespace PhantomCore
@@ -61,7 +62,7 @@ class RenderSchedule final
     // Cap while in the background. Rates of 1 Hz or less turn the cap off.
     void SetBackgroundRate(const double hz) noexcept
     {
-        backgroundRateHz_ = hz > 1.0 ? hz : 0.0;
+        backgroundRateHz_ = hz > 1.0 ? std::optional<double>{hz} : std::nullopt;
     }
 
     // A change takes effect at once: the next frame is due at `now`, so a
@@ -89,7 +90,7 @@ class RenderSchedule final
     // True while the background cap slows rendering down.
     [[nodiscard]] bool IsBackgroundLimited() const noexcept
     {
-        return background_ && backgroundRateHz_ > 0.0;
+        return background_ && backgroundRateHz_.has_value();
     }
 
     // Seconds between frames; zero when every loop iteration renders.
@@ -100,7 +101,7 @@ class RenderSchedule final
         {
             return interval;
         }
-        return std::max(interval, 1.0 / backgroundRateHz_);
+        return std::max(interval, 1.0 / *backgroundRateHz_);
     }
 
     [[nodiscard]] bool IsDue(const double now) const noexcept
@@ -135,7 +136,8 @@ class RenderSchedule final
 
     RenderRateMode mode_{RenderRateMode::Display};
     double baseRateHz_{60.0};
-    double backgroundRateHz_{};
+    // The background cap; empty when it is off.
+    std::optional<double> backgroundRateHz_;
     bool background_{};
     double nextRenderTime_{};
 };

@@ -64,13 +64,12 @@ AudioMixerClockEstimate AudioMixerClockEstimator::Estimate(
     const std::int64_t performanceCounterTicks,
     const std::uint64_t rawDspClock) const noexcept
 {
-    double smoothed = 0.0;
-    const bool useSmoothed = EstimateSmoothed(
+    const std::optional<double> smoothed = EstimateSmoothed(
         performanceCounterTicks,
-        rawDspClock,
-        smoothed);
+        rawDspClock);
+    const bool useSmoothed = smoothed.has_value();
     const std::uint64_t candidate = useSmoothed
-        ? static_cast<std::uint64_t>(std::llround(smoothed))
+        ? static_cast<std::uint64_t>(std::llround(*smoothed))
         : rawDspClock;
     return AudioMixerClockEstimate{
         ApplyMonotonicFloor(candidate, rawDspClock),
@@ -100,10 +99,9 @@ void AudioMixerClockEstimator::CloseWake(
     ++summary.wakeCount;
 }
 
-bool AudioMixerClockEstimator::SummarizeRecentWindow(
+std::optional<AudioMixerClockEstimator::WindowSummary> AudioMixerClockEstimator::SummarizeRecentWindow(
     const double samplesPerTick,
-    const std::int64_t windowTicks,
-    WindowSummary& summary) const noexcept
+    const std::int64_t windowTicks) const noexcept
 {
     const std::uint64_t published =
         publishedCount_.load(std::memory_order_acquire);
@@ -111,7 +109,7 @@ bool AudioMixerClockEstimator::SummarizeRecentWindow(
         historyStart_.load(std::memory_order_relaxed);
     if (published <= historyStart)
     {
-        return false;
+        return std::nullopt;
     }
     const std::uint64_t readable = std::min<std::uint64_t>(
         published - historyStart,
@@ -130,7 +128,7 @@ bool AudioMixerClockEstimator::SummarizeRecentWindow(
     std::int64_t newerTicks = 0;
     std::uint64_t newerClock = 0;
     readSlot(published - 1, newerTicks, newerClock);
-    summary = WindowSummary{};
+    WindowSummary summary;
     summary.newestTicks = newerTicks;
     summary.newestClock = newerClock;
     summary.oldestTicks = newerTicks;
@@ -178,31 +176,35 @@ bool AudioMixerClockEstimator::SummarizeRecentWindow(
     std::atomic_thread_fence(std::memory_order_acquire);
     const std::uint64_t started = startedCount_.load(std::memory_order_relaxed);
     const std::uint64_t oldestIndex = published - summary.observationCount;
-    return oldestIndex + ObservationCapacity >= started;
+    if (oldestIndex + ObservationCapacity < started)
+    {
+        return std::nullopt;
+    }
+    return summary;
 }
 
-bool AudioMixerClockEstimator::EstimateSmoothed(
+std::optional<double> AudioMixerClockEstimator::EstimateSmoothed(
     const std::int64_t performanceCounterTicks,
-    const std::uint64_t rawDspClock,
-    double& estimate) const noexcept
+    const std::uint64_t rawDspClock) const noexcept
 {
     const int sampleRate = sampleRate_.load(std::memory_order_relaxed);
     const std::int64_t frequency =
         performanceCounterFrequency_.load(std::memory_order_relaxed);
     if (sampleRate <= 0 || frequency <= 0)
     {
-        return false;
+        return std::nullopt;
     }
     const double ticksPerSecond = static_cast<double>(frequency);
     const double samplesPerTick = static_cast<double>(sampleRate) / ticksPerSecond;
     const auto windowTicks =
         static_cast<std::int64_t>(WindowSeconds * ticksPerSecond);
 
-    WindowSummary summary;
-    if (!SummarizeRecentWindow(samplesPerTick, windowTicks, summary))
+    const std::optional<WindowSummary> recent = SummarizeRecentWindow(samplesPerTick, windowTicks);
+    if (!recent)
     {
-        return false;
+        return std::nullopt;
     }
+    const WindowSummary& summary = *recent;
 
     // Require enough wakes, recent enough, to trust the averaged lead.
     const auto spanTicks =
@@ -213,13 +215,13 @@ bool AudioMixerClockEstimator::EstimateSmoothed(
         MinimumWindowWakes * largestInterval);
     if (summary.wakeCount < MinimumWakes || spanTicks < requiredSpan)
     {
-        return false;
+        return std::nullopt;
     }
     const auto sinceNewest = static_cast<double>(
         performanceCounterTicks - summary.newestTicks);
     if (sinceNewest > std::max(StaleFloorSeconds * ticksPerSecond, StaleWakes * largestInterval))
     {
-        return false;
+        return std::nullopt;
     }
 
     // The post-wake lead averages the target plus half a block. Between
@@ -229,13 +231,18 @@ bool AudioMixerClockEstimator::EstimateSmoothed(
     const double meanLead = summary.largestLead - 0.5 * blockLength;
     const double sawtoothDrop = samplesPerTick *
         summary.intervalSquareSum / (2.0 * summary.intervalSum);
-    estimate = static_cast<double>(summary.newestClock) +
+    const double estimate = static_cast<double>(summary.newestClock) +
         meanLead - sawtoothDrop + samplesPerTick * sinceNewest;
     const double tolerance = samplesPerTick * std::max(
         PlausibleFloorSeconds * ticksPerSecond,
         PlausibleWakes * largestInterval);
-    return estimate >= 0.0 &&
+    const bool plausible = estimate >= 0.0 &&
         std::abs(estimate - static_cast<double>(rawDspClock)) <= tolerance;
+    if (!plausible)
+    {
+        return std::nullopt;
+    }
+    return estimate;
 }
 
 std::uint64_t AudioMixerClockEstimator::ApplyMonotonicFloor(

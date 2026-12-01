@@ -12,8 +12,6 @@ namespace PhantomCore
 {
 namespace
 {
-    constexpr std::size_t NoSlot = BackgroundWork::MaxRunning;
-
     // A slot is taken by writing the thread id over zero, and shown to readers by writing the name last. It is
     // given back in the opposite order, so a reader never sees a name with another piece's start time.
     struct Slot
@@ -43,8 +41,8 @@ namespace
         return static_cast<double>(Ticks() - startTicks) * 1000.0 / static_cast<double>(frequency.QuadPart);
     }
 
-    [[nodiscard]] std::size_t TakeSlot(const char* name, const std::uint32_t threadId,
-                                       const std::int64_t startTicks) noexcept
+    [[nodiscard]] std::optional<std::size_t> TakeSlot(const char* name, const std::uint32_t threadId,
+                                                      const std::int64_t startTicks) noexcept
     {
         for (std::size_t index = 0; index < slots.size(); ++index)
         {
@@ -55,7 +53,7 @@ namespace
             slots[index].name.store(name);
             return index;
         }
-        return NoSlot;
+        return std::nullopt;
     }
 
     void Tell(const BackgroundWorkEvent& event) noexcept
@@ -100,10 +98,10 @@ BackgroundWork::~BackgroundWork()
 {
     if (std::uncaught_exceptions() > exceptions_)
         outcome_ = BackgroundWorkOutcome::Failed;
-    if (slot_ != NoSlot)
+    if (slot_.has_value())
     {
-        slots[slot_].name.store(nullptr);
-        slots[slot_].threadId.store(0);
+        slots[*slot_].name.store(nullptr);
+        slots[*slot_].threadId.store(0);
     }
     Tell({name_, GetCurrentThreadId(), true, outcome_, MillisecondsSince(startTicks_)});
 }

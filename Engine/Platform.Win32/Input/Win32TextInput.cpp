@@ -2,7 +2,10 @@
 #include <commctrl.h>
 #include <imm.h>
 #include <limits>
+#include <memory>
+#include <optional>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 
 #pragma comment(lib, "comctl32.lib")
@@ -14,6 +17,17 @@ namespace PhantomCore
 namespace
 {
     constexpr wchar_t InputProperty[] = L"PhantomCore.TextInput";
+
+    struct GdiObjectDeleter
+    {
+        void operator()(HGDIOBJ object) const noexcept
+        {
+            DeleteObject(object);
+        }
+    };
+    using UniqueFont = std::unique_ptr<std::remove_pointer_t<HFONT>, GdiObjectDeleter>;
+    using UniqueBrush = std::unique_ptr<std::remove_pointer_t<HBRUSH>, GdiObjectDeleter>;
+
     COLORREF Rgb(std::uint32_t color) noexcept
     {
         return RGB((color >> 16) & 255, (color >> 8) & 255, color & 255);
@@ -22,11 +36,10 @@ namespace
     class Win32TextInput final : public ITextInput
     {
       public:
+        // The control goes first; the members then delete the font it used and the brush.
         ~Win32TextInput() override
         {
             if (window_) DestroyWindow(window_);
-            if (font_) DeleteObject(font_);
-            if (brush_) DeleteObject(brush_);
         }
         void Initialize(HWND parent)
         {
@@ -63,13 +76,12 @@ namespace
                 throw std::out_of_range("Text input bounds exceed native window coordinates.");
             // Callers place the control on every Update. Each SetWindowPos is a system call that also
             // notifies the compositor, so an unchanged position must not reach the window at all.
-            if (placed_ && SameBounds(bounds_, bounds))
+            if (placedBounds_.has_value() && SameBounds(*placedBounds_, bounds))
                 return;
             if (!SetWindowPos(window_, nullptr, bounds.x, bounds.y, static_cast<int>(bounds.width),
                               static_cast<int>(bounds.height), SWP_NOACTIVATE | SWP_NOZORDER))
                 throw std::runtime_error("Failed to position text input.");
-            bounds_ = bounds;
-            placed_ = true;
+            placedBounds_ = bounds;
         }
         void SetFont(std::wstring_view family, std::uint32_t pixelHeight) override
         {
@@ -77,23 +89,22 @@ namespace
                 throw std::out_of_range("Text input font height must be positive.");
             if (family == fontFamily_ && pixelHeight == fontHeight_) return;
             const std::wstring name{family};
-            const auto font = CreateFontW(-static_cast<int>(pixelHeight), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+            UniqueFont font(CreateFontW(-static_cast<int>(pixelHeight), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
                 DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                DEFAULT_PITCH | FF_DONTCARE, name.c_str());
+                DEFAULT_PITCH | FF_DONTCARE, name.c_str()));
             if (!font) throw std::runtime_error("Failed to create text input font.");
-            SendMessageW(window_, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
-            if (font_) DeleteObject(font_);
-            font_ = font;
+            SendMessageW(window_, WM_SETFONT, reinterpret_cast<WPARAM>(font.get()), TRUE);
+            // Deletes the previous font, which the control no longer uses.
+            font_ = std::move(font);
             fontFamily_ = name;
             fontHeight_ = pixelHeight;
         }
         void SetColors(std::uint32_t foreground, std::uint32_t background) override
         {
             if (brush_ && foreground == foreground_ && background == background_) return;
-            const auto brush = CreateSolidBrush(Rgb(background));
+            UniqueBrush brush(CreateSolidBrush(Rgb(background)));
             if (!brush) throw std::runtime_error("Failed to create text input background.");
-            if (brush_) DeleteObject(brush_);
-            brush_ = brush;
+            brush_ = std::move(brush);
             foreground_ = foreground;
             background_ = background;
             InvalidateRect(window_, nullptr, TRUE);
@@ -132,7 +143,7 @@ namespace
         {
             SetTextColor(dc, Rgb(foreground_));
             SetBkColor(dc, Rgb(background_));
-            return brush_;
+            return brush_.get();
         }
 
       private:
@@ -150,7 +161,7 @@ namespace
                 RECT bounds{};
                 GetClientRect(window, &bounds);
                 bounds.left += 1;
-                SelectObject(dc, font_);
+                SelectObject(dc, font_.get());
                 SetBkMode(dc, TRANSPARENT);
                 SetTextColor(dc, Rgb(foreground_));
                 DrawTextW(dc, placeholder_.c_str(), static_cast<int>(placeholder_.size()), &bounds,
@@ -221,12 +232,15 @@ namespace
             const bool sameSize = left.width == right.width && left.height == right.height;
             return sameOrigin && sameSize;
         }
-        HWND parent_{}, window_{};
-        // The bounds last given to the window; valid once placed_ is set.
-        TextInputBounds bounds_{};
-        bool placed_{};
-        HFONT font_{};
-        HBRUSH brush_{};
+        HWND parent_{};
+        // The control stores this object (property and subclass data) until its WM_NCDESTROY, which also clears
+        // window_. The destructor destroys the control first, so the control never calls into a destroyed object.
+        HWND window_{};
+        // The bounds last given to the window; empty until a SetBounds first reaches it.
+        std::optional<TextInputBounds> placedBounds_;
+        // The brush is declared first, so the font is deleted before it (the order the destructor always used).
+        UniqueBrush brush_;
+        UniqueFont font_;
         std::wstring fontFamily_;
         std::wstring placeholder_;
         std::uint32_t fontHeight_{}, foreground_{}, background_{};
