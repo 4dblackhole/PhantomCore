@@ -117,6 +117,42 @@ namespace
         using Visitors::operator()...;
     };
 
+    // The render-texture pipeline of a Visual2D primitive: straight-alpha blending into an RGBA8 target, no
+    // culling and no depth. CreateScreenPipeline derives the screen variant from it. The description points into
+    // the shader blobs, which must outlive its use.
+    [[nodiscard]] D3D12_GRAPHICS_PIPELINE_STATE_DESC MakeTexturePassPipelineDescription(
+        ID3D12RootSignature& rootSignature, ID3DBlob& vertexShader, ID3DBlob& pixelShader) noexcept
+    {
+        // One render target (the canvas texture, slot 0), not multisampled.
+        constexpr UINT targetCount = 1;
+        constexpr std::size_t target = 0;
+        constexpr UINT samplesPerPixel = 1;
+        D3D12_GRAPHICS_PIPELINE_STATE_DESC pipeline{};
+        pipeline.pRootSignature = &rootSignature;
+        pipeline.VS = {vertexShader.GetBufferPointer(), vertexShader.GetBufferSize()};
+        pipeline.PS = {pixelShader.GetBufferPointer(), pixelShader.GetBufferSize()};
+        D3D12_RENDER_TARGET_BLEND_DESC& blend = pipeline.BlendState.RenderTarget[target];
+        blend.BlendEnable = TRUE;
+        blend.SrcBlend = D3D12_BLEND_SRC_ALPHA;
+        blend.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
+        blend.BlendOp = D3D12_BLEND_OP_ADD;
+        blend.SrcBlendAlpha = D3D12_BLEND_ONE;
+        blend.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
+        blend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+        blend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+        pipeline.SampleMask = UINT_MAX;
+        pipeline.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+        pipeline.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+        pipeline.RasterizerState.DepthClipEnable = TRUE;
+        pipeline.DepthStencilState.DepthEnable = FALSE;
+        pipeline.DepthStencilState.StencilEnable = FALSE;
+        pipeline.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+        pipeline.NumRenderTargets = targetCount;
+        pipeline.RTVFormats[target] = DXGI_FORMAT_R8G8B8A8_UNORM;
+        pipeline.SampleDesc.Count = samplesPerPixel;
+        return pipeline;
+    }
+
     // A canvas texture pass of the open frame. End turns the target back into a shader resource and binds the
     // frame's own viewport, scissor and render targets again. A pass left by a throw (RecordCanvases throws
     // once for a font that fails to load) is ended on the way out, so the frame's later draws still go to
@@ -854,23 +890,8 @@ struct D3D12Visual2DRenderer::Impl
             D3D12_ROOT_SIGNATURE_FLAG_DENY_DOMAIN_SHADER_ROOT_ACCESS |
             D3D12_ROOT_SIGNATURE_FLAG_DENY_GEOMETRY_SHADER_ROOT_ACCESS;
 
-        ComPtr<ID3DBlob> serialized;
-        ComPtr<ID3DBlob> errors;
-        const HRESULT serializationResult = D3D12SerializeRootSignature(
-            &root,
-            D3D_ROOT_SIGNATURE_VERSION_1,
-            serialized.ReleaseAndGetAddressOf(),
-            errors.ReleaseAndGetAddressOf());
-        if (FAILED(serializationResult))
-        {
-            const std::string details = errors != nullptr
-                ? std::string(
-                    static_cast<const char*>(errors->GetBufferPointer()),
-                    errors->GetBufferSize())
-                : "No root-signature diagnostics were returned.";
-            throw std::runtime_error(
-                "UI rectangle root signature failed: " + details);
-        }
+        const ComPtr<ID3DBlob> serialized = D3D12Detail::SerializeRootSignature(
+            root, "UI rectangle root signature failed: ", "No root-signature diagnostics were returned.");
         D3D12Detail::ThrowIfFailed(
             device->CreateRootSignature(
                 0,
@@ -888,35 +909,8 @@ struct D3D12Visual2DRenderer::Impl
             BuiltInShader::Visual2DRectangle,
             "PSMain",
             "ps_5_1");
-        D3D12_GRAPHICS_PIPELINE_STATE_DESC pipeline{};
-        pipeline.pRootSignature = rectangleRootSignature.Get();
-        pipeline.VS = {
-            vertexShader->GetBufferPointer(),
-            vertexShader->GetBufferSize()};
-        pipeline.PS = {
-            pixelShader->GetBufferPointer(),
-            pixelShader->GetBufferSize()};
-        D3D12_RENDER_TARGET_BLEND_DESC& blend =
-            pipeline.BlendState.RenderTarget[0];
-        blend.BlendEnable = TRUE;
-        blend.SrcBlend = D3D12_BLEND_SRC_ALPHA;
-        blend.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
-        blend.BlendOp = D3D12_BLEND_OP_ADD;
-        blend.SrcBlendAlpha = D3D12_BLEND_ONE;
-        blend.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
-        blend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
-        blend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
-        pipeline.SampleMask = UINT_MAX;
-        pipeline.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
-        pipeline.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
-        pipeline.RasterizerState.DepthClipEnable = TRUE;
-        pipeline.DepthStencilState.DepthEnable = FALSE;
-        pipeline.DepthStencilState.StencilEnable = FALSE;
-        pipeline.PrimitiveTopologyType =
-            D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-        pipeline.NumRenderTargets = 1;
-        pipeline.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
-        pipeline.SampleDesc.Count = 1;
+        const D3D12_GRAPHICS_PIPELINE_STATE_DESC pipeline =
+            MakeTexturePassPipelineDescription(*rectangleRootSignature.Get(), *vertexShader.Get(), *pixelShader.Get());
         D3D12Detail::ThrowIfFailed(
             device->CreateGraphicsPipelineState(
                 &pipeline,
@@ -972,23 +966,8 @@ struct D3D12Visual2DRenderer::Impl
             D3D12_ROOT_SIGNATURE_FLAG_DENY_DOMAIN_SHADER_ROOT_ACCESS |
             D3D12_ROOT_SIGNATURE_FLAG_DENY_GEOMETRY_SHADER_ROOT_ACCESS;
 
-        ComPtr<ID3DBlob> serialized;
-        ComPtr<ID3DBlob> errors;
-        const HRESULT serializationResult = D3D12SerializeRootSignature(
-            &root,
-            D3D_ROOT_SIGNATURE_VERSION_1,
-            serialized.ReleaseAndGetAddressOf(),
-            errors.ReleaseAndGetAddressOf());
-        if (FAILED(serializationResult))
-        {
-            const std::string details = errors != nullptr
-                ? std::string(
-                    static_cast<const char*>(errors->GetBufferPointer()),
-                    errors->GetBufferSize())
-                : "No root-signature diagnostics were returned.";
-            throw std::runtime_error(
-                "Visual2D image root signature failed: " + details);
-        }
+        const ComPtr<ID3DBlob> serialized = D3D12Detail::SerializeRootSignature(
+            root, "Visual2D image root signature failed: ", "No root-signature diagnostics were returned.");
         D3D12Detail::ThrowIfFailed(
             device->CreateRootSignature(
                 0,
@@ -1005,33 +984,8 @@ struct D3D12Visual2DRenderer::Impl
             BuiltInShader::Visual2DRectangle,
             "ImagePSMain",
             "ps_5_1");
-        D3D12_GRAPHICS_PIPELINE_STATE_DESC pipeline{};
-        pipeline.pRootSignature = visualRootSignature.Get();
-        pipeline.VS = {
-            vertexShader->GetBufferPointer(), vertexShader->GetBufferSize()};
-        pipeline.PS = {
-            pixelShader->GetBufferPointer(), pixelShader->GetBufferSize()};
-        D3D12_RENDER_TARGET_BLEND_DESC& blend =
-            pipeline.BlendState.RenderTarget[0];
-        blend.BlendEnable = TRUE;
-        blend.SrcBlend = D3D12_BLEND_SRC_ALPHA;
-        blend.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
-        blend.BlendOp = D3D12_BLEND_OP_ADD;
-        blend.SrcBlendAlpha = D3D12_BLEND_ONE;
-        blend.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
-        blend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
-        blend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
-        pipeline.SampleMask = UINT_MAX;
-        pipeline.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
-        pipeline.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
-        pipeline.RasterizerState.DepthClipEnable = TRUE;
-        pipeline.DepthStencilState.DepthEnable = FALSE;
-        pipeline.DepthStencilState.StencilEnable = FALSE;
-        pipeline.PrimitiveTopologyType =
-            D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-        pipeline.NumRenderTargets = 1;
-        pipeline.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
-        pipeline.SampleDesc.Count = 1;
+        const D3D12_GRAPHICS_PIPELINE_STATE_DESC pipeline =
+            MakeTexturePassPipelineDescription(*visualRootSignature.Get(), *vertexShader.Get(), *pixelShader.Get());
         D3D12Detail::ThrowIfFailed(
             device->CreateGraphicsPipelineState(
                 &pipeline,
