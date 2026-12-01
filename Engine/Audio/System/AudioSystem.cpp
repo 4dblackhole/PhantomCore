@@ -15,6 +15,7 @@ std::unique_ptr<IAudioBackend> CreateFmodAudioBackend()
 }
 
 AudioClip::AudioClip(
+    AudioCreationKey<AudioSystem>,
     std::unique_ptr<IAudioClipBackend> implementation,
     std::shared_ptr<std::atomic_size_t> liveObjectCount)
     : implementation_(std::move(implementation)),
@@ -82,9 +83,10 @@ std::unique_ptr<AudioVoice> AudioClip::Play(
     {
         return nullptr;
     }
-    return std::unique_ptr<AudioVoice>(new AudioVoice(
+    return std::make_unique<AudioVoice>(
+        AudioCreationKey<AudioClip>{},
         std::move(voice),
-        liveObjectCount_));
+        liveObjectCount_);
 }
 
 AudioSystem::~AudioSystem()
@@ -396,9 +398,10 @@ std::unique_ptr<AudioClip> AudioSystem::LoadSound(
     {
         return nullptr;
     }
-    return std::unique_ptr<AudioClip>(new AudioClip(
+    return std::make_unique<AudioClip>(
+        AudioCreationKey<AudioSystem>{},
         std::move(implementation),
-        liveObjectCount_));
+        liveObjectCount_);
 }
 
 std::unique_ptr<AudioClip> AudioSystem::LoadSound(
@@ -427,9 +430,10 @@ std::unique_ptr<AudioBus> AudioSystem::CreateBus(
     {
         return nullptr;
     }
-    return std::unique_ptr<AudioBus>(new AudioBus(
+    return std::make_unique<AudioBus>(
+        AudioCreationKey<AudioSystem>{},
         std::move(implementation),
-        liveObjectCount_));
+        liveObjectCount_);
 }
 
 bool AudioSystem::InitializeExactBackend(
