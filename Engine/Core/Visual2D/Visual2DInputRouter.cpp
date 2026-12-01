@@ -1,5 +1,7 @@
 #include "Visual2D/Visual2DInputRouter.h"
 
+#include <array>
+
 
 namespace PhantomCore
 {
@@ -103,9 +105,21 @@ void Visual2DInputRouter::Dispatch(
     const PointerEventType type,
     const PointerButton button)
 {
+    // Indexed by PointerEventType.
+    static constexpr std::array<Visual2DNode::PointerCallback, 7> callbacks{
+        &Visual2DComponent::OnPointerEnter,
+        &Visual2DComponent::OnPointerLeave,
+        &Visual2DComponent::OnPointerMove,
+        &Visual2DComponent::OnPointerWheel,
+        &Visual2DComponent::OnPointerPress,
+        &Visual2DComponent::OnPointerRelease,
+        &Visual2DComponent::OnPointerClick};
+    static_assert(static_cast<std::size_t>(PointerEventType::Enter) == 0);
+    static_assert(static_cast<std::size_t>(PointerEventType::Click) + 1 == callbacks.size());
     const PointerInput& input = pass.input;
     const Point local = node.MapCanvasPointToLocal(input.position).value_or(Point{});
     node.DispatchPointerEvent(
+        callbacks[static_cast<std::size_t>(type)],
         PointerEvent{
             type,
             button,
