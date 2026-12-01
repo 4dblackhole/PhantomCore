@@ -1556,7 +1556,7 @@ struct TextRenderSystem::Impl final
 
     static bool IntersectsClip(const Float4 &localBounds, const TextDrawCommand &command)
     {
-        const auto matrix = NativeMath::LoadFloat4x4(&command.transform);
+        const auto matrix = NativeMath::LoadFloat4x4(command.transform);
         float left = std::numeric_limits<float>::infinity(), top = left;
         float right = -left, bottom = -left;
         for (const auto x : {localBounds.x, localBounds.z})

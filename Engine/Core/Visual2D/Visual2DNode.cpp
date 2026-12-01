@@ -310,7 +310,7 @@ Rect Visual2DNode::BoundsInCanvas() const
 {
     return TransformRect(
         {0.0F, 0.0F, size_.width, size_.height},
-        NativeMath::LoadFloat4x4(&transform_.WorldMatrix()));
+        NativeMath::LoadFloat4x4(transform_.WorldMatrix()));
 }
 
 std::int32_t Visual2DNode::ZIndex() const noexcept
@@ -479,7 +479,7 @@ Visual2DNode::HitResult Visual2DNode::HitTest(
             activeClip,
             TransformRect(
                 *clipRect_,
-                NativeMath::LoadFloat4x4(&transform_.WorldMatrix())));
+                NativeMath::LoadFloat4x4(transform_.WorldMatrix())));
     }
     if (activeClip.has_value() && !activeClip->Contains(canvasPosition))
     {
@@ -520,7 +520,7 @@ std::optional<Point> Visual2DNode::MapCanvasPointToLocal(
     XMVECTOR determinant{};
     const XMMATRIX inverse = XMMatrixInverse(
         &determinant,
-        NativeMath::LoadFloat4x4(&transform_.WorldMatrix()));
+        NativeMath::LoadFloat4x4(transform_.WorldMatrix()));
     if (std::abs(XMVectorGetX(determinant)) <=
         std::numeric_limits<float>::epsilon())
     {
@@ -697,7 +697,7 @@ void Visual2DNode::CollectDrawPackets(
             activeClip,
             TransformRect(
                 *clipRect_,
-                NativeMath::LoadFloat4x4(&transform_.WorldMatrix())));
+                NativeMath::LoadFloat4x4(transform_.WorldMatrix())));
     }
     if (activeClip.has_value() &&
         (activeClip->width <= 0.0F || activeClip->height <= 0.0F))

@@ -549,7 +549,7 @@ struct D3D12Visual2DRenderer::Impl
         const Float4x4& transform) noexcept
     {
         const DirectX::XMMATRIX matrix =
-            NativeMath::LoadFloat4x4(&transform);
+            NativeMath::LoadFloat4x4(transform);
         const DirectX::XMVECTOR corners[]{
             DirectX::XMVectorSet(bounds.x, bounds.y, 0.0F, 1.0F),
             DirectX::XMVectorSet(
@@ -1233,8 +1233,8 @@ struct D3D12Visual2DRenderer::Impl
             {
                 return;
             }
-            NativeMath::StoreFloat4x4(&placed.localToPixels,
-                NativeMath::LoadFloat4x4(&packet.nodeTransform) * pixelScale);
+            placed.localToPixels = NativeMath::StoreFloat4x4(
+                NativeMath::LoadFloat4x4(packet.nodeTransform) * pixelScale);
             std::visit(Overloaded{
                 [&](const RectanglePacket& rectangle) { AddRectangle(target, packet, rectangle, placed); },
                 [&](const ImagePacket& image) { AddImage(target, packet, image, placed); },
@@ -1260,11 +1260,9 @@ struct D3D12Visual2DRenderer::Impl
     // The primitive's transform to target pixels, at its depth.
     [[nodiscard]] static Float4x4 PlacedTransform(const PrimitivePlacement& placed) noexcept
     {
-        Float4x4 transform{};
-        NativeMath::StoreFloat4x4(&transform,
-            NativeMath::LoadFloat4x4(&placed.localToPixels) *
+        return NativeMath::StoreFloat4x4(
+            NativeMath::LoadFloat4x4(placed.localToPixels) *
             DirectX::XMMatrixTranslation(placed.center.x, placed.center.y, placed.depth));
-        return transform;
     }
 
     [[nodiscard]] static float CornerRadius(const float requested, const Rect bounds) noexcept
@@ -1316,9 +1314,9 @@ struct D3D12Visual2DRenderer::Impl
             -(bounds.y + bounds.height + text.textOffset.y) * scaleY};
         draw.layoutSizePixels = {bounds.width * scaleX, bounds.height * scaleY};
         draw.depth = placed.depth;
-        NativeMath::StoreFloat4x4(&draw.transform,
+        draw.transform = NativeMath::StoreFloat4x4(
             DirectX::XMMatrixScaling(1.0F / scaleX, -1.0F / scaleY, 1.0F) *
-            NativeMath::LoadFloat4x4(&placed.localToPixels) *
+            NativeMath::LoadFloat4x4(placed.localToPixels) *
             DirectX::XMMatrixTranslation(placed.center.x, placed.center.y, 0.0F));
         draw.verticalAlignment = TextVerticalAlignment::Center;
         draw.style.fontSizePixels = text.text->fontSize * std::min(scaleX, scaleY);
@@ -1635,10 +1633,9 @@ void D3D12Visual2DRenderer::SubmitPlane(
         drawing = {std::move(target), std::move(material)};
     }
     RecordCanvasTexture(canvasSize, drawing.target, context, true);
-    Float4x4 world;
-    NativeMath::StoreFloat4x4(&world,
+    const Float4x4 world = NativeMath::StoreFloat4x4(
         DirectX::XMMatrixScaling(surfaceWorldSize.width, surfaceWorldSize.height, 1.0F) *
-        NativeMath::LoadFloat4x4(&surfaceWorld));
+        NativeMath::LoadFloat4x4(surfaceWorld));
     state.meshRendering->Submit(state.imageMesh, drawing.material, world, viewProjection,
         {1.0F, 1.0F, 1.0F, 1.0F}, {1.0F, 1.0F}, {}, 0);
     ++state.planeDrawingCount;
