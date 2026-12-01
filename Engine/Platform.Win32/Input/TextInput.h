@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -28,8 +29,9 @@ class ITextInput
     virtual void Focus(bool selectAll = false) noexcept = 0;
     virtual void Blur() noexcept = 0;
     [[nodiscard]] virtual bool HasFocus() const noexcept = 0;
-    // Reports committed text only; composition remains visible in the editor.
-    virtual bool TakeText(std::wstring &text) = 0;
+    // The whole text once after it changed, or empty. Reports committed text only;
+    // composition remains visible in the editor.
+    [[nodiscard]] virtual std::optional<std::wstring> TakeText() = 0;
     virtual bool TakeSubmit() noexcept = 0;
     virtual bool TakeCancel() noexcept = 0;
 };

@@ -1227,6 +1227,7 @@ private:
 
 // ===== BEGIN Engine\Platform.Win32\Input\TextInput.h =====
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -1255,8 +1256,9 @@ class ITextInput
     virtual void Focus(bool selectAll = false) noexcept = 0;
     virtual void Blur() noexcept = 0;
     [[nodiscard]] virtual bool HasFocus() const noexcept = 0;
-    // Reports committed text only; composition remains visible in the editor.
-    virtual bool TakeText(std::wstring &text) = 0;
+    // The whole text once after it changed, or empty. Reports committed text only;
+    // composition remains visible in the editor.
+    [[nodiscard]] virtual std::optional<std::wstring> TakeText() = 0;
     virtual bool TakeSubmit() noexcept = 0;
     virtual bool TakeCancel() noexcept = 0;
 };
@@ -1318,8 +1320,8 @@ class IWindowControl
         error = "This window cannot change its mode.";
         return mode == Mode();
     }
-    // Pixel size of the monitor the window is on; zero when there is none.
-    [[nodiscard]] virtual WindowResolution MonitorSize() const noexcept { return {}; }
+    // Pixel size of the monitor the window is on; empty when there is none.
+    [[nodiscard]] virtual std::optional<WindowResolution> MonitorSize() const noexcept { return std::nullopt; }
     // Where the client area is now.
     [[nodiscard]] virtual WindowPosition Position() const noexcept { return {}; }
     // Remembers a position and moves the window there; an empty value forgets
@@ -1333,12 +1335,11 @@ class IWindowControl
         error = "This window cannot be moved.";
         return !position.has_value();
     }
-    // True once after the user finished dragging the framed window; the
-    // position is where it ended up and is remembered like SetPosition.
-    [[nodiscard]] virtual bool TakeUserMove(WindowPosition &position) noexcept
+    // Once after the user finished dragging the framed window: where it ended
+    // up, remembered like SetPosition. Empty otherwise.
+    [[nodiscard]] virtual std::optional<WindowPosition> TakeUserMove() noexcept
     {
-        static_cast<void>(position);
-        return false;
+        return std::nullopt;
     }
     // Optional for offscreen/test implementations. The caller owns the editor.
     [[nodiscard]] virtual std::unique_ptr<ITextInput> CreateTextInput() { return {}; }
