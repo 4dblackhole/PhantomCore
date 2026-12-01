@@ -180,10 +180,16 @@ void Visual2DCanvas::Update(const double elapsedSeconds)
     root_.UpdateRecursive(elapsedSeconds);
 }
 
+void Visual2DCanvas::CollectDrawList(std::vector<DrawPacket>& packets) const
+{
+    packets.clear();
+    root_.CollectDrawPackets(packets);
+}
+
 std::vector<DrawPacket> Visual2DCanvas::BuildDrawList() const
 {
     std::vector<DrawPacket> packets;
-    root_.CollectDrawPackets(packets);
+    CollectDrawList(packets);
     return packets;
 }
 

@@ -55,7 +55,7 @@ int TestInputState()
         {
             constexpr std::array types{InputEventType::MouseMoved, InputEventType::KeyPressed,
                                        InputEventType::MouseWheel, InputEventType::KeyReleased};
-            if (events[i].type != types[i % 4] || events[i].performanceCounterTicks != static_cast<std::int64_t>(i))
+            if (events[i].Type() != types[i % 4] || events[i].performanceCounterTicks != static_cast<std::int64_t>(i))
                 return 1;
         }
     }

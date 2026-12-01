@@ -49,10 +49,14 @@ Update 중 삭제한 노드/컴포넌트는 FindNode/GetComponent와 후속 순�
 현재 콜백과 같은 Canvas의 Update가 끝날 때까지 실제 파괴를 미뤄 자기 자신·형제·
 조상을 삭제해도 실행 중인 객체의 수명이 유지된다. 삭제한 조상의 남은 컴포넌트와
 자손은 방문하지 않는다. 예외로 Update가 끝날 때도 지연 파괴를 정리한다.
-Update 밖에서 삭제하면 즉시 파괴한다.
+`Visual2DInputRouter::Process`도 같은 지연 파괴 범위를 연다. pointer handler가 자기 노드나
+그 노드를 담은 패널을 지워도 Process가 끝날 때 파괴되고, 그 노드의 남은 컴포넌트는 이벤트를
+받지 않으며, 이어지는 단계(release 뒤 click 등)는 지운 노드를 건너뛴다.
+Update와 Process 밖에서 삭제하면 즉시 파괴한다.
 
-같은 Canvas의 Update를 콜백에서 다시 호출하면 logic_error를 던진다.
-Canvas 자체의 수명은 진행 중인 Update를 포함해야 하며 Scene 전환은 기존 지연 전환을 사용한다.
+같은 Canvas의 Update를 콜백에서 다시 호출하면 logic_error를 던진다. pointer handler에서 부른
+Update는 Process의 범위에 합쳐지고, 그 Update에서 지운 객체도 Process가 끝날 때 파괴한다.
+Canvas 자체의 수명은 진행 중인 Update와 Process를 포함해야 하며 Scene 전환은 기존 지연 전환을 사용한다.
 
 CustomCollider2DComponent의 사용자 HitTestHandler는 예외를 던질 수 있다.
 기반 가상 HitTest, Node/Canvas의 HitTest와 입력 Router 경로는 이를 호출자에게 전달한다.

@@ -1,5 +1,7 @@
 #include "Visual2D/Visual2DInputRouter.h"
 
+#include <array>
+
 
 namespace PhantomCore
 {
@@ -22,10 +24,15 @@ void Visual2DInputRouter::Process(
     {
         return;
     }
+    // Handlers may remove nodes and components, their own included. Until Process returns they leave the
+    // tree but stay alive, as in Canvas Update; each step finds its node again by id and skips a removed one.
+    Visual2DNode::RemovalScope removals(canvas.root_, false);
+    const Pass pass{canvas, removals.Context(), input};
+
     // Keep the cache dirty if a user hit-test callback throws.
     hitTestInvalidated_ = true;
 
-    NodeId hitId = 0;
+    std::optional<NodeId> hitId;
     if (input.available)
     {
         if (const Visual2DNode* hit = canvas.HitTest(input.position).node)
@@ -35,32 +42,29 @@ void Visual2DInputRouter::Process(
     }
     hitTestInvalidated_ = false;
 
-    // A handler may remove nodes, and outside Canvas Update a removed node is
-    // destroyed at once. Every step below therefore finds its node again by id
-    // and skips its work when the node is gone.
-    ChangeHovered(canvas, hitId, input);
-    DispatchWheel(canvas, hitId, input);
-    DispatchPress(canvas, hitId, input);
-    const NodeId capturedId = canvas.FindNode(captured_) != nullptr ? captured_ : 0;
+    ChangeHovered(pass, hitId);
+    DispatchWheel(pass, hitId);
+    DispatchPress(pass, hitId);
+    const std::optional<NodeId> capturedId = Find(canvas, captured_) != nullptr ? captured_ : std::nullopt;
     if (refreshHitTest)
     {
-        DispatchMove(canvas, capturedId != 0 ? capturedId : hitId, input);
+        DispatchMove(pass, capturedId.has_value() ? capturedId : hitId);
     }
-    DispatchRelease(canvas, hitId, capturedId, input);
+    DispatchRelease(pass, hitId, capturedId);
 }
 
 void Visual2DInputRouter::Reset(Visual2DCanvas& canvas) noexcept
 {
-    if (Visual2DNode* hovered = canvas.FindNode(hovered_))
+    if (Visual2DNode* hovered = Find(canvas, hovered_))
     {
         hovered->SetHovered(false);
     }
-    if (Visual2DNode* captured = canvas.FindNode(captured_))
+    if (Visual2DNode* captured = Find(canvas, captured_))
     {
         captured->SetPressed(false);
     }
-    hovered_ = 0;
-    captured_ = 0;
+    hovered_.reset();
+    captured_.reset();
     previousPointer_.reset();
     hitTestInvalidated_ = true;
 }
@@ -70,14 +74,19 @@ void Visual2DInputRouter::InvalidateHitTest() noexcept
     hitTestInvalidated_ = true;
 }
 
-NodeId Visual2DInputRouter::HoveredNode() const noexcept
+std::optional<NodeId> Visual2DInputRouter::HoveredNode() const noexcept
 {
     return hovered_;
 }
 
-NodeId Visual2DInputRouter::CapturedNode() const noexcept
+std::optional<NodeId> Visual2DInputRouter::CapturedNode() const noexcept
 {
     return captured_;
+}
+
+Visual2DNode* Visual2DInputRouter::Find(Visual2DCanvas& canvas, const std::optional<NodeId> id) noexcept
+{
+    return id.has_value() ? canvas.FindNode(*id) : nullptr;
 }
 
 // The pointer moved, appeared or disappeared since the last Process.
@@ -96,141 +105,119 @@ bool Visual2DInputRouter::PointerChanged(const PointerInput& input) const noexce
 }
 
 void Visual2DInputRouter::Dispatch(
-    Visual2DCanvas& canvas,
+    const Pass& pass,
     Visual2DNode& node,
-    const PointerEventType type,
-    const PointerInput& input,
-    const PointerButton button)
+    const PointerEvent::Kind kind)
 {
+    // Indexed by the kind, which is in PointerEventType order.
+    static constexpr std::array<Visual2DNode::PointerCallback, 7> callbacks{
+        &Visual2DComponent::OnPointerEnter,
+        &Visual2DComponent::OnPointerLeave,
+        &Visual2DComponent::OnPointerMove,
+        &Visual2DComponent::OnPointerWheel,
+        &Visual2DComponent::OnPointerPress,
+        &Visual2DComponent::OnPointerRelease,
+        &Visual2DComponent::OnPointerClick};
+    static_assert(std::variant_size_v<PointerEvent::Kind> == callbacks.size());
+    const PointerInput& input = pass.input;
     const Point local = node.MapCanvasPointToLocal(input.position).value_or(Point{});
     node.DispatchPointerEvent(
-        PointerEvent{
-            type,
-            button,
-            input.position,
-            local,
-            input.timestampTicks,
-            input.wheelDelta},
-        canvas.actions_);
+        callbacks[kind.index()],
+        PointerEvent{kind, input.position, local, input.timestampTicks},
+        pass.canvas.actions_,
+        pass.removals);
 }
 
-void Visual2DInputRouter::ChangeHovered(
-    Visual2DCanvas& canvas,
-    const NodeId next,
-    const PointerInput& input)
+void Visual2DInputRouter::ChangeHovered(const Pass& pass, const std::optional<NodeId> next)
 {
-    if (next != 0 && next == hovered_)
+    if (next.has_value() && next == hovered_)
     {
         return;
     }
-    if (Visual2DNode* previous = canvas.FindNode(hovered_))
+    if (Visual2DNode* previous = Find(pass.canvas, hovered_))
     {
         previous->SetHovered(false);
-        Dispatch(canvas, *previous, PointerEventType::Leave, input);
+        Dispatch(pass, *previous, PointerEvent::Leave{});
     }
     // The Leave handler may have removed the next node.
-    Visual2DNode* const entered = canvas.FindNode(next);
-    hovered_ = entered != nullptr ? next : 0;
+    Visual2DNode* const entered = Find(pass.canvas, next);
+    hovered_ = entered != nullptr ? next : std::nullopt;
     if (entered != nullptr)
     {
         entered->SetHovered(true);
-        Dispatch(canvas, *entered, PointerEventType::Enter, input);
+        Dispatch(pass, *entered, PointerEvent::Enter{});
     }
 }
 
-void Visual2DInputRouter::DispatchWheel(
-    Visual2DCanvas& canvas,
-    const NodeId hitId,
-    const PointerInput& input)
+void Visual2DInputRouter::DispatchWheel(const Pass& pass, const std::optional<NodeId> hitId)
 {
-    if (input.wheelDelta == 0.0F)
+    if (pass.input.wheelDelta == 0.0F)
     {
         return;
     }
-    if (Visual2DNode* hit = canvas.FindNode(hitId))
+    if (Visual2DNode* hit = Find(pass.canvas, hitId))
     {
-        Dispatch(canvas, *hit, PointerEventType::Wheel, input);
+        Dispatch(pass, *hit, PointerEvent::Wheel{pass.input.wheelDelta});
     }
 }
 
-void Visual2DInputRouter::DispatchPress(
-    Visual2DCanvas& canvas,
-    const NodeId hitId,
-    const PointerInput& input)
+void Visual2DInputRouter::DispatchPress(const Pass& pass, const std::optional<NodeId> hitId)
 {
-    if (!input.leftButtonPressed)
+    if (!pass.input.leftButtonPressed)
     {
         return;
     }
-    Visual2DNode* const hit = canvas.FindNode(hitId);
+    Visual2DNode* const hit = Find(pass.canvas, hitId);
     if (hit == nullptr)
     {
         return;
     }
     captured_ = hitId;
     hit->SetPressed(true);
-    Dispatch(
-        canvas,
-        *hit,
-        PointerEventType::Press,
-        input,
-        PointerButton::Left);
+    Dispatch(pass, *hit, PointerEvent::Press{PointerButton::Left});
 }
 
-void Visual2DInputRouter::DispatchMove(
-    Visual2DCanvas& canvas,
-    const NodeId targetId,
-    const PointerInput& input)
+void Visual2DInputRouter::DispatchMove(const Pass& pass, const std::optional<NodeId> targetId)
 {
-    if (Visual2DNode* target = canvas.FindNode(targetId))
+    if (Visual2DNode* target = Find(pass.canvas, targetId))
     {
-        Dispatch(canvas, *target, PointerEventType::Move, input);
+        Dispatch(pass, *target, PointerEvent::Move{});
     }
 }
 
 // Ends the capture: Release, then Click when the pointer is still over the
 // captured node. A capture without a button still down also ends.
 void Visual2DInputRouter::DispatchRelease(
-    Visual2DCanvas& canvas,
-    const NodeId hitId,
-    const NodeId capturedId,
-    const PointerInput& input)
+    const Pass& pass,
+    const std::optional<NodeId> hitId,
+    const std::optional<NodeId> capturedId)
 {
-    if (input.leftButtonReleased && capturedId != 0)
+    const PointerInput& input = pass.input;
+    if (input.leftButtonReleased && capturedId.has_value())
     {
-        if (Visual2DNode* captured = canvas.FindNode(capturedId))
+        if (Visual2DNode* captured = Find(pass.canvas, capturedId))
         {
-            Dispatch(
-                canvas,
-                *captured,
-                PointerEventType::Release,
-                input,
-                PointerButton::Left);
+            Dispatch(pass, *captured, PointerEvent::Release{PointerButton::Left});
         }
         // The Release handler may have removed the node.
-        if (Visual2DNode* released = canvas.FindNode(capturedId))
+        if (Visual2DNode* released = Find(pass.canvas, capturedId))
         {
             released->SetPressed(false);
             if (hitId == capturedId)
             {
-                Dispatch(
-                    canvas,
-                    *released,
-                    PointerEventType::Click,
-                    input,
-                    PointerButton::Left);
+                Dispatch(pass, *released, PointerEvent::Click{PointerButton::Left});
             }
         }
-        captured_ = 0;
+        captured_.reset();
         return;
     }
     if (!input.leftButtonDown && !input.leftButtonPressed)
     {
-        if (Visual2DNode* captured = canvas.FindNode(capturedId))
+        if (Visual2DNode* captured = Find(pass.canvas, capturedId))
         {
             captured->SetPressed(false);
         }
-        captured_ = 0;
+        captured_.reset();
     }
 }
 

@@ -16,6 +16,7 @@
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 
@@ -109,14 +110,6 @@ enum class Anchor : std::uint8_t
     BottomRight,
 };
 
-enum class DrawPacketType : std::uint8_t
-{
-    Rectangle,
-    Image,
-    Text,
-    RectangleBatch,
-};
-
 enum class TextAlignment : std::uint8_t
 {
     Leading,
@@ -159,62 +152,87 @@ struct RectanglePrimitive
     float cornerRadius{};
 };
 
-// Bounds are local to the node. nodeTransform maps those local coordinates
-// into the Canvas; render backends never traverse or own the node tree.
-struct DrawPacket
+// The kinds of draw packet and the data only that kind uses.
+struct RectanglePacket
 {
-    DrawPacketType type{DrawPacketType::Rectangle};
-    Rect bounds{};
-    Float4x4 nodeTransform{};
-    Color color{};
-    TextContentHandle text;
-    Point textOffset{};
+    float cornerRadius{};
+};
+
+struct ImagePacket
+{
     ImageHandle image{};
     Float2 uvScale{1.0F, 1.0F};
     Float2 uvOffset{};
     float cornerRadius{};
+};
+
+struct TextPacket
+{
+    TextContentHandle text;
+    Point textOffset{};
+};
+
+// Immutable local geometry is shared across frames; tree collection copies
+// only this handle. Primitive order, transform and clipping are preserved.
+struct RectangleBatchPacket
+{
+    std::shared_ptr<const std::vector<RectanglePrimitive>> rectangles;
+};
+
+using DrawPacketContent = std::variant<RectanglePacket, ImagePacket, TextPacket, RectangleBatchPacket>;
+
+// Bounds are local to the node. nodeTransform maps those local coordinates
+// into the Canvas; render backends never traverse or own the node tree.
+struct DrawPacket
+{
+    Rect bounds{};
+    Float4x4 nodeTransform{};
+    Color color{};
     // Optional axis-aligned clip rectangle in Canvas coordinates. Core
     // resolves nested node-local clips before packets reach a backend.
     std::optional<Rect> clipBounds;
-    // Immutable local geometry is shared across frames; tree collection copies
-    // only this handle. Primitive order, transform and clipping are preserved.
-    std::shared_ptr<const std::vector<RectanglePrimitive>> rectangles;
+    DrawPacketContent content;
 };
 
 inline std::size_t DrawPrimitiveCount(std::span<const DrawPacket> packets) noexcept
 {
     std::size_t count = 0;
     for (const auto &packet : packets)
-        count += packet.type == DrawPacketType::RectangleBatch
-            ? (packet.rectangles ? packet.rectangles->size() : 0) : 1;
+    {
+        const auto* batch = std::get_if<RectangleBatchPacket>(&packet.content);
+        count += batch != nullptr ? (batch->rectangles ? batch->rectangles->size() : 0) : 1;
+    }
     return count;
 }
 
+// Visits each packet in order, a rectangle batch as one Rectangle packet per primitive.
 template<class Visitor>
 void ForEachDrawPrimitive(std::span<const DrawPacket> packets, Visitor &&visitor)
 {
     for (const auto &packet : packets)
     {
-        if (packet.type != DrawPacketType::RectangleBatch)
+        const auto* batch = std::get_if<RectangleBatchPacket>(&packet.content);
+        if (batch == nullptr)
         {
             visitor(packet);
             continue;
         }
-        if (!packet.rectangles)
+        if (!batch->rectangles)
             continue;
         DrawPacket primitive;
         primitive.nodeTransform = packet.nodeTransform;
         primitive.clipBounds = packet.clipBounds;
-        for (const auto &rectangle : *packet.rectangles)
+        for (const auto &rectangle : *batch->rectangles)
         {
             primitive.bounds = rectangle.bounds;
             primitive.color = rectangle.color;
-            primitive.cornerRadius = rectangle.cornerRadius;
+            primitive.content = RectanglePacket{rectangle.cornerRadius};
             visitor(primitive);
         }
     }
 }
 
+// Names the kinds of PointerEvent, in the order of PointerEvent::Kind.
 enum class PointerEventType : std::uint8_t
 {
     Enter,
@@ -228,22 +246,71 @@ enum class PointerEventType : std::uint8_t
 
 enum class PointerButton : std::uint8_t
 {
-    None,
     Left,
     Right,
     Middle,
 };
 
+// One pointer event for a node, with the data only that kind carries.
 struct PointerEvent
 {
-    PointerEventType type{};
-    PointerButton button{PointerButton::None};
+    struct Enter
+    {
+    };
+    struct Leave
+    {
+    };
+    struct Move
+    {
+    };
+    struct Wheel
+    {
+        float delta{};
+    };
+    struct Press
+    {
+        PointerButton button{PointerButton::Left};
+    };
+    struct Release
+    {
+        PointerButton button{PointerButton::Left};
+    };
+    struct Click
+    {
+        PointerButton button{PointerButton::Left};
+    };
+    using Kind = std::variant<Enter, Leave, Move, Wheel, Press, Release, Click>;
+
+    Kind kind;
     Point canvasPosition{};
     Point localPosition{};
     std::int64_t timestampTicks{};
-    float wheelDelta{};
-};
 
+    [[nodiscard]] PointerEventType Type() const noexcept
+    {
+        return static_cast<PointerEventType>(kind.index());
+    }
+    // The button of a Press, Release or Click; empty for another kind.
+    [[nodiscard]] std::optional<PointerButton> Button() const noexcept
+    {
+        if (const auto* press = std::get_if<Press>(&kind))
+            return press->button;
+        if (const auto* release = std::get_if<Release>(&kind))
+            return release->button;
+        if (const auto* click = std::get_if<Click>(&kind))
+            return click->button;
+        return std::nullopt;
+    }
+    // The wheel turn of a Wheel event; empty for another kind.
+    [[nodiscard]] std::optional<float> WheelDelta() const noexcept
+    {
+        const auto* wheel = std::get_if<Wheel>(&kind);
+        return wheel != nullptr ? std::optional<float>{wheel->delta} : std::nullopt;
+    }
+};
+static_assert(std::variant_size_v<PointerEvent::Kind> == static_cast<std::size_t>(PointerEventType::Click) + 1);
+
+// Names the kinds of Action, in the order of Action::Change.
 enum class ActionType : std::uint8_t
 {
     Clicked,
@@ -251,14 +318,44 @@ enum class ActionType : std::uint8_t
     SelectionChanged,
 };
 
+// What a behavior component reports, with the data only that kind carries.
 struct Action
 {
-    ActionType type{};
+    struct Clicked
+    {
+    };
+    struct ValueChanged
+    {
+        float value{};
+    };
+    struct SelectionChanged
+    {
+        std::size_t index{};
+    };
+    using Change = std::variant<Clicked, ValueChanged, SelectionChanged>;
+
     NodeId source{};
-    float value{};
-    std::size_t selectedIndex{};
+    Change change;
     std::int64_t timestampTicks{};
+
+    [[nodiscard]] ActionType Type() const noexcept
+    {
+        return static_cast<ActionType>(change.index());
+    }
+    // The new value of a ValueChanged action; empty for another kind.
+    [[nodiscard]] std::optional<float> Value() const noexcept
+    {
+        const auto* changed = std::get_if<ValueChanged>(&change);
+        return changed != nullptr ? std::optional<float>{changed->value} : std::nullopt;
+    }
+    // The new index of a SelectionChanged action; empty for another kind.
+    [[nodiscard]] std::optional<std::size_t> SelectedIndex() const noexcept
+    {
+        const auto* selected = std::get_if<SelectionChanged>(&change);
+        return selected != nullptr ? std::optional<std::size_t>{selected->index} : std::nullopt;
+    }
 };
+static_assert(std::variant_size_v<Action::Change> == static_cast<std::size_t>(ActionType::SelectionChanged) + 1);
 
 class Visual2DNode;
 class Visual2DCanvas;
@@ -278,9 +375,15 @@ public:
     virtual void Update(double elapsedSeconds);
     virtual void AppendDrawPackets(std::vector<DrawPacket>& packets) const;
     [[nodiscard]] virtual bool HitTest(Point localPosition) const;
-    virtual void OnPointerEvent(
-        const PointerEvent& event,
-        std::vector<Action>& actions);
+    // One callback per pointer event; the input router calls the one for the event it dispatches. Each does
+    // nothing unless a component overrides it.
+    virtual void OnPointerEnter(const PointerEvent& event, std::vector<Action>& actions);
+    virtual void OnPointerLeave(const PointerEvent& event, std::vector<Action>& actions);
+    virtual void OnPointerMove(const PointerEvent& event, std::vector<Action>& actions);
+    virtual void OnPointerWheel(const PointerEvent& event, std::vector<Action>& actions);
+    virtual void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions);
+    virtual void OnPointerRelease(const PointerEvent& event, std::vector<Action>& actions);
+    virtual void OnPointerClick(const PointerEvent& event, std::vector<Action>& actions);
 
 protected:
     Visual2DComponent() = default;
@@ -292,6 +395,8 @@ private:
     Visual2DNode* owner_{};
     std::unique_ptr<Visual2DComponent> retiredNext_;
     bool updatePending_{};
+    // Pointer dispatch has its own mark, so an Update that dispatches pointer input keeps its own visits.
+    bool pointerPending_{};
 };
 
 class Visual2DNode final
@@ -425,19 +530,70 @@ private:
         Point canvasPosition) const noexcept;
     [[nodiscard]] Visual2DNode* Find(NodeId id) noexcept;
     [[nodiscard]] const Visual2DNode* Find(NodeId id) const noexcept;
-    struct UpdateContext;
+
+    // Defers removals under one tree root while an Update or an input-router Process runs on it. A removed node
+    // or component leaves the tree at once, but this context destroys it when it ends, so a callback may remove
+    // its own node, a sibling or an ancestor. It lives on the stack of the call that opened it (see
+    // RemovalScope), which outlives every callback it runs.
+    struct RemovalContext final
+    {
+        explicit RemovalContext(Visual2DNode& owner) noexcept;
+        ~RemovalContext();
+        RemovalContext(const RemovalContext&) = delete;
+        RemovalContext& operator=(const RemovalContext&) = delete;
+
+        Visual2DNode& root;
+        bool running{true};
+        // An Update is running in this context; a second Update of the same tree from a callback is an error.
+        bool updating{};
+        std::size_t removalRevision{};
+        std::unique_ptr<Visual2DComponent> components;
+        Visual2DComponent* componentTail{};
+        std::unique_ptr<Visual2DNode> nodes;
+        Visual2DNode* nodeTail{};
+    };
+
+    // Opens a RemovalContext on root for its own lifetime, or joins the one an Update or Process further up the
+    // stack already holds open there; that outer call then destroys the removals when it ends.
+    class RemovalScope final
+    {
+    public:
+        // update marks an Update; it throws std::logic_error when an Update of root is already running.
+        RemovalScope(Visual2DNode& root, bool update);
+        ~RemovalScope();
+        RemovalScope(const RemovalScope&) = delete;
+        RemovalScope& operator=(const RemovalScope&) = delete;
+
+        [[nodiscard]] RemovalContext& Context() noexcept;
+
+    private:
+        // Set when this scope opened the context; empty when it joined an outer one.
+        std::optional<RemovalContext> owned_;
+        // owned_ or the joined context, which the outer call keeps alive past this scope.
+        RemovalContext* context_{};
+        // The joined context's updating flag, restored when this scope ends.
+        bool joinedUpdating_{};
+    };
+
+    // The callback of Visual2DComponent for one pointer event.
+    using PointerCallback = void (Visual2DComponent::*)(const PointerEvent&, std::vector<Action>&);
+
     void UpdateRecursive(double elapsedSeconds);
-    void UpdateRecursive(double elapsedSeconds, UpdateContext& context);
-    [[nodiscard]] UpdateContext* ActiveUpdate() noexcept;
+    void UpdateRecursive(double elapsedSeconds, RemovalContext& context);
+    [[nodiscard]] RemovalContext* ActiveRemovals() noexcept;
     [[nodiscard]] bool HasRetiredAncestor() const noexcept;
     void RetireComponent(std::unique_ptr<Visual2DComponent> component) noexcept;
-    static void DestroyRetired(UpdateContext& context) noexcept;
+    static void DestroyRetired(RemovalContext& context) noexcept;
     void CollectDrawPackets(
         std::vector<DrawPacket>& packets,
         const std::optional<Rect>& inheritedClip = std::nullopt) const;
+    // Calls callback with event on each component present when dispatch starts. Stops when a callback removes
+    // this node or an ancestor; context must be the one open on this node's root.
     void DispatchPointerEvent(
+        PointerCallback callback,
         const PointerEvent& event,
-        std::vector<Action>& actions);
+        std::vector<Action>& actions,
+        const RemovalContext& context);
     void InvalidatePaintOrder() noexcept;
     void EnsurePaintOrder() const;
     void SetHovered(bool hovered) noexcept;
@@ -455,9 +611,10 @@ private:
     std::int32_t zIndex_{};
     // The node whose children_ owns this node; RemoveChild clears it when it detaches this node.
     Visual2DNode* parent_{};
-    // The UpdateContext on the stack of a running Update: set on its root and on each node it defers. The
-    // context clears the root's pointer and destroys the deferred nodes when it ends, so it outlives both.
-    UpdateContext* activeUpdate_{};
+    // The RemovalContext on the stack of a running Update or Process: set on its root and on each node it
+    // defers. The context clears the root's pointer and destroys the deferred nodes when it ends, so it
+    // outlives both.
+    RemovalContext* activeRemovals_{};
     std::unique_ptr<Visual2DNode> retiredNext_;
     bool retired_{};
     bool updatePending_{};

@@ -33,6 +33,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace PhantomCore
@@ -107,6 +108,13 @@ namespace
     }
 
     using D3D12Detail::BufferDescription;
+
+    // Visits a variant with one lambda per alternative.
+    template <class... Visitors>
+    struct Overloaded : Visitors...
+    {
+        using Visitors::operator()...;
+    };
 }
 
 struct D3D12Visual2DRenderer::Impl
@@ -173,14 +181,52 @@ struct D3D12Visual2DRenderer::Impl
         std::uint64_t reusableAt{};
     };
 
+    // One Canvas pass. The renderer keeps these as slots and refills commands each frame, so the packet
+    // vectors keep their capacity; a slot's packets are cleared once recorded, which drops their shared
+    // payloads at the same point as before.
     struct CanvasDrawing
     {
-        Size logicalSize;
-        Point origin;
-        float scaleX;
-        float scaleY;
-        std::uint32_t zOrder;
+        Size logicalSize{};
+        Point origin{};
+        float scaleX{};
+        float scaleY{};
+        std::uint32_t zOrder{};
         std::vector<DrawPacket> commands;
+    };
+
+    // Clears the packets collected for a pass when it ends, normally or by an exception.
+    struct RecordedPackets final
+    {
+        explicit RecordedPackets(std::vector<DrawPacket>& collected) noexcept : packets(collected)
+        {
+        }
+        ~RecordedPackets()
+        {
+            packets.clear();
+        }
+        RecordedPackets(const RecordedPackets&) = delete;
+        RecordedPackets& operator=(const RecordedPackets&) = delete;
+
+        // A slot of the Impl that runs the pass; it outlives this guard on the stack.
+        std::vector<DrawPacket>& packets;
+    };
+
+    struct CanvasTarget;
+
+    // What differs between the screen pass and a render-texture pass: the pipelines, the text path, and the
+    // screen's depth bands. Impl holds one of each and every CanvasTarget names one.
+    struct TargetPolicy
+    {
+        // Screen primitives get depths inside their Canvas Z band, so they test against the world, and rows
+        // that their clip hides entirely are skipped before text shaping. A texture pass draws everything at
+        // depth 0. Each recorded draw reports it too.
+        bool screen;
+        // Members of the Impl that holds this policy, which outlives it.
+        const ComPtr<ID3D12PipelineState>& rectanglePipeline;
+        const ComPtr<ID3D12PipelineState>& imagePipeline;
+        TextLayoutHandle (Impl::*resolveText)(
+            const TextContentHandle& source, TextDrawCommand& command, Float2 logicalScale, std::uint64_t renderIndex);
+        void (Impl::*drawText)(const CanvasTarget& target);
     };
 
     struct CanvasTarget
@@ -191,8 +237,38 @@ struct D3D12Visual2DRenderer::Impl
         std::uint32_t width;
         std::uint32_t height;
         std::uint64_t renderIndex;
-        bool screen;
+        const TargetPolicy& policy;
         bool flattenDepth{};
+    };
+
+    // The batch being collected while a pass records its Canvases. At most one list holds entries: an entry
+    // of another kind, or an image of another page, draws the batch first, which keeps paint order. The lists
+    // keep their capacity from pass to pass.
+    struct CanvasBatch
+    {
+        std::vector<RectangleInstance> rectangles;
+        std::vector<VisualInstance> images;
+        std::uint32_t imagePage{};
+        std::vector<TextRenderingBackend::CanvasDraw> text;
+
+        void Clear() noexcept
+        {
+            rectangles.clear();
+            images.clear();
+            text.clear();
+        }
+    };
+
+    // One primitive placed in its target: the Canvas scale and centre, its depth and pixel clip, and its
+    // local-to-pixel transform before the move to the Canvas centre.
+    struct PrimitivePlacement
+    {
+        float scaleX;
+        float scaleY;
+        Point center;
+        float depth;
+        Float4 clip;
+        Float4x4 localToPixels;
     };
 
     struct PlaneDrawing
@@ -375,7 +451,10 @@ struct D3D12Visual2DRenderer::Impl
             }
             arena = {};
         }
+        pendingBatch = {};
         screenCanvases.clear();
+        screenCanvasCount = 0;
+        textureDrawing = {};
         planeDrawings.clear();
         planeDrawingCount = 0;
         screenRectanglePipeline.Reset();
@@ -409,6 +488,16 @@ struct D3D12Visual2DRenderer::Impl
         meshRendering = nullptr;
         device = nullptr;
         initialized = false;
+    }
+
+    // Ends the frame's screen Canvas list: the used slots drop their packets and keep their capacity.
+    void ReleaseScreenCanvases() noexcept
+    {
+        for (std::size_t index = 0; index < screenCanvasCount; ++index)
+        {
+            screenCanvases[index].commands.clear();
+        }
+        screenCanvasCount = 0;
     }
 
     [[nodiscard]] Rect TransformBounds(
@@ -935,7 +1024,7 @@ struct D3D12Visual2DRenderer::Impl
             rectangles.size() * sizeof(RectangleInstance));
 
         bindings.RootSignature(*rectangleRootSignature.Get());
-        bindings.Pipeline(*(target.screen ? screenRectanglePipeline : rectanglePipeline).Get());
+        bindings.Pipeline(*target.policy.rectanglePipeline.Get());
         bindings.Topology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         commandList.SetGraphicsRootShaderResourceView(
             0,
@@ -958,7 +1047,7 @@ struct D3D12Visual2DRenderer::Impl
         D3D12Detail::CountDraw(frameDraws);
         D3D12Detail::RecordDraw(frameDraws, {
             D3D12Detail::RecordedDrawKind::Rectangles,
-            target.screen,
+            target.policy.screen,
             target.width,
             target.height,
             static_cast<std::uint32_t>(rectangles.size()),
@@ -997,7 +1086,7 @@ struct D3D12Visual2DRenderer::Impl
         // signature, pipeline and table reach the list only when they change from the previous batch.
         bindings.DescriptorHeap(*TextureRenderingBackend::DescriptorHeap(meshRendering->Textures()));
         bindings.RootSignature(*visualRootSignature.Get());
-        bindings.Pipeline(*(target.screen ? screenImagePipeline : visualPipeline).Get());
+        bindings.Pipeline(*target.policy.imagePipeline.Get());
         bindings.Topology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         commandList.SetGraphicsRootShaderResourceView(
             0,
@@ -1021,7 +1110,7 @@ struct D3D12Visual2DRenderer::Impl
         D3D12Detail::CountDraw(frameDraws);
         D3D12Detail::RecordDraw(frameDraws, {
             D3D12Detail::RecordedDrawKind::Images,
-            target.screen,
+            target.policy.screen,
             target.width,
             target.height,
             static_cast<std::uint32_t>(visuals.size()),
@@ -1036,154 +1125,231 @@ struct D3D12Visual2DRenderer::Impl
         const CanvasTarget& target,
         const std::span<const CanvasDrawing> canvases)
     {
-        enum class BatchType { None, Rectangles, Images, Text };
-        BatchType batch = BatchType::None;
-        std::uint32_t imagePage = 0;
-        std::vector<RectangleInstance> rectangles;
-        std::vector<VisualInstance> images;
-        std::vector<TextRenderingBackend::CanvasDraw> text;
-        const auto flush = [&]()
+        // Whatever a throwing pass collected is dropped rather than drawn by the next one.
+        struct BatchReset
         {
-            switch (batch)
+            CanvasBatch& batch;
+            ~BatchReset()
             {
-            case BatchType::Rectangles:
-                DrawRectangles(target, rectangles);
-                rectangles.clear();
-                break;
-            case BatchType::Images:
-                DrawVisuals(target, imagePages[imagePage].textures, images);
-                images.clear();
-                break;
-            case BatchType::Text:
-                if (target.screen)
-                {
-                    TextRenderingBackend::DrawCanvasBatch(
-                        *screenTextRendering,
-                        target.bindings, target.width, target.height, text);
-                }
-                else
-                {
-                    TextRenderingBackend::BeginFrame(textureTextRendering, target.frameIndex, target.renderIndex);
-                    for (const auto& draw : text)
-                    {
-                        textureTextRendering.Submit(draw.layout, draw.command);
-                    }
-                    TextRenderingBackend::Flush(textureTextRendering, target.bindings, target.width, target.height);
-                }
-                text.clear();
-                break;
-            case BatchType::None:
-                break;
+                batch.Clear();
             }
-        };
-        const auto selectBatch = [&](const BatchType next, const std::uint32_t page = 0)
-        {
-            if (batch != next || (next == BatchType::Images && imagePage != page))
-            {
-                flush();
-                batch = next;
-                imagePage = page;
-            }
-        };
+        } const reset{pendingBatch};
 
         // Preserve the submitted Canvas order and each tree paint sequence.
         PruneTextCaches(target.renderIndex);
         for (const auto& canvas : canvases)
         {
-            const Size size = canvas.logicalSize;
-            const float scaleX = canvas.scaleX;
-            const float scaleY = canvas.scaleY;
-            const Point center{
-                canvas.origin.x + size.width * scaleX * 0.5F,
-                canvas.origin.y + size.height * scaleY * 0.5F};
-            const auto pixelScale = DirectX::XMMatrixScaling(
-                scaleX, -scaleY, target.flattenDepth ? 0.0F : 0.0001F);
-            const float canvasFarDepth = ScreenUiDepthRange -
-                static_cast<float>(std::min(canvas.zOrder, MaximumScreenCanvasZOrder)) * ScreenVisual2DCanvasDepthBand;
-            const auto depthStep = target.screen
-                ? ScreenVisual2DCanvasDepthBand / static_cast<float>(DrawPrimitiveCount(canvas.commands) + 1)
-                : 0.0F;
-            std::size_t primitiveIndex = 0;
-            ForEachDrawPrimitive(canvas.commands, [&](const DrawPacket& command)
-            {
-                // Screen primitives test against the world at their existing
-                // depths. Canvas overlap is resolved by paint order.
-                const float depth = target.screen
-                    ? canvasFarDepth - depthStep * static_cast<float>(++primitiveIndex)
-                    : 0.0F;
-                const auto bounds = command.bounds;
-                if (bounds.width <= 0.0F || bounds.height <= 0.0F)
-                {
-                    return;
-                }
-                const auto clip = ToPixelClipRect(command.clipBounds, size, scaleX, scaleY,
-                    canvas.origin, static_cast<float>(target.width), static_cast<float>(target.height));
-                if (target.screen)
-                {
-                    // Skip fully clipped rows before shaping their text.
-                    const auto logical = TransformBounds(bounds, command.nodeTransform);
-                    const float left = center.x + logical.x * scaleX;
-                    const float top = center.y - (logical.y + logical.height) * scaleY;
-                    const bool clippedX = left >= clip.z || left + logical.width * scaleX <= clip.x;
-                    const bool clippedY = top >= clip.w || top + logical.height * scaleY <= clip.y;
-                    if (clippedX || clippedY)
-                        return;
-                }
-
-                const auto localToPixels = NativeMath::LoadFloat4x4(&command.nodeTransform) * pixelScale;
-                if (command.type == DrawPacketType::Text)
-                {
-                    if (!command.text)
-                    {
-                        throw std::invalid_argument("A text packet requires content.");
-                    }
-                    selectBatch(BatchType::Text);
-                    TextDrawCommand draw{};
-                    draw.positionPixels = {(bounds.x + command.textOffset.x) * scaleX,
-                        -(bounds.y + bounds.height + command.textOffset.y) * scaleY};
-                    draw.layoutSizePixels = {bounds.width * scaleX, bounds.height * scaleY};
-                    draw.depth = depth;
-                    NativeMath::StoreFloat4x4(&draw.transform,
-                        DirectX::XMMatrixScaling(1.0F / scaleX, -1.0F / scaleY, 1.0F) *
-                        localToPixels * DirectX::XMMatrixTranslation(center.x, center.y, 0.0F));
-                    draw.verticalAlignment = TextVerticalAlignment::Center;
-                    draw.style.fontSizePixels = command.text->fontSize * std::min(scaleX, scaleY);
-                    draw.style.color = ToFloat4(command.color);
-                    draw.clipRectPixels = clip;
-                    const auto layout = target.screen
-                        ? ResolveLayout(*screenTextRendering, screenFont, screenFonts, screenTextCache,
-                                        command.text, draw, {scaleX, scaleY}, target.renderIndex)
-                        : ResolveLayout(textureTextRendering, textureFont, textureFonts, textureTextCache,
-                                        command.text, draw, {scaleX, scaleY}, target.renderIndex);
-                    text.push_back({layout, std::move(draw)});
-                    return;
-                }
-
-                Float4x4 transform{};
-                NativeMath::StoreFloat4x4(&transform,
-                    localToPixels * DirectX::XMMatrixTranslation(center.x, center.y, depth));
-                const Float4 instanceBounds{bounds.x, bounds.y, bounds.width, bounds.height};
-                const Float4 roundedRect{0.0F, 0.0F, bounds.width, bounds.height};
-                const float radius = std::min(command.cornerRadius, std::min(bounds.width, bounds.height) * 0.5F);
-                if (command.type == DrawPacketType::Rectangle)
-                {
-                    selectBatch(BatchType::Rectangles);
-                    rectangles.push_back({instanceBounds, ToFloat4(command.color), transform, clip, roundedRect, radius});
-                    return;
-                }
-                const auto image = imagesByHandle.find(command.image.value);
-                if (image == imagesByHandle.end())
-                {
-                    return;
-                }
-                selectBatch(BatchType::Images, image->second.pageIndex);
-                images.push_back({instanceBounds, ToFloat4(command.color), transform,
-                    {command.uvScale.x, -command.uvScale.y, command.uvOffset.x,
-                     command.uvOffset.y + command.uvScale.y},
-                    clip, roundedRect, radius, image->second.textureIndex});
-            });
+            RecordCanvas(target, canvas);
         }
-        flush();
+        FlushBatch(target);
+    }
+
+    void RecordCanvas(const CanvasTarget& target, const CanvasDrawing& canvas)
+    {
+        const bool screen = target.policy.screen;
+        const Size size = canvas.logicalSize;
+        const float scaleX = canvas.scaleX;
+        const float scaleY = canvas.scaleY;
+        const Point center{
+            canvas.origin.x + size.width * scaleX * 0.5F,
+            canvas.origin.y + size.height * scaleY * 0.5F};
+        const auto pixelScale = DirectX::XMMatrixScaling(
+            scaleX, -scaleY, target.flattenDepth ? 0.0F : 0.0001F);
+        // Screen primitives test against the world at their existing
+        // depths. Canvas overlap is resolved by paint order.
+        const float canvasFarDepth = screen
+            ? ScreenUiDepthRange -
+                static_cast<float>(std::min(canvas.zOrder, MaximumScreenCanvasZOrder)) * ScreenVisual2DCanvasDepthBand
+            : 0.0F;
+        const float depthStep = screen
+            ? ScreenVisual2DCanvasDepthBand / static_cast<float>(DrawPrimitiveCount(canvas.commands) + 1)
+            : 0.0F;
+        std::size_t primitiveIndex = 0;
+        ForEachDrawPrimitive(canvas.commands, [&](const DrawPacket& packet)
+        {
+            const float depth = canvasFarDepth - depthStep * static_cast<float>(++primitiveIndex);
+            if (packet.bounds.width <= 0.0F || packet.bounds.height <= 0.0F)
+            {
+                return;
+            }
+            PrimitivePlacement placed{scaleX, scaleY, center, depth,
+                ToPixelClipRect(packet.clipBounds, size, scaleX, scaleY,
+                    canvas.origin, static_cast<float>(target.width), static_cast<float>(target.height)),
+                {}};
+            if (screen && IsClippedOut(packet, placed))
+            {
+                return;
+            }
+            NativeMath::StoreFloat4x4(&placed.localToPixels,
+                NativeMath::LoadFloat4x4(&packet.nodeTransform) * pixelScale);
+            std::visit(Overloaded{
+                [&](const RectanglePacket& rectangle) { AddRectangle(target, packet, rectangle, placed); },
+                [&](const ImagePacket& image) { AddImage(target, packet, image, placed); },
+                [&](const TextPacket& text) { AddText(target, packet, text, placed); },
+                // ForEachDrawPrimitive expands a batch into its rectangles.
+                [](const RectangleBatchPacket&) {}},
+                packet.content);
+        });
+    }
+
+    // A screen row that its clip hides entirely; skipped before its text is shaped.
+    [[nodiscard]] bool IsClippedOut(const DrawPacket& packet, const PrimitivePlacement& placed) noexcept
+    {
+        const auto logical = TransformBounds(packet.bounds, packet.nodeTransform);
+        const float left = placed.center.x + logical.x * placed.scaleX;
+        const float top = placed.center.y - (logical.y + logical.height) * placed.scaleY;
+        const Float4& clip = placed.clip;
+        const bool clippedX = left >= clip.z || left + logical.width * placed.scaleX <= clip.x;
+        const bool clippedY = top >= clip.w || top + logical.height * placed.scaleY <= clip.y;
+        return clippedX || clippedY;
+    }
+
+    // The primitive's transform to target pixels, at its depth.
+    [[nodiscard]] static Float4x4 PlacedTransform(const PrimitivePlacement& placed) noexcept
+    {
+        Float4x4 transform{};
+        NativeMath::StoreFloat4x4(&transform,
+            NativeMath::LoadFloat4x4(&placed.localToPixels) *
+            DirectX::XMMatrixTranslation(placed.center.x, placed.center.y, placed.depth));
+        return transform;
+    }
+
+    [[nodiscard]] static float CornerRadius(const float requested, const Rect bounds) noexcept
+    {
+        return std::min(requested, std::min(bounds.width, bounds.height) * 0.5F);
+    }
+
+    void AddRectangle(const CanvasTarget& target, const DrawPacket& packet, const RectanglePacket& rectangle,
+                      const PrimitivePlacement& placed)
+    {
+        const Rect bounds = packet.bounds;
+        StartRectangleBatch(target);
+        pendingBatch.rectangles.push_back({{bounds.x, bounds.y, bounds.width, bounds.height}, ToFloat4(packet.color),
+            PlacedTransform(placed), placed.clip, {0.0F, 0.0F, bounds.width, bounds.height},
+            CornerRadius(rectangle.cornerRadius, bounds)});
+    }
+
+    // An image whose handle is unknown or released draws nothing.
+    void AddImage(const CanvasTarget& target, const DrawPacket& packet, const ImagePacket& image,
+                  const PrimitivePlacement& placed)
+    {
+        const auto found = imagesByHandle.find(image.image.value);
+        if (found == imagesByHandle.end())
+        {
+            return;
+        }
+        const Rect bounds = packet.bounds;
+        StartImageBatch(target, found->second.pageIndex);
+        pendingBatch.images.push_back({{bounds.x, bounds.y, bounds.width, bounds.height}, ToFloat4(packet.color),
+            PlacedTransform(placed),
+            {image.uvScale.x, -image.uvScale.y, image.uvOffset.x, image.uvOffset.y + image.uvScale.y},
+            placed.clip, {0.0F, 0.0F, bounds.width, bounds.height}, CornerRadius(image.cornerRadius, bounds),
+            found->second.textureIndex});
+    }
+
+    void AddText(const CanvasTarget& target, const DrawPacket& packet, const TextPacket& text,
+                 const PrimitivePlacement& placed)
+    {
+        if (!text.text)
+        {
+            throw std::invalid_argument("A text packet requires content.");
+        }
+        StartTextBatch(target);
+        const Rect bounds = packet.bounds;
+        const float scaleX = placed.scaleX;
+        const float scaleY = placed.scaleY;
+        TextDrawCommand draw{};
+        draw.positionPixels = {(bounds.x + text.textOffset.x) * scaleX,
+            -(bounds.y + bounds.height + text.textOffset.y) * scaleY};
+        draw.layoutSizePixels = {bounds.width * scaleX, bounds.height * scaleY};
+        draw.depth = placed.depth;
+        NativeMath::StoreFloat4x4(&draw.transform,
+            DirectX::XMMatrixScaling(1.0F / scaleX, -1.0F / scaleY, 1.0F) *
+            NativeMath::LoadFloat4x4(&placed.localToPixels) *
+            DirectX::XMMatrixTranslation(placed.center.x, placed.center.y, 0.0F));
+        draw.verticalAlignment = TextVerticalAlignment::Center;
+        draw.style.fontSizePixels = text.text->fontSize * std::min(scaleX, scaleY);
+        draw.style.color = ToFloat4(packet.color);
+        draw.clipRectPixels = placed.clip;
+        auto layout = (this->*target.policy.resolveText)(text.text, draw, {scaleX, scaleY}, target.renderIndex);
+        pendingBatch.text.push_back({std::move(layout), std::move(draw)});
+    }
+
+    void StartRectangleBatch(const CanvasTarget& target)
+    {
+        if (!pendingBatch.images.empty() || !pendingBatch.text.empty())
+        {
+            FlushBatch(target);
+        }
+    }
+
+    void StartImageBatch(const CanvasTarget& target, const std::uint32_t page)
+    {
+        const bool otherPage = !pendingBatch.images.empty() && pendingBatch.imagePage != page;
+        if (otherPage || !pendingBatch.rectangles.empty() || !pendingBatch.text.empty())
+        {
+            FlushBatch(target);
+        }
+        pendingBatch.imagePage = page;
+    }
+
+    void StartTextBatch(const CanvasTarget& target)
+    {
+        if (!pendingBatch.rectangles.empty() || !pendingBatch.images.empty())
+        {
+            FlushBatch(target);
+        }
+    }
+
+    // Draws the batch being collected, whichever kind it is, and empties it.
+    void FlushBatch(const CanvasTarget& target)
+    {
+        if (!pendingBatch.rectangles.empty())
+        {
+            DrawRectangles(target, pendingBatch.rectangles);
+            pendingBatch.rectangles.clear();
+        }
+        if (!pendingBatch.images.empty())
+        {
+            DrawVisuals(target, imagePages[pendingBatch.imagePage].textures, pendingBatch.images);
+            pendingBatch.images.clear();
+        }
+        if (!pendingBatch.text.empty())
+        {
+            (this->*target.policy.drawText)(target);
+            pendingBatch.text.clear();
+        }
+    }
+
+    [[nodiscard]] TextLayoutHandle ResolveScreenText(const TextContentHandle& source, TextDrawCommand& command,
+                                                     const Float2 logicalScale, const std::uint64_t renderIndex)
+    {
+        return ResolveLayout(*screenTextRendering, screenFont, screenFonts, screenTextCache,
+                             source, command, logicalScale, renderIndex);
+    }
+
+    [[nodiscard]] TextLayoutHandle ResolveTextureText(const TextContentHandle& source, TextDrawCommand& command,
+                                                      const Float2 logicalScale, const std::uint64_t renderIndex)
+    {
+        return ResolveLayout(textureTextRendering, textureFont, textureFonts, textureTextCache,
+                             source, command, logicalScale, renderIndex);
+    }
+
+    void DrawScreenText(const CanvasTarget& target)
+    {
+        TextRenderingBackend::DrawCanvasBatch(
+            *screenTextRendering,
+            target.bindings, target.width, target.height, pendingBatch.text);
+    }
+
+    void DrawTextureText(const CanvasTarget& target)
+    {
+        TextRenderingBackend::BeginFrame(textureTextRendering, target.frameIndex, target.renderIndex);
+        for (const auto& draw : pendingBatch.text)
+        {
+            textureTextRendering.Submit(draw.layout, draw.command);
+        }
+        TextRenderingBackend::Flush(textureTextRendering, target.bindings, target.width, target.height);
     }
 
     MeshRenderSystem* meshRendering{};
@@ -1211,7 +1377,11 @@ struct D3D12Visual2DRenderer::Impl
     TextCache screenTextCache;
     TextCache textureTextCache;
     std::uint64_t textPruneIndex{};
+    // Screen Canvas slots; the first screenCanvasCount hold this frame's submissions in submission order.
     std::vector<CanvasDrawing> screenCanvases;
+    std::size_t screenCanvasCount{};
+    // The packets of the plane or texture pass being recorded; empty between passes.
+    CanvasDrawing textureDrawing;
     std::vector<PlaneDrawing> planeDrawings;
     std::size_t planeDrawingCount{};
     std::uint64_t screenRenderIndex{};
@@ -1229,6 +1399,11 @@ struct D3D12Visual2DRenderer::Impl
     // Lent by the renderer, which outlives this Visual2D renderer.
     D3D12Detail::FrameDrawRecorder* frameDraws{};
     bool initialized{};
+    CanvasBatch pendingBatch;
+    const TargetPolicy screenTarget{
+        true, screenRectanglePipeline, screenImagePipeline, &Impl::ResolveScreenText, &Impl::DrawScreenText};
+    const TargetPolicy textureTarget{
+        false, rectanglePipeline, visualPipeline, &Impl::ResolveTextureText, &Impl::DrawTextureText};
 };
 
 D3D12Visual2DRenderer::D3D12Visual2DRenderer()
@@ -1302,7 +1477,7 @@ void D3D12Visual2DRenderer::BeginScreenFrame(
     auto& targets = implementation_->renderTargetsInFlight[frameIndex];
     targets.targets.clear();
     targets.renderIndex = renderIndex;
-    implementation_->screenCanvases.clear();
+    implementation_->ReleaseScreenCanvases();
     implementation_->planeDrawingCount = 0;
     implementation_->screenRenderIndex = renderIndex;
 }
@@ -1322,13 +1497,23 @@ void D3D12Visual2DRenderer::SubmitScreen(
         throw std::logic_error("The D3D12 Visual2D renderer is not initialized for this context.");
     }
 
-    auto commands = canvas.BuildDrawList();
-    if (!commands.empty())
+    if (state.screenCanvasCount == state.screenCanvases.size())
     {
-        const auto scale = canvas.PixelScale();
-        state.screenCanvases.push_back(
-            {canvas.LogicalSize(), screenOrigin, scale, scale, canvasZOrder, std::move(commands)});
+        state.screenCanvases.emplace_back();
     }
+    Impl::CanvasDrawing& drawing = state.screenCanvases[state.screenCanvasCount];
+    canvas.CollectDrawList(drawing.commands);
+    if (drawing.commands.empty())
+    {
+        return;
+    }
+    const auto scale = canvas.PixelScale();
+    drawing.logicalSize = canvas.LogicalSize();
+    drawing.origin = screenOrigin;
+    drawing.scaleX = scale;
+    drawing.scaleY = scale;
+    drawing.zOrder = canvasZOrder;
+    ++state.screenCanvasCount;
 }
 
 void D3D12Visual2DRenderer::DrawScreen(
@@ -1341,13 +1526,14 @@ void D3D12Visual2DRenderer::DrawScreen(
     // Mesh flush has retained submitted materials; fence retention owns old targets.
     state.planeDrawings.resize(state.planeDrawingCount);
     // Equal Z uses submission order. DrawList already contains tree paint order.
-    std::stable_sort(state.screenCanvases.begin(), state.screenCanvases.end(),
+    const std::span<Impl::CanvasDrawing> submitted{state.screenCanvases.data(), state.screenCanvasCount};
+    std::stable_sort(submitted.begin(), submitted.end(),
         [](const auto& left, const auto& right) { return left.zOrder < right.zOrder; });
-    if (!state.screenCanvases.empty())
+    if (!submitted.empty())
     {
-        state.RecordCanvases({bindings, frameIndex, width, height, state.screenRenderIndex, true},
-            state.screenCanvases);
-        state.screenCanvases.clear();
+        state.RecordCanvases({bindings, frameIndex, width, height, state.screenRenderIndex, state.screenTarget},
+            submitted);
+        state.ReleaseScreenCanvases();
     }
 }
 
@@ -1374,8 +1560,9 @@ void D3D12Visual2DRenderer::SubmitPlane(
     if (!IsPositiveFinite(canvasSize) || canvasSize.width > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION ||
         canvasSize.height > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION)
         throw std::invalid_argument("The world Canvas exceeds the texture dimensions.");
-    auto commands = canvas.BuildDrawList();
-    if (commands.empty()) return;
+    canvas.CollectDrawList(state.textureDrawing.commands);
+    const Impl::RecordedPackets recorded(state.textureDrawing.commands);
+    if (recorded.packets.empty()) return;
     const auto width = static_cast<std::uint32_t>(std::ceil(canvasSize.width));
     const auto height = static_cast<std::uint32_t>(std::ceil(canvasSize.height));
 
@@ -1392,7 +1579,7 @@ void D3D12Visual2DRenderer::SubmitPlane(
         material->SetTextureSet(target->Textures());
         drawing = {std::move(target), std::move(material)};
     }
-    RecordCanvasTexture(canvasSize, std::move(commands), drawing.target, context, true);
+    RecordCanvasTexture(canvasSize, drawing.target, context, true);
     Float4x4 world;
     NativeMath::StoreFloat4x4(&world,
         DirectX::XMMatrixScaling(surfaceWorldSize.width, surfaceWorldSize.height, 1.0F) *
@@ -1420,11 +1607,14 @@ void D3D12Visual2DRenderer::RenderToTexture(
     const RenderTargetTextureHandle& target,
     const RenderContext& context)
 {
-    RecordCanvasTexture(canvas.LogicalSize(), canvas.BuildDrawList(), target, context, false);
+    Impl& state = *implementation_;
+    canvas.CollectDrawList(state.textureDrawing.commands);
+    const Impl::RecordedPackets recorded(state.textureDrawing.commands);
+    RecordCanvasTexture(canvas.LogicalSize(), target, context, false);
 }
 
 void D3D12Visual2DRenderer::RecordCanvasTexture(
-    const Size canvasSize, std::vector<DrawPacket> commands,
+    const Size canvasSize,
     const RenderTargetTextureHandle& target, const RenderContext& context,
     const bool flattenDepth)
 {
@@ -1461,10 +1651,14 @@ void D3D12Visual2DRenderer::RecordCanvasTexture(
     const std::uint32_t targetWidth = target->Width();
     const std::uint32_t targetHeight = target->Height();
 
-    const Impl::CanvasDrawing drawing{canvasSize, {},
-        static_cast<float>(targetWidth) / canvasSize.width,
-        static_cast<float>(targetHeight) / canvasSize.height, 0, std::move(commands)};
-    state.RecordCanvases({bindings, context.frameIndex, targetWidth, targetHeight, context.renderIndex, false, flattenDepth},
+    Impl::CanvasDrawing& drawing = state.textureDrawing;
+    drawing.logicalSize = canvasSize;
+    drawing.origin = {};
+    drawing.scaleX = static_cast<float>(targetWidth) / canvasSize.width;
+    drawing.scaleY = static_cast<float>(targetHeight) / canvasSize.height;
+    drawing.zOrder = 0;
+    state.RecordCanvases(
+        {bindings, context.frameIndex, targetWidth, targetHeight, context.renderIndex, state.textureTarget, flattenDepth},
         std::span{&drawing, 1});
 
     TextureRenderingBackend::EndRenderTargetPass(textureManager, commandList, target);

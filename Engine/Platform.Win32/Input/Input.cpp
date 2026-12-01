@@ -147,12 +147,8 @@ void InputState::SetKey(
     {
         PushEvent(InputEvent{
             isDown
-                ? InputEventType::KeyPressed
-                : InputEventType::KeyReleased,
-            virtualKey,
-            0,
-            0,
-            0.0F,
+                ? InputEvent::Kind{InputEvent::KeyPress{virtualKey}}
+                : InputEvent::Kind{InputEvent::KeyRelease{virtualKey}},
             timestamp});
     }
 }
@@ -174,12 +170,8 @@ void InputState::SetMouseButton(
     {
         PushEvent(InputEvent{
             isDown
-                ? InputEventType::MouseButtonPressed
-                : InputEventType::MouseButtonReleased,
-            static_cast<std::uint16_t>(button),
-            0,
-            0,
-            0.0F,
+                ? InputEvent::Kind{InputEvent::MouseButtonPress{button}}
+                : InputEvent::Kind{InputEvent::MouseButtonRelease{button}},
             timestamp});
     }
 }
@@ -193,13 +185,7 @@ void InputState::AddMouseDelta(
     mouseDeltaY_ += y;
     if (x != 0 || y != 0)
     {
-        PushEvent(InputEvent{
-            InputEventType::MouseMoved,
-            0,
-            x,
-            y,
-            0.0F,
-            timestamp});
+        PushEvent(InputEvent{InputEvent::MouseMove{x, y}, timestamp});
     }
 }
 
@@ -208,13 +194,7 @@ void InputState::AddMouseWheel(
     const std::int64_t timestamp) noexcept
 {
     mouseWheelDelta_ += delta;
-    PushEvent(InputEvent{
-        InputEventType::MouseWheel,
-        0,
-        0,
-        0,
-        delta,
-        timestamp});
+    PushEvent(InputEvent{InputEvent::MouseWheel{delta}, timestamp});
 }
 
 void InputState::SetMousePosition(
