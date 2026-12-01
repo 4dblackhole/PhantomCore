@@ -361,6 +361,7 @@ struct MeshRenderSystem::Impl final
         std::uint32_t frameIndex,
         std::size_t requiredInstanceCount);
 
+    // Borrowed from D3D12Renderer, which owns the device and releases this system before it.
     ID3D12Device* device_{};
     // Lent by the renderer, which outlives this system.
     D3D12Detail::FrameDrawRecorder* frameDraws_{};

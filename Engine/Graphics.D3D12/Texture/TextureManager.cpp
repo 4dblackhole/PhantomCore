@@ -388,6 +388,8 @@ struct TextureManager::Impl final
     // Released while their decoding was still running: dropped when it arrives.
     std::vector<std::filesystem::path> releasedWhilePreparing_;
 
+    // Borrowed from D3D12Renderer, which owns the device and queue and releases this manager (through its
+    // MeshRenderSystem) before either of them; Shutdown clears both.
     ID3D12Device* device_{};
     ID3D12CommandQueue* commandQueue_{};
     // Lent by the renderer, which outlives this manager.
