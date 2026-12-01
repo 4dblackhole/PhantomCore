@@ -135,16 +135,14 @@ std::string DescribeAdapter(IDXGIAdapter1& adapter)
     return line;
 }
 
-GraphicsMemoryInfo QueryGraphicsMemory(IDXGIAdapter3* adapter) noexcept
+GraphicsMemoryInfo QueryGraphicsMemory(IDXGIAdapter3& adapter) noexcept
 {
-    if (adapter == nullptr)
-        return {};
     DXGI_QUERY_VIDEO_MEMORY_INFO local{};
     DXGI_QUERY_VIDEO_MEMORY_INFO shared{};
-    if (FAILED(adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &local)))
+    if (FAILED(adapter.QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &local)))
         return {};
     // The shared figure is extra detail; the report is still useful without it.
-    static_cast<void>(adapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &shared));
+    static_cast<void>(adapter.QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &shared));
     return {true, local.CurrentUsage, local.Budget, shared.CurrentUsage};
 }
 

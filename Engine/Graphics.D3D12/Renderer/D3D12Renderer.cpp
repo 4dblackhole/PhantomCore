@@ -186,16 +186,8 @@ D3D12Renderer::~D3D12Renderer()
         validationMessages_.Finish(*device_.Get());
     }
 
-    if (frameLatencyWait_ != nullptr)
-    {
-        CloseHandle(frameLatencyWait_);
-        frameLatencyWait_ = nullptr;
-    }
-    if (fenceEvent_ != nullptr)
-    {
-        CloseHandle(fenceEvent_);
-        fenceEvent_ = nullptr;
-    }
+    frameLatencyWait_.Reset();
+    fenceEvent_.Reset();
 }
 
 void D3D12Renderer::Initialize(
@@ -204,10 +196,8 @@ void D3D12Renderer::Initialize(
     const std::uint32_t height,
     const EngineDiagnosticsConfig& diagnostics)
 {
-    window_ = window;
     width_ = width;
     height_ = height;
-    sink_ = diagnostics.sink;
     graphics_ = diagnostics.graphics;
     swapChainBuffers_ = std::clamp<std::uint32_t>(graphics_.swapChainBuffers, D3D12Detail::FrameCount, MaximumSwapChainBuffers);
     deviceRemovedDataRequested_ = diagnostics.graphicsDeviceRemovedData;
@@ -220,7 +210,7 @@ void D3D12Renderer::Initialize(
 
     // The creation order follows D3D12 dependencies: device first,
     // command queue/fences next, then a swap chain that uses that queue.
-    CreateDeviceAndFactory();
+    CreateDeviceAndFactory(diagnostics.sink);
     CreateCommandObjects();
     CreateSwapChain(window);
     CreateDescriptorHeaps();
@@ -505,7 +495,7 @@ void D3D12Renderer::WaitForGpu()
 
     // A lost device ends the wait and is reported like any failed call (FenceWait.h).
     ThrowIfFailed(
-        D3D12Detail::WaitForFenceValue(*device_.Get(), *fence_.Get(), fenceEvent_, signalValue),
+        D3D12Detail::WaitForFenceValue(*device_.Get(), *fence_.Get(), fenceEvent_.Get(), signalValue),
         "Wait for the GPU");
     if (imageReadbacks_)
         imageReadbacks_->CompleteAll();
@@ -534,7 +524,7 @@ std::string D3D12Renderer::DescribeSwapChain() const
         tearing = graphics_.allowTearing ? "allowed" : "off by setting";
     std::string line = std::to_string(width_) + "x" + std::to_string(height_) + ", " +
         std::to_string(swapChainBuffers_) + " buffers, tearing " + tearing;
-    if (frameLatencyWait_ != nullptr)
+    if (frameLatencyWait_)
         line += ", waitable (latency 1)";
     return line;
 }
@@ -554,8 +544,8 @@ UINT D3D12Renderer::SwapChainFlags() const noexcept
 void D3D12Renderer::WaitForSwapChain() const noexcept
 {
     constexpr DWORD MaximumWaitMilliseconds = 1000;
-    if (frameLatencyWait_ != nullptr)
-        static_cast<void>(WaitForSingleObjectEx(frameLatencyWait_, MaximumWaitMilliseconds, TRUE));
+    if (frameLatencyWait_)
+        static_cast<void>(WaitForSingleObjectEx(frameLatencyWait_.Get(), MaximumWaitMilliseconds, TRUE));
 }
 
 void D3D12Renderer::ReleaseAllButDevice() noexcept
@@ -588,7 +578,7 @@ GraphicsMemoryInfo D3D12Renderer::MemoryInfo() const noexcept
     Microsoft::WRL::ComPtr<IDXGIAdapter3> adapter;
     if (adapter_ == nullptr || FAILED(adapter_.As(&adapter)))
         return {};
-    return D3D12Detail::QueryGraphicsMemory(adapter.Get());
+    return D3D12Detail::QueryGraphicsMemory(*adapter.Get());
 }
 
 std::optional<GraphicsDeviceLossReport> D3D12Renderer::DeviceLossReport(
@@ -676,7 +666,7 @@ bool D3D12Renderer::SupportsTearing() const noexcept
     return tearingSupported_;
 }
 
-void D3D12Renderer::CreateDeviceAndFactory()
+void D3D12Renderer::CreateDeviceAndFactory(IEngineDiagnosticSink* const sink)
 {
     // Validation must be on before the device exists. Debug builds keep the
     // debug layer they always had.
@@ -724,7 +714,7 @@ void D3D12Renderer::CreateDeviceAndFactory()
 
     // Only a Client that asked for validation gets its messages as records.
     if (graphics_.validation != GraphicsValidation::Off && validation_.debugLayer)
-        validationMessages_.Attach(*device_.Get(), sink_, graphics_.validationMessageLimit);
+        validationMessages_.Attach(*device_.Get(), sink, graphics_.validationMessageLimit);
 }
 
 // Both only watch devices created after they were switched on. The driver's
@@ -791,8 +781,8 @@ void D3D12Renderer::CreateCommandObjects()
         "ID3D12Device::CreateFence");
     Name(*fence_.Get(), L"Frame fence");
 
-    fenceEvent_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    if (fenceEvent_ == nullptr)
+    fenceEvent_.Reset(CreateEventW(nullptr, FALSE, FALSE, nullptr));
+    if (!fenceEvent_)
     {
         throw std::runtime_error("CreateEventW failed for the D3D12 fence.");
     }
@@ -835,7 +825,7 @@ void D3D12Renderer::CreateSwapChain(const HWND window)
         ThrowIfFailed(
             swapChain_->SetMaximumFrameLatency(1),
             "IDXGISwapChain4::SetMaximumFrameLatency");
-        frameLatencyWait_ = swapChain_->GetFrameLatencyWaitableObject();
+        frameLatencyWait_.Reset(swapChain_->GetFrameLatencyWaitableObject());
     }
     backBufferIndex_ = swapChain_->GetCurrentBackBufferIndex();
 }
@@ -951,7 +941,7 @@ void D3D12Renderer::WaitForFrame(const std::uint32_t frameIndex)
     }
 
     ThrowIfFailed(
-        D3D12Detail::WaitForFenceValue(*device_.Get(), *fence_.Get(), fenceEvent_, fenceValue),
+        D3D12Detail::WaitForFenceValue(*device_.Get(), *fence_.Get(), fenceEvent_.Get(), fenceValue),
         "Wait for a frame");
 }
 

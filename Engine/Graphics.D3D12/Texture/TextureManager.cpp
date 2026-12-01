@@ -353,7 +353,7 @@ struct TextureManager::Impl final
     Microsoft::WRL::ComPtr<ID3D12CommandAllocator> uploadAllocator_;
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> uploadCommandList_;
     Microsoft::WRL::ComPtr<ID3D12Fence> uploadFence_;
-    HANDLE uploadFenceEvent_{};
+    D3D12Detail::UniqueHandle uploadFenceEvent_;
     std::uint64_t nextUploadFenceValue_{1};
     std::uint32_t descriptorSize_{};
     std::shared_ptr<DescriptorBlockPool> descriptorBlocks_;
@@ -696,9 +696,8 @@ void TextureManager::Impl::Initialize(
                 IID_PPV_ARGS(uploadFence_.ReleaseAndGetAddressOf())),
             "Create texture upload fence");
         D3D12Detail::SetDebugName(*uploadFence_.Get(), L"Texture upload fence");
-        uploadFenceEvent_ =
-            CreateEventW(nullptr, FALSE, FALSE, nullptr);
-        if (uploadFenceEvent_ == nullptr)
+        uploadFenceEvent_.Reset(CreateEventW(nullptr, FALSE, FALSE, nullptr));
+        if (!uploadFenceEvent_)
         {
             throw std::runtime_error(
                 "CreateEventW failed for texture uploads.");
@@ -743,17 +742,13 @@ void TextureManager::Impl::Shutdown() noexcept
     {
         // A lost or hung-and-removed device ends the wait as well; its uploads are released either way.
         static_cast<void>(D3D12Detail::WaitForFenceValue(
-            *device_, *uploadFence_.Get(), uploadFenceEvent_, pendingUploads_.back().fence));
+            *device_, *uploadFence_.Get(), uploadFenceEvent_.Get(), pendingUploads_.back().fence));
     }
     pendingUploads_.clear();
     preparedImages_.clear();
     preparingPaths_.clear();
     releasedWhilePreparing_.clear();
-    if (uploadFenceEvent_ != nullptr)
-    {
-        CloseHandle(uploadFenceEvent_);
-        uploadFenceEvent_ = nullptr;
-    }
+    uploadFenceEvent_.Reset();
 
     uploadFence_.Reset();
     uploadCommandList_.Reset();
