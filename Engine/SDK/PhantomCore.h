@@ -3890,6 +3890,7 @@ private:
 #include <cstdint>
 #include <memory>
 #include <limits>
+#include <optional>
 #include <span>
 #include <type_traits>
 #include <vector>
@@ -3897,9 +3898,6 @@ private:
 
 namespace PhantomCore
 {
-inline constexpr std::uint32_t NoTextureIndex =
-    std::numeric_limits<std::uint32_t>::max();
-
 enum class MeshVertexLayout : std::uint8_t
 {
     Unsupported,
@@ -4087,7 +4085,8 @@ public:
     [[nodiscard]] const TextureManager& Textures() const noexcept;
 
     // Stores CPU-side instance data only. The engine batches equal
-    // mesh/material pairs when it records the frame.
+    // mesh/material pairs when it records the frame. textureIndex picks a
+    // texture of a textured material's set; empty draws untextured.
     void Submit(
         GpuMeshHandle mesh,
         MaterialInstanceHandle material,
@@ -4096,7 +4095,7 @@ public:
         const Float4& color,
         const Float2& uvScale,
         const Float2& uvOffset,
-        std::uint32_t textureIndex,
+        std::optional<std::uint32_t> textureIndex,
         Float4 clipRectPixels = {
             -1.0e9F, -1.0e9F, 1.0e9F, 1.0e9F},
         Float4 roundedRectLocal = {},
