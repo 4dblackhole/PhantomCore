@@ -256,8 +256,8 @@ void D3D12Renderer::Resize(
     const std::uint32_t width,
     const std::uint32_t height)
 {
-    if (width == 0 || height == 0 ||
-        (width == width_ && height == height_))
+    const bool unchanged = width == width_ && height == height_;
+    if (width == 0 || height == 0 || unchanged)
     {
         return;
     }

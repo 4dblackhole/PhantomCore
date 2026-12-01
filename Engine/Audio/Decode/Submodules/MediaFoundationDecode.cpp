@@ -98,7 +98,7 @@ namespace
 void DecodeMediaFoundation(const std::filesystem::path& path, const std::stop_token stop,
                            const AudioPcmConsumer& consume)
 {
-    MediaRuntime runtime;
+    const MediaRuntime runtime;
     using Microsoft::WRL::ComPtr;
     constexpr DWORD stream = static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM);
     ComPtr<IMFSourceReader> reader;
@@ -133,7 +133,7 @@ void DecodeMediaFoundation(const std::filesystem::path& path, const std::stop_to
             Check(buffer->GetCurrentLength(&bytes));
             if (bytes % (sizeof(float) * channels) != 0)
                 throw std::runtime_error("PCM decoding returned an incomplete sample frame.");
-            LockedBuffer locked(*buffer.Get());
+            const LockedBuffer locked(*buffer.Get());
             auto samples = std::span{reinterpret_cast<const float*>(locked.data), bytes / sizeof(float)};
             while (!samples.empty() && !stop.stop_requested())
             {

@@ -34,13 +34,26 @@ namespace
         };
         Channel operator[](int channel) const { return {samples + channel, channels}; }
     };
+
+    // Whole frames of 1..32 channels at a known sample rate.
+    [[nodiscard]] bool IsValidSource(const std::span<const float> source, const std::uint32_t channels,
+                                     const std::uint32_t sampleRate) noexcept
+    {
+        if (!channels || channels > 32 || !sampleRate)
+            return false;
+        return !source.empty() && source.size() % channels == 0;
+    }
+
+    [[nodiscard]] bool IsSupportedRate(const double rate) noexcept
+    {
+        return std::isfinite(rate) && rate >= 0.5 && rate <= 2.0;
+    }
 }
 std::optional<std::vector<float>> TimeStretchPcm(const std::span<const float> source, const std::uint32_t channels,
                                                  const std::uint32_t sampleRate, const double rate,
                                                  const std::stop_token stop)
 {
-    if (!channels || channels > 32 || !sampleRate || source.empty() || source.size() % channels ||
-        !std::isfinite(rate) || rate < 0.5 || rate > 2.0)
+    if (!IsValidSource(source, channels, sampleRate) || !IsSupportedRate(rate))
         throw std::invalid_argument("Invalid PCM time-stretch parameters.");
     if (stop.stop_requested())
         return std::nullopt;

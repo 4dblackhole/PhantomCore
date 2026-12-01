@@ -316,8 +316,10 @@ namespace
         auto result = run.get_future();
         std::jthread(std::move(run)).join();
         for (const auto& message : diagnostics.messages) std::cerr << message.description << '\n';
-        if (result.get() != 0 || captures.size() != 4 || !diagnostics.messages.empty() ||
-            diagnostics.status == GraphicsDiagnostics::Status::ReadFailed)
+        const bool ran = result.get() == 0 && captures.size() == 4;
+        const bool clean =
+            diagnostics.messages.empty() && diagnostics.status != GraphicsDiagnostics::Status::ReadFailed;
+        if (!ran || !clean)
             throw std::runtime_error("World panel snapshot execution or GPU diagnostics failed.");
         std::cout << "World panel diagnostics: " <<
             (diagnostics.status == GraphicsDiagnostics::Status::Collected ? "collected, no errors" : "unavailable") << '\n';

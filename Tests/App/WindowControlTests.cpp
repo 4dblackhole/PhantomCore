@@ -312,7 +312,8 @@ int TestWindowControl()
 {
     ResizeReport report;
     const auto result = Run(std::make_unique<ResizeClient>(report));
-    if (result != 0 || !report.resized || !report.rendered || !report.shutdown)
+    const bool completed = report.resized && report.rendered && report.shutdown;
+    if (result != 0 || !completed)
         return 1;
     std::cout << "Native Unicode input/IME lifecycle, window resize, window modes and position, display modes and renderer notification passed.\n";
     return 0;

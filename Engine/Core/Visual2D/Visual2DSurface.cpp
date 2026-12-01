@@ -153,8 +153,8 @@ PlaneVisual2DSurface::PlaneVisual2DSurface(
     : width_(width), height_(height),
       worldTransform_(worldTransform), twoSided_(twoSided)
 {
-    if (!std::isfinite(width_) || !std::isfinite(height_) ||
-        width_ <= 0.0F || height_ <= 0.0F)
+    const bool finiteSize = std::isfinite(width_) && std::isfinite(height_);
+    if (!finiteSize || width_ <= 0.0F || height_ <= 0.0F)
     {
         throw std::invalid_argument(
             "A plane UI surface requires a finite positive size.");
@@ -197,8 +197,9 @@ std::optional<SurfaceHit> PlaneVisual2DSurface::Raycast(
 
     const float halfWidth = width_ * 0.5F;
     const float halfHeight = height_ * 0.5F;
-    if (hit->point.x < -halfWidth || hit->point.x > halfWidth ||
-        hit->point.y < -halfHeight || hit->point.y > halfHeight)
+    const bool outsideX = hit->point.x < -halfWidth || hit->point.x > halfWidth;
+    const bool outsideY = hit->point.y < -halfHeight || hit->point.y > halfHeight;
+    if (outsideX || outsideY)
     {
         return std::nullopt;
     }
@@ -416,10 +417,13 @@ std::optional<SurfaceHit> MeshUvVisual2DSurface::Raycast(
                 first.position, second.position, third.position};
             const std::optional<TriangleHit3D> hit =
                 Intersect(triangle, local->ray);
-            if (!hit.has_value() ||
-                (!twoSided_ &&
-                    Dot(hit->normal, local->ray.direction) >= 0.0F) ||
-                hit->parameter >= closestParameter)
+            if (!hit.has_value())
+            {
+                continue;
+            }
+            const bool backFacing =
+                !twoSided_ && Dot(hit->normal, local->ray.direction) >= 0.0F;
+            if (backFacing || hit->parameter >= closestParameter)
             {
                 continue;
             }

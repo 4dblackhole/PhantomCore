@@ -100,6 +100,13 @@ namespace
                 targetHeight)};
     }
 
+    [[nodiscard]] bool IsPositiveFinite(const Size size) noexcept
+    {
+        if (!std::isfinite(size.width) || !std::isfinite(size.height))
+            return false;
+        return size.width > 0.0F && size.height > 0.0F;
+    }
+
     using D3D12Detail::BufferDescription;
 }
 
@@ -346,7 +353,7 @@ struct D3D12Visual2DRenderer::Impl
     {
         for (FrameUploadArena& arena : rectangleArenas)
         {
-            for (FrameBufferPage& page : arena.pages)
+            for (const FrameBufferPage& page : arena.pages)
             {
                 if (page.resource != nullptr && page.mappedData != nullptr)
                 {
@@ -357,7 +364,7 @@ struct D3D12Visual2DRenderer::Impl
         }
         for (FrameUploadArena& arena : visualArenas)
         {
-            for (FrameBufferPage& page : arena.pages)
+            for (const FrameBufferPage& page : arena.pages)
             {
                 if (page.resource != nullptr && page.mappedData != nullptr)
                 {
@@ -913,7 +920,7 @@ struct D3D12Visual2DRenderer::Impl
         auto& bindings = target.bindings;
         auto& commandList = bindings.Commands();
         std::size_t firstInstance = 0;
-        FrameBufferPage& page = AllocateUploadRange(
+        const FrameBufferPage& page = AllocateUploadRange(
             rectangleArenas[target.frameIndex],
             target.renderIndex,
             rectangles.size(),
@@ -972,7 +979,7 @@ struct D3D12Visual2DRenderer::Impl
         auto& bindings = target.bindings;
         auto& commandList = bindings.Commands();
         std::size_t firstInstance = 0;
-        FrameBufferPage& page = AllocateUploadRange(
+        const FrameBufferPage& page = AllocateUploadRange(
             visualArenas[target.frameIndex],
             target.renderIndex,
             visuals.size(),
@@ -1115,8 +1122,9 @@ struct D3D12Visual2DRenderer::Impl
                     const auto logical = TransformBounds(bounds, command.nodeTransform);
                     const float left = center.x + logical.x * scaleX;
                     const float top = center.y - (logical.y + logical.height) * scaleY;
-                    if (left >= clip.z || top >= clip.w || left + logical.width * scaleX <= clip.x ||
-                        top + logical.height * scaleY <= clip.y)
+                    const bool clippedX = left >= clip.z || left + logical.width * scaleX <= clip.x;
+                    const bool clippedY = top >= clip.w || top + logical.height * scaleY <= clip.y;
+                    if (clippedX || clippedY)
                         return;
                 }
 
@@ -1301,8 +1309,10 @@ void D3D12Visual2DRenderer::SubmitScreen(
     const std::uint32_t canvasZOrder)
 {
     Impl& state = *implementation_;
-    if (!IsInitialized() || context.meshRendering != state.meshRendering ||
-        context.textRendering != state.screenTextRendering || context.renderIndex != state.screenRenderIndex)
+    const bool initialized = IsInitialized();
+    const bool sameServices =
+        context.meshRendering == state.meshRendering && context.textRendering == state.screenTextRendering;
+    if (!initialized || !sameServices || context.renderIndex != state.screenRenderIndex)
     {
         throw std::logic_error("The D3D12 Visual2D renderer is not initialized for this context.");
     }
@@ -1345,18 +1355,18 @@ void D3D12Visual2DRenderer::SubmitPlane(
 {
     Impl& state = *implementation_;
     const auto* frame = RenderFrameContext::Find(context);
-    if (!IsInitialized() || context.meshRendering != state.meshRendering ||
-        context.renderIndex != state.screenRenderIndex || frame == nullptr ||
-        frame->commandList == nullptr || context.frameIndex >= D3D12Detail::FrameCount)
+    const bool initialized = IsInitialized();
+    const bool screenContext =
+        context.meshRendering == state.meshRendering && context.renderIndex == state.screenRenderIndex;
+    const bool openFrame = frame != nullptr && frame->commandList != nullptr &&
+        context.frameIndex < D3D12Detail::FrameCount;
+    if (!initialized || !screenContext || !openFrame)
         throw std::logic_error("The world Canvas requires an active renderer frame.");
-    if (!std::isfinite(surfaceWorldSize.width) || !std::isfinite(surfaceWorldSize.height) ||
-        surfaceWorldSize.width <= 0.0F || surfaceWorldSize.height <= 0.0F)
+    if (!IsPositiveFinite(surfaceWorldSize))
         throw std::invalid_argument("A world UI plane must have positive finite size.");
 
     const Size canvasSize = canvas.LogicalSize();
-    if (!std::isfinite(canvasSize.width) || !std::isfinite(canvasSize.height) ||
-        canvasSize.width <= 0.0F || canvasSize.height <= 0.0F ||
-        canvasSize.width > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION ||
+    if (!IsPositiveFinite(canvasSize) || canvasSize.width > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION ||
         canvasSize.height > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION)
         throw std::invalid_argument("The world Canvas exceeds the texture dimensions.");
     auto commands = canvas.BuildDrawList();
@@ -1415,9 +1425,10 @@ void D3D12Visual2DRenderer::RecordCanvasTexture(
 {
     Impl& state = *implementation_;
     const auto* frame = RenderFrameContext::Find(context);
-    if (!IsInitialized() || target == nullptr || frame == nullptr ||
-        frame->bindings == nullptr ||
-        context.frameIndex >= D3D12Detail::FrameCount)
+    const bool ready = IsInitialized() && target != nullptr;
+    const bool openFrame = frame != nullptr && frame->bindings != nullptr &&
+        context.frameIndex < D3D12Detail::FrameCount;
+    if (!ready || !openFrame)
     {
         throw std::invalid_argument(
             "The Canvas texture pass received an invalid context.");

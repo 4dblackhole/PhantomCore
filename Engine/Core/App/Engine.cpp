@@ -591,7 +591,7 @@ static int RunClient(std::unique_ptr<IGameClient> client,
         diagnosticSink = config.diagnostics.sink;
         // The Win32 main thread owns the message pump and must remain an
         // STA so COM-based ASIO drivers can be created by FMOD.
-        ComApartment comApartment(
+        const ComApartment comApartment(
             COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
 
         // Stack order is intentional.  The Client is initialized only

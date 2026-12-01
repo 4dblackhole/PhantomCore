@@ -353,7 +353,7 @@ struct TextureManager::Impl::DescriptorBlockPool final
         bool single{};
         ~Lease()
         {
-            std::lock_guard lock(pool->mutex);
+            const std::lock_guard lock(pool->mutex);
             if (!single)
             {
                 pool->used[offset / MaxTexturesPerSet] = false;
@@ -368,7 +368,7 @@ struct TextureManager::Impl::DescriptorBlockPool final
 
     std::shared_ptr<Lease> Acquire(const std::shared_ptr<DescriptorBlockPool>& owner)
     {
-        std::lock_guard lock(mutex);
+        const std::lock_guard lock(mutex);
         const auto available = std::ranges::find(used, false);
         if (available == used.end())
             throw std::runtime_error("The texture descriptor heap has no free material block.");
@@ -382,7 +382,7 @@ struct TextureManager::Impl::DescriptorBlockPool final
     // Null when every render-target descriptor is in use.
     std::shared_ptr<Lease> AcquireSingle(const std::shared_ptr<DescriptorBlockPool>& owner)
     {
-        std::lock_guard lock(mutex);
+        const std::lock_guard lock(mutex);
         const auto available = std::ranges::find(singleUsed, false);
         if (available == singleUsed.end())
             return nullptr;
@@ -396,7 +396,7 @@ struct TextureManager::Impl::DescriptorBlockPool final
 
     [[nodiscard]] TextureDescriptorUsage Usage()
     {
-        std::lock_guard lock(mutex);
+        const std::lock_guard lock(mutex);
         TextureDescriptorUsage usage;
         usage.blocksInUse = static_cast<std::uint32_t>(std::ranges::count(used, true));
         usage.blockCapacity = DescriptorBlockCount;
@@ -545,7 +545,7 @@ bool TextureManager::Impl::PrepareImages(std::span<const std::filesystem::path> 
                                   const BackgroundWork work("prepare images");
                                   const auto result = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
                                   D3D12Detail::ThrowIfFailed(result, "Initialize image preparation COM apartment");
-                                  struct Apartment
+                                  const struct Apartment
                                   {
                                       ~Apartment()
                                       {
@@ -721,7 +721,8 @@ void TextureManager::Impl::Shutdown() noexcept
         {
         }
     }
-    if (!pendingUploads_.empty() && pendingUploads_.back().fence == 0 && commandQueue_ && uploadFence_)
+    const bool canSignal = commandQueue_ && uploadFence_;
+    if (!pendingUploads_.empty() && pendingUploads_.back().fence == 0 && canSignal)
     {
         // A failed submission signal must not leave an unreachable fence
         // that Shutdown waits on forever. Retry once while resources live.
@@ -729,8 +730,9 @@ void TextureManager::Impl::Shutdown() noexcept
         if (SUCCEEDED(commandQueue_->Signal(uploadFence_.Get(), fence)))
             pendingUploads_.back().fence = fence;
     }
-    if (!pendingUploads_.empty() && uploadFence_ && uploadFenceEvent_ && pendingUploads_.back().fence != 0 &&
-        uploadFence_->GetCompletedValue() < pendingUploads_.back().fence)
+    const bool canWait = uploadFence_ && uploadFenceEvent_;
+    const bool lastUploadSignaled = !pendingUploads_.empty() && pendingUploads_.back().fence != 0;
+    if (canWait && lastUploadSignaled && uploadFence_->GetCompletedValue() < pendingUploads_.back().fence)
     {
         if (SUCCEEDED(uploadFence_->SetEventOnCompletion(pendingUploads_.back().fence, uploadFenceEvent_)))
             WaitForSingleObject(uploadFenceEvent_, INFINITE);
@@ -961,8 +963,8 @@ RenderTargetTextureHandle TextureManager::Impl::CreateRenderTargetTexture(
     const std::uint32_t height)
 {
     RequireOwnerThread();
-    if (!initialized_ || device_ == nullptr ||
-        width == 0 || height == 0)
+    const bool ready = initialized_ && device_ != nullptr;
+    if (!ready || width == 0 || height == 0)
     {
         throw std::invalid_argument(
             "A render-target texture requires an initialized manager "
@@ -1257,7 +1259,7 @@ void TextureManager::Impl::RecordTextureUpload(
     // Copy tightly packed WIC RGBA rows into the D3D12-aligned upload
     // footprint without changing the source image dimensions.
     std::byte* mappedPixels = nullptr;
-    D3D12_RANGE noReadRange{0, 0};
+    const D3D12_RANGE noReadRange{0, 0};
     D3D12Detail::ThrowIfFailed(
         uploadBuffer->Map(
             0,
