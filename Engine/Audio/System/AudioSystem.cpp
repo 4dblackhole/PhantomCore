@@ -202,6 +202,22 @@ void AudioSystem::RetireClip(std::shared_ptr<AudioClip> clip)
         retiredClips_.push_back(std::move(clip));
 }
 
+void AudioSystem::DiscardClip(std::shared_ptr<AudioClip> clip) noexcept
+{
+    if (!clip)
+        return;
+    if (clip.use_count() == 1)
+        static_cast<void>(clip->CancelLoading());
+    try
+    {
+        retiredClips_.push_back(std::move(clip));
+    }
+    catch (...)
+    {
+        // Without memory for the list the clip is released here; its native work may then be waited for.
+    }
+}
+
 void AudioSystem::Shutdown() noexcept
 {
     // Finish retired native sound I/O while its loader/system is alive.
