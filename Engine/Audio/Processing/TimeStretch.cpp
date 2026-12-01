@@ -86,8 +86,9 @@ std::optional<std::vector<float>> TimeStretchPcm(const std::span<const float> so
         outputPosition = nextOutput;
     }
     stretch.flush(Output{delayed.data() + count * channels, channels}, static_cast<int>(latency), static_cast<float>(rate));
-    std::vector<float> result(delayed.begin() + static_cast<std::ptrdiff_t>(latency * channels), delayed.end());
-    return result;
+    // Drop the output latency in place: the stretched PCM never exists twice.
+    delayed.erase(delayed.begin(), delayed.begin() + static_cast<std::ptrdiff_t>(latency * channels));
+    return delayed;
 }
 
 } // namespace PhantomCore

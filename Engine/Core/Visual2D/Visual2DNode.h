@@ -265,6 +265,8 @@ protected:
 
 private:
     friend class Visual2DNode;
+    // The node that holds this component. A removed component is destroyed while that node is still alive,
+    // deferred removals included (DestroyRetired destroys components before nodes).
     Visual2DNode* owner_{};
     std::unique_ptr<Visual2DComponent> retiredNext_;
     bool updatePending_{};
@@ -390,9 +392,9 @@ private:
     [[nodiscard]] HitResult HitTest(
         Point canvasPosition,
         const std::optional<Rect>& inheritedClip = std::nullopt);
-    [[nodiscard]] bool MapCanvasPointToLocal(
-        Point canvasPosition,
-        Point& localPosition) noexcept;
+    // Empty when the transform cannot be inverted or the point does not reach the node's plane.
+    [[nodiscard]] std::optional<Point> MapCanvasPointToLocal(
+        Point canvasPosition) const noexcept;
     [[nodiscard]] Visual2DNode* Find(NodeId id) noexcept;
     [[nodiscard]] const Visual2DNode* Find(NodeId id) const noexcept;
     struct UpdateContext;
@@ -414,14 +416,17 @@ private:
     void SetPressed(bool pressed) noexcept;
     void UpdateTransformLayout() noexcept;
 
-    NodeId id_{};
+    const NodeId id_;
     std::string name_;
     TransformNode transform_;
     Point position_{};
     Size size_{};
     Point pivot_{};
     std::int32_t zIndex_{};
+    // The node whose children_ owns this node; RemoveChild clears it when it detaches this node.
     Visual2DNode* parent_{};
+    // The UpdateContext on the stack of a running Update: set on its root and on each node it defers. The
+    // context clears the root's pointer and destroys the deferred nodes when it ends, so it outlives both.
     UpdateContext* activeUpdate_{};
     std::unique_ptr<Visual2DNode> retiredNext_;
     bool retired_{};

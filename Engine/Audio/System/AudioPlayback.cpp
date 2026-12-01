@@ -26,6 +26,8 @@ namespace
     }
 }
 
+// Only AudioClip::Play constructs it, from a backend object it checked, and it cannot be moved from, so
+// implementation_ is never null while public calls can reach it.
 AudioVoice::AudioVoice(
     std::unique_ptr<IAudioVoiceBackend> implementation,
     std::shared_ptr<std::atomic_size_t> liveObjectCount)
@@ -43,15 +45,12 @@ AudioVoice::~AudioVoice()
 
 bool AudioVoice::IsPlaying() const noexcept
 {
-    return implementation_ != nullptr && implementation_->IsPlaying();
+    return implementation_->IsPlaying();
 }
 
 AudioPreparationState AudioVoice::PreparationState(std::string& errorMessage)
 {
-    if (implementation_)
-        return implementation_->PreparationState(errorMessage);
-    errorMessage = "The audio voice is not initialized.";
-    return AudioPreparationState::Failed;
+    return implementation_->PreparationState(errorMessage);
 }
 
 bool AudioVoice::Restart(
@@ -59,11 +58,6 @@ bool AudioVoice::Restart(
     AudioBus* const bus,
     std::string& errorMessage)
 {
-    if (implementation_ == nullptr)
-    {
-        errorMessage = "The audio voice is not initialized.";
-        return false;
-    }
     return implementation_->Restart(
         settings,
         bus != nullptr ? bus->implementation_.get() : nullptr,
@@ -72,11 +66,6 @@ bool AudioVoice::Restart(
 
 bool AudioVoice::Stop(std::string& errorMessage)
 {
-    if (implementation_ == nullptr)
-    {
-        errorMessage = "The audio voice is not initialized.";
-        return false;
-    }
     return implementation_->Stop(errorMessage);
 }
 
@@ -84,11 +73,6 @@ bool AudioVoice::SetPaused(
     const bool paused,
     std::string& errorMessage)
 {
-    if (implementation_ == nullptr)
-    {
-        errorMessage = "The audio voice is not initialized.";
-        return false;
-    }
     return implementation_->SetPaused(paused, errorMessage);
 }
 
@@ -96,11 +80,6 @@ bool AudioVoice::SetVolume(
     const float volume,
     std::string& errorMessage)
 {
-    if (implementation_ == nullptr)
-    {
-        errorMessage = "The audio voice is not initialized.";
-        return false;
-    }
     return implementation_->SetVolume(volume, errorMessage);
 }
 
@@ -108,25 +87,17 @@ bool AudioVoice::SetPitch(
     const float pitch,
     std::string& errorMessage)
 {
-    if (implementation_ == nullptr)
-    {
-        errorMessage = "The audio voice is not initialized.";
-        return false;
-    }
     return implementation_->SetPitch(pitch, errorMessage);
 }
 
 bool AudioVoice::SetDelay(const std::uint64_t startDspClock,
     const std::uint64_t endDspClock, std::string& errorMessage)
 {
-    if (!implementation_)
-    {
-        errorMessage = "The audio voice is not initialized.";
-        return false;
-    }
     return implementation_->SetDelay(startDspClock, endDspClock, errorMessage);
 }
 
+// Only AudioBus::AddEffect constructs it, from a backend object it checked, and it cannot be moved from, so
+// implementation_ is never null while public calls can reach it.
 AudioEffect::AudioEffect(
     std::unique_ptr<IAudioEffectBackend> implementation,
     std::shared_ptr<std::atomic_size_t> liveObjectCount)
@@ -149,20 +120,13 @@ bool AudioEffect::IsValid() const noexcept
 
 AudioEffectType AudioEffect::Type() const noexcept
 {
-    return implementation_ != nullptr
-        ? implementation_->Type()
-        : AudioEffectType::LowPass;
+    return implementation_->Type();
 }
 
 bool AudioEffect::SetBypass(
     const bool bypass,
     std::string& errorMessage)
 {
-    if (implementation_ == nullptr)
-    {
-        errorMessage = "The audio effect is not initialized.";
-        return false;
-    }
     return implementation_->SetBypass(bypass, errorMessage);
 }
 
@@ -171,14 +135,11 @@ bool AudioEffect::SetParameter(
     const float value,
     std::string& errorMessage)
 {
-    if (implementation_ == nullptr)
-    {
-        errorMessage = "The audio effect is not initialized.";
-        return false;
-    }
     return implementation_->SetParameter(parameter, value, errorMessage);
 }
 
+// Only AudioSystem::CreateBus constructs it, from a backend object it checked, and it cannot be moved from, so
+// implementation_ is never null while public calls can reach it.
 AudioBus::AudioBus(
     std::unique_ptr<IAudioBusBackend> implementation,
     std::shared_ptr<std::atomic_size_t> liveObjectCount)
@@ -201,20 +162,13 @@ bool AudioBus::IsValid() const noexcept
 
 std::string_view AudioBus::Name() const noexcept
 {
-    return implementation_ != nullptr
-        ? implementation_->Name()
-        : std::string_view{};
+    return implementation_->Name();
 }
 
 bool AudioBus::SetVolume(
     const float volume,
     std::string& errorMessage)
 {
-    if (implementation_ == nullptr)
-    {
-        errorMessage = "The audio bus is not initialized.";
-        return false;
-    }
     return implementation_->SetVolume(volume, errorMessage);
 }
 
@@ -222,11 +176,6 @@ bool AudioBus::SetPitch(
     const float pitch,
     std::string& errorMessage)
 {
-    if (implementation_ == nullptr)
-    {
-        errorMessage = "The audio bus is not initialized.";
-        return false;
-    }
     return implementation_->SetPitch(pitch, errorMessage);
 }
 
@@ -234,11 +183,6 @@ bool AudioBus::SetMuted(
     const bool muted,
     std::string& errorMessage)
 {
-    if (implementation_ == nullptr)
-    {
-        errorMessage = "The audio bus is not initialized.";
-        return false;
-    }
     return implementation_->SetMuted(muted, errorMessage);
 }
 
@@ -248,11 +192,6 @@ bool AudioBus::AddFadePoint(
     const bool ramp,
     std::string& errorMessage)
 {
-    if (implementation_ == nullptr)
-    {
-        errorMessage = "The audio bus is not initialized.";
-        return false;
-    }
     return implementation_->AddFadePoint(
         dspClock,
         volume,
@@ -265,11 +204,6 @@ bool AudioBus::ClearFadePoints(
     const std::uint64_t endDspClock,
     std::string& errorMessage)
 {
-    if (implementation_ == nullptr)
-    {
-        errorMessage = "The audio bus is not initialized.";
-        return false;
-    }
     return implementation_->ClearFadePoints(
         beginDspClock,
         endDspClock,
@@ -280,11 +214,6 @@ std::unique_ptr<AudioEffect> AudioBus::AddEffect(
     const AudioEffectType type,
     std::string& errorMessage)
 {
-    if (implementation_ == nullptr)
-    {
-        errorMessage = "The audio bus is not initialized.";
-        return nullptr;
-    }
 
     std::unique_ptr<IAudioEffectBackend> effect =
         implementation_->AddEffect(type, errorMessage);

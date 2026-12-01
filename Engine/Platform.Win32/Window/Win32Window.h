@@ -90,6 +90,8 @@ private:
     void UpdateCompositionPin(bool coversMonitor) noexcept;
 
     HINSTANCE instance_{};
+    // Keeps this object in GWLP_USERDATA for the window procedure. The destructor destroys the window, so the
+    // procedure never sees a destroyed object.
     HWND window_{};
     // Black window behind a Borderless picture that is smaller than its monitor.
     HWND backdrop_{};
@@ -100,6 +102,7 @@ private:
     // uses the default placement of the mode.
     std::optional<WindowPosition> placement_{};
     bool userMoved_{};
+    // Run's InputState. Run declares it before the window, so it is destroyed after the window.
     InputState* input_{};
     std::uint32_t clientWidth_{};
     std::uint32_t clientHeight_{};

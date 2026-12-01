@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 
 namespace PhantomCore
@@ -95,10 +96,11 @@ public:
     [[nodiscard]] static std::size_t Running(std::span<RunningBackgroundWork> running) noexcept;
 
 private:
-    const char* name_;
-    std::int64_t startTicks_;
-    std::size_t slot_;
-    int exceptions_;
+    const char* const name_;
+    const std::int64_t startTicks_;
+    // The table row it shows in; empty when the table was full.
+    const std::optional<std::size_t> slot_;
+    const int exceptions_;
     BackgroundWorkOutcome outcome_{BackgroundWorkOutcome::Succeeded};
 };
 

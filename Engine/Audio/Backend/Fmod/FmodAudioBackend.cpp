@@ -263,9 +263,7 @@ std::vector<std::string> FmodAudioBackend::TakeRecords()
 
 void FmodAudioBackend::Shutdown() noexcept
 {
-    ReleaseMixerClockProbe();
-    InvalidateNativeObjects();
-    masterChannelGroup_ = nullptr;
+    DetachNativeObjects();
     if (system_ != nullptr)
     {
         if (initialized_)
@@ -528,22 +526,23 @@ std::unique_ptr<IAudioBusBackend> FmodAudioBackend::CreateBus(
     }
 
     const std::string ownedName(name);
-    FMOD::ChannelGroup* group = nullptr;
+    FMOD::ChannelGroup* created = nullptr;
     FMOD_RESULT result = system_->createChannelGroup(
         ownedName.c_str(),
-        &group);
-    if (result != FMOD_OK || group == nullptr)
+        &created);
+    if (result != FMOD_OK || created == nullptr)
     {
         errorMessage = FmodDetail::MakeFmodError(
             "FMOD::System::createChannelGroup",
             result);
         return nullptr;
     }
+    // Released here if adding it or making the bus fails.
+    FmodHandle<FMOD::ChannelGroup> group(created, FmodSystemGeneration(lifetime_));
 
-    result = parentGroup->addGroup(group);
+    result = parentGroup->addGroup(group.Get());
     if (result != FMOD_OK)
     {
-        static_cast<void>(group->release());
         errorMessage = FmodDetail::MakeFmodError(
             "FMOD::ChannelGroup::addGroup",
             result);
@@ -552,8 +551,7 @@ std::unique_ptr<IAudioBusBackend> FmodAudioBackend::CreateBus(
 
     errorMessage.clear();
     return std::make_unique<FmodAudioBus>(
-        lifetime_,
-        group,
+        std::move(group),
         ownedName);
 }
 
@@ -678,11 +676,7 @@ bool FmodAudioBackend::InitializeMixer(
 
         // System::init succeeded but resolved an exact request to another
         // output. Close that mixer so callers can retry a fallback safely.
-        ReleaseMixerClockProbe();
-        InvalidateNativeObjects();
-        masterChannelGroup_ = nullptr;
-        const FMOD_RESULT closeResult = system_->close();
-        initialized_ = false;
+        const FMOD_RESULT closeResult = CloseMixer();
         if (closeResult != FMOD_OK)
         {
             errorMessage += " " +
@@ -745,11 +739,7 @@ bool FmodAudioBackend::RestartMixer(
     const int previousDriver = activeDriverIndex_;
     const AudioOutputBackend previousActiveOutput = activeOutput_;
 
-    ReleaseMixerClockProbe();
-    InvalidateNativeObjects();
-    masterChannelGroup_ = nullptr;
-    const FMOD_RESULT closeResult = system_->close();
-    initialized_ = false;
+    const FMOD_RESULT closeResult = CloseMixer();
     if (closeResult != FMOD_OK)
     {
         errorMessage = FmodDetail::MakeFmodError("FMOD::System::close", closeResult);
@@ -910,6 +900,21 @@ void FmodAudioBackend::InvalidateNativeObjects() noexcept
         lifetime_->system = nullptr;
         ++lifetime_->generation;
     }
+}
+
+void FmodAudioBackend::DetachNativeObjects() noexcept
+{
+    ReleaseMixerClockProbe();
+    InvalidateNativeObjects();
+    masterChannelGroup_ = nullptr;
+}
+
+FMOD_RESULT FmodAudioBackend::CloseMixer() noexcept
+{
+    DetachNativeObjects();
+    const FMOD_RESULT result = system_->close();
+    initialized_ = false;
+    return result;
 }
 
 void FmodAudioBackend::ResetMixerClock() noexcept

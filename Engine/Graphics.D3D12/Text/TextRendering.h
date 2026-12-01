@@ -47,6 +47,8 @@ private:
     std::shared_ptr<Impl> implementation_;
 };
 
+// Shared by the Client's TextStyles, the layout and format caches (keyed by Font address), and
+// every TextLayout made with the font.
 using FontHandle = std::shared_ptr<const Font>;
 
 // Immutable shaping/placement result. Atlas locations are resolved only
@@ -63,6 +65,8 @@ class TextLayout final
     explicit TextLayout(std::shared_ptr<Impl> implementation);
     std::shared_ptr<Impl> implementation_;
 };
+// Shared by the Client, the layout cache (which may evict it while the Client still holds it),
+// and Visual2D's per-content text cache.
 using TextLayoutHandle = std::shared_ptr<const TextLayout>;
 
 struct TextRenderStatistics

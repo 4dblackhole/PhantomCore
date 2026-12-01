@@ -14,10 +14,7 @@ namespace PhantomCore
 class FmodAudioClip final : public IAudioClipBackend
 {
 public:
-    FmodAudioClip(
-        std::shared_ptr<FmodSystemLifetime> lifetime,
-        FMOD::Sound* sound) noexcept;
-    ~FmodAudioClip() override;
+    explicit FmodAudioClip(FmodHandle<FMOD::Sound> sound) noexcept;
     AudioClipLoadState LoadState(std::string& errorMessage) const override;
     bool GetDurationMicroseconds(std::uint64_t& duration, std::string& errorMessage) const override;
 
@@ -27,11 +24,8 @@ public:
         std::string& errorMessage) override;
 
 private:
-    [[nodiscard]] bool HasLiveSystem() const noexcept;
-
-    std::shared_ptr<FmodSystemLifetime> lifetime_;
-    FMOD::Sound* sound_{};
-    std::uint64_t generation_{};
+    // The sound is never null; it is released with this clip while its generation lives.
+    FmodHandle<FMOD::Sound> sound_;
 };
 
 } // namespace PhantomCore

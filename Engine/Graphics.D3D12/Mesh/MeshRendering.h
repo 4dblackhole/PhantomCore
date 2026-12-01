@@ -93,6 +93,8 @@ private:
     Sphere3D localBoundingSphere_{};
 };
 
+// Shared: many MeshInstances (and Visual2D's image quad) draw one mesh, and each
+// frame that drew it keeps it until its fence.
 using GpuMeshHandle = std::shared_ptr<const GpuMesh>;
 
 enum class BuiltInMaterial : std::uint8_t
@@ -154,6 +156,8 @@ private:
     TextureSetHandle textureSet_;
 };
 
+// Shared: MeshInstances that use one material (and Visual2D's world planes) hold
+// it, and each frame that drew it keeps it until its fence.
 using MaterialInstanceHandle = std::shared_ptr<MaterialInstance>;
 
 // Owns common material pipelines, uploads Shape data, batches submitted

@@ -33,11 +33,9 @@ void SceneGameClient::Initialize(const EngineServices& services)
     catch (...)
     {
         // A derived Client may have created root-level resources in its
-        // initialization hook before a later step throws.
-        OnClientShuttingDown();
-        scenes_.Shutdown();
-        screenVisuals_.Shutdown();
-        audioPlayback_.StopAll();
+        // initialization hook before a later step throws. Shutdown's resets
+        // of initialized_ and the playback timer find both still unset.
+        Shutdown();
         throw;
     }
 }
