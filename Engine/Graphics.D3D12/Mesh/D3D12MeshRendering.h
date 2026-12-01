@@ -5,9 +5,16 @@
 #include "Renderer/GraphicsBindings.h"
 #include <d3d12.h>
 
+#include <cstdint>
+#include <limits>
+
 // Device and frame recording operations belong to the engine backend.
 namespace PhantomCore
 {
+// How the instanced mesh and Visual2D shaders spell "no texture" in their instance data. The public
+// MeshRenderSystem::Submit takes an empty optional instead.
+inline constexpr std::uint32_t NoTextureIndex = std::numeric_limits<std::uint32_t>::max();
+
 struct MeshRenderingBackend final
 {
     // frameDraws: the renderer's draw record (it outlives the meshes), or null.

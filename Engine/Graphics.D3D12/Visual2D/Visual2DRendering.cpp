@@ -6,6 +6,7 @@
 #include "Renderer/D3D12ResourceDescriptions.h"
 #include "Renderer/RenderFrameContext.h"
 #include "Renderer/FrameResources.h"
+#include "Renderer/MappedBuffer.h"
 #include "Renderer/FrameDrawRecord.h"
 #include "Mesh/D3D12MeshRendering.h"
 #include "Text/D3D12TextRendering.h"
@@ -32,7 +33,6 @@
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -116,6 +116,93 @@ namespace
     {
         using Visitors::operator()...;
     };
+
+    // The render-texture pipeline of a Visual2D primitive: straight-alpha blending into an RGBA8 target, no
+    // culling and no depth. CreateScreenPipeline derives the screen variant from it. The description points into
+    // the shader blobs, which must outlive its use.
+    [[nodiscard]] D3D12_GRAPHICS_PIPELINE_STATE_DESC MakeTexturePassPipelineDescription(
+        ID3D12RootSignature& rootSignature, ID3DBlob& vertexShader, ID3DBlob& pixelShader) noexcept
+    {
+        // One render target (the canvas texture, slot 0), not multisampled.
+        constexpr UINT targetCount = 1;
+        constexpr std::size_t target = 0;
+        constexpr UINT samplesPerPixel = 1;
+        D3D12_GRAPHICS_PIPELINE_STATE_DESC pipeline{};
+        pipeline.pRootSignature = &rootSignature;
+        pipeline.VS = {vertexShader.GetBufferPointer(), vertexShader.GetBufferSize()};
+        pipeline.PS = {pixelShader.GetBufferPointer(), pixelShader.GetBufferSize()};
+        D3D12_RENDER_TARGET_BLEND_DESC& blend = pipeline.BlendState.RenderTarget[target];
+        blend.BlendEnable = TRUE;
+        blend.SrcBlend = D3D12_BLEND_SRC_ALPHA;
+        blend.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
+        blend.BlendOp = D3D12_BLEND_OP_ADD;
+        blend.SrcBlendAlpha = D3D12_BLEND_ONE;
+        blend.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
+        blend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+        blend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+        pipeline.SampleMask = UINT_MAX;
+        pipeline.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+        pipeline.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+        pipeline.RasterizerState.DepthClipEnable = TRUE;
+        pipeline.DepthStencilState.DepthEnable = FALSE;
+        pipeline.DepthStencilState.StencilEnable = FALSE;
+        pipeline.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+        pipeline.NumRenderTargets = targetCount;
+        pipeline.RTVFormats[target] = DXGI_FORMAT_R8G8B8A8_UNORM;
+        pipeline.SampleDesc.Count = samplesPerPixel;
+        return pipeline;
+    }
+
+    // A canvas texture pass of the open frame. End turns the target back into a shader resource and binds the
+    // frame's own viewport, scissor and render targets again. A pass left by a throw (RecordCanvases throws
+    // once for a font that fails to load) is ended on the way out, so the frame's later draws still go to
+    // the frame's targets.
+    class CanvasTexturePass final
+    {
+    public:
+        // A canvas texture starts transparent; the canvas draws over it.
+        static constexpr Float4 ClearColor{0.0F, 0.0F, 0.0F, 0.0F};
+
+        CanvasTexturePass(TextureManager& textures, ID3D12GraphicsCommandList& commands,
+            const RenderTargetTextureHandle& target, const RenderFrameContext& frame)
+            : textures_(textures), commands_(commands), target_(target), frame_(frame)
+        {
+            TextureRenderingBackend::BeginRenderTargetPass(textures_, commands_, target_, ClearColor);
+        }
+        ~CanvasTexturePass()
+        {
+            if (ended_)
+                return;
+            try
+            {
+                End();
+            }
+            // style-allow(catch): a destructor must not throw while another exception unwinds.
+            catch (...)
+            {
+                // The exception that left the pass is the one reported; this one would only hide it.
+            }
+        }
+        CanvasTexturePass(const CanvasTexturePass&) = delete;
+        CanvasTexturePass& operator=(const CanvasTexturePass&) = delete;
+
+        void End()
+        {
+            ended_ = true;
+            TextureRenderingBackend::EndRenderTargetPass(textures_, commands_, target_);
+            commands_.RSSetViewports(1, &frame_.viewport);
+            commands_.RSSetScissorRects(1, &frame_.scissorRectangle);
+            commands_.OMSetRenderTargets(1, &frame_.renderTargetView, FALSE, &frame_.depthStencilView);
+        }
+
+    private:
+        // Borrowed from RecordCanvasTexture, whose open frame and arguments outlive this scope.
+        TextureManager& textures_;
+        ID3D12GraphicsCommandList& commands_;
+        const RenderTargetTextureHandle& target_;
+        const RenderFrameContext& frame_;
+        bool ended_{};
+    };
 }
 
 struct D3D12Visual2DRenderer::Impl
@@ -149,8 +236,7 @@ struct D3D12Visual2DRenderer::Impl
 
     struct FrameBufferPage
     {
-        ComPtr<ID3D12Resource> resource;
-        std::byte* mappedData{};
+        D3D12Detail::MappedBuffer buffer;
         std::size_t capacity{};
         std::size_t used{};
     };
@@ -180,6 +266,28 @@ struct D3D12Visual2DRenderer::Impl
         std::uint32_t pageIndex{};
         std::uint32_t textureIndex{};
         std::uint64_t reusableAt{};
+    };
+
+    // The released slots of one kind of image page: retired ones wait for their frames, then become free for
+    // the next image of that kind.
+    struct ImageSlotPool
+    {
+        std::vector<ImageResource> free;
+        std::deque<RetiredImageSlot> retired;
+
+        void Clear() noexcept
+        {
+            free.clear();
+            retired.clear();
+        }
+    };
+
+    // A live image: its slot and, for a file image, the cache key of its path (to forget the path on release).
+    // A pixel image has no key.
+    struct LiveImage
+    {
+        ImageResource slot;
+        std::optional<std::wstring> fileKey;
     };
 
     // One Canvas pass. The renderer keeps these as slots and refills commands each frame, so the packet
@@ -338,7 +446,7 @@ struct D3D12Visual2DRenderer::Impl
     // once: the first resolve throws its reason as std::runtime_error, as it did before failures were kept, and
     // the cache keeps an empty handle for it, so later resolves return that empty handle and its text is not
     // drawn rather than failing every frame. No other font takes its place.
-    [[nodiscard]] FontHandle ResolveFont(
+    [[nodiscard]] static FontHandle ResolveFont(
         TextRenderSystem& rendering,
         const FontHandle& defaultFont,
         std::unordered_map<std::wstring, FontHandle>& cache,
@@ -381,29 +489,37 @@ struct D3D12Visual2DRenderer::Impl
     };
     using TextCache = std::unordered_map<const TextContent *, RetainedText>;
 
+    // What one text path (the screen's or the render textures') resolves layouts with, next to its
+    // TextRenderSystem: the default font, the fonts loaded by key and the retained layouts.
+    struct TextPath
+    {
+        FontHandle defaultFont;
+        std::unordered_map<std::wstring, FontHandle> fonts;
+        TextCache cache;
+    };
+
     void PruneTextCaches(std::uint64_t renderIndex)
     {
         if (textPruneIndex == renderIndex)
             return;
         textPruneIndex = renderIndex;
         const auto expired = [](const auto &item) { return item.second.source.expired(); };
-        std::erase_if(screenTextCache, expired);
-        std::erase_if(textureTextCache, expired);
+        std::erase_if(screenText.cache, expired);
+        std::erase_if(textureText.cache, expired);
     }
 
-    TextLayoutHandle ResolveLayout(TextRenderSystem &rendering, const FontHandle &defaultFont,
-                                   std::unordered_map<std::wstring, FontHandle> &fonts, TextCache &cache,
-                                   const TextContentHandle &source, TextDrawCommand &command,
-                                   Float2 logicalScale, std::uint64_t renderIndex)
+    static TextLayoutHandle ResolveLayout(TextRenderSystem &rendering, TextPath &path,
+                                          const TextContentHandle &source, TextDrawCommand &command,
+                                          Float2 logicalScale, std::uint64_t renderIndex)
     {
         if (!source)
             throw std::invalid_argument("A Visual2D text packet requires content.");
-        auto &retained = cache[source.get()];
+        auto &retained = path.cache[source.get()];
         if (retained.source.expired())
         {
             // Publish only after font resolution succeeds, so a failed
             // file/font lookup cannot leave a partially initialized entry.
-            auto font = ResolveFont(rendering, defaultFont, fonts, source->font);
+            auto font = ResolveFont(rendering, path.defaultFont, path.fonts, source->font);
             retained = {};
             retained.source = source;
             retained.font = std::move(font);
@@ -457,7 +573,7 @@ struct D3D12Visual2DRenderer::Impl
         const RectangleShape rectangle(1.0F, 1.0F);
         imageMesh = meshes.CreateMesh<
             VertexPositionUvColor>(rectangle);
-        screenFont = text.LoadSystemFont(L"Segoe UI");
+        screenText.defaultFont = text.LoadSystemFont(L"Segoe UI");
 
         TextRenderingBackend::Initialize(
             textureTextRendering,
@@ -465,7 +581,7 @@ struct D3D12Visual2DRenderer::Impl
             meshes.Textures(),
             frameDraws,
             DXGI_FORMAT_R8G8B8A8_UNORM);
-        textureFont = textureTextRendering.LoadSystemFont(L"Segoe UI");
+        textureText.defaultFont = textureTextRendering.LoadSystemFont(L"Segoe UI");
         CreateRectanglePipeline(depthStencilFormat);
         CreateVisualPipeline(depthStencilFormat);
         initialized = true;
@@ -473,28 +589,11 @@ struct D3D12Visual2DRenderer::Impl
 
     void Shutdown() noexcept
     {
+        // The pages unmap as they are released.
         for (FrameUploadArena& arena : rectangleArenas)
-        {
-            for (const FrameBufferPage& page : arena.pages)
-            {
-                if (page.resource != nullptr && page.mappedData != nullptr)
-                {
-                    page.resource->Unmap(0, nullptr);
-                }
-            }
             arena = {};
-        }
         for (FrameUploadArena& arena : visualArenas)
-        {
-            for (const FrameBufferPage& page : arena.pages)
-            {
-                if (page.resource != nullptr && page.mappedData != nullptr)
-                {
-                    page.resource->Unmap(0, nullptr);
-                }
-            }
             arena = {};
-        }
         pendingBatch = {};
         screenCanvases.clear();
         screenCanvasCount = 0;
@@ -507,24 +606,20 @@ struct D3D12Visual2DRenderer::Impl
         rectangleRootSignature.Reset();
         visualPipeline.Reset();
         visualRootSignature.Reset();
-        textureFonts.clear();
-        textureTextCache.clear();
-        screenTextCache.clear();
+        textureText.fonts.clear();
+        textureText.cache.clear();
+        screenText.cache.clear();
         textPruneIndex = 0;
-        textureFont.reset();
+        textureText.defaultFont.reset();
         TextRenderingBackend::Shutdown(textureTextRendering);
-        screenFonts.clear();
-        screenFont.reset();
+        screenText.fonts.clear();
+        screenText.defaultFont.reset();
         imagesByHandle.clear();
         imageHandlesByPath.clear();
         imagePages.clear();
         fileImagePage.reset();
-        pixelImages.clear();
-        freePixelSlots.clear();
-        retiredPixelSlots.clear();
-        fileImageKeys.clear();
-        freeFileSlots.clear();
-        retiredFileSlots.clear();
+        pixelSlots.Clear();
+        fileSlots.Clear();
         renderTargetsInFlight = {};
         nextImageHandle = 1;
         imageMesh.reset();
@@ -544,7 +639,7 @@ struct D3D12Visual2DRenderer::Impl
         screenCanvasCount = 0;
     }
 
-    [[nodiscard]] Rect TransformBounds(
+    [[nodiscard]] static Rect TransformBounds(
         const Rect bounds,
         const Float4x4& transform) noexcept
     {
@@ -597,17 +692,17 @@ struct D3D12Visual2DRenderer::Impl
 
         // File images fill their own pages; pixel pages may sit between them. A released file slot whose
         // frames have completed is filled first, so loading and releasing keeps the descriptor blocks bounded.
-        ReclaimRetiredSlots(retiredFileSlots, freeFileSlots);
+        ReclaimRetiredSlots(fileSlots);
         TextureManager& textures = meshRendering->Textures();
-        if (!freeFileSlots.empty())
+        if (!fileSlots.free.empty())
         {
-            const ImageResource resource = freeFileSlots.back();
+            const ImageResource resource = fileSlots.free.back();
             if (std::optional<std::string> failure = textures.TryReplaceTexture(
                     imagePages[resource.pageIndex].textures, resource.textureIndex, normalized))
             {
                 return std::move(*failure);
             }
-            freeFileSlots.pop_back();
+            fileSlots.free.pop_back();
             return RememberFileImage(cacheKey, resource);
         }
         const bool requiresNewPage = !fileImagePage ||
@@ -642,18 +737,17 @@ struct D3D12Visual2DRenderer::Impl
     {
         const std::uint64_t handleValue = nextImageHandle++;
         imageHandlesByPath.emplace(cacheKey, handleValue);
-        imagesByHandle.emplace(handleValue, resource);
-        fileImageKeys.emplace(handleValue, cacheKey);
+        imagesByHandle.emplace(handleValue, LiveImage{resource, cacheKey});
         return ImageHandle{handleValue};
     }
 
     // Slots released before the frame ring passed are free again.
-    void ReclaimRetiredSlots(std::deque<RetiredImageSlot>& retired, std::vector<ImageResource>& free)
+    void ReclaimRetiredSlots(ImageSlotPool& pool) const
     {
-        while (!retired.empty() && retired.front().reusableAt <= screenRenderIndex)
+        while (!pool.retired.empty() && pool.retired.front().reusableAt <= screenRenderIndex)
         {
-            free.push_back({retired.front().pageIndex, retired.front().textureIndex});
-            retired.pop_front();
+            pool.free.push_back({pool.retired.front().pageIndex, pool.retired.front().textureIndex});
+            pool.retired.pop_front();
         }
     }
 
@@ -670,14 +764,14 @@ struct D3D12Visual2DRenderer::Impl
             throw std::invalid_argument(
                 "A pixel image needs a positive size and exactly width * height * 4 RGBA8 bytes.");
         }
-        ReclaimRetiredSlots(retiredPixelSlots, freePixelSlots);
+        ReclaimRetiredSlots(pixelSlots);
         TextureManager& textures = meshRendering->Textures();
         ImageResource resource{};
-        if (!freePixelSlots.empty())
+        if (!pixelSlots.free.empty())
         {
-            resource = freePixelSlots.back();
+            resource = pixelSlots.free.back();
             textures.ReplaceTexture(imagePages[resource.pageIndex].textures, resource.textureIndex, width, height, rgba8);
-            freePixelSlots.pop_back();
+            pixelSlots.free.pop_back();
         }
         else
         {
@@ -707,8 +801,7 @@ struct D3D12Visual2DRenderer::Impl
             }
         }
         const std::uint64_t handleValue = nextImageHandle++;
-        imagesByHandle.emplace(handleValue, resource);
-        pixelImages.insert(handleValue);
+        imagesByHandle.emplace(handleValue, LiveImage{resource, std::nullopt});
         return ImageHandle{handleValue};
     }
 
@@ -716,32 +809,25 @@ struct D3D12Visual2DRenderer::Impl
     {
         if (!image)
             return;
-        if (pixelImages.erase(image.value) != 0)
-        {
-            RetireSlot(image, retiredPixelSlots);
-            return;
-        }
-        const auto file = fileImageKeys.find(image.value);
-        if (file == fileImageKeys.end())
-            return;
-        // The path loads again (a new handle) after this.
-        imageHandlesByPath.erase(file->second);
-        fileImageKeys.erase(file);
-        RetireSlot(image, retiredFileSlots);
-    }
-
-    void RetireSlot(const ImageHandle image, std::deque<RetiredImageSlot>& retired) noexcept
-    {
         const auto found = imagesByHandle.find(image.value);
         if (found == imagesByHandle.end())
             return;
         // The frame now being built and the ring before it may still sample the slot.
-        const ImageResource resource = found->second;
+        const ImageResource resource = found->second.slot;
+        const bool fileImage = found->second.fileKey.has_value();
+        // The path loads again (a new handle) after this.
+        if (fileImage)
+            imageHandlesByPath.erase(*found->second.fileKey);
         imagesByHandle.erase(found);
+        RetireSlot(resource, fileImage ? fileSlots : pixelSlots);
+    }
+
+    void RetireSlot(const ImageResource resource, ImageSlotPool& pool) noexcept
+    {
         D3D12Detail::RecordFrameNote(frameDraws, "image slot retired (page, slot)", resource.pageIndex, resource.textureIndex);
         try
         {
-            retired.push_back(
+            pool.retired.push_back(
                 {resource.pageIndex, resource.textureIndex, screenRenderIndex + D3D12Detail::FrameCount + 1});
         }
         catch (...)
@@ -759,7 +845,7 @@ struct D3D12Visual2DRenderer::Impl
             return {};
         }
 
-        const ImageResource& resource = found->second;
+        const ImageResource& resource = found->second.slot;
         const TextureInfo& info = imagePages[resource.pageIndex].textures->
             Info(resource.textureIndex);
         return {
@@ -804,23 +890,8 @@ struct D3D12Visual2DRenderer::Impl
             D3D12_ROOT_SIGNATURE_FLAG_DENY_DOMAIN_SHADER_ROOT_ACCESS |
             D3D12_ROOT_SIGNATURE_FLAG_DENY_GEOMETRY_SHADER_ROOT_ACCESS;
 
-        ComPtr<ID3DBlob> serialized;
-        ComPtr<ID3DBlob> errors;
-        const HRESULT serializationResult = D3D12SerializeRootSignature(
-            &root,
-            D3D_ROOT_SIGNATURE_VERSION_1,
-            serialized.ReleaseAndGetAddressOf(),
-            errors.ReleaseAndGetAddressOf());
-        if (FAILED(serializationResult))
-        {
-            const std::string details = errors != nullptr
-                ? std::string(
-                    static_cast<const char*>(errors->GetBufferPointer()),
-                    errors->GetBufferSize())
-                : "No root-signature diagnostics were returned.";
-            throw std::runtime_error(
-                "UI rectangle root signature failed: " + details);
-        }
+        const ComPtr<ID3DBlob> serialized = D3D12Detail::SerializeRootSignature(
+            root, "UI rectangle root signature failed: ", "No root-signature diagnostics were returned.");
         D3D12Detail::ThrowIfFailed(
             device->CreateRootSignature(
                 0,
@@ -838,35 +909,8 @@ struct D3D12Visual2DRenderer::Impl
             BuiltInShader::Visual2DRectangle,
             "PSMain",
             "ps_5_1");
-        D3D12_GRAPHICS_PIPELINE_STATE_DESC pipeline{};
-        pipeline.pRootSignature = rectangleRootSignature.Get();
-        pipeline.VS = {
-            vertexShader->GetBufferPointer(),
-            vertexShader->GetBufferSize()};
-        pipeline.PS = {
-            pixelShader->GetBufferPointer(),
-            pixelShader->GetBufferSize()};
-        D3D12_RENDER_TARGET_BLEND_DESC& blend =
-            pipeline.BlendState.RenderTarget[0];
-        blend.BlendEnable = TRUE;
-        blend.SrcBlend = D3D12_BLEND_SRC_ALPHA;
-        blend.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
-        blend.BlendOp = D3D12_BLEND_OP_ADD;
-        blend.SrcBlendAlpha = D3D12_BLEND_ONE;
-        blend.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
-        blend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
-        blend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
-        pipeline.SampleMask = UINT_MAX;
-        pipeline.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
-        pipeline.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
-        pipeline.RasterizerState.DepthClipEnable = TRUE;
-        pipeline.DepthStencilState.DepthEnable = FALSE;
-        pipeline.DepthStencilState.StencilEnable = FALSE;
-        pipeline.PrimitiveTopologyType =
-            D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-        pipeline.NumRenderTargets = 1;
-        pipeline.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
-        pipeline.SampleDesc.Count = 1;
+        const D3D12_GRAPHICS_PIPELINE_STATE_DESC pipeline =
+            MakeTexturePassPipelineDescription(*rectangleRootSignature.Get(), *vertexShader.Get(), *pixelShader.Get());
         D3D12Detail::ThrowIfFailed(
             device->CreateGraphicsPipelineState(
                 &pipeline,
@@ -922,23 +966,8 @@ struct D3D12Visual2DRenderer::Impl
             D3D12_ROOT_SIGNATURE_FLAG_DENY_DOMAIN_SHADER_ROOT_ACCESS |
             D3D12_ROOT_SIGNATURE_FLAG_DENY_GEOMETRY_SHADER_ROOT_ACCESS;
 
-        ComPtr<ID3DBlob> serialized;
-        ComPtr<ID3DBlob> errors;
-        const HRESULT serializationResult = D3D12SerializeRootSignature(
-            &root,
-            D3D_ROOT_SIGNATURE_VERSION_1,
-            serialized.ReleaseAndGetAddressOf(),
-            errors.ReleaseAndGetAddressOf());
-        if (FAILED(serializationResult))
-        {
-            const std::string details = errors != nullptr
-                ? std::string(
-                    static_cast<const char*>(errors->GetBufferPointer()),
-                    errors->GetBufferSize())
-                : "No root-signature diagnostics were returned.";
-            throw std::runtime_error(
-                "Visual2D image root signature failed: " + details);
-        }
+        const ComPtr<ID3DBlob> serialized = D3D12Detail::SerializeRootSignature(
+            root, "Visual2D image root signature failed: ", "No root-signature diagnostics were returned.");
         D3D12Detail::ThrowIfFailed(
             device->CreateRootSignature(
                 0,
@@ -955,33 +984,8 @@ struct D3D12Visual2DRenderer::Impl
             BuiltInShader::Visual2DRectangle,
             "ImagePSMain",
             "ps_5_1");
-        D3D12_GRAPHICS_PIPELINE_STATE_DESC pipeline{};
-        pipeline.pRootSignature = visualRootSignature.Get();
-        pipeline.VS = {
-            vertexShader->GetBufferPointer(), vertexShader->GetBufferSize()};
-        pipeline.PS = {
-            pixelShader->GetBufferPointer(), pixelShader->GetBufferSize()};
-        D3D12_RENDER_TARGET_BLEND_DESC& blend =
-            pipeline.BlendState.RenderTarget[0];
-        blend.BlendEnable = TRUE;
-        blend.SrcBlend = D3D12_BLEND_SRC_ALPHA;
-        blend.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
-        blend.BlendOp = D3D12_BLEND_OP_ADD;
-        blend.SrcBlendAlpha = D3D12_BLEND_ONE;
-        blend.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
-        blend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
-        blend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
-        pipeline.SampleMask = UINT_MAX;
-        pipeline.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
-        pipeline.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
-        pipeline.RasterizerState.DepthClipEnable = TRUE;
-        pipeline.DepthStencilState.DepthEnable = FALSE;
-        pipeline.DepthStencilState.StencilEnable = FALSE;
-        pipeline.PrimitiveTopologyType =
-            D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-        pipeline.NumRenderTargets = 1;
-        pipeline.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
-        pipeline.SampleDesc.Count = 1;
+        const D3D12_GRAPHICS_PIPELINE_STATE_DESC pipeline =
+            MakeTexturePassPipelineDescription(*visualRootSignature.Get(), *vertexShader.Get(), *pixelShader.Get());
         D3D12Detail::ThrowIfFailed(
             device->CreateGraphicsPipelineState(
                 &pipeline,
@@ -1028,6 +1032,7 @@ struct D3D12Visual2DRenderer::Impl
         const D3D12_RESOURCE_DESC description = BufferDescription(
             capacity * instanceSize);
         FrameBufferPage page{};
+        ComPtr<ID3D12Resource> resource;
         D3D12Detail::ThrowIfFailed(
             device->CreateCommittedResource(
                 &uploadHeap,
@@ -1035,17 +1040,12 @@ struct D3D12Visual2DRenderer::Impl
                 &description,
                 D3D12_RESOURCE_STATE_GENERIC_READ,
                 nullptr,
-                IID_PPV_ARGS(page.resource.ReleaseAndGetAddressOf())),
+                IID_PPV_ARGS(resource.ReleaseAndGetAddressOf())),
             operation);
-        D3D12Detail::SetDebugName(*page.resource.Get(), L"Visual2D upload page");
+        D3D12Detail::SetDebugName(*resource.Get(), L"Visual2D upload page");
         D3D12Detail::RecordFrameNote(frameDraws, "visual 2D instance page created (bytes, address)",
-            capacity * instanceSize, page.resource->GetGPUVirtualAddress());
-        D3D12Detail::ThrowIfFailed(
-            page.resource->Map(
-                0,
-                nullptr,
-                reinterpret_cast<void**>(&page.mappedData)),
-            "Map Visual2D upload arena page");
+            capacity * instanceSize, resource->GetGPUVirtualAddress());
+        page.buffer = D3D12Detail::MappedBuffer(std::move(resource), nullptr, "Map Visual2D upload arena page");
         page.capacity = capacity;
         page.used = required;
         firstInstance = 0;
@@ -1072,7 +1072,7 @@ struct D3D12Visual2DRenderer::Impl
             "Create Visual2D rectangle upload arena page",
             firstInstance);
         std::memcpy(
-            page.mappedData + firstInstance * sizeof(RectangleInstance),
+            page.buffer.Data() + firstInstance * sizeof(RectangleInstance),
             rectangles.data(),
             rectangles.size() * sizeof(RectangleInstance));
 
@@ -1081,7 +1081,7 @@ struct D3D12Visual2DRenderer::Impl
         bindings.Topology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         commandList.SetGraphicsRootShaderResourceView(
             0,
-            page.resource->GetGPUVirtualAddress() +
+            page.buffer.Resource()->GetGPUVirtualAddress() +
                 firstInstance * sizeof(RectangleInstance));
         const std::array constants{
             std::bit_cast<std::uint32_t>(static_cast<float>(target.width)),
@@ -1100,15 +1100,13 @@ struct D3D12Visual2DRenderer::Impl
         D3D12Detail::CountDraw(frameDraws);
         D3D12Detail::RecordDraw(frameDraws, {
             D3D12Detail::RecordedDrawKind::Rectangles,
-            target.policy.screen,
-            target.width,
-            target.height,
+            D3D12Detail::RecordedTarget{target.policy.screen, target.width, target.height},
             static_cast<std::uint32_t>(rectangles.size()),
             sizeof(RectangleInstance),
-            page.resource->GetGPUVirtualAddress() + firstInstance * sizeof(RectangleInstance),
+            page.buffer.Resource()->GetGPUVirtualAddress() + firstInstance * sizeof(RectangleInstance),
             page.capacity * sizeof(RectangleInstance),
-            0,
-            page.mappedData + firstInstance * sizeof(RectangleInstance)});
+            std::nullopt,
+            page.buffer.Data() + firstInstance * sizeof(RectangleInstance)});
     }
 
     void DrawVisuals(
@@ -1131,7 +1129,7 @@ struct D3D12Visual2DRenderer::Impl
             "Create Visual2D image upload arena page",
             firstInstance);
         std::memcpy(
-            page.mappedData + firstInstance * sizeof(VisualInstance),
+            page.buffer.Data() + firstInstance * sizeof(VisualInstance),
             visuals.data(),
             visuals.size() * sizeof(VisualInstance));
 
@@ -1143,7 +1141,7 @@ struct D3D12Visual2DRenderer::Impl
         bindings.Topology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         commandList.SetGraphicsRootShaderResourceView(
             0,
-            page.resource->GetGPUVirtualAddress() +
+            page.buffer.Resource()->GetGPUVirtualAddress() +
                 firstInstance * sizeof(VisualInstance));
         const std::array constants{
             std::bit_cast<std::uint32_t>(static_cast<float>(target.width)),
@@ -1163,15 +1161,13 @@ struct D3D12Visual2DRenderer::Impl
         D3D12Detail::CountDraw(frameDraws);
         D3D12Detail::RecordDraw(frameDraws, {
             D3D12Detail::RecordedDrawKind::Images,
-            target.policy.screen,
-            target.width,
-            target.height,
+            D3D12Detail::RecordedTarget{target.policy.screen, target.width, target.height},
             static_cast<std::uint32_t>(visuals.size()),
             sizeof(VisualInstance),
-            page.resource->GetGPUVirtualAddress() + firstInstance * sizeof(VisualInstance),
+            page.buffer.Resource()->GetGPUVirtualAddress() + firstInstance * sizeof(VisualInstance),
             page.capacity * sizeof(VisualInstance),
             TextureRenderingBackend::GpuDescriptorStart(meshRendering->Textures(), textures).ptr,
-            page.mappedData + firstInstance * sizeof(VisualInstance)});
+            page.buffer.Data() + firstInstance * sizeof(VisualInstance)});
     }
 
     void RecordCanvases(
@@ -1290,12 +1286,12 @@ struct D3D12Visual2DRenderer::Impl
             return;
         }
         const Rect bounds = packet.bounds;
-        StartImageBatch(target, found->second.pageIndex);
+        StartImageBatch(target, found->second.slot.pageIndex);
         pendingBatch.images.push_back({{bounds.x, bounds.y, bounds.width, bounds.height}, ToFloat4(packet.color),
             PlacedTransform(placed),
             {image.uvScale.x, -image.uvScale.y, image.uvOffset.x, image.uvOffset.y + image.uvScale.y},
             placed.clip, {0.0F, 0.0F, bounds.width, bounds.height}, CornerRadius(image.cornerRadius, bounds),
-            found->second.textureIndex});
+            found->second.slot.textureIndex});
     }
 
     void AddText(const CanvasTarget& target, const DrawPacket& packet, const TextPacket& text,
@@ -1377,15 +1373,13 @@ struct D3D12Visual2DRenderer::Impl
     [[nodiscard]] TextLayoutHandle ResolveScreenText(const TextContentHandle& source, TextDrawCommand& command,
                                                      const Float2 logicalScale, const std::uint64_t renderIndex)
     {
-        return ResolveLayout(*screenTextRendering, screenFont, screenFonts, screenTextCache,
-                             source, command, logicalScale, renderIndex);
+        return ResolveLayout(*screenTextRendering, screenText, source, command, logicalScale, renderIndex);
     }
 
     [[nodiscard]] TextLayoutHandle ResolveTextureText(const TextContentHandle& source, TextDrawCommand& command,
                                                       const Float2 logicalScale, const std::uint64_t renderIndex)
     {
-        return ResolveLayout(textureTextRendering, textureFont, textureFonts, textureTextCache,
-                             source, command, logicalScale, renderIndex);
+        return ResolveLayout(textureTextRendering, textureText, source, command, logicalScale, renderIndex);
     }
 
     void DrawScreenText(const CanvasTarget& target)
@@ -1405,30 +1399,27 @@ struct D3D12Visual2DRenderer::Impl
         TextRenderingBackend::Flush(textureTextRendering, target.bindings, target.width, target.height);
     }
 
+    // Borrowed siblings and device: D3D12Renderer owns them and declares this system after them, so it is
+    // destroyed (and shut down) first.
     MeshRenderSystem* meshRendering{};
     TextRenderSystem* screenTextRendering{};
     ID3D12Device* device{};
     GpuMeshHandle imageMesh;
-    std::unordered_map<std::uint64_t, ImageResource> imagesByHandle;
+    std::unordered_map<std::uint64_t, LiveImage> imagesByHandle;
     std::unordered_map<std::wstring, std::uint64_t> imageHandlesByPath;
     std::vector<ImagePage> imagePages;
     std::optional<std::size_t> fileImagePage;
-    std::unordered_set<std::uint64_t> pixelImages;
-    std::vector<ImageResource> freePixelSlots;
-    std::deque<RetiredImageSlot> retiredPixelSlots;
-    // File images: the cache key of each live one (to forget its path on release), and released slots of the
-    // file pages, which a later LoadImageFile fills before it appends.
-    std::unordered_map<std::uint64_t, std::wstring> fileImageKeys;
-    std::vector<ImageResource> freeFileSlots;
-    std::deque<RetiredImageSlot> retiredFileSlots;
+    ImageSlotPool pixelSlots;
+    // Released slots of the file pages, which a later LoadImageFile fills before it appends.
+    ImageSlotPool fileSlots;
     std::uint64_t nextImageHandle{1};
-    FontHandle screenFont;
-    std::unordered_map<std::wstring, FontHandle> screenFonts;
+    // Reused by D3D12Visual2DRenderer::PrepareImages.
+    std::vector<std::filesystem::path> missingImagesScratch;
+    // Drawn with screenTextRendering.
+    TextPath screenText;
     TextRenderSystem textureTextRendering;
-    FontHandle textureFont;
-    std::unordered_map<std::wstring, FontHandle> textureFonts;
-    TextCache screenTextCache;
-    TextCache textureTextCache;
+    // Drawn with textureTextRendering; declared after it, so its layouts and fonts go first.
+    TextPath textureText;
     std::uint64_t textPruneIndex{};
     // Screen Canvas slots; the first screenCanvasCount hold this frame's submissions in submission order.
     std::vector<CanvasDrawing> screenCanvases;
@@ -1507,11 +1498,22 @@ bool D3D12Visual2DRenderer::PrepareImages(std::span<const std::filesystem::path>
 {
     if (!IsInitialized())
         throw std::logic_error("Image preparation requires an initialized Visual2D renderer.");
-    std::vector<std::filesystem::path> missing;
+    // The Client polls this until its images are ready, so the scratch keeps its elements (and their buffers)
+    // between calls and only its first missingCount are this call's.
+    std::vector<std::filesystem::path> &missing = implementation_->missingImagesScratch;
+    std::size_t missingCount = 0;
     for (const auto &path : paths)
-        if (!implementation_->imageHandlesByPath.contains(Visual2DDetail::ImageCacheKey(path.lexically_normal())))
+    {
+        if (implementation_->imageHandlesByPath.contains(Visual2DDetail::ImageCacheKey(path)))
+            continue;
+        if (missingCount < missing.size())
+            missing[missingCount] = path;
+        else
             missing.push_back(path);
-    return implementation_->meshRendering->Textures().PrepareImages(missing, error);
+        ++missingCount;
+    }
+    return implementation_->meshRendering->Textures().PrepareImages(
+        std::span<const std::filesystem::path>(missing).first(missingCount), error);
 }
 
 void D3D12Visual2DRenderer::ReleasePreparedImages(std::span<const std::filesystem::path> paths)
@@ -1695,11 +1697,7 @@ void D3D12Visual2DRenderer::RecordCanvasTexture(
 
     D3D12Detail::GraphicsBindings& bindings = *frame->bindings;
     ID3D12GraphicsCommandList& commandList = bindings.Commands();
-    TextureManager& textureManager = state.meshRendering->Textures();
-    TextureRenderingBackend::BeginRenderTargetPass(
-        textureManager, commandList,
-        target,
-        {0.0F, 0.0F, 0.0F, 0.0F});
+    CanvasTexturePass pass(state.meshRendering->Textures(), commandList, target, *frame);
     const std::uint32_t targetWidth = target->Width();
     const std::uint32_t targetHeight = target->Height();
 
@@ -1712,12 +1710,7 @@ void D3D12Visual2DRenderer::RecordCanvasTexture(
     state.RecordCanvases(
         {bindings, context.frameIndex, targetWidth, targetHeight, context.renderIndex, state.textureTarget, flattenDepth},
         std::span{&drawing, 1});
-
-    TextureRenderingBackend::EndRenderTargetPass(textureManager, commandList, target);
-
-    commandList.RSSetViewports(1, &frame->viewport);
-    commandList.RSSetScissorRects(1, &frame->scissorRectangle);
-    commandList.OMSetRenderTargets(1, &frame->renderTargetView, FALSE, &frame->depthStencilView);
+    pass.End();
 }
 
 bool D3D12Visual2DRenderer::IsInitialized() const noexcept

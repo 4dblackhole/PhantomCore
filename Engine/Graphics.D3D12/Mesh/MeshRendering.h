@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <memory>
 #include <limits>
+#include <optional>
 #include <span>
 #include <type_traits>
 #include <vector>
@@ -18,9 +19,6 @@
 
 namespace PhantomCore
 {
-inline constexpr std::uint32_t NoTextureIndex =
-    std::numeric_limits<std::uint32_t>::max();
-
 enum class MeshVertexLayout : std::uint8_t
 {
     Unsupported,
@@ -66,11 +64,22 @@ inline constexpr MeshVertexLayout
     MeshVertexLayoutFor<VertexPositionNormalUvColor> =
         MeshVertexLayout::PositionNormalUvColor;
 
+class MeshRenderSystem;
+
+// Only MeshRenderSystem can make one, so only it constructs the GPU mesh and material objects below. Their
+// constructors take it publicly because std::make_shared calls them.
+class MeshResourceKey final
+{
+    friend class MeshRenderSystem;
+    MeshResourceKey() = default;
+};
+
 // Immutable GPU copy of one Shape.  Geometry remains CPU/backend-neutral;
 // this object exclusively owns the D3D12 vertex and index resources.
 class GpuMesh final
 {
 public:
+    explicit GpuMesh(MeshResourceKey);
     ~GpuMesh();
 
     GpuMesh(const GpuMesh&) = delete;
@@ -83,8 +92,6 @@ public:
 
 private:
     friend class MeshRenderSystem;
-
-    GpuMesh();
 
     struct Impl;
     std::unique_ptr<Impl> implementation_;
@@ -109,6 +116,7 @@ enum class BuiltInMaterial : std::uint8_t
 class MaterialTemplate final
 {
 public:
+    explicit MaterialTemplate(MeshResourceKey);
     ~MaterialTemplate();
 
     MaterialTemplate(const MaterialTemplate&) = delete;
@@ -120,8 +128,6 @@ public:
 private:
     friend class MaterialInstance;
     friend class MeshRenderSystem;
-
-    MaterialTemplate();
 
     BuiltInMaterial type_{BuiltInMaterial::UnlitVertexColor};
     MeshVertexLayout requiredVertexLayout_{
@@ -140,6 +146,7 @@ using MaterialTemplateHandle = std::shared_ptr<const MaterialTemplate>;
 class MaterialInstance final
 {
 public:
+    MaterialInstance(MeshResourceKey, MaterialTemplateHandle materialTemplate);
     MaterialInstance(const MaterialInstance&) = delete;
     MaterialInstance& operator=(const MaterialInstance&) = delete;
 
@@ -149,8 +156,6 @@ public:
 
 private:
     friend class MeshRenderSystem;
-
-    explicit MaterialInstance(MaterialTemplateHandle materialTemplate);
 
     MaterialTemplateHandle materialTemplate_;
     TextureSetHandle textureSet_;
@@ -201,7 +206,8 @@ public:
     [[nodiscard]] const TextureManager& Textures() const noexcept;
 
     // Stores CPU-side instance data only. The engine batches equal
-    // mesh/material pairs when it records the frame.
+    // mesh/material pairs when it records the frame. textureIndex picks a
+    // texture of a textured material's set; empty draws untextured.
     void Submit(
         GpuMeshHandle mesh,
         MaterialInstanceHandle material,
@@ -210,7 +216,7 @@ public:
         const Float4& color,
         const Float2& uvScale,
         const Float2& uvOffset,
-        std::uint32_t textureIndex,
+        std::optional<std::uint32_t> textureIndex,
         Float4 clipRectPixels = {
             -1.0e9F, -1.0e9F, 1.0e9F, 1.0e9F},
         Float4 roundedRectLocal = {},

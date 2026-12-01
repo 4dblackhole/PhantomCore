@@ -45,7 +45,7 @@ void FrameDrawRecorder::Enable(const bool enabled) noexcept
     enabled_ = enabled;
     for (Frame& frame : frames_)
     {
-        frame.begun = false;
+        frame.header.reset();
         frame.draws.clear();
         frame.data.clear();
         frame.notes.clear();
@@ -59,14 +59,7 @@ void FrameDrawRecorder::BeginFrame(const std::uint32_t frameIndex, const std::ui
         return;
     current_ = (current_ + 1) % static_cast<std::uint32_t>(frames_.size());
     Frame& frame = frames_[current_];
-    frame.renderIndex = renderIndex;
-    frame.slot = frameIndex;
-    frame.backBuffer = 0;
-    frame.width = 0;
-    frame.height = 0;
-    frame.finishedFence = 0;
-    frame.fence = 0;
-    frame.begun = true;
+    frame.header = FrameHeader{renderIndex, frameIndex};
     frame.draws.clear();
     frame.data.clear();
     frame.notes.clear();
@@ -75,22 +68,27 @@ void FrameDrawRecorder::BeginFrame(const std::uint32_t frameIndex, const std::ui
 void FrameDrawRecorder::DescribeTarget(const std::uint32_t backBuffer, const std::uint32_t width,
     const std::uint32_t height, const std::uint64_t finishedFence) noexcept
 {
-    Frame& frame = frames_[current_];
-    frame.backBuffer = backBuffer;
-    frame.width = width;
-    frame.height = height;
-    frame.finishedFence = finishedFence;
+    // Unrecorded frames (the record is off) keep nothing.
+    std::optional<FrameHeader>& header = frames_[current_].header;
+    if (!header)
+        return;
+    header->backBuffer = backBuffer;
+    header->width = width;
+    header->height = height;
+    header->finishedFence = finishedFence;
 }
 
 void FrameDrawRecorder::EndFrame(const std::uint64_t fenceValue) noexcept
 {
-    frames_[current_].fence = fenceValue;
+    std::optional<FrameHeader>& header = frames_[current_].header;
+    if (header)
+        header->fence = fenceValue;
 }
 
 void FrameDrawRecorder::Add(const RecordedDraw& draw) noexcept
 {
     Frame& frame = frames_[current_];
-    if (!frame.begun)
+    if (!frame.header)
         return;
     try
     {
@@ -116,7 +114,7 @@ void FrameDrawRecorder::Add(const RecordedDraw& draw) noexcept
 void FrameDrawRecorder::Note(const char* what, const std::uint64_t first, const std::uint64_t second) noexcept
 {
     Frame& frame = frames_[current_];
-    if (!frame.begun || frame.notes.size() >= MaximumNotesPerFrame)
+    if (!frame.header || frame.notes.size() >= MaximumNotesPerFrame)
         return;
     try
     {
@@ -135,17 +133,20 @@ void FrameDrawRecorder::Describe(std::vector<std::string>& lines, std::vector<st
     std::array<const Frame*, RecordedFrames> ordered{};
     for (std::size_t index = 0; index < frames_.size(); ++index)
         ordered[index] = &frames_[index];
-    std::ranges::sort(ordered, {}, [](const Frame* frame) { return frame->renderIndex; });
+    // Frames never recorded sort first and are skipped below.
+    std::ranges::sort(ordered, {},
+        [](const Frame* frame) { return frame->header ? frame->header->renderIndex : std::uint64_t{}; });
 
     for (const Frame* frame : ordered)
     {
-        if (!frame->begun)
+        if (!frame->header)
             continue;
-        lines.push_back("frame " + std::to_string(frame->renderIndex) + " (ring slot " + std::to_string(frame->slot) +
-            ", back buffer " + std::to_string(frame->backBuffer) + " " + std::to_string(frame->width) + "x" +
-            std::to_string(frame->height) + ", fence " +
-            (frame->fence != 0 ? std::to_string(frame->fence) : std::string("not submitted")) +
-            ", the GPU had finished fence " + std::to_string(frame->finishedFence) + " when it began): " +
+        const FrameHeader& header = *frame->header;
+        lines.push_back("frame " + std::to_string(header.renderIndex) + " (ring slot " + std::to_string(header.slot) +
+            ", back buffer " + std::to_string(header.backBuffer) + " " + std::to_string(header.width) + "x" +
+            std::to_string(header.height) + ", fence " +
+            (header.fence ? std::to_string(*header.fence) : std::string("not submitted")) +
+            ", the GPU had finished fence " + std::to_string(header.finishedFence) + " when it began): " +
             std::to_string(frame->draws.size()) + " draws");
         const std::size_t base = data.size();
         const auto* bytes = reinterpret_cast<const std::uint8_t*>(frame->data.data());
@@ -167,15 +168,15 @@ void FrameDrawRecorder::Describe(std::vector<std::string>& lines, std::vector<st
             const RecordedDraw& draw = stored.draw;
             std::string line = "  #" + std::to_string(number++) + " " + Name(draw.kind) + " x" +
                 std::to_string(draw.instances);
-            if (draw.targetWidth != 0)
+            if (draw.target)
             {
-                line += std::string(draw.screenTarget ? " screen " : " canvas ") + std::to_string(draw.targetWidth) +
-                    "x" + std::to_string(draw.targetHeight);
+                line += std::string(draw.target->screen ? " screen " : " canvas ") + std::to_string(draw.target->width) +
+                    "x" + std::to_string(draw.target->height);
             }
             line += ", instances at " + Hex(draw.bufferAddress) + " (" + std::to_string(draw.instanceBytes) +
                 " bytes each, buffer " + std::to_string(draw.bufferBytes) + " bytes)";
-            if (draw.textureDescriptors != 0)
-                line += ", textures " + Hex(draw.textureDescriptors);
+            if (draw.textureDescriptors)
+                line += ", textures " + Hex(*draw.textureDescriptors);
             line += ", data @" + std::to_string(base + stored.dataOffset) + " +" + std::to_string(stored.dataBytes);
             lines.push_back(std::move(line));
         }

@@ -85,6 +85,10 @@ public:
 class AudioClip final
 {
 public:
+    AudioClip(
+        AudioCreationKey<AudioSystem>,
+        std::unique_ptr<IAudioClipBackend> implementation,
+        std::shared_ptr<std::atomic_size_t> liveObjectCount);
     ~AudioClip();
 
     AudioClip(const AudioClip&) = delete;
@@ -123,14 +127,10 @@ public:
         std::string& errorMessage);
 
 private:
-    friend class AudioSystem;
-
-    AudioClip(
-        std::unique_ptr<IAudioClipBackend> implementation,
-        std::shared_ptr<std::atomic_size_t> liveObjectCount);
-
     // Never null: only AudioSystem::LoadSound constructs a clip, from a backend clip it checked.
     std::unique_ptr<IAudioClipBackend> implementation_;
+    // Shared like AudioVoice's: a clip may outlive a Shutdown or a new Initialize, and must still
+    // decrement the counter it incremented.
     std::shared_ptr<std::atomic_size_t> liveObjectCount_;
 };
 
@@ -296,6 +296,8 @@ private:
     // Null until Initialize succeeds and after Shutdown; a backend that failed to initialize is never kept.
     std::unique_ptr<IAudioBackend> backend_;
     AudioClipBackendFactory clipFactory_{};
+    // Counts this initialization's live clips, voices, effects and buses. Each of them holds a copy, since
+    // they can outlive the Shutdown that drops this one; Initialize starts a fresh counter.
     std::shared_ptr<std::atomic_size_t> liveObjectCount_;
     std::vector<std::shared_ptr<AudioClip>> retiredClips_;
 };

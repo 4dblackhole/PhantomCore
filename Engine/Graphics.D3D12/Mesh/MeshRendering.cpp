@@ -4,6 +4,7 @@
 #include "../../Math/DirectXMathBridge.h"
 #include "Mesh/D3D12MeshRendering.h"
 #include "Renderer/FrameResources.h"
+#include "Renderer/MappedBuffer.h"
 #include <wrl/client.h>
 #include "Texture/D3D12TextureRendering.h"
 #include "Renderer/D3D12Error.h"
@@ -53,6 +54,27 @@ namespace
             "Create upload buffer");
         D3D12Detail::SetDebugName(*resource.Get(), L"Mesh upload buffer");
         return resource;
+    }
+
+    // The mesh shaders read vertices from one input slot and instances from the next, one element per instance.
+    constexpr UINT VertexSlot = 0;
+    constexpr UINT InstanceSlot = 1;
+    constexpr UINT InstancesPerElement = 1;
+    // A vertex element does not step per instance.
+    constexpr UINT VertexStepRate = 0;
+
+    // One input element of the vertex stream or the instance stream.
+    [[nodiscard]] constexpr D3D12_INPUT_ELEMENT_DESC PerVertexElement(
+        const char* const semantic, const UINT index, const DXGI_FORMAT format, const std::size_t offset) noexcept
+    {
+        return {semantic, index, format, VertexSlot, static_cast<UINT>(offset),
+            D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, VertexStepRate};
+    }
+    [[nodiscard]] constexpr D3D12_INPUT_ELEMENT_DESC PerInstanceElement(
+        const char* const semantic, const UINT index, const DXGI_FORMAT format, const std::size_t offset) noexcept
+    {
+        return {semantic, index, format, InstanceSlot, static_cast<UINT>(offset),
+            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, InstancesPerElement};
     }
 
     [[nodiscard]] D3D12_RENDER_TARGET_BLEND_DESC
@@ -182,12 +204,12 @@ struct MaterialTemplate::Impl final
     Microsoft::WRL::ComPtr<ID3D12PipelineState> pipelineState_;
 };
 
-GpuMesh::GpuMesh()
+GpuMesh::GpuMesh(MeshResourceKey)
     : implementation_(std::make_unique<Impl>())
 {
 }
 GpuMesh::~GpuMesh() = default;
-MaterialTemplate::MaterialTemplate()
+MaterialTemplate::MaterialTemplate(MeshResourceKey)
     : implementation_(std::make_unique<Impl>())
 {
 }
@@ -220,7 +242,7 @@ MeshVertexLayout MaterialTemplate::RequiredVertexLayout() const noexcept
 }
 
 MaterialInstance::MaterialInstance(
-    MaterialTemplateHandle materialTemplate)
+    MeshResourceKey, MaterialTemplateHandle materialTemplate)
     : materialTemplate_(std::move(materialTemplate))
 {
 }
@@ -283,7 +305,7 @@ struct MeshRenderSystem::Impl final
         const Float4& color,
         const Float2& uvScale,
         const Float2& uvOffset,
-        std::uint32_t textureIndex,
+        std::optional<std::uint32_t> textureIndex,
         Float4 clipRectPixels = {
             -1.0e9F, -1.0e9F, 1.0e9F, 1.0e9F},
         Float4 roundedRectLocal = {},
@@ -312,6 +334,14 @@ struct MeshRenderSystem::Impl final
     static_assert(offsetof(InstanceData, cornerRadiusLocal) == 128);
     static_assert(offsetof(InstanceData, textureIndex) == 132);
 
+    // The instance element of one row of worldViewProjection; its semantic index is the row.
+    [[nodiscard]] static constexpr D3D12_INPUT_ELEMENT_DESC WorldViewProjectionRow(const UINT row) noexcept
+    {
+        constexpr std::size_t rowBytes = sizeof(Float4);
+        return PerInstanceElement("INSTANCE_WVP", row, DXGI_FORMAT_R32G32B32A32_FLOAT,
+            offsetof(InstanceData, worldViewProjection) + row * rowBytes);
+    }
+
     struct PendingItem
     {
         GpuMeshHandle mesh;
@@ -321,8 +351,7 @@ struct MeshRenderSystem::Impl final
 
     struct FrameInstanceBuffer
     {
-        Microsoft::WRL::ComPtr<ID3D12Resource> resource;
-        std::byte* mappedData{};
+        D3D12Detail::MappedBuffer instances;
         std::size_t capacity{};
         // A scene may be destroyed immediately after it submits a frame.
         // Keep the referenced GPU objects alive until this frame index is
@@ -349,18 +378,19 @@ struct MeshRenderSystem::Impl final
             BuiltInMaterial materialType,
             bool alphaBlended, bool premultiplied = false);
     void SortPendingItems();
-    void UploadPendingInstances(FrameInstanceBuffer& instanceBuffer);
+    void UploadPendingInstances(FrameInstanceBuffer& instanceBuffer) const;
     [[nodiscard]] std::size_t FindBatchEnd(
         std::size_t batchStart) const noexcept;
     void DrawBatch(
         D3D12Detail::GraphicsBindings& bindings,
         const FrameInstanceBuffer& instanceBuffer,
         std::size_t batchStart,
-        std::size_t batchEnd);
+        std::size_t batchEnd) const;
     void EnsureInstanceCapacity(
         std::uint32_t frameIndex,
         std::size_t requiredInstanceCount);
 
+    // Borrowed from D3D12Renderer, which owns the device and releases this system before it.
     ID3D12Device* device_{};
     // Lent by the renderer, which outlives this system.
     D3D12Detail::FrameDrawRecorder* frameDraws_{};
@@ -441,13 +471,8 @@ void MeshRenderSystem::Impl::Shutdown() noexcept
         buffer.retainedTextureSets.clear();
         buffer.retainedMeshes.clear();
         buffer.retiredBuffers.clear();
-        if (buffer.resource != nullptr && buffer.mappedData != nullptr)
-        {
-            buffer.resource->Unmap(0, nullptr);
-        }
-        buffer.mappedData = nullptr;
+        buffer.instances.Reset();
         buffer.capacity = 0;
-        buffer.resource.Reset();
     }
 
     premultipliedTextureTemplate_.reset();
@@ -492,15 +517,14 @@ MaterialInstanceHandle MeshRenderSystem::Impl::CreateMaterial(
             "The requested built-in material is unavailable.");
     }
 
-    return MaterialInstanceHandle{
-        new MaterialInstance(std::move(materialTemplate))};
+    return std::make_shared<MaterialInstance>(MeshResourceKey{}, std::move(materialTemplate));
 }
 
 MaterialInstanceHandle MeshRenderSystem::Impl::CreatePremultipliedTextureMaterial()
 {
     if (!initialized_ || !premultipliedTextureTemplate_)
         throw std::logic_error("Mesh rendering must be initialized before creating a panel material.");
-    return MaterialInstanceHandle{new MaterialInstance(premultipliedTextureTemplate_)};
+    return std::make_shared<MaterialInstance>(MeshResourceKey{}, premultipliedTextureTemplate_);
 }
 
 TextureManager& MeshRenderSystem::Impl::Textures() noexcept
@@ -551,7 +575,7 @@ void MeshRenderSystem::Impl::Submit(
     const Float4& color,
     const Float2& uvScale,
     const Float2& uvOffset,
-    const std::uint32_t textureIndex,
+    const std::optional<std::uint32_t> textureIndex,
     const Float4 clipRectPixels,
     const Float4 roundedRectLocal,
     const float cornerRadiusLocal)
@@ -580,14 +604,14 @@ void MeshRenderSystem::Impl::Submit(
             throw std::invalid_argument(
                 "A textured material requires a texture set.");
         }
-        if (textureIndex != NoTextureIndex &&
-            textureIndex >= material->Textures()->Size())
+        if (textureIndex.has_value() &&
+            *textureIndex >= material->Textures()->Size())
         {
             throw std::out_of_range(
                 "The mesh texture index is outside its material set.");
         }
     }
-    else if (textureIndex != NoTextureIndex)
+    else if (textureIndex.has_value())
     {
         throw std::invalid_argument(
             "A texture index was submitted to an untextured material.");
@@ -606,7 +630,7 @@ void MeshRenderSystem::Impl::Submit(
     instance.clipRectPixels = clipRectPixels;
     instance.roundedRectLocal = roundedRectLocal;
     instance.cornerRadiusLocal = cornerRadiusLocal;
-    instance.textureIndex = textureIndex;
+    instance.textureIndex = textureIndex.value_or(NoTextureIndex);
 
     pendingItems_.push_back(PendingItem{
         std::move(mesh),
@@ -705,12 +729,12 @@ void MeshRenderSystem::Impl::SortPendingItems()
 }
 
 void MeshRenderSystem::Impl::UploadPendingInstances(
-    FrameInstanceBuffer& instanceBuffer)
+    FrameInstanceBuffer& instanceBuffer) const
 {
     for (std::size_t index = 0; index < pendingItems_.size(); ++index)
     {
         std::memcpy(
-            instanceBuffer.mappedData + index * sizeof(InstanceData),
+            instanceBuffer.instances.Data() + index * sizeof(InstanceData),
             &pendingItems_[index].instance,
             sizeof(InstanceData));
     }
@@ -734,7 +758,7 @@ void MeshRenderSystem::Impl::DrawBatch(
     D3D12Detail::GraphicsBindings& bindings,
     const FrameInstanceBuffer& instanceBuffer,
     const std::size_t batchStart,
-    const std::size_t batchEnd)
+    const std::size_t batchEnd) const
 {
     const std::size_t batchCount = batchEnd - batchStart;
     if (batchCount > std::numeric_limits<UINT>::max())
@@ -757,7 +781,7 @@ void MeshRenderSystem::Impl::DrawBatch(
 
     D3D12_VERTEX_BUFFER_VIEW instanceView{};
     instanceView.BufferLocation =
-        instanceBuffer.resource->GetGPUVirtualAddress() +
+        instanceBuffer.instances.Resource()->GetGPUVirtualAddress() +
         batchStart * sizeof(InstanceData);
     instanceView.SizeInBytes = static_cast<UINT>(
         batchCount * sizeof(InstanceData));
@@ -779,7 +803,7 @@ void MeshRenderSystem::Impl::DrawBatch(
         0,
         0);
     D3D12Detail::CountDraw(frameDraws_);
-    std::uint64_t textureDescriptors = 0;
+    std::optional<std::uint64_t> textureDescriptors;
     if (materialTemplate->usesTextureSet_)
     {
         textureDescriptors =
@@ -787,15 +811,13 @@ void MeshRenderSystem::Impl::DrawBatch(
     }
     D3D12Detail::RecordDraw(frameDraws_, {
         D3D12Detail::RecordedDrawKind::Meshes,
-        false,
-        0,
-        0,
+        std::nullopt,
         static_cast<std::uint32_t>(batchCount),
         sizeof(InstanceData),
         instanceView.BufferLocation,
         instanceBuffer.capacity * sizeof(InstanceData),
         textureDescriptors,
-        instanceBuffer.mappedData + batchStart * sizeof(InstanceData)});
+        instanceBuffer.instances.Data() + batchStart * sizeof(InstanceData)});
 }
 
 GpuMeshHandle MeshRenderSystem::Impl::CreateMeshData(
@@ -821,7 +843,7 @@ GpuMeshHandle MeshRenderSystem::Impl::CreateMeshData(
             "The mesh data is empty or exceeds D3D12 buffer limits.");
     }
 
-    std::shared_ptr<GpuMesh> mesh{new GpuMesh()};
+    std::shared_ptr<GpuMesh> mesh = std::make_shared<GpuMesh>(MeshResourceKey{});
     mesh->vertexLayout_ = layout;
     mesh->indexCount_ =
         static_cast<std::uint32_t>(indices.size());
@@ -830,18 +852,14 @@ GpuMeshHandle MeshRenderSystem::Impl::CreateMeshData(
     mesh->implementation_->vertexBuffer_ =
         CreateUploadBuffer(*device_, vertexBytes.size());
     const D3D12_RANGE noReadRange{0, 0};
-    void* mappedVertices = nullptr;
-    D3D12Detail::ThrowIfFailed(
-        mesh->implementation_->vertexBuffer_->Map(
-            0,
-            &noReadRange,
-            &mappedVertices),
-        "Map mesh vertex buffer");
-    std::memcpy(
-        mappedVertices,
-        vertexBytes.data(),
-        vertexBytes.size());
-    mesh->implementation_->vertexBuffer_->Unmap(0, nullptr);
+    {
+        const D3D12Detail::ScopedMap vertices(*mesh->implementation_->vertexBuffer_.Get(), &noReadRange, true);
+        D3D12Detail::ThrowIfFailed(vertices.Result(), "Map mesh vertex buffer");
+        std::memcpy(
+            vertices.Data(),
+            vertexBytes.data(),
+            vertexBytes.size());
+    }
 
     mesh->implementation_->vertexBufferView_.BufferLocation =
         mesh->implementation_->vertexBuffer_->GetGPUVirtualAddress();
@@ -852,18 +870,14 @@ GpuMeshHandle MeshRenderSystem::Impl::CreateMeshData(
 
     mesh->implementation_->indexBuffer_ =
         CreateUploadBuffer(*device_, indices.size_bytes());
-    void* mappedIndices = nullptr;
-    D3D12Detail::ThrowIfFailed(
-        mesh->implementation_->indexBuffer_->Map(
-            0,
-            &noReadRange,
-            &mappedIndices),
-        "Map mesh index buffer");
-    std::memcpy(
-        mappedIndices,
-        indices.data(),
-        indices.size_bytes());
-    mesh->implementation_->indexBuffer_->Unmap(0, nullptr);
+    {
+        const D3D12Detail::ScopedMap mappedIndices(*mesh->implementation_->indexBuffer_.Get(), &noReadRange, true);
+        D3D12Detail::ThrowIfFailed(mappedIndices.Result(), "Map mesh index buffer");
+        std::memcpy(
+            mappedIndices.Data(),
+            indices.data(),
+            indices.size_bytes());
+    }
 
     mesh->implementation_->indexBufferView_.BufferLocation =
         mesh->implementation_->indexBuffer_->GetGPUVirtualAddress();
@@ -934,29 +948,10 @@ std::shared_ptr<MaterialTemplate>
     rootDescription.Flags =
         D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
 
-    ComPtr<ID3DBlob> serializedRootSignature;
-    ComPtr<ID3DBlob> serializationErrors;
-    const HRESULT serializationResult =
-        D3D12SerializeRootSignature(
-            &rootDescription,
-            D3D_ROOT_SIGNATURE_VERSION_1,
-            serializedRootSignature.ReleaseAndGetAddressOf(),
-            serializationErrors.ReleaseAndGetAddressOf());
-    if (FAILED(serializationResult))
-    {
-        const std::string details =
-            serializationErrors != nullptr
-                ? std::string(
-                    static_cast<const char*>(
-                        serializationErrors->GetBufferPointer()),
-                    serializationErrors->GetBufferSize())
-                : "No serialization diagnostics were returned.";
-        throw std::runtime_error(
-            "Root signature serialization failed: " + details);
-    }
+    const ComPtr<ID3DBlob> serializedRootSignature = D3D12Detail::SerializeRootSignature(
+        rootDescription, "Root signature serialization failed: ", "No serialization diagnostics were returned.");
 
-    std::shared_ptr<MaterialTemplate> material{
-        new MaterialTemplate()};
+    std::shared_ptr<MaterialTemplate> material = std::make_shared<MaterialTemplate>(MeshResourceKey{});
     material->type_ = BuiltInMaterial::UnlitVertexColor;
     material->requiredVertexLayout_ =
         MeshVertexLayout::PositionColor;
@@ -972,84 +967,18 @@ std::shared_ptr<MaterialTemplate>
 
     // Slot 0 is per-vertex data. Slot 1 carries the WVP matrix and color
     // once per instance for DrawIndexedInstanced.
+    constexpr DXGI_FORMAT float4 = DXGI_FORMAT_R32G32B32A32_FLOAT;
     const std::array inputLayout{
-        D3D12_INPUT_ELEMENT_DESC{
-            "POSITION",
-            0,
-            DXGI_FORMAT_R32G32B32_FLOAT,
-            0,
-            static_cast<UINT>(
-                offsetof(VertexPositionColor, position)),
-            D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,
-            0},
-        D3D12_INPUT_ELEMENT_DESC{
-            "COLOR",
-            0,
-            DXGI_FORMAT_R32G32B32A32_FLOAT,
-            0,
-            static_cast<UINT>(
-                offsetof(VertexPositionColor, color)),
-            D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,
-            0},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_WVP",
-            0,
-            DXGI_FORMAT_R32G32B32A32_FLOAT,
-            1,
-            static_cast<UINT>(
-                offsetof(InstanceData, worldViewProjection) + 0),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA,
-            1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_WVP",
-            1,
-            DXGI_FORMAT_R32G32B32A32_FLOAT,
-            1,
-            static_cast<UINT>(
-                offsetof(InstanceData, worldViewProjection) + 16),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA,
-            1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_WVP",
-            2,
-            DXGI_FORMAT_R32G32B32A32_FLOAT,
-            1,
-            static_cast<UINT>(
-                offsetof(InstanceData, worldViewProjection) + 32),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA,
-            1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_WVP",
-            3,
-            DXGI_FORMAT_R32G32B32A32_FLOAT,
-            1,
-            static_cast<UINT>(
-                offsetof(InstanceData, worldViewProjection) + 48),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA,
-            1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_COLOR",
-            0,
-            DXGI_FORMAT_R32G32B32A32_FLOAT,
-            1,
-            static_cast<UINT>(offsetof(InstanceData, color)),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA,
-            1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_CLIP_RECT", 0,
-            DXGI_FORMAT_R32G32B32A32_FLOAT, 1,
-            static_cast<UINT>(offsetof(InstanceData, clipRectPixels)),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_ROUNDED_RECT", 0,
-            DXGI_FORMAT_R32G32B32A32_FLOAT, 1,
-            static_cast<UINT>(offsetof(InstanceData, roundedRectLocal)),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_CORNER_RADIUS", 0,
-            DXGI_FORMAT_R32_FLOAT, 1,
-            static_cast<UINT>(offsetof(InstanceData, cornerRadiusLocal)),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1}};
+        PerVertexElement("POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, offsetof(VertexPositionColor, position)),
+        PerVertexElement("COLOR", 0, float4, offsetof(VertexPositionColor, color)),
+        WorldViewProjectionRow(0),
+        WorldViewProjectionRow(1),
+        WorldViewProjectionRow(2),
+        WorldViewProjectionRow(3),
+        PerInstanceElement("INSTANCE_COLOR", 0, float4, offsetof(InstanceData, color)),
+        PerInstanceElement("INSTANCE_CLIP_RECT", 0, float4, offsetof(InstanceData, clipRectPixels)),
+        PerInstanceElement("INSTANCE_ROUNDED_RECT", 0, float4, offsetof(InstanceData, roundedRectLocal)),
+        PerInstanceElement("INSTANCE_CORNER_RADIUS", 0, DXGI_FORMAT_R32_FLOAT, offsetof(InstanceData, cornerRadiusLocal))};
 
     // The remaining state is the shared opaque, depth-tested triangle
     // pipeline used by every vertex-color material instance.
@@ -1129,30 +1058,11 @@ std::shared_ptr<MaterialTemplate>
     rootDescription.Flags =
         D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
 
-    ComPtr<ID3DBlob> serializedRootSignature;
-    ComPtr<ID3DBlob> serializationErrors;
-    const HRESULT serializationResult =
-        D3D12SerializeRootSignature(
-            &rootDescription,
-            D3D_ROOT_SIGNATURE_VERSION_1,
-            serializedRootSignature.ReleaseAndGetAddressOf(),
-            serializationErrors.ReleaseAndGetAddressOf());
-    if (FAILED(serializationResult))
-    {
-        const std::string details =
-            serializationErrors != nullptr
-                ? std::string(
-                    static_cast<const char*>(
-                        serializationErrors->GetBufferPointer()),
-                    serializationErrors->GetBufferSize())
-                : "No serialization diagnostics were returned.";
-        throw std::runtime_error(
-            "Textured root signature serialization failed: " +
-            details);
-    }
+    const ComPtr<ID3DBlob> serializedRootSignature = D3D12Detail::SerializeRootSignature(
+        rootDescription, "Textured root signature serialization failed: ",
+        "No serialization diagnostics were returned.");
 
-    std::shared_ptr<MaterialTemplate> material{
-        new MaterialTemplate()};
+    std::shared_ptr<MaterialTemplate> material = std::make_shared<MaterialTemplate>(MeshResourceKey{});
     material->type_ = materialType;
     material->requiredVertexLayout_ =
         MeshVertexLayout::PositionUvColor;
@@ -1170,79 +1080,21 @@ std::shared_ptr<MaterialTemplate>
 
     // In addition to WVP/color, each instance selects a descriptor and
     // supplies its centered cover UV scale/offset.
+    constexpr DXGI_FORMAT float4 = DXGI_FORMAT_R32G32B32A32_FLOAT;
     const std::array inputLayout{
-        D3D12_INPUT_ELEMENT_DESC{
-            "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0,
-            static_cast<UINT>(offsetof(
-                VertexPositionUvColor,
-                position)),
-            D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-        D3D12_INPUT_ELEMENT_DESC{
-            "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0,
-            static_cast<UINT>(offsetof(
-                VertexPositionUvColor,
-                uv)),
-            D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-        D3D12_INPUT_ELEMENT_DESC{
-            "COLOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0,
-            static_cast<UINT>(offsetof(
-                VertexPositionUvColor,
-                color)),
-            D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_WVP", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1,
-            static_cast<UINT>(offsetof(
-                InstanceData,
-                worldViewProjection) + 0),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_WVP", 1, DXGI_FORMAT_R32G32B32A32_FLOAT, 1,
-            static_cast<UINT>(offsetof(
-                InstanceData,
-                worldViewProjection) + 16),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_WVP", 2, DXGI_FORMAT_R32G32B32A32_FLOAT, 1,
-            static_cast<UINT>(offsetof(
-                InstanceData,
-                worldViewProjection) + 32),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_WVP", 3, DXGI_FORMAT_R32G32B32A32_FLOAT, 1,
-            static_cast<UINT>(offsetof(
-                InstanceData,
-                worldViewProjection) + 48),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_COLOR", 0,
-            DXGI_FORMAT_R32G32B32A32_FLOAT, 1,
-            static_cast<UINT>(offsetof(InstanceData, color)),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_UV_TRANSFORM", 0,
-            DXGI_FORMAT_R32G32B32A32_FLOAT, 1,
-            static_cast<UINT>(offsetof(InstanceData, uvTransform)),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_CLIP_RECT", 0,
-            DXGI_FORMAT_R32G32B32A32_FLOAT, 1,
-            static_cast<UINT>(offsetof(InstanceData, clipRectPixels)),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_ROUNDED_RECT", 0,
-            DXGI_FORMAT_R32G32B32A32_FLOAT, 1,
-            static_cast<UINT>(offsetof(InstanceData, roundedRectLocal)),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_CORNER_RADIUS", 0,
-            DXGI_FORMAT_R32_FLOAT, 1,
-            static_cast<UINT>(offsetof(InstanceData, cornerRadiusLocal)),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_TEXTURE_INDEX", 0,
-            DXGI_FORMAT_R32_UINT, 1,
-            static_cast<UINT>(offsetof(InstanceData, textureIndex)),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1}};
+        PerVertexElement("POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, offsetof(VertexPositionUvColor, position)),
+        PerVertexElement("TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, offsetof(VertexPositionUvColor, uv)),
+        PerVertexElement("COLOR", 0, float4, offsetof(VertexPositionUvColor, color)),
+        WorldViewProjectionRow(0),
+        WorldViewProjectionRow(1),
+        WorldViewProjectionRow(2),
+        WorldViewProjectionRow(3),
+        PerInstanceElement("INSTANCE_COLOR", 0, float4, offsetof(InstanceData, color)),
+        PerInstanceElement("INSTANCE_UV_TRANSFORM", 0, float4, offsetof(InstanceData, uvTransform)),
+        PerInstanceElement("INSTANCE_CLIP_RECT", 0, float4, offsetof(InstanceData, clipRectPixels)),
+        PerInstanceElement("INSTANCE_ROUNDED_RECT", 0, float4, offsetof(InstanceData, roundedRectLocal)),
+        PerInstanceElement("INSTANCE_CORNER_RADIUS", 0, DXGI_FORMAT_R32_FLOAT, offsetof(InstanceData, cornerRadiusLocal)),
+        PerInstanceElement("INSTANCE_TEXTURE_INDEX", 0, DXGI_FORMAT_R32_UINT, offsetof(InstanceData, textureIndex))};
 
     // Build the depth-tested PSO after both the root signature and
     // complete vertex/instance layout are fixed. Transparent materials
@@ -1280,31 +1132,19 @@ void MeshRenderSystem::Impl::EnsureInstanceCapacity(
         throw std::overflow_error(
             "The mesh instance buffer exceeds D3D12 limits.");
     }
-    Microsoft::WRL::ComPtr<ID3D12Resource> resource = CreateUploadBuffer(
-        *device_,
-        capacity * sizeof(InstanceData));
-    std::byte* mappedData = nullptr;
     const D3D12_RANGE noReadRange{0, 0};
-    D3D12Detail::ThrowIfFailed(
-        resource->Map(
-            0,
-            &noReadRange,
-            reinterpret_cast<void**>(&mappedData)),
-        "Map mesh instance buffer");
+    D3D12Detail::MappedBuffer instances(
+        CreateUploadBuffer(*device_, capacity * sizeof(InstanceData)), &noReadRange, "Map mesh instance buffer");
     D3D12Detail::RecordFrameNote(frameDraws_, "mesh instance buffer grown (instances, address)", capacity,
-        resource->GetGPUVirtualAddress());
+        instances.Resource()->GetGPUVirtualAddress());
 
-    if (buffer.resource != nullptr && buffer.mappedData != nullptr)
+    // Draws already recorded in this frame may read the old buffer, so it stays (unmapped) until the slot is
+    // reused.
+    if (buffer.instances)
     {
-        buffer.resource->Unmap(0, nullptr);
+        buffer.retiredBuffers.push_back(buffer.instances.Release());
     }
-    // Draws already recorded in this frame may read the old buffer, so it stays until the slot is reused.
-    if (buffer.resource != nullptr)
-    {
-        buffer.retiredBuffers.push_back(std::move(buffer.resource));
-    }
-    buffer.resource = std::move(resource);
-    buffer.mappedData = mappedData;
+    buffer.instances = std::move(instances);
     buffer.capacity = capacity;
 }
 
@@ -1336,7 +1176,7 @@ const TextureManager& MeshRenderSystem::Textures() const noexcept
 void MeshRenderSystem::Submit(GpuMeshHandle mesh, MaterialInstanceHandle material,
     const Float4x4& world, const Float4x4& viewProjection,
     const Float4& color, const Float2& uvScale, const Float2& uvOffset,
-    const std::uint32_t textureIndex, const Float4 clipRectPixels,
+    const std::optional<std::uint32_t> textureIndex, const Float4 clipRectPixels,
     const Float4 roundedRectLocal, const float cornerRadiusLocal)
 {
     implementation_->Submit(std::move(mesh), std::move(material), world, viewProjection,
