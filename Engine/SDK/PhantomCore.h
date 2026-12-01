@@ -2264,6 +2264,8 @@ private:
     Visual2DNode* owner_{};
     std::unique_ptr<Visual2DComponent> retiredNext_;
     bool updatePending_{};
+    // Pointer dispatch has its own mark, so an Update that dispatches pointer input keeps its own visits.
+    bool pointerPending_{};
 };
 
 class Visual2DNode final
@@ -2397,19 +2399,66 @@ private:
         Point canvasPosition) const noexcept;
     [[nodiscard]] Visual2DNode* Find(NodeId id) noexcept;
     [[nodiscard]] const Visual2DNode* Find(NodeId id) const noexcept;
-    struct UpdateContext;
+
+    // Defers removals under one tree root while an Update or an input-router Process runs on it. A removed node
+    // or component leaves the tree at once, but this context destroys it when it ends, so a callback may remove
+    // its own node, a sibling or an ancestor. It lives on the stack of the call that opened it (see
+    // RemovalScope), which outlives every callback it runs.
+    struct RemovalContext final
+    {
+        explicit RemovalContext(Visual2DNode& owner) noexcept;
+        ~RemovalContext();
+        RemovalContext(const RemovalContext&) = delete;
+        RemovalContext& operator=(const RemovalContext&) = delete;
+
+        Visual2DNode& root;
+        bool running{true};
+        // An Update is running in this context; a second Update of the same tree from a callback is an error.
+        bool updating{};
+        std::size_t removalRevision{};
+        std::unique_ptr<Visual2DComponent> components;
+        Visual2DComponent* componentTail{};
+        std::unique_ptr<Visual2DNode> nodes;
+        Visual2DNode* nodeTail{};
+    };
+
+    // Opens a RemovalContext on root for its own lifetime, or joins the one an Update or Process further up the
+    // stack already holds open there; that outer call then destroys the removals when it ends.
+    class RemovalScope final
+    {
+    public:
+        // update marks an Update; it throws std::logic_error when an Update of root is already running.
+        RemovalScope(Visual2DNode& root, bool update);
+        ~RemovalScope();
+        RemovalScope(const RemovalScope&) = delete;
+        RemovalScope& operator=(const RemovalScope&) = delete;
+
+        [[nodiscard]] RemovalContext& Context() noexcept;
+
+    private:
+        // Set when this scope opened the context; empty when it joined an outer one.
+        std::optional<RemovalContext> owned_;
+        // owned_ or the joined context, which the outer call keeps alive past this scope.
+        RemovalContext* context_{};
+        // The joined context's updating flag, restored when this scope ends.
+        bool joinedUpdating_{};
+    };
+
     void UpdateRecursive(double elapsedSeconds);
-    void UpdateRecursive(double elapsedSeconds, UpdateContext& context);
-    [[nodiscard]] UpdateContext* ActiveUpdate() noexcept;
+    void UpdateRecursive(double elapsedSeconds, RemovalContext& context);
+    [[nodiscard]] RemovalContext* ActiveRemovals() noexcept;
     [[nodiscard]] bool HasRetiredAncestor() const noexcept;
     void RetireComponent(std::unique_ptr<Visual2DComponent> component) noexcept;
-    static void DestroyRetired(UpdateContext& context) noexcept;
+    static void DestroyRetired(RemovalContext& context) noexcept;
     void CollectDrawPackets(
         std::vector<DrawPacket>& packets,
         const std::optional<Rect>& inheritedClip = std::nullopt) const;
+    // Delivers event to each component present when dispatch starts. Stops when a handler removes this node
+    // or an ancestor; context must be the one open on this node's root.
     void DispatchPointerEvent(
         const PointerEvent& event,
-        std::vector<Action>& actions);
+        std::vector<Action>& actions,
+        const RemovalContext& context);
     void InvalidatePaintOrder() noexcept;
     void EnsurePaintOrder() const;
     void SetHovered(bool hovered) noexcept;
@@ -2427,9 +2476,10 @@ private:
     std::int32_t zIndex_{};
     // The node whose children_ owns this node; RemoveChild clears it when it detaches this node.
     Visual2DNode* parent_{};
-    // The UpdateContext on the stack of a running Update: set on its root and on each node it defers. The
-    // context clears the root's pointer and destroys the deferred nodes when it ends, so it outlives both.
-    UpdateContext* activeUpdate_{};
+    // The RemovalContext on the stack of a running Update or Process: set on its root and on each node it
+    // defers. The context clears the root's pointer and destroys the deferred nodes when it ends, so it
+    // outlives both.
+    RemovalContext* activeRemovals_{};
     std::unique_ptr<Visual2DNode> retiredNext_;
     bool retired_{};
     bool updatePending_{};
@@ -2503,6 +2553,10 @@ public:
     [[nodiscard]] bool RemoveNode(NodeId id) noexcept;
 
     void Update(double elapsedSeconds);
+    // Replaces the contents of packets with the tree's packets in paint order. A renderer passes the same
+    // vector every frame, so the list reuses its capacity instead of allocating per Render.
+    void CollectDrawList(std::vector<DrawPacket>& packets) const;
+    // The same list in a new vector, for inspection and tests.
     [[nodiscard]] std::vector<DrawPacket> BuildDrawList() const;
     [[nodiscard]] std::vector<Action> TakeActions();
 
@@ -3031,34 +3085,27 @@ private:
     };
 
     [[nodiscard]] bool PointerChanged(const PointerInput& input) const noexcept;
+
+    // One Process call: the Canvas, the removal context Process holds open on its root for the handlers it
+    // calls, and the pointer snapshot. It lives on the stack of Process.
+    struct Pass
+    {
+        Visual2DCanvas& canvas;
+        Visual2DNode::RemovalContext& removals;
+        const PointerInput& input;
+    };
     static void Dispatch(
-        Visual2DCanvas& canvas,
+        const Pass& pass,
         Visual2DNode& node,
         PointerEventType type,
-        const PointerInput& input,
         PointerButton button = PointerButton::None);
-    // The steps of Process. Each takes node ids and looks the node up itself.
-    void ChangeHovered(
-        Visual2DCanvas& canvas,
-        NodeId next,
-        const PointerInput& input);
-    static void DispatchWheel(
-        Visual2DCanvas& canvas,
-        NodeId hitId,
-        const PointerInput& input);
-    void DispatchPress(
-        Visual2DCanvas& canvas,
-        NodeId hitId,
-        const PointerInput& input);
-    static void DispatchMove(
-        Visual2DCanvas& canvas,
-        NodeId targetId,
-        const PointerInput& input);
-    void DispatchRelease(
-        Visual2DCanvas& canvas,
-        NodeId hitId,
-        NodeId capturedId,
-        const PointerInput& input);
+    // The steps of Process. Each takes node ids and looks the node up itself, since a handler of an earlier
+    // step may have removed it.
+    void ChangeHovered(const Pass& pass, NodeId next);
+    static void DispatchWheel(const Pass& pass, NodeId hitId);
+    void DispatchPress(const Pass& pass, NodeId hitId);
+    static void DispatchMove(const Pass& pass, NodeId targetId);
+    void DispatchRelease(const Pass& pass, NodeId hitId, NodeId capturedId);
 
     NodeId hovered_{};
     NodeId captured_{};
