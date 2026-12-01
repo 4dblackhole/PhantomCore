@@ -191,8 +191,15 @@ namespace
     {
     public:
         explicit EventProbe(std::vector<PointerEventType>& events) : events_(events) {}
-        void OnPointerEvent(const PointerEvent& event, std::vector<Action>&) override { events_.push_back(event.type); }
+        void OnPointerEnter(const PointerEvent& event, std::vector<Action>&) override { Record(event); }
+        void OnPointerLeave(const PointerEvent& event, std::vector<Action>&) override { Record(event); }
+        void OnPointerMove(const PointerEvent& event, std::vector<Action>&) override { Record(event); }
+        void OnPointerWheel(const PointerEvent& event, std::vector<Action>&) override { Record(event); }
+        void OnPointerPress(const PointerEvent& event, std::vector<Action>&) override { Record(event); }
+        void OnPointerRelease(const PointerEvent& event, std::vector<Action>&) override { Record(event); }
+        void OnPointerClick(const PointerEvent& event, std::vector<Action>&) override { Record(event); }
     private:
+        void Record(const PointerEvent& event) { events_.push_back(event.type); }
         std::vector<PointerEventType>& events_;
     };
 

@@ -419,9 +419,42 @@ void PointerReceiverComponent::SetHandler(PointerHandler handler)
     handler_ = std::move(handler);
 }
 
-void PointerReceiverComponent::OnPointerEvent(
-    const PointerEvent& event,
-    std::vector<Action>& actions)
+void PointerReceiverComponent::OnPointerEnter(const PointerEvent& event, std::vector<Action>& actions)
+{
+    Forward(event, actions);
+}
+
+void PointerReceiverComponent::OnPointerLeave(const PointerEvent& event, std::vector<Action>& actions)
+{
+    Forward(event, actions);
+}
+
+void PointerReceiverComponent::OnPointerMove(const PointerEvent& event, std::vector<Action>& actions)
+{
+    Forward(event, actions);
+}
+
+void PointerReceiverComponent::OnPointerWheel(const PointerEvent& event, std::vector<Action>& actions)
+{
+    Forward(event, actions);
+}
+
+void PointerReceiverComponent::OnPointerPress(const PointerEvent& event, std::vector<Action>& actions)
+{
+    Forward(event, actions);
+}
+
+void PointerReceiverComponent::OnPointerRelease(const PointerEvent& event, std::vector<Action>& actions)
+{
+    Forward(event, actions);
+}
+
+void PointerReceiverComponent::OnPointerClick(const PointerEvent& event, std::vector<Action>& actions)
+{
+    Forward(event, actions);
+}
+
+void PointerReceiverComponent::Forward(const PointerEvent& event, std::vector<Action>& actions)
 {
     if (handler_)
     {
@@ -447,19 +480,14 @@ void AnimatorComponent::Update(const double elapsedSeconds)
     }
 }
 
-void ButtonBehaviorComponent::OnPointerEvent(
-    const PointerEvent& event,
-    std::vector<Action>& actions)
+void ButtonBehaviorComponent::OnPointerClick(const PointerEvent& event, std::vector<Action>& actions)
 {
-    if (event.type == PointerEventType::Click)
-    {
-        actions.push_back(Action{
-            ActionType::Clicked,
-            Owner().Id(),
-            0.0F,
-            0,
-            event.timestampTicks});
-    }
+    actions.push_back(Action{
+        ActionType::Clicked,
+        Owner().Id(),
+        0.0F,
+        0,
+        event.timestampTicks});
 }
 
 ToggleBehaviorComponent::ToggleBehaviorComponent(const bool checked)
@@ -492,14 +520,8 @@ void ToggleBehaviorComponent::AppendDrawPackets(
             : Color{0.08F, 0.09F, 0.12F, 1.0F}));
 }
 
-void ToggleBehaviorComponent::OnPointerEvent(
-    const PointerEvent& event,
-    std::vector<Action>& actions)
+void ToggleBehaviorComponent::OnPointerClick(const PointerEvent& event, std::vector<Action>& actions)
 {
-    if (event.type != PointerEventType::Click)
-    {
-        return;
-    }
     checked_ = !checked_;
     actions.push_back(Action{
         ActionType::ValueChanged,
@@ -546,12 +568,15 @@ void SliderBehaviorComponent::AppendDrawPackets(
         {0.30F, 0.70F, 1.0F, 1.0F}));
 }
 
-void SliderBehaviorComponent::OnPointerEvent(
-    const PointerEvent& event,
-    std::vector<Action>& actions)
+void SliderBehaviorComponent::OnPointerPress(const PointerEvent& event, std::vector<Action>& actions)
 {
-    if (event.type == PointerEventType::Press ||
-        (event.type == PointerEventType::Move && Owner().IsPressed()))
+    UpdateFromPointer(event, actions);
+}
+
+// The router sends moves to the captured slider; a move without a press does not drag.
+void SliderBehaviorComponent::OnPointerMove(const PointerEvent& event, std::vector<Action>& actions)
+{
+    if (Owner().IsPressed())
     {
         UpdateFromPointer(event, actions);
     }
@@ -613,11 +638,9 @@ void CycleSelectorBehaviorComponent::SetSelectedIndex(
     RefreshText();
 }
 
-void CycleSelectorBehaviorComponent::OnPointerEvent(
-    const PointerEvent& event,
-    std::vector<Action>& actions)
+void CycleSelectorBehaviorComponent::OnPointerClick(const PointerEvent& event, std::vector<Action>& actions)
 {
-    if (event.type != PointerEventType::Click || items_.empty())
+    if (items_.empty())
     {
         return;
     }
@@ -904,63 +927,58 @@ bool ComboBoxBehaviorComponent::HitTest(
         (expanded_ && PopupBounds().Contains(localPosition));
 }
 
-void ComboBoxBehaviorComponent::OnPointerEvent(
-    const PointerEvent& event,
-    std::vector<Action>& actions)
+// The hovered row follows the pointer while the popup is open.
+void ComboBoxBehaviorComponent::OnPointerEnter(const PointerEvent& event, std::vector<Action>&)
+{
+    if (items_.empty() || !expanded_)
+    {
+        return;
+    }
+    UpdateHoveredItem(event.localPosition);
+}
+
+void ComboBoxBehaviorComponent::OnPointerLeave(const PointerEvent&, std::vector<Action>&)
+{
+    if (!items_.empty())
+    {
+        hoveredItemIndex_.reset();
+    }
+}
+
+// The hovered row, then the scroll of a drag in the popup.
+void ComboBoxBehaviorComponent::OnPointerMove(const PointerEvent& event, std::vector<Action>&)
 {
     if (items_.empty())
     {
         return;
     }
-    switch (event.type)
-    {
-    case PointerEventType::Enter:
-    case PointerEventType::Move:
-        OnPointerMove(event);
-        return;
-    case PointerEventType::Leave:
-        hoveredItemIndex_.reset();
-        return;
-    case PointerEventType::Wheel:
-        OnWheel(event);
-        return;
-    case PointerEventType::Press:
-        OnPress(event);
-        return;
-    case PointerEventType::Release:
-        drag_.reset();
-        return;
-    case PointerEventType::Click:
-        OnClick(event, actions);
-        return;
-    }
-}
-
-// Enter and Move: the hovered row, and the scroll of a drag in the popup.
-void ComboBoxBehaviorComponent::OnPointerMove(const PointerEvent& event) noexcept
-{
     if (expanded_)
     {
         UpdateHoveredItem(event.localPosition);
     }
-    if (event.type == PointerEventType::Move && drag_.has_value() &&
-        Owner().IsPressed())
+    DragList(event);
+}
+
+void ComboBoxBehaviorComponent::DragList(const PointerEvent& event) noexcept
+{
+    if (!drag_.has_value() || !Owner().IsPressed())
     {
-        const float displacement = event.localPosition.y - drag_->y;
-        if (std::abs(displacement) > 3.0F)
-        {
-            const int itemDelta = static_cast<int>(
-                std::trunc(displacement / itemHeight_));
-            ScrollBy(static_cast<int>(drag_->firstVisibleIndex) +
-                itemDelta - static_cast<int>(firstVisibleIndex_));
-            dragMoved_ = true;
-        }
+        return;
+    }
+    const float displacement = event.localPosition.y - drag_->y;
+    if (std::abs(displacement) > 3.0F)
+    {
+        const int itemDelta = static_cast<int>(
+            std::trunc(displacement / itemHeight_));
+        ScrollBy(static_cast<int>(drag_->firstVisibleIndex) +
+            itemDelta - static_cast<int>(firstVisibleIndex_));
+        dragMoved_ = true;
     }
 }
 
-void ComboBoxBehaviorComponent::OnWheel(const PointerEvent& event) noexcept
+void ComboBoxBehaviorComponent::OnPointerWheel(const PointerEvent& event, std::vector<Action>&)
 {
-    if (!expanded_ || !PopupBounds().Contains(event.localPosition))
+    if (items_.empty() || !expanded_ || !PopupBounds().Contains(event.localPosition))
     {
         return;
     }
@@ -973,9 +991,9 @@ void ComboBoxBehaviorComponent::OnWheel(const PointerEvent& event) noexcept
 }
 
 // A press in the open popup may start a drag.
-void ComboBoxBehaviorComponent::OnPress(const PointerEvent& event) noexcept
+void ComboBoxBehaviorComponent::OnPointerPress(const PointerEvent& event, std::vector<Action>&)
 {
-    if (!expanded_ || !PopupBounds().Contains(event.localPosition))
+    if (items_.empty() || !expanded_ || !PopupBounds().Contains(event.localPosition))
     {
         return;
     }
@@ -983,12 +1001,24 @@ void ComboBoxBehaviorComponent::OnPress(const PointerEvent& event) noexcept
     dragMoved_ = false;
 }
 
+void ComboBoxBehaviorComponent::OnPointerRelease(const PointerEvent&, std::vector<Action>&)
+{
+    if (!items_.empty())
+    {
+        drag_.reset();
+    }
+}
+
 // Opens the popup, selects the clicked row, or closes it from the field.
 // The click that ends a drag does only that.
-void ComboBoxBehaviorComponent::OnClick(
+void ComboBoxBehaviorComponent::OnPointerClick(
     const PointerEvent& event,
     std::vector<Action>& actions)
 {
+    if (items_.empty())
+    {
+        return;
+    }
     if (!expanded_)
     {
         expanded_ = true;

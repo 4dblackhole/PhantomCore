@@ -156,9 +156,31 @@ bool Visual2DComponent::HitTest(const Point) const
     return false;
 }
 
-void Visual2DComponent::OnPointerEvent(
-    const PointerEvent&,
-    std::vector<Action>&)
+void Visual2DComponent::OnPointerEnter(const PointerEvent&, std::vector<Action>&)
+{
+}
+
+void Visual2DComponent::OnPointerLeave(const PointerEvent&, std::vector<Action>&)
+{
+}
+
+void Visual2DComponent::OnPointerMove(const PointerEvent&, std::vector<Action>&)
+{
+}
+
+void Visual2DComponent::OnPointerWheel(const PointerEvent&, std::vector<Action>&)
+{
+}
+
+void Visual2DComponent::OnPointerPress(const PointerEvent&, std::vector<Action>&)
+{
+}
+
+void Visual2DComponent::OnPointerRelease(const PointerEvent&, std::vector<Action>&)
+{
+}
+
+void Visual2DComponent::OnPointerClick(const PointerEvent&, std::vector<Action>&)
 {
 }
 
@@ -702,6 +724,7 @@ void Visual2DNode::CollectDrawPackets(
 }
 
 void Visual2DNode::DispatchPointerEvent(
+    const PointerCallback callback,
     const PointerEvent& event,
     std::vector<Action>& actions,
     const RemovalContext& context)
@@ -721,7 +744,7 @@ void Visual2DNode::DispatchPointerEvent(
         }
         component->pointerPending_ = false;
         const auto revision = context.removalRevision;
-        component->OnPointerEvent(event, actions);
+        (component->*callback)(event, actions);
         if (context.removalRevision != revision && HasRetiredAncestor())
             return;
         index = index < components_.size() && components_[index].get() == component

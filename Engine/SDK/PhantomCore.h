@@ -2250,9 +2250,15 @@ public:
     virtual void Update(double elapsedSeconds);
     virtual void AppendDrawPackets(std::vector<DrawPacket>& packets) const;
     [[nodiscard]] virtual bool HitTest(Point localPosition) const;
-    virtual void OnPointerEvent(
-        const PointerEvent& event,
-        std::vector<Action>& actions);
+    // One callback per pointer event; the input router calls the one for the event it dispatches. Each does
+    // nothing unless a component overrides it.
+    virtual void OnPointerEnter(const PointerEvent& event, std::vector<Action>& actions);
+    virtual void OnPointerLeave(const PointerEvent& event, std::vector<Action>& actions);
+    virtual void OnPointerMove(const PointerEvent& event, std::vector<Action>& actions);
+    virtual void OnPointerWheel(const PointerEvent& event, std::vector<Action>& actions);
+    virtual void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions);
+    virtual void OnPointerRelease(const PointerEvent& event, std::vector<Action>& actions);
+    virtual void OnPointerClick(const PointerEvent& event, std::vector<Action>& actions);
 
 protected:
     Visual2DComponent() = default;
@@ -2444,6 +2450,9 @@ private:
         bool joinedUpdating_{};
     };
 
+    // The callback of Visual2DComponent for one pointer event.
+    using PointerCallback = void (Visual2DComponent::*)(const PointerEvent&, std::vector<Action>&);
+
     void UpdateRecursive(double elapsedSeconds);
     void UpdateRecursive(double elapsedSeconds, RemovalContext& context);
     [[nodiscard]] RemovalContext* ActiveRemovals() noexcept;
@@ -2453,9 +2462,10 @@ private:
     void CollectDrawPackets(
         std::vector<DrawPacket>& packets,
         const std::optional<Rect>& inheritedClip = std::nullopt) const;
-    // Delivers event to each component present when dispatch starts. Stops when a handler removes this node
-    // or an ancestor; context must be the one open on this node's root.
+    // Calls callback with event on each component present when dispatch starts. Stops when a callback removes
+    // this node or an ancestor; context must be the one open on this node's root.
     void DispatchPointerEvent(
+        PointerCallback callback,
         const PointerEvent& event,
         std::vector<Action>& actions,
         const RemovalContext& context);
@@ -2881,11 +2891,17 @@ class PointerReceiverComponent final : public Visual2DComponent
 public:
     explicit PointerReceiverComponent(PointerHandler handler = {});
     void SetHandler(PointerHandler handler);
-    void OnPointerEvent(
-        const PointerEvent& event,
-        std::vector<Action>& actions) override;
+    // Every pointer event goes to the one handler.
+    void OnPointerEnter(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPointerLeave(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPointerMove(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPointerWheel(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPointerRelease(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPointerClick(const PointerEvent& event, std::vector<Action>& actions) override;
 
 private:
+    void Forward(const PointerEvent& event, std::vector<Action>& actions);
     PointerHandler handler_;
 };
 
@@ -2905,9 +2921,7 @@ private:
 class ButtonBehaviorComponent final : public Visual2DComponent
 {
 public:
-    void OnPointerEvent(
-        const PointerEvent& event,
-        std::vector<Action>& actions) override;
+    void OnPointerClick(const PointerEvent& event, std::vector<Action>& actions) override;
 };
 
 class ToggleBehaviorComponent final : public Visual2DComponent
@@ -2919,9 +2933,7 @@ public:
 
     void AppendDrawPackets(
         std::vector<DrawPacket>& packets) const override;
-    void OnPointerEvent(
-        const PointerEvent& event,
-        std::vector<Action>& actions) override;
+    void OnPointerClick(const PointerEvent& event, std::vector<Action>& actions) override;
 
 private:
     bool checked_{};
@@ -2936,9 +2948,8 @@ public:
 
     void AppendDrawPackets(
         std::vector<DrawPacket>& packets) const override;
-    void OnPointerEvent(
-        const PointerEvent& event,
-        std::vector<Action>& actions) override;
+    void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPointerMove(const PointerEvent& event, std::vector<Action>& actions) override;
 
 private:
     void UpdateFromPointer(
@@ -2954,9 +2965,7 @@ public:
     [[nodiscard]] const std::vector<std::wstring>& Items() const noexcept;
     [[nodiscard]] std::size_t SelectedIndex() const noexcept;
     void SetSelectedIndex(std::size_t index);
-    void OnPointerEvent(
-        const PointerEvent& event,
-        std::vector<Action>& actions) override;
+    void OnPointerClick(const PointerEvent& event, std::vector<Action>& actions) override;
 
 private:
     void RefreshText();
@@ -2990,9 +2999,14 @@ public:
     void AppendDrawPackets(
         std::vector<DrawPacket>& packets) const override;
     [[nodiscard]] bool HitTest(Point localPosition) const noexcept override;
-    void OnPointerEvent(
-        const PointerEvent& event,
-        std::vector<Action>& actions) override;
+    // A combo box without items ignores the pointer.
+    void OnPointerEnter(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPointerLeave(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPointerMove(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPointerWheel(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPointerRelease(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPointerClick(const PointerEvent& event, std::vector<Action>& actions) override;
 
 private:
     void AppendPopupRows(
@@ -3003,10 +3017,7 @@ private:
         std::vector<DrawPacket>& packets,
         Rect popup,
         std::size_t visibleCount) const;
-    void OnPointerMove(const PointerEvent& event) noexcept;
-    void OnWheel(const PointerEvent& event) noexcept;
-    void OnPress(const PointerEvent& event) noexcept;
-    void OnClick(const PointerEvent& event, std::vector<Action>& actions);
+    void DragList(const PointerEvent& event) noexcept;
     [[nodiscard]] Rect PopupBounds() const noexcept;
     void EnsureTextContent() const;
     [[nodiscard]] std::size_t VisibleItemCount() const noexcept;
