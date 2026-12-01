@@ -50,10 +50,10 @@ public:
         const Ray3D& worldRay) const noexcept override;
 
 private:
-    float width_{};
-    float height_{};
+    const float width_;
+    const float height_;
     Float4x4 worldTransform_{};
-    bool twoSided_{};
+    const bool twoSided_;
 };
 
 // Copies CPU positions/UVs from a Shape and builds an immutable local-space
