@@ -85,6 +85,10 @@ public:
 class AudioClip final
 {
 public:
+    AudioClip(
+        AudioCreationKey<AudioSystem>,
+        std::unique_ptr<IAudioClipBackend> implementation,
+        std::shared_ptr<std::atomic_size_t> liveObjectCount);
     ~AudioClip();
 
     AudioClip(const AudioClip&) = delete;
@@ -123,12 +127,6 @@ public:
         std::string& errorMessage);
 
 private:
-    friend class AudioSystem;
-
-    AudioClip(
-        std::unique_ptr<IAudioClipBackend> implementation,
-        std::shared_ptr<std::atomic_size_t> liveObjectCount);
-
     // Never null: only AudioSystem::LoadSound constructs a clip, from a backend clip it checked.
     std::unique_ptr<IAudioClipBackend> implementation_;
     // Shared like AudioVoice's: a clip may outlive a Shutdown or a new Initialize, and must still

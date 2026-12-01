@@ -29,6 +29,7 @@ namespace
 // Only AudioClip::Play constructs it, from a backend object it checked, and it cannot be moved from, so
 // implementation_ is never null while public calls can reach it.
 AudioVoice::AudioVoice(
+    AudioCreationKey<AudioClip>,
     std::unique_ptr<IAudioVoiceBackend> implementation,
     std::shared_ptr<std::atomic_size_t> liveObjectCount)
     : implementation_(std::move(implementation)),
@@ -99,6 +100,7 @@ bool AudioVoice::SetDelay(const std::uint64_t startDspClock,
 // Only AudioBus::AddEffect constructs it, from a backend object it checked, and it cannot be moved from, so
 // implementation_ is never null while public calls can reach it.
 AudioEffect::AudioEffect(
+    AudioCreationKey<AudioBus>,
     std::unique_ptr<IAudioEffectBackend> implementation,
     std::shared_ptr<std::atomic_size_t> liveObjectCount)
     : implementation_(std::move(implementation)),
@@ -141,6 +143,7 @@ bool AudioEffect::SetParameter(
 // Only AudioSystem::CreateBus constructs it, from a backend object it checked, and it cannot be moved from, so
 // implementation_ is never null while public calls can reach it.
 AudioBus::AudioBus(
+    AudioCreationKey<AudioSystem>,
     std::unique_ptr<IAudioBusBackend> implementation,
     std::shared_ptr<std::atomic_size_t> liveObjectCount)
     : implementation_(std::move(implementation)),
@@ -221,9 +224,10 @@ std::unique_ptr<AudioEffect> AudioBus::AddEffect(
     {
         return nullptr;
     }
-    return std::unique_ptr<AudioEffect>(new AudioEffect(
+    return std::make_unique<AudioEffect>(
+        AudioCreationKey<AudioBus>{},
         std::move(effect),
-        liveObjectCount_));
+        liveObjectCount_);
 }
 
 } // namespace PhantomCore
