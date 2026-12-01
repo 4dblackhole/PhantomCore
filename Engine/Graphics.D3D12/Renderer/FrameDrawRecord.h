@@ -7,6 +7,11 @@
 //
 // It is off unless a run asks for GPU crash dumps, and then costs one small
 // copy per draw. Recording happens on the render thread only.
+//
+// The same renderer-owned object is what the draw sites borrow for the rest of
+// their per-frame bookkeeping: it counts the frame's draw calls (always, for
+// PerformanceStatistics) and marks the GPU with each draw's number through the
+// renderer's GpuCrashDumps.
 
 #include "Renderer/FrameResources.h"
 
@@ -20,6 +25,9 @@ namespace PhantomCore
 {
 namespace D3D12Detail
 {
+    class GpuCrashDumps;
+    enum class GpuCrashMarker : std::uint8_t;
+
     enum class RecordedDrawKind : std::uint8_t
     {
         Rectangles,
@@ -54,10 +62,15 @@ namespace D3D12Detail
     class FrameDrawRecorder final
     {
     public:
+        // Enabled: keeps the draw record. Counting and GPU markers do not depend on it.
         void Enable(bool enabled) noexcept;
         [[nodiscard]] bool Enabled() const noexcept { return enabled_; }
+        // The crash dumps whose frame command list the draws are recorded into; null: no markers. Borrowed:
+        // the renderer declares its GpuCrashDumps before this recorder, so they outlive it.
+        void AttachCrashDumps(const GpuCrashDumps* crashDumps) noexcept { crashDumps_ = crashDumps; }
 
         // frameIndex is the frame ring slot: its buffers are the ones the frame's draws read.
+        // Also starts the draw count from zero.
         void BeginFrame(std::uint32_t frameIndex, std::uint64_t renderIndex) noexcept;
         // What the frame draws into, and how far the GPU had come when the frame began: the last frame
         // fence value it had finished. A frame whose own fence is above that was not finished then.
@@ -70,6 +83,14 @@ namespace D3D12Detail
         // the frame begun last and with the draw it came before; one after the last draw happened after
         // that frame was recorded and before the next began. what must be a string literal.
         void Note(const char* what, std::uint64_t first, std::uint64_t second) noexcept;
+
+        // Draw calls since BeginFrame, for PerformanceStatistics.
+        [[nodiscard]] std::uint32_t DrawCalls() const noexcept { return drawCalls_; }
+        void CountDraw() noexcept { ++drawCalls_; }
+        // The GPU marker of the next draw: its number in the frame, as the record prints it.
+        void MarkDraw() const noexcept;
+        // A GPU marker for a step that is not a draw (a copy, for one).
+        void MarkStep(GpuCrashMarker marker) const noexcept;
 
         // One line per frame and per draw, oldest frame first, and the copied
         // instance bytes of all draws in one block the lines point into.
@@ -107,9 +128,35 @@ namespace D3D12Detail
         bool enabled_{};
         std::uint32_t current_{};
         std::array<Frame, RecordedFrames> frames_{};
+        std::uint32_t drawCalls_{};
+        const GpuCrashDumps* crashDumps_{};
     };
 
-    // Every draw site calls this next to its draw call, with the recorder its renderer lent it (null: none).
+    // The draw sites call these with the recorder their renderer lent them. A backend built without a
+    // renderer (some tests) has none: then nothing is marked, counted or recorded.
+    //
+    // Just before the draw call: marks the GPU with the draw's number, so a dump names the draw the GPU
+    // had reached and not only the pass.
+    inline void MarkGpuDraw(const FrameDrawRecorder* const recorder) noexcept
+    {
+        if (recorder != nullptr)
+            recorder->MarkDraw();
+    }
+
+    inline void MarkGpuStep(const FrameDrawRecorder* const recorder, const GpuCrashMarker marker) noexcept
+    {
+        if (recorder != nullptr)
+            recorder->MarkStep(marker);
+    }
+
+    // Just after the draw call.
+    inline void CountDraw(FrameDrawRecorder* const recorder) noexcept
+    {
+        if (recorder != nullptr)
+            recorder->CountDraw();
+    }
+
+    // Next to the draw call: keeps it in the record when that is on.
     inline void RecordDraw(FrameDrawRecorder* const recorder, const RecordedDraw& draw) noexcept
     {
         if (recorder != nullptr && recorder->Enabled())

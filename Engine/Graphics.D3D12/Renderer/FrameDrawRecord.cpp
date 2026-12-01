@@ -1,4 +1,5 @@
 #include "Renderer/FrameDrawRecord.h"
+#include "Renderer/GpuCrashDumps.h"
 
 #include <algorithm>
 #include <cstring>
@@ -53,6 +54,7 @@ void FrameDrawRecorder::Enable(const bool enabled) noexcept
 
 void FrameDrawRecorder::BeginFrame(const std::uint32_t frameIndex, const std::uint64_t renderIndex) noexcept
 {
+    drawCalls_ = 0;
     if (!enabled_)
         return;
     current_ = (current_ + 1) % static_cast<std::uint32_t>(frames_.size());
@@ -179,6 +181,18 @@ void FrameDrawRecorder::Describe(std::vector<std::string>& lines, std::vector<st
         }
         describeNotes(frame->draws.size());
     }
+}
+
+void FrameDrawRecorder::MarkDraw() const noexcept
+{
+    if (crashDumps_ != nullptr)
+        crashDumps_->MarkDraw(drawCalls_);
+}
+
+void FrameDrawRecorder::MarkStep(const GpuCrashMarker marker) const noexcept
+{
+    if (crashDumps_ != nullptr)
+        crashDumps_->Mark(marker);
 }
 
 } // namespace D3D12Detail

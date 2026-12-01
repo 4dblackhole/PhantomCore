@@ -69,7 +69,9 @@ namespace D3D12Detail
         // recording (between Reset and Close).
         void AttachDevice(ID3D12Device& device);
         void AttachCommandList(ID3D12GraphicsCommandList& commandList);
-        // On the attached command list, while it is recording.
+        // On the attached command list, while it is recording. The renderer marks its own steps; the passes,
+        // which do not hold the renderer, mark through the FrameDrawRecorder it lends them (MarkGpuDraw and
+        // MarkGpuStep in FrameDrawRecord.h).
         void Mark(GpuCrashMarker marker) const noexcept;
         // The marker of one draw: its number in the frame, as the frame draw record prints it.
         void MarkDraw(std::uint32_t drawNumber) const noexcept;
@@ -83,12 +85,6 @@ namespace D3D12Detail
         std::unique_ptr<Implementation> implementation_;
         std::string state_{"off (not requested)"};
     };
-
-    // For the passes, which do not hold the renderer: both mark the command list of this thread's
-    // renderer and do nothing when it has none. Every draw site calls MarkGpuDraw just before its draw
-    // call, so a dump names the draw the GPU had reached and not only the pass.
-    void MarkGpuDraw(std::uint32_t drawNumber) noexcept;
-    void MarkGpuStep(GpuCrashMarker marker) noexcept;
 }
 
 } // namespace PhantomCore

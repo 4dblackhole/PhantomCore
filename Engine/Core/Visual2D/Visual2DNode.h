@@ -7,6 +7,7 @@
 
 #include "../../Math/Math.h"
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -21,6 +22,27 @@
 namespace PhantomCore
 {
 using NodeId = std::uint64_t;
+
+// Hands out the node ids of one scope, starting at 1 (0 means no node) and never reusing one. The object
+// that owns the scope owns the source as a value member: ScreenVisual2DManager for all of its canvases, so an
+// Action's source or an input router's node id never matches a node of another of its canvases, and a
+// standalone Visual2DCanvas for its own tree. Every node of the scope borrows it; the owner declares it before
+// the nodes, so it outlives them. Atomic so that nodes of one scope may be created on more than one thread.
+class NodeIdSource final
+{
+public:
+    NodeIdSource() = default;
+    NodeIdSource(const NodeIdSource&) = delete;
+    NodeIdSource& operator=(const NodeIdSource&) = delete;
+
+    [[nodiscard]] NodeId Next() noexcept
+    {
+        return next_.fetch_add(1, std::memory_order_relaxed);
+    }
+
+private:
+    std::atomic<NodeId> next_{1};
+};
 
 struct ImageHandle
 {
@@ -273,13 +295,18 @@ private:
 class Visual2DNode final
 {
 public:
-    explicit Visual2DNode(std::string name = {});
+    // The node takes its id from nodeIds and keeps borrowing it for the children it creates. nodeIds must
+    // outlive the node (see NodeIdSource for who owns it).
+    explicit Visual2DNode(NodeIdSource& nodeIds, std::string name = {});
     ~Visual2DNode();
 
     Visual2DNode(const Visual2DNode&) = delete;
     Visual2DNode& operator=(const Visual2DNode&) = delete;
 
+    // Unique among the nodes of this node's NodeIdSource.
     [[nodiscard]] NodeId Id() const noexcept;
+    // The source this node's ids come from, for a node made to be passed to AddChild.
+    [[nodiscard]] NodeIdSource& NodeIds() noexcept;
     [[nodiscard]] const std::string& Name() const noexcept;
     void SetName(std::string name);
 
@@ -316,6 +343,7 @@ public:
     [[nodiscard]] const Visual2DNode* Parent() const noexcept;
     [[nodiscard]] const std::vector<std::unique_ptr<Visual2DNode>>&
         Children() const noexcept;
+    // The child must be unattached and take its id from this node's NodeIds().
     Visual2DNode& AddChild(std::unique_ptr<Visual2DNode> child);
     [[nodiscard]] Visual2DNode& CreateChild(std::string name = {});
     [[nodiscard]] bool RemoveChild(NodeId id) noexcept;
@@ -414,6 +442,8 @@ private:
     void SetPressed(bool pressed) noexcept;
     void UpdateTransformLayout() noexcept;
 
+    // Borrowed from the scope's owner, which outlives the node (see NodeIdSource).
+    NodeIdSource& nodeIds_;
     NodeId id_{};
     std::string name_;
     TransformNode transform_;
