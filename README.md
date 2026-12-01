@@ -57,6 +57,7 @@ Scene 대신 매 프레임 제출한다. 월드·곡면 Canvas는 명시적 pass
 Engine/       플랫폼, 오디오, 충돌, 도형, D3D12 그래픽, 코어와 SDK
 Tests/        공개 SDK 헤더만 사용하는 엔진 테스트
 Docs/         엔진 통합 및 기능 문서
+Scripts/      검증 도구(스타일 검사: Docs/Testing.md)
 PhantomCore.sln
 ```
 
