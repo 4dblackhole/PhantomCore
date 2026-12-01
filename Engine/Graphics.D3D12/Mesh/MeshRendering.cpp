@@ -800,11 +800,11 @@ GpuMeshHandle MeshRenderSystem::Impl::CreateMeshData(
             "MeshRenderSystem must be initialized before uploading a "
             "mesh.");
     }
-    if (vertexBytes.empty() || vertexStrideBytes == 0 ||
-        indices.empty() ||
-        vertexBytes.size() > std::numeric_limits<UINT>::max() ||
-        indices.size_bytes() > std::numeric_limits<UINT>::max() ||
-        indices.size() > std::numeric_limits<std::uint32_t>::max())
+    const bool empty = vertexBytes.empty() || vertexStrideBytes == 0 || indices.empty();
+    const bool vertexFits = vertexBytes.size() <= std::numeric_limits<UINT>::max();
+    const bool indexFits = indices.size_bytes() <= std::numeric_limits<UINT>::max() &&
+        indices.size() <= std::numeric_limits<std::uint32_t>::max();
+    if (empty || !vertexFits || !indexFits)
     {
         throw std::invalid_argument(
             "The mesh data is empty or exceeds D3D12 buffer limits.");
@@ -818,7 +818,7 @@ GpuMeshHandle MeshRenderSystem::Impl::CreateMeshData(
 
     mesh->implementation_->vertexBuffer_ =
         CreateUploadBuffer(*device_, vertexBytes.size());
-    D3D12_RANGE noReadRange{0, 0};
+    const D3D12_RANGE noReadRange{0, 0};
     void* mappedVertices = nullptr;
     D3D12Detail::ThrowIfFailed(
         mesh->implementation_->vertexBuffer_->Map(
@@ -1273,7 +1273,7 @@ void MeshRenderSystem::Impl::EnsureInstanceCapacity(
         *device_,
         capacity * sizeof(InstanceData));
     std::byte* mappedData = nullptr;
-    D3D12_RANGE noReadRange{0, 0};
+    const D3D12_RANGE noReadRange{0, 0};
     D3D12Detail::ThrowIfFailed(
         resource->Map(
             0,

@@ -22,10 +22,12 @@ namespace
         auto result = sound->getLength(&frames, FMOD_TIMEUNIT_PCM);
         if (result == FMOD_OK)
             result = sound->getDefaults(&frequency, nullptr);
-        if (result == FMOD_OK && (!std::isfinite(frequency) || frequency <= 0 ||
-                                 frames == std::numeric_limits<unsigned int>::max()))
-            result = FMOD_ERR_FORMAT;
-        return result;
+        if (result != FMOD_OK)
+            return result;
+        const bool validRate = std::isfinite(frequency) && frequency > 0;
+        if (!validRate || frames == std::numeric_limits<unsigned int>::max())
+            return FMOD_ERR_FORMAT;
+        return FMOD_OK;
     }
 
     FMOD_RESULT SetSourcePosition(FMOD::Channel* channel, const std::uint64_t microseconds)
@@ -174,29 +176,7 @@ namespace
                 }
             }
 
-            if (!Apply(
-                    "FMOD::Channel::setPaused",
-                    channel_->setPaused(true),
-                    errorMessage) ||
-                !Apply(
-                    "FMOD::Channel::setChannelGroup",
-                    channel_->setChannelGroup(nativeBus),
-                    errorMessage) ||
-                !Apply(
-                    "FMOD::Channel::setVolume",
-                    channel_->setVolume(settings.volume),
-                    errorMessage) ||
-                !Apply(
-                    "FMOD::Channel::setPitch",
-                    channel_->setPitch(settings.pitch),
-                    errorMessage) ||
-                !Apply(
-                    "FMOD::Channel::setDelay",
-                    channel_->setDelay(
-                        settings.startDspClock,
-                        settings.endDspClock,
-                        settings.endDspClock != 0),
-                    errorMessage))
+            if (!ApplyChannelSettings(nativeBus, settings, errorMessage))
             {
                 return false;
             }
@@ -264,6 +244,27 @@ namespace
 
     private:
         enum class SeekStage { None, AwaitSource, AwaitSeek };
+
+        // Pauses the channel and applies bus, volume, pitch and DSP delay in this
+        // order; the first FMOD failure stops the rest and fills the error.
+        [[nodiscard]] bool ApplyChannelSettings(
+            FMOD::ChannelGroup* const nativeBus,
+            const AudioPlaybackSettings& settings,
+            std::string& errorMessage)
+        {
+            if (!Apply("FMOD::Channel::setPaused", channel_->setPaused(true), errorMessage))
+                return false;
+            if (!Apply("FMOD::Channel::setChannelGroup", channel_->setChannelGroup(nativeBus), errorMessage))
+                return false;
+            if (!Apply("FMOD::Channel::setVolume", channel_->setVolume(settings.volume), errorMessage))
+                return false;
+            if (!Apply("FMOD::Channel::setPitch", channel_->setPitch(settings.pitch), errorMessage))
+                return false;
+            return Apply(
+                "FMOD::Channel::setDelay",
+                channel_->setDelay(settings.startDspClock, settings.endDspClock, settings.endDspClock != 0),
+                errorMessage);
+        }
 
         AudioPreparationState FailPreparation(FMOD_RESULT result, std::string& error)
         {
@@ -502,10 +503,8 @@ std::unique_ptr<IAudioClipBackend> CreateFmodAudioClipBackend(
     std::string& errorMessage)
 {
     auto* fmodBackend = dynamic_cast<FmodAudioBackend*>(&backend);
-    if (fmodBackend == nullptr ||
-        fmodBackend->NativeSystem() == nullptr ||
-        !fmodBackend->IsMixerInitialized() ||
-        fmodBackend->Lifetime() == nullptr)
+    const bool hasSystem = fmodBackend != nullptr && fmodBackend->NativeSystem() != nullptr;
+    if (!hasSystem || !fmodBackend->IsMixerInitialized() || fmodBackend->Lifetime() == nullptr)
     {
         errorMessage = "The FMOD backend is not initialized.";
         return nullptr;

@@ -29,6 +29,23 @@ namespace
     using SourceResult = std::optional<SourcePcm>;
     constexpr const char* CancelledMessage = "PCM source loading was cancelled.";
 
+    [[nodiscard]] bool IsSupportedFormat(const std::uint32_t channels, const std::uint32_t rate) noexcept
+    {
+        const bool supportedChannels = channels != 0 && channels <= 32;
+        const bool supportedRate = rate != 0 && rate <= static_cast<std::uint32_t>(std::numeric_limits<int>::max());
+        return supportedChannels && supportedRate;
+    }
+
+    // A decoded block needs a supported format, whole frames and the same format as the blocks before it.
+    [[nodiscard]] bool IsValidBlock(const SourcePcm& pcm, const std::uint32_t channels, const std::uint32_t rate,
+                                    const std::size_t sampleCount) noexcept
+    {
+        if (!IsSupportedFormat(channels, rate) || sampleCount % channels != 0)
+            return false;
+        const bool formatChanged = pcm.channels != channels || pcm.rate != rate;
+        return pcm.rate == 0 || !formatChanged;
+    }
+
     SourceResult ReadSource(const std::filesystem::path& path, const std::stop_token stop)
     {
         BackgroundWork work("read sound");
@@ -36,10 +53,7 @@ namespace
         DecodeAudioPcm(path, stop, [&](const std::uint32_t channels, const std::uint32_t rate,
                                        const std::span<const float> samples)
         {
-            if (channels == 0 || channels > 32 || rate == 0 ||
-                rate > static_cast<std::uint32_t>(std::numeric_limits<int>::max()) ||
-                samples.size() % channels != 0 ||
-                (pcm.rate != 0 && (pcm.channels != channels || pcm.rate != rate)))
+            if (!IsValidBlock(pcm, channels, rate, samples.size()))
                 throw std::runtime_error("PCM source has an invalid or changing format.");
             pcm.channels = channels;
             pcm.rate = rate;

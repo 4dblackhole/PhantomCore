@@ -39,19 +39,28 @@ namespace
         }
     }
 
+    [[nodiscard]] bool IsValidFieldOfView(const float radians) noexcept
+    {
+        return std::isfinite(radians) && radians > 0.0F && radians < Pi;
+    }
+
+    // The near plane is already known to be finite.
+    [[nodiscard]] bool IsFarBeyondNear(const float nearPlane, const float farPlane) noexcept
+    {
+        return std::isfinite(farPlane) && farPlane > nearPlane;
+    }
+
     void ValidatePerspective(
         const float verticalFieldOfViewRadians,
         const float aspectRatio,
         const float nearPlane,
         const float farPlane)
     {
-        if (!std::isfinite(verticalFieldOfViewRadians) ||
-            verticalFieldOfViewRadians <= 0.0F ||
-            verticalFieldOfViewRadians >= Pi ||
-            !IsFinitePositive(aspectRatio) ||
-            !IsFinitePositive(nearPlane) ||
-            !std::isfinite(farPlane) ||
-            farPlane <= nearPlane)
+        const bool validShape =
+            IsValidFieldOfView(verticalFieldOfViewRadians) && IsFinitePositive(aspectRatio);
+        const bool validDepth =
+            IsFinitePositive(nearPlane) && IsFarBeyondNear(nearPlane, farPlane);
+        if (!validShape || !validDepth)
         {
             throw std::invalid_argument(
                 "Perspective camera parameters are invalid.");
@@ -64,9 +73,9 @@ namespace
         const float nearPlane,
         const float farPlane)
     {
-        if (!IsFinitePositive(width) || !IsFinitePositive(height) ||
-            !std::isfinite(nearPlane) || nearPlane < 0.0F ||
-            !std::isfinite(farPlane) || farPlane <= nearPlane)
+        const bool validSize = IsFinitePositive(width) && IsFinitePositive(height);
+        const bool validNear = std::isfinite(nearPlane) && nearPlane >= 0.0F;
+        if (!validSize || !validNear || !IsFarBeyondNear(nearPlane, farPlane))
         {
             throw std::invalid_argument(
                 "Orthographic camera parameters are invalid.");
@@ -185,10 +194,10 @@ void Camera::SetPerspective(
         aspectRatio,
         nearPlane,
         farPlane);
-    if (projectionType_ == CameraProjectionType::Perspective &&
-        verticalFieldOfViewRadians_ == verticalFieldOfViewRadians &&
-        perspectiveAspectRatio_ == aspectRatio &&
-        nearPlane_ == nearPlane && farPlane_ == farPlane)
+    const bool sameShape =
+        verticalFieldOfViewRadians_ == verticalFieldOfViewRadians && perspectiveAspectRatio_ == aspectRatio;
+    const bool sameDepth = nearPlane_ == nearPlane && farPlane_ == farPlane;
+    if (projectionType_ == CameraProjectionType::Perspective && sameShape && sameDepth)
     {
         return;
     }
@@ -241,9 +250,9 @@ void Camera::SetOrthographic(
     const float farPlane)
 {
     ValidateOrthographic(width, height, nearPlane, farPlane);
-    if (projectionType_ == CameraProjectionType::Orthographic &&
-        orthographicWidth_ == width && orthographicHeight_ == height &&
-        nearPlane_ == nearPlane && farPlane_ == farPlane)
+    const bool sameSize = orthographicWidth_ == width && orthographicHeight_ == height;
+    const bool sameDepth = nearPlane_ == nearPlane && farPlane_ == farPlane;
+    if (projectionType_ == CameraProjectionType::Orthographic && sameSize && sameDepth)
     {
         return;
     }

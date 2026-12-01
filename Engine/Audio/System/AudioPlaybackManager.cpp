@@ -16,8 +16,8 @@ AudioPlaybackId AudioPlaybackManager::Play(
     std::shared_ptr<AudioBus> bus,
     std::string& errorMessage)
 {
-    if (clip == nullptr || !clip->IsValid() ||
-        (bus != nullptr && !bus->IsValid()))
+    const bool validClip = clip != nullptr && clip->IsValid();
+    if (!validClip || (bus != nullptr && !bus->IsValid()))
     {
         errorMessage = "Playback requires a valid clip and optional bus.";
         return InvalidAudioPlaybackId;

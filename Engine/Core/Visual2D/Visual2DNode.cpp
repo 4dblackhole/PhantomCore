@@ -256,8 +256,9 @@ void Visual2DNode::SetBounds(const Rect bounds)
         throw std::invalid_argument(
             "Visual2D bounds must be finite and non-negative.");
     }
-    if (position_.x == bounds.x && position_.y == bounds.y &&
-        size_.width == bounds.width && size_.height == bounds.height)
+    const bool samePosition = position_.x == bounds.x && position_.y == bounds.y;
+    const bool sameSize = size_.width == bounds.width && size_.height == bounds.height;
+    if (samePosition && sameSize)
     {
         return;
     }

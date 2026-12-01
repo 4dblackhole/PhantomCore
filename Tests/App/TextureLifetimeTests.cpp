@@ -235,7 +235,8 @@ int TestTextureLifetime()
     Report report;
     GraphicsDiagnostics firstDiagnostics;
     const auto exitCode = RunOnFreshThread(std::make_unique<TextureLifetimeClient>(report), firstDiagnostics);
-    if (exitCode || report.frames != 64 || !report.shutdown || report.captures.size() != 64)
+    const bool completed = report.frames == 64 && report.shutdown;
+    if (exitCode || !completed || report.captures.size() != 64)
         return 1;
     for (const auto& capture : report.captures)
     {

@@ -23,6 +23,23 @@ namespace
     constexpr DWORD FramelessStyle =
         WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
 
+    // Client sizes stay within the D3D12 texture dimension limit (1..16384).
+    [[nodiscard]] bool IsSupportedResolution(const WindowResolution size) noexcept
+    {
+        const bool widthInRange = size.width > 0 && size.width <= 16384;
+        const bool heightInRange = size.height > 0 && size.height <= 16384;
+        return widthInRange && heightInRange;
+    }
+
+    // A native text box holds the mouse capture or lies under the cursor.
+    [[nodiscard]] bool IsTextInputUnderPointer() noexcept
+    {
+        if (IsWin32TextInput(GetCapture()))
+            return true;
+        POINT cursor{};
+        return GetCursorPos(&cursor) && IsWin32TextInput(WindowFromPoint(cursor));
+    }
+
     // The backdrop never takes activation; a click on it returns to the game
     // window stored in its user data.
     LRESULT CALLBACK BackdropProcedure(
@@ -372,8 +389,7 @@ std::vector<WindowResolution> Win32Window::DisplayResolutions() const
     for (DWORD index = 0; EnumDisplaySettingsW(monitor.szDevice, index, &mode); ++index)
     {
         const WindowResolution size{mode.dmPelsWidth, mode.dmPelsHeight};
-        if (size.width > 0 && size.height > 0 && size.width <= 16384 && size.height <= 16384 &&
-            std::ranges::find(result, size) == result.end())
+        if (IsSupportedResolution(size) && std::ranges::find(result, size) == result.end())
             result.push_back(size);
     }
     std::ranges::sort(result, [](auto a, auto b)
@@ -385,7 +401,7 @@ bool Win32Window::SetClientSize(WindowResolution size, std::string &error)
 {
     error.clear();
     // Match the D3D12 texture dimension limit before converting to LONG.
-    if (!window_ || size.width == 0 || size.height == 0 || size.width > 16384 || size.height > 16384)
+    if (!window_ || !IsSupportedResolution(size))
     {
         error = "Window dimensions must be within 1..16384 pixels.";
         return false;
@@ -971,10 +987,7 @@ void Win32Window::ProcessRawMouse(
 void Win32Window::UpdateMouseCapture()
 {
     // Native editors retain their mouse selection/context-menu behavior.
-    POINT cursor{};
-    if (input_->IsMouseButtonDown(MouseButton::Right) &&
-        (IsWin32TextInput(GetCapture()) ||
-         (GetCursorPos(&cursor) && IsWin32TextInput(WindowFromPoint(cursor)))))
+    if (input_->IsMouseButtonDown(MouseButton::Right) && IsTextInputUnderPointer())
     {
         ReleaseMouseCapture();
         return;
@@ -1004,7 +1017,7 @@ void Win32Window::UpdateMouseCapture()
         POINT lowerRight{clientRectangle.right, clientRectangle.bottom};
         ClientToScreen(window_, &upperLeft);
         ClientToScreen(window_, &lowerRight);
-        RECT screenRectangle{
+        const RECT screenRectangle{
             upperLeft.x,
             upperLeft.y,
             lowerRight.x,

@@ -48,7 +48,8 @@ int TestInputState()
             InputStateTestAccess::Key(input, false, 4 * i + 3);
         }
         const auto events = input.Events();
-        if (events.size() != 4096 || input.IsKeyDown('F') || !input.WasKeyPressed('F') || !input.WasKeyReleased('F'))
+        const bool tappedThisUpdate = input.WasKeyPressed('F') && input.WasKeyReleased('F');
+        if (events.size() != 4096 || input.IsKeyDown('F') || !tappedThisUpdate)
             return 1;
         for (std::size_t i = 0; i < events.size(); ++i)
         {
@@ -60,7 +61,8 @@ int TestInputState()
     }
     InputStateTestAccess::Key(input, true, 4096);
     InputStateTestAccess::Begin(input);
-    if (!input.Events().empty() || !input.IsKeyDown('F') || input.WasKeyPressed('F') || input.WasKeyReleased('F'))
+    const bool edgeThisUpdate = input.WasKeyPressed('F') || input.WasKeyReleased('F');
+    if (!input.Events().empty() || !input.IsKeyDown('F') || edgeThisUpdate)
         return 1;
     InputStateTestAccess::Key(input, false, 4097);
     if (input.Events().size() != 1 || input.IsKeyDown('F') || !input.WasKeyReleased('F'))

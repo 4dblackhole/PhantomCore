@@ -431,11 +431,10 @@ Sphere3D TransformSphere(
     const Sphere3D& sphere,
     const Float4x4& world) noexcept
 {
+    const Float3 translation{world.m[3][0], world.m[3][1], world.m[3][2]};
     if (!HasValidRadius(sphere.radius) ||
         !HasFiniteCoordinates(sphere.center) ||
-        !std::isfinite(world.m[3][0]) ||
-        !std::isfinite(world.m[3][1]) ||
-        !std::isfinite(world.m[3][2]))
+        !HasFiniteCoordinates(translation))
     {
         return {{}, -1.0F};
     }
