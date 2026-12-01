@@ -407,26 +407,9 @@ namespace
                 D3D12_ROOT_SIGNATURE_FLAG_DENY_DOMAIN_SHADER_ROOT_ACCESS |
                 D3D12_ROOT_SIGNATURE_FLAG_DENY_GEOMETRY_SHADER_ROOT_ACCESS;
 
-            ComPtr<ID3DBlob> serialized;
-            ComPtr<ID3DBlob> errors;
-            const HRESULT serializationResult =
-                D3D12SerializeRootSignature(
-                    &rootDescription,
-                    D3D_ROOT_SIGNATURE_VERSION_1,
-                    serialized.ReleaseAndGetAddressOf(),
-                    errors.ReleaseAndGetAddressOf());
-            if (FAILED(serializationResult))
-            {
-                const std::string details = errors != nullptr
-                    ? std::string(
-                        static_cast<const char*>(
-                            errors->GetBufferPointer()),
-                        errors->GetBufferSize())
-                    : "No root-signature diagnostics were returned.";
-                throw std::runtime_error(
-                    "Text root-signature serialization failed: " +
-                    details);
-            }
+            const ComPtr<ID3DBlob> serialized = D3D12Detail::SerializeRootSignature(
+                rootDescription, "Text root-signature serialization failed: ",
+                "No root-signature diagnostics were returned.");
             ThrowIfFailed(
                 device.CreateRootSignature(
                     0,

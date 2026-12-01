@@ -56,6 +56,27 @@ namespace
         return resource;
     }
 
+    // The mesh shaders read vertices from one input slot and instances from the next, one element per instance.
+    constexpr UINT VertexSlot = 0;
+    constexpr UINT InstanceSlot = 1;
+    constexpr UINT InstancesPerElement = 1;
+    // A vertex element does not step per instance.
+    constexpr UINT VertexStepRate = 0;
+
+    // One input element of the vertex stream or the instance stream.
+    [[nodiscard]] constexpr D3D12_INPUT_ELEMENT_DESC PerVertexElement(
+        const char* const semantic, const UINT index, const DXGI_FORMAT format, const std::size_t offset) noexcept
+    {
+        return {semantic, index, format, VertexSlot, static_cast<UINT>(offset),
+            D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, VertexStepRate};
+    }
+    [[nodiscard]] constexpr D3D12_INPUT_ELEMENT_DESC PerInstanceElement(
+        const char* const semantic, const UINT index, const DXGI_FORMAT format, const std::size_t offset) noexcept
+    {
+        return {semantic, index, format, InstanceSlot, static_cast<UINT>(offset),
+            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, InstancesPerElement};
+    }
+
     [[nodiscard]] D3D12_RENDER_TARGET_BLEND_DESC
         OpaqueBlendDescription() noexcept
     {
@@ -312,6 +333,14 @@ struct MeshRenderSystem::Impl final
     static_assert(offsetof(InstanceData, roundedRectLocal) == 112);
     static_assert(offsetof(InstanceData, cornerRadiusLocal) == 128);
     static_assert(offsetof(InstanceData, textureIndex) == 132);
+
+    // The instance element of one row of worldViewProjection; its semantic index is the row.
+    [[nodiscard]] static constexpr D3D12_INPUT_ELEMENT_DESC WorldViewProjectionRow(const UINT row) noexcept
+    {
+        constexpr std::size_t rowBytes = sizeof(Float4);
+        return PerInstanceElement("INSTANCE_WVP", row, DXGI_FORMAT_R32G32B32A32_FLOAT,
+            offsetof(InstanceData, worldViewProjection) + row * rowBytes);
+    }
 
     struct PendingItem
     {
@@ -919,26 +948,8 @@ std::shared_ptr<MaterialTemplate>
     rootDescription.Flags =
         D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
 
-    ComPtr<ID3DBlob> serializedRootSignature;
-    ComPtr<ID3DBlob> serializationErrors;
-    const HRESULT serializationResult =
-        D3D12SerializeRootSignature(
-            &rootDescription,
-            D3D_ROOT_SIGNATURE_VERSION_1,
-            serializedRootSignature.ReleaseAndGetAddressOf(),
-            serializationErrors.ReleaseAndGetAddressOf());
-    if (FAILED(serializationResult))
-    {
-        const std::string details =
-            serializationErrors != nullptr
-                ? std::string(
-                    static_cast<const char*>(
-                        serializationErrors->GetBufferPointer()),
-                    serializationErrors->GetBufferSize())
-                : "No serialization diagnostics were returned.";
-        throw std::runtime_error(
-            "Root signature serialization failed: " + details);
-    }
+    const ComPtr<ID3DBlob> serializedRootSignature = D3D12Detail::SerializeRootSignature(
+        rootDescription, "Root signature serialization failed: ", "No serialization diagnostics were returned.");
 
     std::shared_ptr<MaterialTemplate> material = std::make_shared<MaterialTemplate>(MeshResourceKey{});
     material->type_ = BuiltInMaterial::UnlitVertexColor;
@@ -956,84 +967,18 @@ std::shared_ptr<MaterialTemplate>
 
     // Slot 0 is per-vertex data. Slot 1 carries the WVP matrix and color
     // once per instance for DrawIndexedInstanced.
+    constexpr DXGI_FORMAT float4 = DXGI_FORMAT_R32G32B32A32_FLOAT;
     const std::array inputLayout{
-        D3D12_INPUT_ELEMENT_DESC{
-            "POSITION",
-            0,
-            DXGI_FORMAT_R32G32B32_FLOAT,
-            0,
-            static_cast<UINT>(
-                offsetof(VertexPositionColor, position)),
-            D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,
-            0},
-        D3D12_INPUT_ELEMENT_DESC{
-            "COLOR",
-            0,
-            DXGI_FORMAT_R32G32B32A32_FLOAT,
-            0,
-            static_cast<UINT>(
-                offsetof(VertexPositionColor, color)),
-            D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,
-            0},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_WVP",
-            0,
-            DXGI_FORMAT_R32G32B32A32_FLOAT,
-            1,
-            static_cast<UINT>(
-                offsetof(InstanceData, worldViewProjection) + 0),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA,
-            1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_WVP",
-            1,
-            DXGI_FORMAT_R32G32B32A32_FLOAT,
-            1,
-            static_cast<UINT>(
-                offsetof(InstanceData, worldViewProjection) + 16),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA,
-            1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_WVP",
-            2,
-            DXGI_FORMAT_R32G32B32A32_FLOAT,
-            1,
-            static_cast<UINT>(
-                offsetof(InstanceData, worldViewProjection) + 32),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA,
-            1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_WVP",
-            3,
-            DXGI_FORMAT_R32G32B32A32_FLOAT,
-            1,
-            static_cast<UINT>(
-                offsetof(InstanceData, worldViewProjection) + 48),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA,
-            1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_COLOR",
-            0,
-            DXGI_FORMAT_R32G32B32A32_FLOAT,
-            1,
-            static_cast<UINT>(offsetof(InstanceData, color)),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA,
-            1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_CLIP_RECT", 0,
-            DXGI_FORMAT_R32G32B32A32_FLOAT, 1,
-            static_cast<UINT>(offsetof(InstanceData, clipRectPixels)),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_ROUNDED_RECT", 0,
-            DXGI_FORMAT_R32G32B32A32_FLOAT, 1,
-            static_cast<UINT>(offsetof(InstanceData, roundedRectLocal)),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_CORNER_RADIUS", 0,
-            DXGI_FORMAT_R32_FLOAT, 1,
-            static_cast<UINT>(offsetof(InstanceData, cornerRadiusLocal)),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1}};
+        PerVertexElement("POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, offsetof(VertexPositionColor, position)),
+        PerVertexElement("COLOR", 0, float4, offsetof(VertexPositionColor, color)),
+        WorldViewProjectionRow(0),
+        WorldViewProjectionRow(1),
+        WorldViewProjectionRow(2),
+        WorldViewProjectionRow(3),
+        PerInstanceElement("INSTANCE_COLOR", 0, float4, offsetof(InstanceData, color)),
+        PerInstanceElement("INSTANCE_CLIP_RECT", 0, float4, offsetof(InstanceData, clipRectPixels)),
+        PerInstanceElement("INSTANCE_ROUNDED_RECT", 0, float4, offsetof(InstanceData, roundedRectLocal)),
+        PerInstanceElement("INSTANCE_CORNER_RADIUS", 0, DXGI_FORMAT_R32_FLOAT, offsetof(InstanceData, cornerRadiusLocal))};
 
     // The remaining state is the shared opaque, depth-tested triangle
     // pipeline used by every vertex-color material instance.
@@ -1113,27 +1058,9 @@ std::shared_ptr<MaterialTemplate>
     rootDescription.Flags =
         D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
 
-    ComPtr<ID3DBlob> serializedRootSignature;
-    ComPtr<ID3DBlob> serializationErrors;
-    const HRESULT serializationResult =
-        D3D12SerializeRootSignature(
-            &rootDescription,
-            D3D_ROOT_SIGNATURE_VERSION_1,
-            serializedRootSignature.ReleaseAndGetAddressOf(),
-            serializationErrors.ReleaseAndGetAddressOf());
-    if (FAILED(serializationResult))
-    {
-        const std::string details =
-            serializationErrors != nullptr
-                ? std::string(
-                    static_cast<const char*>(
-                        serializationErrors->GetBufferPointer()),
-                    serializationErrors->GetBufferSize())
-                : "No serialization diagnostics were returned.";
-        throw std::runtime_error(
-            "Textured root signature serialization failed: " +
-            details);
-    }
+    const ComPtr<ID3DBlob> serializedRootSignature = D3D12Detail::SerializeRootSignature(
+        rootDescription, "Textured root signature serialization failed: ",
+        "No serialization diagnostics were returned.");
 
     std::shared_ptr<MaterialTemplate> material = std::make_shared<MaterialTemplate>(MeshResourceKey{});
     material->type_ = materialType;
@@ -1153,79 +1080,21 @@ std::shared_ptr<MaterialTemplate>
 
     // In addition to WVP/color, each instance selects a descriptor and
     // supplies its centered cover UV scale/offset.
+    constexpr DXGI_FORMAT float4 = DXGI_FORMAT_R32G32B32A32_FLOAT;
     const std::array inputLayout{
-        D3D12_INPUT_ELEMENT_DESC{
-            "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0,
-            static_cast<UINT>(offsetof(
-                VertexPositionUvColor,
-                position)),
-            D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-        D3D12_INPUT_ELEMENT_DESC{
-            "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0,
-            static_cast<UINT>(offsetof(
-                VertexPositionUvColor,
-                uv)),
-            D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-        D3D12_INPUT_ELEMENT_DESC{
-            "COLOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0,
-            static_cast<UINT>(offsetof(
-                VertexPositionUvColor,
-                color)),
-            D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_WVP", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1,
-            static_cast<UINT>(offsetof(
-                InstanceData,
-                worldViewProjection) + 0),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_WVP", 1, DXGI_FORMAT_R32G32B32A32_FLOAT, 1,
-            static_cast<UINT>(offsetof(
-                InstanceData,
-                worldViewProjection) + 16),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_WVP", 2, DXGI_FORMAT_R32G32B32A32_FLOAT, 1,
-            static_cast<UINT>(offsetof(
-                InstanceData,
-                worldViewProjection) + 32),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_WVP", 3, DXGI_FORMAT_R32G32B32A32_FLOAT, 1,
-            static_cast<UINT>(offsetof(
-                InstanceData,
-                worldViewProjection) + 48),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_COLOR", 0,
-            DXGI_FORMAT_R32G32B32A32_FLOAT, 1,
-            static_cast<UINT>(offsetof(InstanceData, color)),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_UV_TRANSFORM", 0,
-            DXGI_FORMAT_R32G32B32A32_FLOAT, 1,
-            static_cast<UINT>(offsetof(InstanceData, uvTransform)),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_CLIP_RECT", 0,
-            DXGI_FORMAT_R32G32B32A32_FLOAT, 1,
-            static_cast<UINT>(offsetof(InstanceData, clipRectPixels)),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_ROUNDED_RECT", 0,
-            DXGI_FORMAT_R32G32B32A32_FLOAT, 1,
-            static_cast<UINT>(offsetof(InstanceData, roundedRectLocal)),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_CORNER_RADIUS", 0,
-            DXGI_FORMAT_R32_FLOAT, 1,
-            static_cast<UINT>(offsetof(InstanceData, cornerRadiusLocal)),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1},
-        D3D12_INPUT_ELEMENT_DESC{
-            "INSTANCE_TEXTURE_INDEX", 0,
-            DXGI_FORMAT_R32_UINT, 1,
-            static_cast<UINT>(offsetof(InstanceData, textureIndex)),
-            D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA, 1}};
+        PerVertexElement("POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, offsetof(VertexPositionUvColor, position)),
+        PerVertexElement("TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, offsetof(VertexPositionUvColor, uv)),
+        PerVertexElement("COLOR", 0, float4, offsetof(VertexPositionUvColor, color)),
+        WorldViewProjectionRow(0),
+        WorldViewProjectionRow(1),
+        WorldViewProjectionRow(2),
+        WorldViewProjectionRow(3),
+        PerInstanceElement("INSTANCE_COLOR", 0, float4, offsetof(InstanceData, color)),
+        PerInstanceElement("INSTANCE_UV_TRANSFORM", 0, float4, offsetof(InstanceData, uvTransform)),
+        PerInstanceElement("INSTANCE_CLIP_RECT", 0, float4, offsetof(InstanceData, clipRectPixels)),
+        PerInstanceElement("INSTANCE_ROUNDED_RECT", 0, float4, offsetof(InstanceData, roundedRectLocal)),
+        PerInstanceElement("INSTANCE_CORNER_RADIUS", 0, DXGI_FORMAT_R32_FLOAT, offsetof(InstanceData, cornerRadiusLocal)),
+        PerInstanceElement("INSTANCE_TEXTURE_INDEX", 0, DXGI_FORMAT_R32_UINT, offsetof(InstanceData, textureIndex))};
 
     // Build the depth-tested PSO after both the root signature and
     // complete vertex/instance layout are fixed. Transparent materials
