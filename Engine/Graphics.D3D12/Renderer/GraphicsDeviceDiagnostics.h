@@ -24,7 +24,7 @@ namespace D3D12Detail
     [[nodiscard]] std::string DescribeAdapter(IDXGIAdapter1& adapter);
 
     // Unavailable (all zero) when the adapter cannot be asked.
-    [[nodiscard]] GraphicsMemoryInfo QueryGraphicsMemory(IDXGIAdapter3* adapter) noexcept;
+    [[nodiscard]] GraphicsMemoryInfo QueryGraphicsMemory(IDXGIAdapter3& adapter) noexcept;
 
     // "DXGI_ERROR_DEVICE_HUNG" for the known reasons, the number otherwise.
     [[nodiscard]] std::string DeviceRemovedReasonName(HRESULT reason);
