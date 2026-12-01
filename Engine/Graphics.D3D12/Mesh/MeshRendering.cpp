@@ -329,6 +329,9 @@ struct MeshRenderSystem::Impl final
         // selected again after D3D12Renderer's fence wait.
         std::vector<GpuMeshHandle> retainedMeshes;
         std::vector<MaterialInstanceHandle> retainedMaterials;
+        // The sets the materials drew with: SetTextureSet may replace a material's set while
+        // the frame is in flight, and the old set's textures and descriptor lease must stay.
+        std::vector<TextureSetHandle> retainedTextureSets;
         // Instance buffers this slot outgrew, kept the same way.
         std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> retiredBuffers;
     };
@@ -431,6 +434,7 @@ void MeshRenderSystem::Impl::Shutdown() noexcept
     for (FrameInstanceBuffer& buffer : instanceBuffers_)
     {
         buffer.retainedMaterials.clear();
+        buffer.retainedTextureSets.clear();
         buffer.retainedMeshes.clear();
         buffer.retiredBuffers.clear();
         if (buffer.resource != nullptr && buffer.mappedData != nullptr)
@@ -528,6 +532,7 @@ void MeshRenderSystem::Impl::BeginFrame(const std::uint32_t frameIndex)
     // D3D12Renderer waited for this frame index before calling us, so GPU
     // resources retained by its previous submission are now releasable.
     instanceBuffers_[currentFrameIndex_].retainedMaterials.clear();
+    instanceBuffers_[currentFrameIndex_].retainedTextureSets.clear();
     instanceBuffers_[currentFrameIndex_].retainedMeshes.clear();
     instanceBuffers_[currentFrameIndex_].retiredBuffers.clear();
     pendingItems_.clear();
@@ -640,13 +645,16 @@ void MeshRenderSystem::Impl::Flush(D3D12Detail::GraphicsBindings& bindings)
         batchStart = batchEnd;
     }
 
-    // Transfer the submission's shared ownership to this frame resource.
-    // MaterialInstance also retains its TextureSet and descriptors.
+    // Transfer the submission's shared ownership to this frame resource,
+    // with the TextureSet each material drew with.
     instanceBuffer.retainedMeshes.reserve(pendingItems_.size());
     instanceBuffer.retainedMaterials.reserve(pendingItems_.size());
+    instanceBuffer.retainedTextureSets.reserve(pendingItems_.size());
     for (PendingItem& item : pendingItems_)
     {
         instanceBuffer.retainedMeshes.push_back(std::move(item.mesh));
+        if (item.material->Textures() != nullptr)
+            instanceBuffer.retainedTextureSets.push_back(item.material->Textures());
         instanceBuffer.retainedMaterials.push_back(
             std::move(item.material));
     }
