@@ -7,8 +7,11 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <stdexcept>
+#include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 
 using namespace PhantomCore;
 
@@ -50,11 +53,15 @@ namespace
         public Visual2DRenderSystem
     {
     public:
-        [[nodiscard]] ImageHandle LoadImageFile(
-            const std::filesystem::path&) override
+        [[nodiscard]] std::variant<ImageHandle, std::string> LoadImageFile(
+            const std::filesystem::path& path) override
         {
+            if (path.filename() == "missing.png")
+            {
+                return std::string("Image file was not found.");
+            }
             ++imageLoads;
-            return {static_cast<std::uint64_t>(imageLoads)};
+            return ImageHandle{static_cast<std::uint64_t>(imageLoads)};
         }
 
         [[nodiscard]] Size GetImageSize(
@@ -135,6 +142,20 @@ namespace
             "screen presentation manager caches normalized image paths");
         Check(NearlyEqual(manager.GetImageSize(first).width, 64.0F),
             "screen presentation manager exposes registered image metadata");
+        const std::variant<ImageHandle, std::string> missing = manager.TryRegisterImage("images/missing.png");
+        Check(std::holds_alternative<std::string>(missing) && manager.ImageCount() == 1,
+            "a file that does not load is a reason and registers nothing");
+        bool missingThrows = false;
+        try
+        {
+            static_cast<void>(manager.RegisterImage("images/missing.png"));
+        }
+        catch (const std::runtime_error&)
+        {
+            missingThrows = true;
+        }
+        Check(missingThrows && manager.ImageCount() == 1,
+            "RegisterImage throws the reason of a file that does not load");
 
         RenderContext context;
         manager.Render(context);

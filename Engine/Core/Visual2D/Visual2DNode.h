@@ -8,6 +8,7 @@
 #include "../../Math/Math.h"
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -122,14 +123,29 @@ enum class TextFontSource : std::uint8_t
     Default,
     System,
     File,
+    // A font file's bytes in memory, for example a resource of the executable.
+    Memory,
 };
 
 // Keeps font selection backend-neutral. Render backends resolve a system
-// family or font file into their native font handle and cache the result.
+// family, a font file or font bytes into their native font handle and cache the result.
 struct TextFont
 {
     TextFontSource source{TextFontSource::Default};
+    // The family name (System) or the file path (File); Default and Memory do not read it.
     std::wstring value;
+    // The whole font file (Memory), borrowed, never copied. The owner keeps the bytes alive and unchanged
+    // until the font handle made from them and every layout that uses it are gone. The D3D12 Visual2D
+    // renderer keeps each font it resolves until it shuts down, so bytes given to Visual2D must outlive the
+    // renderer: an executable resource, which lives as long as the process, does. Two Memory fonts are the
+    // same font when they name the same bytes (address and size).
+    std::span<const std::byte> bytes;
+
+    [[nodiscard]] friend bool operator==(const TextFont& left, const TextFont& right) noexcept
+    {
+        const bool sameBytes = left.bytes.data() == right.bytes.data() && left.bytes.size() == right.bytes.size();
+        return left.source == right.source && left.value == right.value && sameBytes;
+    }
 };
 
 // Immutable content/style shared by draw packets. Render-owned measurement

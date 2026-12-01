@@ -86,7 +86,10 @@ Canvas를 제거한다. handle은 관리자를 빌려 쓰므로 `ScreenVisual2DM
 ```cpp
 void ExampleScene::Initialize(const PhantomCore::EngineServices& services)
 {
-    panelImage_ = services.visual2DRendering.LoadImageFile(imagePath);
+    // 없거나 디코드할 수 없는 파일은 이유(std::string)로 돌아온다.
+    const auto loaded = services.visual2DRendering.LoadImageFile(imagePath);
+    if (const auto* image = std::get_if<PhantomCore::ImageHandle>(&loaded))
+        panelImage_ = *image;
     panelTarget_ =
         services.visual2DRendering.CreateCanvasRenderTarget(960, 630);
 }
@@ -134,7 +137,11 @@ viewport와 radius를 사용하는 Sprite도 연속된 호환 배치에 함께 �
 ## 이미지 캐시
 
 이미지는 Windows 경로 규칙에 맞게 정규화하고 대소문자를 구분하지 않은 경로를
-키로 공유한다. 같은 경로는 놓기 전까지 같은 handle을 돌려준다. 한 Descriptor
+키로 공유한다. 같은 경로는 놓기 전까지 같은 handle을 돌려준다.
+없거나 디코드할 수 없는 파일은 예상할 수 있는 실패다. `Visual2DRenderSystem::LoadImageFile`과
+`ScreenVisual2DManager::TryRegisterImage`는 디코더의 이유를 `std::variant<ImageHandle, std::string>`으로 돌려주고
+칸·페이지·handle·등록을 하나도 쓰지 않는다(놓은 칸도 꺼내지 않는다). `ScreenVisual2DManager::RegisterImage`는 같은 이유를
+`std::runtime_error`로 던지므로 반드시 있어야 하는 파일(내장 스킨)에만 쓴다. 장치나 WIC 자체의 실패는 둘 다 던진다. 한 Descriptor
 Table에는 서로 크기가 다른 Texture2D를 최대 64개 넣고, 64개를 넘으면
 새 페이지를 만든다. 같은 페이지에 이미지를 추가할 때는 기존 64칸
 Descriptor 블록의 빈 슬롯만 채우므로 이미지마다 새 블록을 만들지 않는다.
@@ -153,8 +160,8 @@ Scene 전환 중 GPU 리소스 파괴 문제를 피하고 재진입 시 업로�
   `ScreenVisual2DManager::ReleaseImage`는 자기 경로 등록도 지운다. 한 경로의 handle은 그 경로를 등록한 모든 곳이
   함께 쓰므로, 아무도 그리지 않을 때만 놓는다.
 - 칸 재사용: 놓은 칸은 픽셀 이미지와 같이 프레임 링(놓은 렌더 인덱스 + `FrameCount` + 1)을 지난 뒤에만 다음
-  파일 로드가 다시 쓴다(`TextureManager::ReplaceTexture`의 파일 경로판, 디코드를 먼저 하므로 깨진 파일은 칸을 바꾸지
-  않음). 빈 칸이 있으면 새 블록을 잡지 않으므로, 로드와 놓기를 이어 해도 블록 수는 동시에 살아 있는 이미지 수를 따른다.
+  파일 로드가 다시 쓴다(`TextureManager::TryReplaceTexture`, 디코드를 먼저 하므로 깨진 파일은 칸을 바꾸지
+  않고 그 칸은 빈 칸으로 남음). 빈 칸이 있으면 새 블록을 잡지 않으므로, 로드와 놓기를 이어 해도 블록 수는 동시에 살아 있는 이미지 수를 따른다.
 - 그래픽 메모리: 놓은 칸의 텍스처는 그 칸을 다음 파일이 쓸 때 풀린다. 정확히는 새 그림의 업로드와 함께 보관되어
   업로드 fence가 지난 뒤(그때까지 제출된 모든 프레임이 끝난 뒤) 해제된다. 프레임 수를 세는 칸 재사용 규칙이 첫 번째
   보호이고, 이것은 그 계산에 기대지 않는 두 번째 보호다.

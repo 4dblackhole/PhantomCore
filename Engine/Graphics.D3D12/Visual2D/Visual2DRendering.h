@@ -12,6 +12,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <span>
+#include <string>
+#include <variant>
 
 
 namespace PhantomCore
@@ -30,7 +32,9 @@ public:
     // Loads a PNG/WIC-supported image once and returns an opaque handle
     // that can be assigned to a SpriteVisualComponent or widget style.
     // The same path returns the same handle until ReleaseImage releases it.
-    [[nodiscard]] virtual ImageHandle LoadImageFile(
+    // A file that is missing or does not decode is expected (user content): the decoder's reason is returned
+    // and nothing is loaded or used up. A failing device or WIC itself still throws.
+    [[nodiscard]] virtual std::variant<ImageHandle, std::string> LoadImageFile(
         const std::filesystem::path& path) = 0;
     // Start/poll CPU decoding without waiting. On true, inspect error;
     // successful images can then be registered on the render thread.
