@@ -13,8 +13,8 @@ Visual2D Canvas는 화면과 월드 표면 모두 정중앙 원점과 Y-up 논�
 세부 순서와 배치는 [Visual2D 구조](Docs/Visual2DArchitecture.md)를 따른다.
 프레임 공개 계약은 크기·렌더 서비스·ReadImage를 제공하는 RenderContext이며,
 기록 상태와 구체 Renderer는 엔진 내부에서 소유한다.
-Visual2D 텍스트와 ComboBox는 renderer 기본 글꼴, 시스템 family 또는 배포 글꼴
-파일을 backend-neutral `TextFont`로 선택할 수 있다.
+Visual2D 텍스트와 ComboBox는 renderer 기본 글꼴, 시스템 family, 배포 글꼴
+파일 또는 메모리의 글꼴 bytes(예: 실행 파일 리소스)를 backend-neutral `TextFont`로 선택할 수 있다.
 불변 사각형 묶음 `RectangleBatch`는 geometry를 공유하여 매 프레임 명령 복사를 줄인다.
 `SceneGameClient::AudioPlayback()`은 Scene 사이에서 공유하는 재생 관리자를 제공한다.
 사용법과 Clip·Voice 수명은 [AudioPlayback.md](Docs/AudioPlayback.md)에 있다.

@@ -1,7 +1,13 @@
 #include "TextRenderingTests.h"
 #include "PhantomCore.h"
+#include <Windows.h>
+#include <cstddef>
 #include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -41,6 +47,7 @@ namespace
                     "A missing font file must be returned as a reason.");
             Require(std::holds_alternative<std::string>(renderer_->TryLoadSystemFont(L"No Such Font Family 0x7f")),
                     "An uninstalled font family must be returned as a reason.");
+            CheckMemoryFonts();
         }
         bool Update(const UpdateContext &) override
         {
@@ -142,6 +149,30 @@ namespace
         }
 
       private:
+        // A font read from bytes in memory names the family of those bytes; bytes that are empty or are not a
+        // font are reasons. The bytes are a member, so they outlive the font made from them.
+        void CheckMemoryFonts()
+        {
+            wchar_t windows[MAX_PATH]{};
+            const UINT length = GetWindowsDirectoryW(windows, MAX_PATH);
+            Require(length > 0 && length < MAX_PATH, "The Windows folder must be known.");
+            std::ifstream file(std::filesystem::path(windows) / L"Fonts" / L"segoeui.ttf", std::ios::binary);
+            const std::vector<char> read{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+            Require(!read.empty(), "The Segoe UI font file must be readable.");
+            memoryFontBytes_.resize(read.size());
+            std::memcpy(memoryFontBytes_.data(), read.data(), read.size());
+
+            auto loaded = renderer_->TryLoadFontMemory(memoryFontBytes_);
+            Require(std::holds_alternative<FontHandle>(loaded), "Font bytes in memory must load.");
+            memoryFont_ = std::get<FontHandle>(std::move(loaded));
+            Require(memoryFont_ != nullptr && memoryFont_->FamilyName() == L"Segoe UI",
+                    "A memory font must name the family of its bytes.");
+            Require(std::holds_alternative<std::string>(renderer_->TryLoadFontMemory({})),
+                    "Empty font bytes must be returned as a reason.");
+            const std::vector<std::byte> notAFont(256, std::byte{0x5A});
+            Require(std::holds_alternative<std::string>(renderer_->TryLoadFontMemory(notAFont)),
+                    "Bytes that are not a font must be returned as a reason.");
+        }
         void SubmitPinned(const TextDrawCommand &draw)
         {
             for (const auto &layout : layouts_)
@@ -193,6 +224,9 @@ namespace
         bool severalPagesInOneDraw_{};
         TextRenderSystem *renderer_{};
         FontHandle font_;
+        // Declared before memoryFont_, so the font goes first and never outlives the bytes it borrows.
+        std::vector<std::byte> memoryFontBytes_;
+        FontHandle memoryFont_;
         std::vector<TextLayoutHandle> layouts_;
         TextLayoutHandle large_;
         std::size_t frames_{}, checkedFrames_{};

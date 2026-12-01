@@ -216,6 +216,8 @@ PCM을 빌려줍니다. callback 밖에서 사용할 데이터는 호출자가 �
 열 수 없는 파일(없음, 잠김, 권한 없음)은 예상할 수 있는 실패라서 `TryDecodeAudioPcm`은 그 이유를
 `std::optional<std::string>`으로 돌려주고 callback을 부르지 않습니다. `DecodeAudioPcm`은 같은 이유를
 `std::runtime_error`로 던집니다. 데이터가 깨진 파일은 둘 다 예외로 알립니다.
+FMOD backend의 PCM 클립도 `TryDecodeAudioPcm`을 쓰므로, 열 수 없는 파일은 worker가 예외 없이 그 이유를 돌려주고
+클립은 같은 문구로 `Failed`가 됩니다(동기 로드는 `LoadSound`가 그 문구와 함께 빈 클립을 돌려줌).
 
 MP3는 고정한 dr_mp3의 고수준 API로 Info/Xing 프레임과 LAME 지연/끝 패딩을
 제외합니다. Vorbis는 기존 stb_vorbis, WAV와 나머지 Windows 코덱은 Media Foundation

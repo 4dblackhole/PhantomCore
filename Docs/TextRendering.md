@@ -72,16 +72,27 @@ PhantomCore::FontHandle fileFont =
 
 PhantomCore::FontHandle systemFont =
     services.textRendering.LoadSystemFont(L"Segoe UI");
+
+// 실행 파일의 리소스처럼 프로세스가 끝날 때까지 사는 글꼴 파일 bytes.
+std::variant<PhantomCore::FontHandle, std::string> memoryFont =
+    services.textRendering.TryLoadFontMemory(fontBytes);
 ```
 
-없는 파일·글꼴이 아닌 파일·설치되지 않은 family는 예상할 수 있는 실패다.
-`TryLoadFontFile`/`TryLoadSystemFont`는 그 이유를 `std::variant<FontHandle, std::string>`으로
+없는 파일·글꼴이 아닌 파일이나 bytes·설치되지 않은 family는 예상할 수 있는 실패다.
+`TryLoadFontFile`/`TryLoadSystemFont`/`TryLoadFontMemory`는 그 이유를 `std::variant<FontHandle, std::string>`으로
 돌려주고, `Try`가 없는 두 함수는 같은 이유를 `std::runtime_error`로 던진다(반드시 있어야 하는 글꼴용).
 
 파일 글꼴은 DirectWrite custom font set으로 읽으므로 Windows에 설치하지
 않아도 된다. 상대 경로의 기준은 실행 파일의 디렉터리다. 장면을 종료할 때
 `FontHandle`을 해제하면 되며 DirectWrite COM 타입은 공개 API에 노출되지
 않는다.
+
+메모리 글꼴(`TryLoadFontMemory`)은 글꼴 파일 하나의 bytes를 `std::span<const std::byte>`로 빌린다.
+복사하지 않고 DirectWrite의 `IDWriteInMemoryFontFileLoader`가 글리프가 필요할 때마다 그 자리에서 읽는다.
+그래서 **bytes는 그것으로 만든 `FontHandle`과 그 글꼴을 쓰는 모든 레이아웃(`TextLayoutHandle`, LRU 항목 포함)보다
+오래 살아야 하고 그동안 바뀌면 안 된다.** 실행 파일의 RCDATA 리소스는 프로세스가 끝날 때까지 살므로 이 계약을 지킨다.
+loader는 `TextRenderSystem`마다 하나이고 초기화 때 factory에 등록, 종료 때 해제한다. 글꼴 파일이 없어질 일이 없으므로
+배포 글꼴을 캐시 파일 대신 실행 파일에서 읽을 때 쓴다.
 
 Visual2D는 직접 `FontHandle`을 보관하지 않고 backend-neutral `TextContent`에
 문자열·글꼴 descriptor·크기·정렬을 담아 공유합니다.
@@ -97,10 +108,18 @@ combo.GetComponent<PhantomCore::ComboBoxBehaviorComponent>()->SetFont(
 ```
 
 `Default`는 Visual2D renderer의 기본 글꼴을 사용합니다. `System`의 value는
-시스템 family 이름, `File`의 value는 실행 파일 기준 경로입니다. D3D12
+시스템 family 이름, `File`의 value는 실행 파일 기준 경로입니다. `Memory`는 value 대신
+`bytes`(빌린 글꼴 파일 bytes)를 씁니다. 같은 주소·크기의 bytes는 같은 글꼴입니다. D3D12
 Visual2D renderer는 화면용·texture용 `TextRenderSystem`마다 descriptor를
-`FontHandle`로 해석합니다. 살아 있는 `TextContent`별로 글꼴과 배치 결과를 유지해
+`FontHandle`로 해석하고 renderer가 종료될 때까지 보관합니다. 그러므로 Visual2D에 넘긴
+`Memory` bytes는 renderer보다 오래 살아야 합니다(실행 파일 리소스면 충분합니다).
+살아 있는 `TextContent`별로 글꼴과 배치 결과를 유지해
 매 프레임 경로 정규화·문자열 복사·DirectWrite Draw를 반복하지 않습니다.
+
+글꼴을 읽지 못하면(설치되지 않은 family, 없는 파일, 글꼴이 아닌 bytes) renderer는 그 글꼴을 처음 해석할 때
+한 번만 그 이유를 `std::runtime_error`로 던지고(실패를 기억하기 전과 같은 첫 보고), 실패를 글꼴 cache에 기억합니다.
+그 뒤로 그 글꼴의 글자는 그리지 않고 측정값도 갱신하지 않으며 다시 던지지 않습니다. 기본 글꼴로 대체하지 않습니다.
+화면 Canvas에서 던지면 Run이 끝나므로 보통 첫 보고가 마지막입니다.
 
 ## 문자열 제출
 
@@ -151,7 +170,7 @@ renderContext.textRendering->Submit(layout, command);
 LRU 축출 이후에도 유효하므로 2,049개 이상의 고정 라벨이 배치를 매번 만들지 않습니다.
 첫 배치 생성과 처음 필요한 글리프 rasterization 비용은 남습니다.
 
-`DrawPacket::text`는 `TextContentHandle`입니다. 직접 packet을 만드는 소비자도
+`TextPacket::text`는 `TextContentHandle`입니다. 직접 packet을 만드는 소비자도
 문자열·글꼴·크기·정렬을 이 payload에 담고 게시 후 변경하지 않아야 합니다.
 `TextVisualComponent`와 ComboBox는 실제 내용/스타일 변경 때만 payload를 교체합니다.
 색상·위치·clip·`SetTextOffset`·`SetRepeatOffset` 변경은 배치를 재생성하지 않습니다.

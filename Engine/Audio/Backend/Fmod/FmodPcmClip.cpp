@@ -13,6 +13,8 @@
 #include <optional>
 #include <stdexcept>
 #include <stop_token>
+#include <string>
+#include <variant>
 #include <vector>
 
 namespace PhantomCore
@@ -24,9 +26,13 @@ namespace
         std::uint32_t channels{}, rate{};
         std::vector<float> samples;
     };
-    // A worker's result: no PCM when the load was cancelled. Cancelling is an expected outcome, so it is a value
-    // and not an exception; real decoding failures still throw and fail the clip.
-    using SourceResult = std::optional<SourcePcm>;
+    struct SourceCancelled
+    {
+    };
+    // A worker's result: the PCM, a cancelled load, or the reason the file could not be opened (missing, locked,
+    // no access). Those are expected outcomes, so they are values and not exceptions; data that does not decode
+    // still throws and fails the clip.
+    using SourceResult = std::variant<SourcePcm, SourceCancelled, std::string>;
     constexpr const char* CancelledMessage = "PCM source loading was cancelled.";
 
     [[nodiscard]] bool IsSupportedFormat(const std::uint32_t channels, const std::uint32_t rate) noexcept
@@ -50,8 +56,9 @@ namespace
     {
         BackgroundWork work("read sound");
         SourcePcm pcm;
-        DecodeAudioPcm(path, stop, [&](const std::uint32_t channels, const std::uint32_t rate,
-                                       const std::span<const float> samples)
+        std::optional<std::string> unopened = TryDecodeAudioPcm(path, stop, [&](const std::uint32_t channels,
+                                                                                 const std::uint32_t rate,
+                                                                                 const std::span<const float> samples)
         {
             if (!IsValidBlock(pcm, channels, rate, samples.size()))
                 throw std::runtime_error("PCM source has an invalid or changing format.");
@@ -62,10 +69,12 @@ namespace
                 throw std::runtime_error("PCM source exceeds the backend's byte-length range.");
             pcm.samples.insert(pcm.samples.end(), samples.begin(), samples.end());
         });
+        if (unopened)
+            return std::move(*unopened);
         if (stop.stop_requested())
         {
             work.Cancelled();
-            return std::nullopt;
+            return SourceCancelled{};
         }
         if (pcm.samples.empty())
             throw std::runtime_error("PCM source contains no audio frames.");
@@ -219,13 +228,18 @@ namespace
             try
             {
                 auto result = pending_.get();
-                if (!result)
+                if (std::holds_alternative<SourceCancelled>(result))
                 {
                     // Only CancelLoading and the destructor stop a worker; either way nothing is published.
                     failure_ = CancelledMessage;
                     return;
                 }
-                pcm_ = std::move(*result);
+                if (std::string* const unopened = std::get_if<std::string>(&result))
+                {
+                    failure_ = std::move(*unopened);
+                    return;
+                }
+                pcm_ = std::get<SourcePcm>(std::move(result));
                 // The decoded source comes first: its duration is the clip's, and a stretch starts from it.
                 if (!converting_)
                 {
@@ -266,7 +280,7 @@ namespace
                     if (!stretched)
                     {
                         work.Cancelled();
-                        return std::nullopt;
+                        return SourceCancelled{};
                     }
                     pcm.samples = std::move(*stretched);
                     return std::move(pcm); // A captured copy is not moved implicitly.
