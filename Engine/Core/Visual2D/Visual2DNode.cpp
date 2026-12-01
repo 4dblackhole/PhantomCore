@@ -91,29 +91,43 @@ bool Rect::Contains(const Point point) const noexcept
         point.x <= x + width && point.y <= y + height;
 }
 
-struct Visual2DNode::UpdateContext final
+Visual2DNode::RemovalContext::RemovalContext(Visual2DNode& owner) noexcept : root(owner)
 {
-    explicit UpdateContext(Visual2DNode& owner) : root(owner)
-    {
-        if (root.activeUpdate_ != nullptr)
-            throw std::logic_error("A Visual2D tree cannot be updated recursively.");
-        root.activeUpdate_ = this;
-    }
-    ~UpdateContext()
-    {
-        running = false;
-        root.activeUpdate_ = nullptr;
-        Visual2DNode::DestroyRetired(*this);
-    }
+    root.activeRemovals_ = this;
+}
 
-    Visual2DNode& root;
-    bool running{true};
-    std::size_t removalRevision{};
-    std::unique_ptr<Visual2DComponent> components;
-    Visual2DComponent* componentTail{};
-    std::unique_ptr<Visual2DNode> nodes;
-    Visual2DNode* nodeTail{};
-};
+Visual2DNode::RemovalContext::~RemovalContext()
+{
+    running = false;
+    root.activeRemovals_ = nullptr;
+    Visual2DNode::DestroyRetired(*this);
+}
+
+Visual2DNode::RemovalScope::RemovalScope(Visual2DNode& root, const bool update)
+{
+    if (root.activeRemovals_ == nullptr)
+    {
+        context_ = &owned_.emplace(root);
+        context_->updating = update;
+        return;
+    }
+    if (update && root.activeRemovals_->updating)
+        throw std::logic_error("A Visual2D tree cannot be updated recursively.");
+    context_ = root.activeRemovals_;
+    joinedUpdating_ = context_->updating;
+    context_->updating = joinedUpdating_ || update;
+}
+
+Visual2DNode::RemovalScope::~RemovalScope()
+{
+    if (!owned_.has_value())
+        context_->updating = joinedUpdating_;
+}
+
+Visual2DNode::RemovalContext& Visual2DNode::RemovalScope::Context() noexcept
+{
+    return *context_;
+}
 
 
 Visual2DComponent::~Visual2DComponent() = default;
@@ -406,7 +420,7 @@ bool Visual2DNode::RemoveChild(const NodeId id) noexcept
     if (iterator == children_.end())
         return false;
 
-    auto* context = ActiveUpdate();
+    auto* context = ActiveRemovals();
     auto removed = std::move(*iterator);
     removed->transform_.SetParent(nullptr);
     removed->parent_ = nullptr;
@@ -415,7 +429,7 @@ bool Visual2DNode::RemoveChild(const NodeId id) noexcept
     if (context != nullptr)
     {
         removed->retired_ = true;
-        removed->activeUpdate_ = context;
+        removed->activeRemovals_ = context;
         auto* tail = removed.get();
         if (context->nodeTail != nullptr)
             context->nodeTail->retiredNext_ = std::move(removed);
@@ -538,12 +552,12 @@ const Visual2DNode* Visual2DNode::Find(const NodeId id) const noexcept
     return const_cast<Visual2DNode*>(this)->Find(id);
 }
 
-Visual2DNode::UpdateContext* Visual2DNode::ActiveUpdate() noexcept
+Visual2DNode::RemovalContext* Visual2DNode::ActiveRemovals() noexcept
 {
     for (auto* node = this; node != nullptr; node = node->parent_)
     {
-        if (node->activeUpdate_ != nullptr)
-            return node->activeUpdate_->running ? node->activeUpdate_ : nullptr;
+        if (node->activeRemovals_ != nullptr)
+            return node->activeRemovals_->running ? node->activeRemovals_ : nullptr;
     }
     return nullptr;
 }
@@ -560,7 +574,7 @@ bool Visual2DNode::HasRetiredAncestor() const noexcept
 
 void Visual2DNode::RetireComponent(std::unique_ptr<Visual2DComponent> component) noexcept
 {
-    if (auto* context = ActiveUpdate())
+    if (auto* context = ActiveRemovals())
     {
         auto* tail = component.get();
         if (context->componentTail != nullptr)
@@ -570,10 +584,10 @@ void Visual2DNode::RetireComponent(std::unique_ptr<Visual2DComponent> component)
         context->componentTail = tail;
         ++context->removalRevision;
     }
-    // Outside Update, the local owner destroys the removed component now.
+    // Outside Update and Process, the local owner destroys the removed component now.
 }
 
-void Visual2DNode::DestroyRetired(UpdateContext& context) noexcept
+void Visual2DNode::DestroyRetired(RemovalContext& context) noexcept
 {
     // Removed components may inspect their still-live Owner in destruction.
     // Unlink each entry before destruction to avoid a recursive queue teardown.
@@ -591,12 +605,12 @@ void Visual2DNode::DestroyRetired(UpdateContext& context) noexcept
 
 void Visual2DNode::UpdateRecursive(const double elapsedSeconds)
 {
-    UpdateContext context(*this);
-    UpdateRecursive(elapsedSeconds, context);
+    RemovalScope scope(*this, true);
+    UpdateRecursive(elapsedSeconds, scope.Context());
 }
 
 void Visual2DNode::UpdateRecursive(
-    const double elapsedSeconds, UpdateContext& context)
+    const double elapsedSeconds, RemovalContext& context)
 {
     if (!visible_)
         return;
@@ -689,11 +703,29 @@ void Visual2DNode::CollectDrawPackets(
 
 void Visual2DNode::DispatchPointerEvent(
     const PointerEvent& event,
-    std::vector<Action>& actions)
+    std::vector<Action>& actions,
+    const RemovalContext& context)
 {
-    for (const std::unique_ptr<Visual2DComponent>& component : components_)
+    // Like Update: a handler may add or remove components, so visit by index the components marked when
+    // dispatch starts, and stop once a handler has removed this node or an ancestor.
+    for (const auto& component : components_)
+        component->pointerPending_ = true;
+    std::size_t index{};
+    while (index < components_.size())
     {
+        auto* component = components_[index].get();
+        if (!component->pointerPending_)
+        {
+            ++index;
+            continue;
+        }
+        component->pointerPending_ = false;
+        const auto revision = context.removalRevision;
         component->OnPointerEvent(event, actions);
+        if (context.removalRevision != revision && HasRetiredAncestor())
+            return;
+        index = index < components_.size() && components_[index].get() == component
+            ? index + 1 : 0;
     }
 }
 

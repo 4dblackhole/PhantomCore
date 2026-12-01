@@ -24,6 +24,7 @@ Update의 각 목록은 시작 시 방문 표식을 정하고 벡터의 참조/�
 객체 내부의 소유 링크로 연결해 Canvas Update 종료 시 해제하므로 정상 순회마다
 스냅샷 벡터를 할당하지 않고 noexcept 삭제 경로에서 퇴역 목록을 확장 할당하지 않는다.
 삭제된 컴포넌트를 먼저 해제해 지연 파괴 중 Owner가 살아 있도록 한다.
+입력 Router의 Process도 같은 퇴역 목록을 열고, 노드의 컴포넌트에 pointer 이벤트를 줄 때 같은 방문 표식을 쓴다.
 추가 시점과 예외 계약은 [Visual2DArchitecture](Visual2DArchitecture.md#update-중-트리-변경과-콜백-오류)를 따른다.
 
 ## Canvas 크기와 화면 원점

@@ -39,34 +39,27 @@ private:
     };
 
     [[nodiscard]] bool PointerChanged(const PointerInput& input) const noexcept;
+
+    // One Process call: the Canvas, the removal context Process holds open on its root for the handlers it
+    // calls, and the pointer snapshot. It lives on the stack of Process.
+    struct Pass
+    {
+        Visual2DCanvas& canvas;
+        Visual2DNode::RemovalContext& removals;
+        const PointerInput& input;
+    };
     static void Dispatch(
-        Visual2DCanvas& canvas,
+        const Pass& pass,
         Visual2DNode& node,
         PointerEventType type,
-        const PointerInput& input,
         PointerButton button = PointerButton::None);
-    // The steps of Process. Each takes node ids and looks the node up itself.
-    void ChangeHovered(
-        Visual2DCanvas& canvas,
-        NodeId next,
-        const PointerInput& input);
-    static void DispatchWheel(
-        Visual2DCanvas& canvas,
-        NodeId hitId,
-        const PointerInput& input);
-    void DispatchPress(
-        Visual2DCanvas& canvas,
-        NodeId hitId,
-        const PointerInput& input);
-    static void DispatchMove(
-        Visual2DCanvas& canvas,
-        NodeId targetId,
-        const PointerInput& input);
-    void DispatchRelease(
-        Visual2DCanvas& canvas,
-        NodeId hitId,
-        NodeId capturedId,
-        const PointerInput& input);
+    // The steps of Process. Each takes node ids and looks the node up itself, since a handler of an earlier
+    // step may have removed it.
+    void ChangeHovered(const Pass& pass, NodeId next);
+    static void DispatchWheel(const Pass& pass, NodeId hitId);
+    void DispatchPress(const Pass& pass, NodeId hitId);
+    static void DispatchMove(const Pass& pass, NodeId targetId);
+    void DispatchRelease(const Pass& pass, NodeId hitId, NodeId capturedId);
 
     NodeId hovered_{};
     NodeId captured_{};
