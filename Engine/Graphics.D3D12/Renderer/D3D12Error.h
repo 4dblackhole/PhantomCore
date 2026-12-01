@@ -43,12 +43,19 @@ namespace D3D12Detail
         }
     }
 
+    // The text ThrowIfFailed reports, for a failure that is returned as a value instead (a file that does not
+    // decode).
+    [[nodiscard]] inline std::string FailureMessage(const HRESULT result, const char* operation)
+    {
+        return std::string(operation) + " failed with HRESULT " + FormatHResult(result) + ".";
+    }
+
     // operation is a string literal: a lost device keeps the pointer.
     inline void ThrowIfFailed(const HRESULT result, const char* operation)
     {
         if (!FAILED(result))
             return;
-        const std::string message = std::string(operation) + " failed with HRESULT " + FormatHResult(result) + ".";
+        const std::string message = FailureMessage(result, operation);
         if (IsDeviceLoss(result))
             throw GraphicsDeviceLostError(operation, static_cast<std::uint32_t>(result), message);
         throw std::runtime_error(message);
