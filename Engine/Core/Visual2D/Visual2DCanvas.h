@@ -22,9 +22,18 @@ enum class CanvasScaleMode : std::uint8_t
 class Visual2DCanvas final
 {
 public:
+    // A standalone canvas: its nodes take their ids from a NodeIdSource the canvas owns.
     explicit Visual2DCanvas(
         Size referenceSize = {1280.0F, 720.0F},
         CanvasScaleMode scaleMode = CanvasScaleMode::FixedHeight);
+    // A canvas of a larger scope: its nodes take their ids from that scope's source (ScreenVisual2DManager
+    // lends its own), which must outlive the canvas.
+    Visual2DCanvas(
+        NodeIdSource& nodeIds,
+        Size referenceSize,
+        CanvasScaleMode scaleMode);
+    Visual2DCanvas(const Visual2DCanvas&) = delete;
+    Visual2DCanvas& operator=(const Visual2DCanvas&) = delete;
 
     [[nodiscard]] Size ReferenceSize() const noexcept;
     [[nodiscard]] Size LogicalSize() const noexcept;
@@ -63,7 +72,10 @@ private:
     Size viewportSize_{};
     float pixelScale_{1.0F};
     CanvasScaleMode scaleMode_{CanvasScaleMode::FixedHeight};
-    Visual2DNode root_{"Visual2DCanvas.Root"};
+    // The source of a standalone canvas; unused by a canvas that borrows its scope's. Declared before root_,
+    // so it outlives the tree that borrows it.
+    NodeIdSource ownedNodeIds_;
+    Visual2DNode root_;
     std::array<NodeId, 9> anchorIds_{};
     std::vector<Action> actions_;
 };

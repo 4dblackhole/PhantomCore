@@ -17,13 +17,24 @@ namespace
     }
 }
 
+// The target constructor initializes ownedNodeIds_ before root_ borrows it; binding the reference earlier
+// does not read it.
 Visual2DCanvas::Visual2DCanvas(
+    const Size referenceSize,
+    const CanvasScaleMode scaleMode)
+    : Visual2DCanvas(ownedNodeIds_, referenceSize, scaleMode)
+{
+}
+
+Visual2DCanvas::Visual2DCanvas(
+    NodeIdSource& nodeIds,
     const Size referenceSize,
     const CanvasScaleMode scaleMode)
     : referenceSize_(referenceSize),
       logicalSize_(referenceSize),
       viewportSize_(referenceSize),
-      scaleMode_(scaleMode)
+      scaleMode_(scaleMode),
+      root_(nodeIds, "Visual2DCanvas.Root")
 {
     if (!IsPositiveFinite(referenceSize_))
     {
@@ -125,7 +136,7 @@ Visual2DNode& Visual2DCanvas::CreateNode(
     const Anchor anchor,
     std::string name)
 {
-    auto node = std::make_unique<Visual2DNode>(std::move(name));
+    auto node = std::make_unique<Visual2DNode>(root_.NodeIds(), std::move(name));
     node->SetPivot(AnchorPivot(anchor));
     return AnchorNode(anchor).AddChild(std::move(node));
 }

@@ -1972,6 +1972,7 @@ private:
 
 
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -1986,6 +1987,27 @@ private:
 namespace PhantomCore
 {
 using NodeId = std::uint64_t;
+
+// Hands out the node ids of one scope, starting at 1 (0 means no node) and never reusing one. The object
+// that owns the scope owns the source as a value member: ScreenVisual2DManager for all of its canvases, so an
+// Action's source or an input router's node id never matches a node of another of its canvases, and a
+// standalone Visual2DCanvas for its own tree. Every node of the scope borrows it; the owner declares it before
+// the nodes, so it outlives them. Atomic so that nodes of one scope may be created on more than one thread.
+class NodeIdSource final
+{
+public:
+    NodeIdSource() = default;
+    NodeIdSource(const NodeIdSource&) = delete;
+    NodeIdSource& operator=(const NodeIdSource&) = delete;
+
+    [[nodiscard]] NodeId Next() noexcept
+    {
+        return next_.fetch_add(1, std::memory_order_relaxed);
+    }
+
+private:
+    std::atomic<NodeId> next_{1};
+};
 
 struct ImageHandle
 {
@@ -2238,13 +2260,18 @@ private:
 class Visual2DNode final
 {
 public:
-    explicit Visual2DNode(std::string name = {});
+    // The node takes its id from nodeIds and keeps borrowing it for the children it creates. nodeIds must
+    // outlive the node (see NodeIdSource for who owns it).
+    explicit Visual2DNode(NodeIdSource& nodeIds, std::string name = {});
     ~Visual2DNode();
 
     Visual2DNode(const Visual2DNode&) = delete;
     Visual2DNode& operator=(const Visual2DNode&) = delete;
 
+    // Unique among the nodes of this node's NodeIdSource.
     [[nodiscard]] NodeId Id() const noexcept;
+    // The source this node's ids come from, for a node made to be passed to AddChild.
+    [[nodiscard]] NodeIdSource& NodeIds() noexcept;
     [[nodiscard]] const std::string& Name() const noexcept;
     void SetName(std::string name);
 
@@ -2281,6 +2308,7 @@ public:
     [[nodiscard]] const Visual2DNode* Parent() const noexcept;
     [[nodiscard]] const std::vector<std::unique_ptr<Visual2DNode>>&
         Children() const noexcept;
+    // The child must be unattached and take its id from this node's NodeIds().
     Visual2DNode& AddChild(std::unique_ptr<Visual2DNode> child);
     [[nodiscard]] Visual2DNode& CreateChild(std::string name = {});
     [[nodiscard]] bool RemoveChild(NodeId id) noexcept;
@@ -2379,6 +2407,8 @@ private:
     void SetPressed(bool pressed) noexcept;
     void UpdateTransformLayout() noexcept;
 
+    // Borrowed from the scope's owner, which outlives the node (see NodeIdSource).
+    NodeIdSource& nodeIds_;
     NodeId id_{};
     std::string name_;
     TransformNode transform_;
@@ -2428,9 +2458,18 @@ enum class CanvasScaleMode : std::uint8_t
 class Visual2DCanvas final
 {
 public:
+    // A standalone canvas: its nodes take their ids from a NodeIdSource the canvas owns.
     explicit Visual2DCanvas(
         Size referenceSize = {1280.0F, 720.0F},
         CanvasScaleMode scaleMode = CanvasScaleMode::FixedHeight);
+    // A canvas of a larger scope: its nodes take their ids from that scope's source (ScreenVisual2DManager
+    // lends its own), which must outlive the canvas.
+    Visual2DCanvas(
+        NodeIdSource& nodeIds,
+        Size referenceSize,
+        CanvasScaleMode scaleMode);
+    Visual2DCanvas(const Visual2DCanvas&) = delete;
+    Visual2DCanvas& operator=(const Visual2DCanvas&) = delete;
 
     [[nodiscard]] Size ReferenceSize() const noexcept;
     [[nodiscard]] Size LogicalSize() const noexcept;
@@ -2469,7 +2508,10 @@ private:
     Size viewportSize_{};
     float pixelScale_{1.0F};
     CanvasScaleMode scaleMode_{CanvasScaleMode::FixedHeight};
-    Visual2DNode root_{"Visual2DCanvas.Root"};
+    // The source of a standalone canvas; unused by a canvas that borrows its scope's. Declared before root_,
+    // so it outlives the tree that borrows it.
+    NodeIdSource ownedNodeIds_;
+    Visual2DNode root_;
     std::array<NodeId, 9> anchorIds_{};
     std::vector<Action> actions_;
 };
@@ -2619,6 +2661,9 @@ private:
 
     Visual2DRenderSystem* rendering_{};
     Size viewportSize_{};
+    // One id scope for every canvas of this manager, lent to each; declared before canvases_, so it outlives
+    // their nodes.
+    NodeIdSource nodeIds_;
     std::map<ScreenCanvasId, ScreenCanvas> canvases_;
     std::map<std::wstring, ImageHandle, std::less<>> images_;
     ScreenCanvasId nextCanvasId_{1};

@@ -127,6 +127,7 @@ ScreenCanvasId ScreenVisual2DManager::CreateCanvas(
 
     const ScreenCanvasId id = nextCanvasId_++;
     auto canvas = std::make_unique<Visual2DCanvas>(
+        nodeIds_,
         settings.referenceSize,
         settings.scaleMode);
     canvas->SetViewportSize(viewportSize_);

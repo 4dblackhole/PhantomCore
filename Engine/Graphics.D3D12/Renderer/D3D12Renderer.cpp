@@ -214,6 +214,9 @@ void D3D12Renderer::Initialize(
     gpuCrashDumpsRequested_ = diagnostics.gpuCrashDumps;
     // The record of what each frame drew belongs to the same question as the driver's dump.
     frameDraws_.Enable(gpuCrashDumpsRequested_);
+    // The draw sites mark the GPU through the recorder. gpuCrashDumps_ is declared before frameDraws_, so it
+    // outlives the borrow.
+    frameDraws_.AttachCrashDumps(&gpuCrashDumps_);
 
     // The creation order follows D3D12 dependencies: device first,
     // command queue/fences next, then a swap chain that uses that queue.
@@ -368,7 +371,6 @@ RenderContext D3D12Renderer::BeginFrame(const ClearColor& clearColor)
     const std::uint64_t renderIndex = nextRenderIndex_++;
     frameDraws_.BeginFrame(frameIndex_, renderIndex);
     frameDraws_.DescribeTarget(backBufferIndex_, width_, height_, fence_->GetCompletedValue());
-    D3D12Detail::RecordedDrawCalls() = 0;
     MeshRenderingBackend::BeginFrame(*meshRenderSystem_, frameIndex_);
     TextRenderingBackend::BeginFrame(*textRenderSystem_, frameIndex_, renderIndex);
     static_cast<D3D12Visual2DRenderer&>(*visual2DRenderSystem_).BeginScreenFrame(renderIndex, frameIndex_);
@@ -416,7 +418,7 @@ void D3D12Renderer::EndFrame()
         width_,
         height_);
     imageReadbacks_->RecordCopy(*commandList_.Get());
-    lastFrameDrawCalls_ = D3D12Detail::RecordedDrawCalls();
+    lastFrameDrawCalls_ = frameDraws_.DrawCalls();
     lastFrameDescriptorHeapBinds_ = frameBindings_->HeapBinds();
     RecordHangIfRequested();
     gpuCrashDumps_.Mark(D3D12Detail::GpuCrashMarker::FrameEnd);

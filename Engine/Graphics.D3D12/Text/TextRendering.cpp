@@ -833,13 +833,13 @@ namespace
                         static_cast<UINT64>(
                             allocationStart + firstInstance) *
                         sizeof(GpuGlyphInstance));
-                D3D12Detail::MarkGpuDraw(static_cast<std::uint32_t>(D3D12Detail::RecordedDrawCalls()));
+                D3D12Detail::MarkGpuDraw(frameDraws);
                 commandList.DrawInstanced(
                     6,
                     static_cast<UINT>(endInstance - firstInstance),
                     0,
                     0);
-                ++D3D12Detail::RecordedDrawCalls();
+                D3D12Detail::CountDraw(frameDraws);
                 ++statistics.drawCalls;
                 const std::size_t firstByte = (allocationStart + firstInstance) * sizeof(GpuGlyphInstance);
                 D3D12Detail::RecordDraw(frameDraws, {
@@ -1159,7 +1159,7 @@ namespace
             std::size_t bufferOffset = 0;
             auto &arena = AllocateGlyphUpload(bytes, bufferOffset);
             statistics.uploadBytes += bytes;
-            D3D12Detail::MarkGpuStep(D3D12Detail::GpuCrashMarker::GlyphUpload);
+            D3D12Detail::MarkGpuStep(frameDraws, D3D12Detail::GpuCrashMarker::GlyphUpload);
             D3D12Detail::RecordFrameNote(frameDraws, "glyphs uploaded to the atlas (count, bytes)", pendingUploads.size(), bytes);
             std::vector<D3D12_RESOURCE_BARRIER> barriers;
             for (std::size_t index = 0; index < atlasPages.size(); ++index)
