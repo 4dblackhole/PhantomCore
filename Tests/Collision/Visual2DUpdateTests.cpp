@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 using namespace PhantomCore;
 
@@ -184,6 +185,100 @@ namespace
         Require(canvas.RemoveNode(node.Id()) && immediate.destroyed == 1,
             "removal outside Update still destroys immediately");
     }
+
+    // Records the pointer events its node receives.
+    class EventProbe final : public Visual2DComponent
+    {
+    public:
+        explicit EventProbe(std::vector<PointerEventType>& events) : events_(events) {}
+        void OnPointerEnter(const PointerEvent& event, std::vector<Action>&) override { Record(event); }
+        void OnPointerLeave(const PointerEvent& event, std::vector<Action>&) override { Record(event); }
+        void OnPointerMove(const PointerEvent& event, std::vector<Action>&) override { Record(event); }
+        void OnPointerWheel(const PointerEvent& event, std::vector<Action>&) override { Record(event); }
+        void OnPointerPress(const PointerEvent& event, std::vector<Action>&) override { Record(event); }
+        void OnPointerRelease(const PointerEvent& event, std::vector<Action>&) override { Record(event); }
+        void OnPointerClick(const PointerEvent& event, std::vector<Action>&) override { Record(event); }
+    private:
+        void Record(const PointerEvent& event) { events_.push_back(event.Type()); }
+        std::vector<PointerEventType>& events_;
+    };
+
+    PointerInput PointerAt(const Point position)
+    {
+        PointerInput input{};
+        input.position = position;
+        return input;
+    }
+
+    // A Click handler removes the panel that holds its own button. Process keeps the removed nodes alive until
+    // it returns, so the remaining steps and components never touch freed memory.
+    void TestClickRemovesOwnPanel()
+    {
+        Probe button, sibling;
+        Visual2DCanvas canvas;
+        auto& panel = canvas.Root().CreateChild("panel");
+        panel.SetBounds({0.0F, 0.0F, 200.0F, 200.0F});
+        const auto panelId = panel.Id();
+        auto& node = panel.CreateChild("button");
+        node.SetBounds({10.0F, 10.0F, 100.0F, 40.0F});
+        node.AddComponent<RectangleCollider2DComponent>();
+        node.AddComponent<ButtonBehaviorComponent>();
+        node.AddComponent<UpdateAction<1>>(button);
+        std::vector<PointerEventType> events;
+        node.AddComponent<PointerReceiverComponent>(
+            [&](Visual2DNode& owner, const PointerEvent& event, std::vector<Action>&)
+            {
+                events.push_back(event.Type());
+                if (event.Type() == PointerEventType::Press)
+                {
+                    canvas.Update(0.0);
+                    canvas.Update(0.0);
+                }
+                if (event.Type() != PointerEventType::Click)
+                    return;
+                Require(canvas.RemoveNode(panelId), "a Click handler removes its own panel");
+                Require(canvas.FindNode(panelId) == nullptr && canvas.FindNode(owner.Id()) == nullptr,
+                    "the removed panel leaves the tree at once");
+                Require(button.destroyed == 0 && owner.Name() == "button",
+                    "the handler's node stays alive until Process returns");
+            });
+        // Removing the panel ends the dispatch on the node, so this later component sees no Click.
+        node.AddComponent<UpdateAction<2>>(sibling);
+        node.AddComponent<EventProbe>(events);
+
+        Visual2DInputRouter router;
+        PointerInput input = PointerAt({50.0F, 30.0F});
+        router.Process(canvas, input);
+        input.leftButtonDown = true;
+        input.leftButtonPressed = true;
+        router.Process(canvas, input);
+        Require(button.updates == 2, "an Update from a pointer handler runs and may run again");
+        input.leftButtonDown = false;
+        input.leftButtonPressed = false;
+        input.leftButtonReleased = true;
+        router.Process(canvas, input);
+
+        const std::vector expected{PointerEventType::Enter, PointerEventType::Enter, PointerEventType::Move,
+            PointerEventType::Move, PointerEventType::Press, PointerEventType::Press, PointerEventType::Release,
+            PointerEventType::Release, PointerEventType::Click};
+        Require(events == expected, "events keep their order until the handler removes the panel");
+        Require(button.destroyed == 1 && button.ownerAvailable && sibling.destroyed == 1 && sibling.ownerAvailable,
+            "Process destroys the removed panel after the handlers return");
+        const auto actions = canvas.TakeActions();
+        Require(actions.size() == 1 && actions[0].Type() == ActionType::Clicked,
+            "the button's own Click before the handler still reports its action");
+
+        input.leftButtonReleased = false;
+        input.position = {300.0F, 300.0F};
+        router.Process(canvas, input);
+        Require(!router.HoveredNode().has_value() && !router.CapturedNode().has_value(), "the router lets go of the removed button");
+
+        Probe outside;
+        auto& later = canvas.Root().CreateChild("outside Process");
+        later.AddComponent<UpdateAction<1>>(outside);
+        Require(canvas.RemoveNode(later.Id()) && outside.destroyed == 1,
+            "removal outside Update and Process still destroys immediately");
+    }
 }
 
 int TestVisual2DUpdates()
@@ -195,6 +290,7 @@ int TestVisual2DUpdates()
         TestAncestorAndFuturePhase();
         TestExceptionCleanup();
         TestRetirementQueue();
+        TestClickRemovesOwnPanel();
         std::cout << "Visual2D Update mutation and lifetime tests passed.\n";
         return 0;
     }

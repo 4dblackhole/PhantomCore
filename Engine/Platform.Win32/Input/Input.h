@@ -5,7 +5,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
+#include <variant>
 #include <vector>
 
 
@@ -21,6 +23,7 @@ enum class MouseButton : std::uint8_t
     Count,
 };
 
+// Names the kinds of InputEvent, in the order of InputEvent::Kind.
 enum class InputEventType : std::uint8_t
 {
     KeyPressed,
@@ -31,15 +34,64 @@ enum class InputEventType : std::uint8_t
     MouseWheel,
 };
 
+// One timestamped Raw Input edge or movement, with the data only that kind carries.
 struct InputEvent
 {
-    InputEventType type{};
-    std::uint16_t code{};
-    std::int32_t valueX{};
-    std::int32_t valueY{};
-    float wheelDelta{};
+    // Keys are Win32 Virtual-Key values.
+    struct KeyPress
+    {
+        std::uint16_t virtualKey{};
+    };
+    struct KeyRelease
+    {
+        std::uint16_t virtualKey{};
+    };
+    struct MouseButtonPress
+    {
+        MouseButton button{};
+    };
+    struct MouseButtonRelease
+    {
+        MouseButton button{};
+    };
+    struct MouseMove
+    {
+        std::int32_t deltaX{};
+        std::int32_t deltaY{};
+    };
+    struct MouseWheel
+    {
+        float delta{};
+    };
+    using Kind = std::variant<KeyPress, KeyRelease, MouseButtonPress, MouseButtonRelease, MouseMove, MouseWheel>;
+
+    Kind kind;
     std::int64_t performanceCounterTicks{};
+
+    [[nodiscard]] InputEventType Type() const noexcept
+    {
+        return static_cast<InputEventType>(kind.index());
+    }
+    // The Virtual-Key of a key press or release; empty for a mouse event.
+    [[nodiscard]] std::optional<std::uint16_t> Key() const noexcept
+    {
+        if (const auto* press = std::get_if<KeyPress>(&kind))
+            return press->virtualKey;
+        if (const auto* release = std::get_if<KeyRelease>(&kind))
+            return release->virtualKey;
+        return std::nullopt;
+    }
+    // The button of a mouse button press or release; empty for another kind.
+    [[nodiscard]] std::optional<MouseButton> Button() const noexcept
+    {
+        if (const auto* press = std::get_if<MouseButtonPress>(&kind))
+            return press->button;
+        if (const auto* release = std::get_if<MouseButtonRelease>(&kind))
+            return release->button;
+        return std::nullopt;
+    }
 };
+static_assert(std::variant_size_v<InputEvent::Kind> == static_cast<std::size_t>(InputEventType::MouseWheel) + 1);
 
 // Public snapshot and timestamped event stream populated by Win32 Raw Input.
 // PumpMessages begins a fresh update turn before dispatching messages:

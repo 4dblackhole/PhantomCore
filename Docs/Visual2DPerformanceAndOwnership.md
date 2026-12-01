@@ -24,6 +24,7 @@ Update의 각 목록은 시작 시 방문 표식을 정하고 벡터의 참조/�
 객체 내부의 소유 링크로 연결해 Canvas Update 종료 시 해제하므로 정상 순회마다
 스냅샷 벡터를 할당하지 않고 noexcept 삭제 경로에서 퇴역 목록을 확장 할당하지 않는다.
 삭제된 컴포넌트를 먼저 해제해 지연 파괴 중 Owner가 살아 있도록 한다.
+입력 Router의 Process도 같은 퇴역 목록을 열고, 노드의 컴포넌트에 pointer 이벤트를 줄 때 같은 방문 표식을 쓴다.
 추가 시점과 예외 계약은 [Visual2DArchitecture](Visual2DArchitecture.md#update-중-트리-변경과-콜백-오류)를 따른다.
 
 ## Canvas 크기와 화면 원점
@@ -51,7 +52,7 @@ Scene의 Canvas dispatcher가 결정한다.
 
 1. `SubmitScreen(..., canvasZOrder)`의 Z 오름차순으로 Canvas를 합성한다.
    같은 Z에서는 제출 순서를 유지한다.
-2. `Visual2DCanvas::BuildDrawList`의 부모·자식 트리와 `ZIndex` 순서로
+2. `Visual2DCanvas::CollectDrawList`의 부모·자식 트리와 `ZIndex` 순서로
    사각형·이미지·글자를 기록한다.
 
 화면 요소는 깊이를 쓰지 않으며 월드 깊이 검사에는 기존 0.10 범위의 band를 사용한다.
@@ -95,11 +96,13 @@ append 권한은 현재 관리자 세대가 만든 집합의 약한 typed regist
 무효화될 수 있으므로 append 전후를 비교할 때는 TextureInfo 값을 복사합니다.
 화면 SubmitScreen은 크기·배율·화면 원점·Z와 불변 payload를 포함한 draw 목록을
 복사해 보관합니다. EndFrame에서 기록하므로 제출 뒤 Canvas와 node를 제거해도
-그 프레임의 내용은 유지됩니다. clip 밖의 primitive는 기록 시 텍스트 shaping/instance
+그 프레임의 내용은 유지됩니다. renderer는 `Visual2DCanvas::CollectDrawList`로 Canvas마다
+재사용하는 slot의 vector를 채우고, 기록한 뒤 packet만 비워 payload를 놓습니다. 그래서 Canvas 수와
+packet 수가 늘지 않는 프레임은 draw 목록을 새로 할당하지 않습니다. clip 밖의 primitive는 기록 시 텍스트 shaping/instance
 생성 전에 거릅니다.
 Canvas 트리 자체의 수집 비용은 남으므로 큰 목록은 Client에서 가시 항목만 생성해야 합니다.
 
-`DrawPacket::text`는 불변 문자열·글꼴·크기·정렬을 소유하는 `TextContentHandle`입니다.
+Text packet(`TextPacket::text`)은 불변 문자열·글꼴·크기·정렬을 소유하는 `TextContentHandle`입니다.
 TextVisual/ComboBox는 같은 내용을 반복 게시할 때 payload를 유지합니다.
 D3D12는 payload의 약한 참조와 배치 handle을 별도로 유지하고 원본이 사라지면 회수합니다.
 내용/스타일/배치 영역 변경 때만 shaping하며 색상·transform·clip·텍스트 offset은 재사용합니다.
@@ -107,7 +110,8 @@ D3D12는 payload의 약한 참조와 배치 handle을 별도로 유지하고 원
 GPU UV는 배치에 고정하지 않으며 글리프 residency와 upload/descriptor 수명은
 [TextRendering](TextRendering.md)의 페이지 회수·frame fence 계약을 따릅니다.
 
-`DrawPacketType::RectangleBatch`는 불변 사각형 geometry를 공유한다. component는
+`DrawPacket::content`는 packet 종류(`RectanglePacket`, `ImagePacket`, `TextPacket`, `RectangleBatchPacket`)와
+그 종류만 쓰는 값을 담는 variant다. `RectangleBatchPacket`은 불변 사각형 geometry를 공유한다. component는
 `shared_ptr<const vector<RectanglePrimitive>>`를 게시한 후 내용을 변경하지 않는다.
 Canvas 수집은 geometry handle만 복사하며 node transform과 clip을 packet에 적용한다.
 `ForEachDrawPrimitive`는 원래 paint 순서대로 사각형을 빌려 방문하며 별도의 펼친 배열을
