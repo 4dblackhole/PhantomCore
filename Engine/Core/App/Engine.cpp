@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -329,9 +330,9 @@ namespace
         const IRenderRateControl& renderRate,
         MainLoopState& state)
     {
-        WindowSize newSize{};
-        if (window.ConsumeResize(newSize))
+        if (const std::optional<WindowSize> resized = window.ConsumeResize(); resized.has_value())
         {
+            const WindowSize newSize = *resized;
             // The window reports its size once at start; only a new size is news.
             if (std::string size = Size(newSize.width, newSize.height); size != state.recordedSize)
             {
@@ -342,9 +343,9 @@ namespace
             client.OnResize(newSize.width, newSize.height);
         }
 
-        double newRefreshRate = 0.0;
-        if (window.ConsumeRefreshRateChange(newRefreshRate))
+        if (const std::optional<double> changedRate = window.ConsumeRefreshRateChange(); changedRate.has_value())
         {
+            const double newRefreshRate = *changedRate;
             // The window reports its rate once at start; only a new value is news.
             if (std::string rate = Hertz(newRefreshRate); rate != state.recordedRefreshRate)
             {
