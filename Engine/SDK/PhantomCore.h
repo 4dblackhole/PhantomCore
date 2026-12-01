@@ -1010,15 +1010,20 @@ enum class BackgroundWorkOutcome : std::uint8_t
 
 [[nodiscard]] const char* BackgroundWorkOutcomeName(BackgroundWorkOutcome outcome) noexcept;
 
-// The start (finished is false) or the end of one piece of work.
+// How one piece of work ended and how long it ran.
+struct BackgroundWorkEnd
+{
+    BackgroundWorkOutcome outcome{};
+    double milliseconds{};
+};
+
+// The start or the end of one piece of work.
 struct BackgroundWorkEvent
 {
     const char* name{}; // has static storage
     std::uint32_t threadId{};
-    bool finished{};
-    // Only for an end.
-    BackgroundWorkOutcome outcome{};
-    double milliseconds{};
+    // Empty for the start.
+    std::optional<BackgroundWorkEnd> end;
 };
 
 // One piece that has started and not ended.
@@ -4145,6 +4150,7 @@ class RenderSchedule final
 // ===== BEGIN Engine\Core\Diagnostics\EngineDiagnostics.h =====
 
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -4343,10 +4349,10 @@ struct EngineDiagnosticsConfig
     // graphicsDeviceRemovedData is left off: the two are not used together.
     bool gpuCrashDumps{};
     // A main loop pass that takes longer than this is reported as a stall.
-    // Zero or less does not watch. A value well above any honest pause (a
+    // Empty does not watch, and neither does zero or less. A value well above any honest pause (a
     // synchronous load) keeps the report for real hangs. A debugger and the
     // window's own loops (moving, sizing, menus, dialogs) are never reported.
-    double mainLoopStallSeconds{};
+    std::optional<double> mainLoopStallSeconds;
     // Test hook: removes the graphics device after this many rendered frames
     // so the loss path can be exercised on purpose. Zero never does.
     std::uint64_t removeGraphicsDeviceAfterRenderedFrames{};
@@ -4366,12 +4372,13 @@ struct EngineDiagnosticsConfig
 
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 
 // Engine-owned measurement data. The Client decides whether, where, and
-// how to present these values; an unavailable sample has `hasMeasurement`
-// set to false during the first reporting interval.
+// how to present these values. UpdateContext::performance is empty during
+// the first reporting interval, before the first sample exists.
 namespace PhantomCore
 {
 struct PerformanceStatistics final
@@ -4408,7 +4415,6 @@ struct PerformanceStatistics final
     std::uint64_t textGlyphRasterizations{};
     std::uint64_t textAtlasEvictions{};
     std::uint64_t measurementIndex{};
-    bool hasMeasurement{};
 };
 
 // Returned before any runtime subsystem exists. It lets the Client
@@ -4431,8 +4437,8 @@ struct EngineConfig
     AudioBackendFactory audioBackendFactory{};
     AudioClipBackendFactory audioClipBackendFactory{};
     double audioUpdateRateHz{500.0};
-    // Base render rate in Hz; zero or less uses the display refresh rate.
-    double renderRateOverrideHz{};
+    // Base render rate in Hz. Empty uses the display refresh rate, and so does a rate of 1 or less.
+    std::optional<double> renderRateOverrideHz;
     // Frames per base-rate period, or one frame per Update (Unlimited).
     RenderRateMode renderRateMode{RenderRateMode::Display};
     // Most frames per second while the shown window is behind another
@@ -4443,7 +4449,8 @@ struct EngineConfig
 
     // Hidden runs also suppress modal fatal-error dialogs; errors remain logged.
     bool showWindow{true};
-    std::uint64_t autoExitAfterRenderedFrames{};
+    // Ends the run after this many rendered frames; empty runs until the Client stops.
+    std::optional<std::uint64_t> autoExitAfterRenderedFrames;
 
     // Where engine records, a lost graphics device and the fatal error go.
     EngineDiagnosticsConfig diagnostics{};
@@ -4474,7 +4481,8 @@ struct UpdateContext
     std::uint64_t updateIndex{};
     const InputState& input;
     AudioSystem& audio;
-    PerformanceStatistics performance;
+    // Empty until the first reporting interval has been measured.
+    std::optional<PerformanceStatistics> performance;
 };
 
 // Contract implemented by a game-specific Client project.

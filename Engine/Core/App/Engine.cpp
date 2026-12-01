@@ -68,6 +68,12 @@ namespace
         return rate > 1.0 ? rate : fallback;
     }
 
+    // A set override above 1 Hz replaces the display refresh rate as the base render rate.
+    [[nodiscard]] bool OverridesRenderRate(const EngineConfig& config) noexcept
+    {
+        return config.renderRateOverrideHz.has_value() && *config.renderRateOverrideHz > 1.0;
+    }
+
     void Record(IEngineDiagnosticSink* sink, const std::string& line) noexcept
     {
         if (sink != nullptr)
@@ -228,7 +234,7 @@ namespace
                   1.0 / ValidRate(config.audioUpdateRateHz, 500.0))
         {
             schedule.SetBaseRate(
-                ValidRate(config.renderRateOverrideHz, refreshRateHz),
+                OverridesRenderRate(config) ? *config.renderRateOverrideHz : refreshRateHz,
                 0.0);
             schedule.SetMode(config.renderRateMode, 0.0);
             schedule.SetBackgroundRate(config.backgroundRenderRateHz);
@@ -248,7 +254,8 @@ namespace
         std::uint64_t textAtlasPages{};
         double longestLoopSinceStatisticsReport{};
         double statisticsReportStartSeconds{};
-        PerformanceStatistics performance{};
+        // Empty until the first reporting interval ends.
+        std::optional<PerformanceStatistics> performance;
         // Diagnostics: the last values recorded, so only a change adds a line.
         IEngineDiagnosticSink* const diagnosticSink;
         std::string recordedRefreshRate;
@@ -344,7 +351,7 @@ namespace
                 Record(state.diagnosticSink, "display: " + rate);
                 state.recordedRefreshRate = std::move(rate);
             }
-            if (config.renderRateOverrideHz <= 1.0)
+            if (!OverridesRenderRate(config))
             {
                 state.schedule.SetBaseRate(
                     ValidRate(newRefreshRate, 60.0),
@@ -439,8 +446,8 @@ namespace
         state.textAtlasPages = text.atlasPages;
         state.schedule.MarkRendered(state.totalSeconds);
 
-        return config.autoExitAfterRenderedFrames == 0 ||
-            state.renderedFrames < config.autoExitAfterRenderedFrames;
+        const std::optional<std::uint64_t> exitAfter = config.autoExitAfterRenderedFrames;
+        return !exitAfter.has_value() || state.renderedFrames < *exitAfter;
     }
 
     // Test hook of EngineDiagnosticsConfig: loses the device once, on purpose.
@@ -478,37 +485,39 @@ namespace
             return;
         }
 
-        state.performance.framesPerSecond =
+        // The first interval creates the sample; later ones update it and count it again.
+        PerformanceStatistics& performance =
+            state.performance ? *state.performance : state.performance.emplace();
+        performance.framesPerSecond =
             static_cast<std::uint64_t>(
                 static_cast<double>(state.rendersSinceStatisticsReport) /
                     elapsedSeconds +
                 0.5);
-        state.performance.updatesPerSecond =
+        performance.updatesPerSecond =
             static_cast<std::uint64_t>(
                 static_cast<double>(state.updatesSinceStatisticsReport) /
                     elapsedSeconds +
                 0.5);
-        state.performance.drawCallsPerFrame =
+        performance.drawCallsPerFrame =
             state.rendersSinceStatisticsReport == 0
                 ? 0
                 : (state.drawCallsSinceStatisticsReport + state.rendersSinceStatisticsReport / 2) /
                       state.rendersSinceStatisticsReport;
-        state.performance.peakDrawCallsPerFrame = state.peakDrawCallsSinceStatisticsReport;
-        state.performance.peakDescriptorHeapBindsPerFrame = state.peakHeapBindsSinceStatisticsReport;
-        state.performance.longestLoopSeconds = state.longestLoopSinceStatisticsReport;
+        performance.peakDrawCallsPerFrame = state.peakDrawCallsSinceStatisticsReport;
+        performance.peakDescriptorHeapBindsPerFrame = state.peakHeapBindsSinceStatisticsReport;
+        performance.longestLoopSeconds = state.longestLoopSinceStatisticsReport;
         const GraphicsMemoryInfo memory = renderer.MemoryInfo();
-        state.performance.graphicsMemoryUsageBytes = memory.usageBytes;
-        state.performance.graphicsMemoryBudgetBytes = memory.budgetBytes;
+        performance.graphicsMemoryUsageBytes = memory.usageBytes;
+        performance.graphicsMemoryBudgetBytes = memory.budgetBytes;
         const TextureDescriptorUsage descriptors = renderer.DescriptorUsage();
-        state.performance.textureDescriptorBlocks = descriptors.blocksInUse;
-        state.performance.textureDescriptorBlockCapacity = descriptors.blockCapacity;
-        state.performance.renderTargetDescriptors = descriptors.renderTargetDescriptorsInUse;
-        state.performance.renderTargetDescriptorCapacity = descriptors.renderTargetDescriptorCapacity;
-        state.performance.textAtlasPages = state.textAtlasPages;
-        state.performance.textGlyphRasterizations = state.glyphRasterizationsSinceStatisticsReport;
-        state.performance.textAtlasEvictions = state.atlasEvictionsSinceStatisticsReport;
-        ++state.performance.measurementIndex;
-        state.performance.hasMeasurement = true;
+        performance.textureDescriptorBlocks = descriptors.blocksInUse;
+        performance.textureDescriptorBlockCapacity = descriptors.blockCapacity;
+        performance.renderTargetDescriptors = descriptors.renderTargetDescriptorsInUse;
+        performance.renderTargetDescriptorCapacity = descriptors.renderTargetDescriptorCapacity;
+        performance.textAtlasPages = state.textAtlasPages;
+        performance.textGlyphRasterizations = state.glyphRasterizationsSinceStatisticsReport;
+        performance.textAtlasEvictions = state.atlasEvictionsSinceStatisticsReport;
+        ++performance.measurementIndex;
         state.updatesSinceStatisticsReport = 0;
         state.rendersSinceStatisticsReport = 0;
         state.drawCallsSinceStatisticsReport = 0;
