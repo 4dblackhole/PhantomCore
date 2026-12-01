@@ -2204,6 +2204,7 @@ void ForEachDrawPrimitive(std::span<const DrawPacket> packets, Visitor &&visitor
     }
 }
 
+// Names the kinds of PointerEvent, in the order of PointerEvent::Kind.
 enum class PointerEventType : std::uint8_t
 {
     Enter,
@@ -2217,21 +2218,69 @@ enum class PointerEventType : std::uint8_t
 
 enum class PointerButton : std::uint8_t
 {
-    None,
     Left,
     Right,
     Middle,
 };
 
+// One pointer event for a node, with the data only that kind carries.
 struct PointerEvent
 {
-    PointerEventType type{};
-    PointerButton button{PointerButton::None};
+    struct Enter
+    {
+    };
+    struct Leave
+    {
+    };
+    struct Move
+    {
+    };
+    struct Wheel
+    {
+        float delta{};
+    };
+    struct Press
+    {
+        PointerButton button{PointerButton::Left};
+    };
+    struct Release
+    {
+        PointerButton button{PointerButton::Left};
+    };
+    struct Click
+    {
+        PointerButton button{PointerButton::Left};
+    };
+    using Kind = std::variant<Enter, Leave, Move, Wheel, Press, Release, Click>;
+
+    Kind kind;
     Point canvasPosition{};
     Point localPosition{};
     std::int64_t timestampTicks{};
-    float wheelDelta{};
+
+    [[nodiscard]] PointerEventType Type() const noexcept
+    {
+        return static_cast<PointerEventType>(kind.index());
+    }
+    // The button of a Press, Release or Click; empty for another kind.
+    [[nodiscard]] std::optional<PointerButton> Button() const noexcept
+    {
+        if (const auto* press = std::get_if<Press>(&kind))
+            return press->button;
+        if (const auto* release = std::get_if<Release>(&kind))
+            return release->button;
+        if (const auto* click = std::get_if<Click>(&kind))
+            return click->button;
+        return std::nullopt;
+    }
+    // The wheel turn of a Wheel event; empty for another kind.
+    [[nodiscard]] std::optional<float> WheelDelta() const noexcept
+    {
+        const auto* wheel = std::get_if<Wheel>(&kind);
+        return wheel != nullptr ? std::optional<float>{wheel->delta} : std::nullopt;
+    }
 };
+static_assert(std::variant_size_v<PointerEvent::Kind> == static_cast<std::size_t>(PointerEventType::Click) + 1);
 
 // Names the kinds of Action, in the order of Action::Change.
 enum class ActionType : std::uint8_t
@@ -3156,8 +3205,7 @@ private:
     static void Dispatch(
         const Pass& pass,
         Visual2DNode& node,
-        PointerEventType type,
-        PointerButton button = PointerButton::None);
+        PointerEvent::Kind kind);
     // The steps of Process. Each takes node ids and looks the node up itself, since a handler of an earlier
     // step may have removed it.
     void ChangeHovered(const Pass& pass, NodeId next);

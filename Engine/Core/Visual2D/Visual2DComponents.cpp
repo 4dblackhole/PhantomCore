@@ -953,10 +953,11 @@ void ComboBoxBehaviorComponent::OnPointerWheel(const PointerEvent& event, std::v
     {
         return;
     }
-    const int direction = event.wheelDelta > 0.0F ? -1 : 1;
+    const float delta = event.WheelDelta().value_or(0.0F);
+    const int direction = delta > 0.0F ? -1 : 1;
     const int steps = std::max(
         1,
-        static_cast<int>(std::round(std::abs(event.wheelDelta))));
+        static_cast<int>(std::round(std::abs(delta))));
     ScrollBy(direction * steps);
     UpdateHoveredItem(event.localPosition);
 }

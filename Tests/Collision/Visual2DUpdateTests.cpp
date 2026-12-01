@@ -199,7 +199,7 @@ namespace
         void OnPointerRelease(const PointerEvent& event, std::vector<Action>&) override { Record(event); }
         void OnPointerClick(const PointerEvent& event, std::vector<Action>&) override { Record(event); }
     private:
-        void Record(const PointerEvent& event) { events_.push_back(event.type); }
+        void Record(const PointerEvent& event) { events_.push_back(event.Type()); }
         std::vector<PointerEventType>& events_;
     };
 
@@ -228,13 +228,13 @@ namespace
         node.AddComponent<PointerReceiverComponent>(
             [&](Visual2DNode& owner, const PointerEvent& event, std::vector<Action>&)
             {
-                events.push_back(event.type);
-                if (event.type == PointerEventType::Press)
+                events.push_back(event.Type());
+                if (event.Type() == PointerEventType::Press)
                 {
                     canvas.Update(0.0);
                     canvas.Update(0.0);
                 }
-                if (event.type != PointerEventType::Click)
+                if (event.Type() != PointerEventType::Click)
                     return;
                 Require(canvas.RemoveNode(panelId), "a Click handler removes its own panel");
                 Require(canvas.FindNode(panelId) == nullptr && canvas.FindNode(owner.Id()) == nullptr,

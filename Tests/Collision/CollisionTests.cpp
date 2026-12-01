@@ -777,7 +777,7 @@ namespace
         left.AddComponent<PointerReceiverComponent>(
             [&canvas, rightId](Visual2DNode&, const PointerEvent& event, std::vector<Action>&)
             {
-                if (event.type == PointerEventType::Leave)
+                if (event.Type() == PointerEventType::Leave)
                     static_cast<void>(canvas.RemoveNode(rightId));
             });
 
@@ -898,7 +898,7 @@ namespace
                 const PointerEvent& event,
                 std::vector<Action>&)
             {
-                if (event.type == PointerEventType::Move)
+                if (event.Type() == PointerEventType::Move)
                 {
                     ++moveEventCount;
                 }
