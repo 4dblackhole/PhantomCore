@@ -9,9 +9,11 @@
 #include <atomic>
 #include <cstdlib>
 #include <exception>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace PhantomCore
@@ -332,14 +334,15 @@ namespace
         installed.store(false);
     }
 
-    void PrepareWriter()
+    // The reason the dump library or the writer thread cannot be used, or nothing when both are ready.
+    [[nodiscard]] std::optional<std::string> PrepareWriter()
     {
         // The system copy only: a crash handler must not load a planted DLL.
         state.library = LoadLibraryExW(L"dbghelp.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         if (state.library != nullptr)
             state.write = reinterpret_cast<WriteDumpFunction>(GetProcAddress(state.library, "MiniDumpWriteDump"));
         if (state.write == nullptr)
-            throw std::runtime_error("The crash dump library (dbghelp.dll) cannot be used.");
+            return "The crash dump library (dbghelp.dll) cannot be used.";
 
         state.requestEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         state.doneEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -348,37 +351,63 @@ namespace
         if (events)
             state.thread = CreateThread(nullptr, 0, WriterThread, nullptr, 0, &state.writerThreadId);
         if (state.thread == nullptr)
-            throw std::runtime_error("The crash dump writer thread could not be started.");
+            return "The crash dump writer thread could not be started.";
+        return std::nullopt;
     }
-}
 
-CrashDumpService::CrashDumpService(
-    const std::filesystem::path& directory,
-    const std::wstring_view filePrefix,
-    const std::uint32_t keepNewest,
-    ICrashDumpObserver* observer)
-{
-    if (installed.exchange(true))
-        throw std::logic_error("A CrashDumpService already exists in this process.");
-    try
+    // Fills the state for a new service. The reason the directory or the dump library cannot be used is returned:
+    // a locked-down PC is expected, and the program runs on without dumps.
+    [[nodiscard]] std::optional<std::string> PrepareState(const std::filesystem::path& directory,
+                                                          const std::wstring_view filePrefix,
+                                                          const std::uint32_t keepNewest,
+                                                          ICrashDumpObserver* const observer)
     {
-        std::filesystem::create_directories(directory);
+        std::error_code created;
+        std::filesystem::create_directories(directory, created);
+        if (created)
+            return std::filesystem::filesystem_error("create_directories", directory, created).what();
         const std::wstring base = (directory / filePrefix).wstring();
         if (filePrefix.empty() || FAILED(StringCchCopyW(state.directoryAndPrefix, PathCapacity - 64, base.c_str())))
-            throw std::runtime_error("The crash dump path is empty or too long.");
+            return "The crash dump path is empty or too long.";
         state.directory = directory;
         state.prefix = filePrefix;
         state.keepNewest = keepNewest;
         state.observer = observer;
         RemoveOldDumps();
-        PrepareWriter();
+        return PrepareWriter();
+    }
+}
+
+std::variant<CrashDumpService, std::string> CrashDumpService::Start(
+    const std::filesystem::path& directory,
+    const std::wstring_view filePrefix,
+    const std::uint32_t keepNewest,
+    ICrashDumpObserver* observer)
+{
+    using Started = std::variant<CrashDumpService, std::string>;
+    if (installed.exchange(true))
+        throw std::logic_error("A CrashDumpService already exists in this process.");
+    std::optional<std::string> failure;
+    try
+    {
+        failure = PrepareState(directory, filePrefix, keepNewest, observer);
     }
     catch (...)
     {
+        // Out of memory while the state was half filled: leave nothing installed.
         ReleaseState();
         throw;
     }
+    if (failure)
+    {
+        ReleaseState();
+        return Started(std::in_place_type<std::string>, std::move(*failure));
+    }
+    return Started(std::in_place_type<CrashDumpService>, ConstructionKey{});
+}
 
+CrashDumpService::CrashDumpService(ConstructionKey) noexcept
+{
     ULONG guaranteed = GuaranteedStackBytes;
     static_cast<void>(SetThreadStackGuarantee(&guaranteed));
     state.previousFilter = SetUnhandledExceptionFilter(OnUnhandledException);
