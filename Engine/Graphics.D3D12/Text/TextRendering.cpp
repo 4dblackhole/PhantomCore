@@ -167,7 +167,7 @@ struct Font::Impl final
     ComPtr<IDWriteFontCollection> collection;
 };
 
-Font::Font(std::shared_ptr<Impl> implementation)
+Font::Font(std::unique_ptr<Impl> implementation)
     : implementation_(std::move(implementation))
 {
 }
@@ -195,6 +195,8 @@ struct TextLayout::Impl final
     struct Run
     {
         ComPtr<IDWriteFontFace> face;
+        // The face's IUnknown, whose address keys the glyph cache. Held (not only the face) so the key and the
+        // face it names are the same COM identity for the whole life of the layout.
         ComPtr<IUnknown> identity;
         float size{};
         DWRITE_MEASURING_MODE measuringMode{};
@@ -272,6 +274,8 @@ struct TextLayout::Impl final
         runs.push_back(std::move(run));
     }
 
+    // Never read: the layout shares its font (see FontHandle), so a file font's collection lives as long as the
+    // runs that use its faces.
     FontHandle font;
     Float2 size{};
     std::vector<Run> runs;
@@ -575,14 +579,34 @@ namespace
         }
     };
 
+    // Where a rasterized glyph sits in the atlas.
+    struct AtlasSlot final
+    {
+        std::uint32_t pageIndex{};
+        Float4 uvRectangle{};
+    };
+
     struct GlyphEntry final
     {
+        // Shares the face whose address is part of this entry's key, so that address cannot be reused by
+        // another face while the entry exists.
         ComPtr<IUnknown> fontFaceIdentity;
-        std::uint32_t pageIndex{};
         Float2 sizePixels{};
         Float2 bearingPixels{};
-        Float4 uvRectangle{};
-        bool drawable{};
+        // Empty for a glyph without pixels (a space): there is nothing to draw.
+        std::optional<AtlasSlot> slot;
+    };
+
+    // A free place on one atlas page, and the same with the page.
+    struct AtlasPoint final
+    {
+        std::uint32_t x{};
+        std::uint32_t y{};
+    };
+    struct AtlasRegion final
+    {
+        std::uint32_t pageIndex{};
+        AtlasPoint origin;
     };
 
 
@@ -756,9 +780,8 @@ namespace
             entry.bearingPixels = {
                 static_cast<float>(bounds.left),
                 static_cast<float>(bounds.top)};
-            entry.drawable = width > 0 && height > 0;
-            if (entry.drawable)
-                QueueGlyphUpload(*analysis.Get(), bounds, width, height, entry);
+            if (width > 0 && height > 0)
+                entry.slot = QueueGlyphUpload(*analysis.Get(), bounds, width, height);
 
             return glyphCache.emplace(key, std::move(entry)).first->second;
         }
@@ -794,7 +817,7 @@ namespace
         }
 
         void BindPipeline(D3D12Detail::GraphicsBindings& bindings, const TextPipeline& pipeline,
-            const std::uint32_t viewportWidth, const std::uint32_t viewportHeight)
+            const std::uint32_t viewportWidth, const std::uint32_t viewportHeight) const
         {
             bindings.DescriptorHeap(*TextureRenderingBackend::DescriptorHeap(*textures));
             pipeline.Bind(bindings);
@@ -866,10 +889,11 @@ namespace
             }
         }
 
-        void QueueGlyphUpload(IDWriteGlyphRunAnalysis& analysis, const RECT& bounds,
-            const std::uint32_t width, const std::uint32_t height, GlyphEntry& entry)
+        [[nodiscard]] AtlasSlot QueueGlyphUpload(IDWriteGlyphRunAnalysis& analysis, const RECT& bounds,
+            const std::uint32_t width, const std::uint32_t height)
         {
-            std::vector<std::uint8_t> grayscalePixels(static_cast<std::size_t>(width) * height);
+            std::vector<std::uint8_t>& grayscalePixels = glyphPixelsScratch;
+            grayscalePixels.assign(static_cast<std::size_t>(width) * height, 0U);
             ThrowIfFailed(analysis.CreateAlphaTexture(DWRITE_TEXTURE_ALIASED_1x1, &bounds, grayscalePixels.data(),
                                                        static_cast<UINT32>(grayscalePixels.size())),
                           "IDWriteGlyphRunAnalysis::CreateAlphaTexture");
@@ -893,45 +917,35 @@ namespace
                 }
             }
 
-            std::uint32_t pageIndex = 0;
-            std::uint32_t destinationX = 0;
-            std::uint32_t destinationY = 0;
-            AllocateAtlasRegion(
-                uploadWidth,
-                uploadHeight,
-                pageIndex,
-                destinationX,
-                destinationY);
-            entry.pageIndex = pageIndex;
+            const AtlasRegion region = AllocateAtlasRegion(uploadWidth, uploadHeight);
 
             // Padding prevents filtering from sampling an adjacent glyph
             // when the UV rectangle reaches an atlas-cell edge.
             const float left = static_cast<float>(
-                destinationX + GlyphPadding);
+                region.origin.x + GlyphPadding);
             const float top = static_cast<float>(
-                destinationY + GlyphPadding);
-            entry.uvRectangle = {
-                left / static_cast<float>(AtlasWidth),
-                top / static_cast<float>(AtlasHeight),
-                (left + static_cast<float>(width)) /
-                    static_cast<float>(AtlasWidth),
-                (top + static_cast<float>(height)) /
-                    static_cast<float>(AtlasHeight)};
+                region.origin.y + GlyphPadding);
+            const AtlasSlot slot{
+                region.pageIndex,
+                {left / static_cast<float>(AtlasWidth),
+                 top / static_cast<float>(AtlasHeight),
+                 (left + static_cast<float>(width)) /
+                     static_cast<float>(AtlasWidth),
+                 (top + static_cast<float>(height)) /
+                     static_cast<float>(AtlasHeight)}};
             pendingUploads.push_back(PendingGlyphUpload{
-                pageIndex,
-                destinationX,
-                destinationY,
+                region.pageIndex,
+                region.origin.x,
+                region.origin.y,
                 uploadWidth,
                 uploadHeight,
                 std::move(coverage)});
+            return slot;
         }
 
-        void AllocateAtlasRegion(
+        [[nodiscard]] AtlasRegion AllocateAtlasRegion(
             const std::uint32_t width,
-            const std::uint32_t height,
-            std::uint32_t& pageIndex,
-            std::uint32_t& destinationX,
-            std::uint32_t& destinationY)
+            const std::uint32_t height)
         {
             if (width > AtlasWidth || height > AtlasHeight)
             {
@@ -943,16 +957,8 @@ namespace
                  index < atlasPages.size();
                  ++index)
             {
-                if (TryAllocate(
-                        atlasPages[index],
-                        width,
-                        height,
-                        destinationX,
-                        destinationY))
-                {
-                    pageIndex = index;
-                    return;
-                }
+                if (const std::optional<AtlasPoint> origin = TryAllocate(atlasPages[index], width, height))
+                    return {index, *origin};
             }
 
             if (atlasPages.size() >= DefaultAtlasPages)
@@ -964,38 +970,36 @@ namespace
                         candidate = page;
                 if (candidate != atlasPages.end())
                 {
-                    pageIndex = static_cast<std::uint32_t>(candidate - atlasPages.begin());
+                    const auto pageIndex = static_cast<std::uint32_t>(candidate - atlasPages.begin());
                     ErasePageGlyphs(pageIndex);
                     candidate->nextX = GlyphPadding;
                     candidate->nextY = GlyphPadding;
                     candidate->rowHeight = 0;
-                    if (!TryAllocate(*candidate, width, height, destinationX, destinationY))
+                    const std::optional<AtlasPoint> origin = TryAllocate(*candidate, width, height);
+                    if (!origin)
                         throw std::runtime_error("A glyph cannot fit an empty atlas page.");
-                    return;
+                    return {pageIndex, *origin};
                 }
             }
             // Current and in-flight glyphs may temporarily exceed the soft budget.
             CreateAtlasPage();
-            pageIndex =
+            const auto pageIndex =
                 static_cast<std::uint32_t>(atlasPages.size() - 1U);
-            if (!TryAllocate(
-                    atlasPages.back(),
-                    width,
-                    height,
-                    destinationX,
-                    destinationY))
+            const std::optional<AtlasPoint> origin = TryAllocate(atlasPages.back(), width, height);
+            if (!origin)
             {
                 throw std::runtime_error(
                     "Failed to allocate a glyph in a new atlas page.");
             }
+            return {pageIndex, *origin};
         }
 
-        [[nodiscard]] bool TryAllocate(
+        // The next free place on page, or nothing when the page is full. A row that is full moves page to the
+        // next row either way.
+        [[nodiscard]] static std::optional<AtlasPoint> TryAllocate(
             AtlasPage& page,
             const std::uint32_t width,
-            const std::uint32_t height,
-            std::uint32_t& destinationX,
-            std::uint32_t& destinationY) noexcept
+            const std::uint32_t height) noexcept
         {
             if (page.nextX + width + GlyphPadding > AtlasWidth)
             {
@@ -1005,14 +1009,13 @@ namespace
             }
             if (page.nextY + height + GlyphPadding > AtlasHeight)
             {
-                return false;
+                return std::nullopt;
             }
 
-            destinationX = page.nextX;
-            destinationY = page.nextY;
+            const AtlasPoint origin{page.nextX, page.nextY};
             page.nextX += width + GlyphPadding;
             page.rowHeight = std::max(page.rowHeight, height);
-            return true;
+            return origin;
         }
 
         void CreateAtlasPage()
@@ -1052,7 +1055,7 @@ namespace
         void ErasePageGlyphs(std::uint32_t index)
         {
             std::erase_if(glyphCache, [index](const auto &entry)
-                          { return entry.second.drawable && entry.second.pageIndex == index; });
+                          { return entry.second.slot && entry.second.slot->pageIndex == index; });
             ++statistics.atlasEvictions;
         }
 
@@ -1153,7 +1156,8 @@ namespace
         {
             if (pendingUploads.empty())
                 return;
-            std::vector<bool> touchedPages(atlasPages.size());
+            std::vector<bool>& touchedPages = touchedPagesScratch;
+            touchedPages.assign(atlasPages.size(), false);
             std::size_t bytes = 0;
             for (const auto &upload : pendingUploads)
             {
@@ -1170,7 +1174,8 @@ namespace
             statistics.uploadBytes += bytes;
             D3D12Detail::MarkGpuStep(frameDraws, D3D12Detail::GpuCrashMarker::GlyphUpload);
             D3D12Detail::RecordFrameNote(frameDraws, "glyphs uploaded to the atlas (count, bytes)", pendingUploads.size(), bytes);
-            std::vector<D3D12_RESOURCE_BARRIER> barriers;
+            std::vector<D3D12_RESOURCE_BARRIER>& barriers = barrierScratch;
+            barriers.clear();
             for (std::size_t index = 0; index < atlasPages.size(); ++index)
                 if (touchedPages[index])
                     barriers.push_back(TransitionBarrier(*atlasPages[index].texture.Get(),
@@ -1269,6 +1274,11 @@ namespace
         std::vector<AtlasPage> atlasPages;
         std::unordered_map<GlyphKey, GlyphEntry, GlyphKeyHash> glyphCache;
         std::vector<PendingGlyphUpload> pendingUploads;
+        // Reused by every frame with new glyphs (QueueGlyphUpload, UploadNewGlyphs), so those frames allocate
+        // only the padded pixels each upload keeps.
+        std::vector<std::uint8_t> glyphPixelsScratch;
+        std::vector<bool> touchedPagesScratch;
+        std::vector<D3D12_RESOURCE_BARRIER> barrierScratch;
         std::array<FrameInstanceBuffer, D3D12Detail::FrameCount> frameBuffers{};
         std::uint32_t currentFrameIndex{};
         std::uint64_t currentRenderIndex{};
@@ -1295,6 +1305,8 @@ struct TextRenderSystem::Impl final
     private:
         struct LayoutKey final
         {
+            // Compared by address. Sharing the font keeps that address from being reused by another font
+            // while the cached layout or format still names it.
             FontHandle font;
             std::wstring text;
             std::uint32_t fontSizeBits{};
@@ -1532,19 +1544,19 @@ struct TextRenderSystem::Impl final
                         continue;
                     const GlyphEntry &glyph = atlas.FindOrCreateGlyph(*run.face.Get(), run.identity.Get(), prepared.index,
                                                                 run.size, run.measuringMode);
-                    if (!glyph.drawable)
+                    if (!glyph.slot)
                         continue;
-                    atlas.MarkUsed(glyph.pageIndex);
+                    atlas.MarkUsed(glyph.slot->pageIndex);
                     pendingInstances.push_back(
                         GlyphInstance{command.transform,
                                       {command.positionPixels.x + prepared.origin.x + glyph.bearingPixels.x,
                                        command.positionPixels.y + prepared.origin.y + glyph.bearingPixels.y},
                                       glyph.sizePixels,
-                                      glyph.uvRectangle,
+                                      glyph.slot->uvRectangle,
                                       command.style.color,
                                       command.clipRectPixels,
                                       command.depth,
-                                      glyph.pageIndex});
+                                      glyph.slot->pageIndex});
                     ++statistics.submittedGlyphs;
                 }
             }
@@ -1624,6 +1636,7 @@ struct TextRenderSystem::Impl final
 class TextRenderSystem::Impl::LayoutCache::GlyphRunCollector final : public IDWriteTextRenderer
 {
 public:
+  // owner is the layout CompileLayout is filling; DirectWrite calls this renderer only inside that Draw.
   explicit GlyphRunCollector(TextLayout::Impl &owner) noexcept : owner_(owner)
   {
   }
@@ -1769,6 +1782,7 @@ public:
 
 private:
     std::atomic<ULONG> referenceCount_{1};
+    // Borrowed for one Draw: CompileLayout owns the layout until after Draw returns and releases this collector.
     TextLayout::Impl &owner_;
     std::exception_ptr error_;
 };
@@ -1831,7 +1845,7 @@ IDWriteFactory5* TextRenderSystem::Impl::LayoutCache::Factory() const noexcept
         return std::string("The requested system font family is unavailable.");
     }
 
-    auto fontImplementation = std::make_shared<Font::Impl>();
+    auto fontImplementation = std::make_unique<Font::Impl>();
     fontImplementation->familyName = family;
     return FontHandle(
         new Font(std::move(fontImplementation)));
@@ -1897,7 +1911,7 @@ IDWriteFactory5* TextRenderSystem::Impl::LayoutCache::Factory() const noexcept
             familyNames.ReleaseAndGetAddressOf()),
         "IDWriteFontFamily::GetFamilyNames");
 
-    auto fontImplementation = std::make_shared<Font::Impl>();
+    auto fontImplementation = std::make_unique<Font::Impl>();
     fontImplementation->familyName =
         LocalizedString(*familyNames.Get());
     ThrowIfFailed(
@@ -1966,7 +1980,7 @@ TextLayoutHandle TextRenderSystem::Impl::LayoutCache::CompileLayout(std::wstring
                       text.empty() ? L"" : text.data(), static_cast<UINT32>(text.size()), format.Get(),
                       command.layoutSizePixels.x, command.layoutSizePixels.y, layout.ReleaseAndGetAddressOf()),
                   "IDWriteFactory::CreateTextLayout");
-    auto prepared = std::make_shared<TextLayout::Impl>();
+    auto prepared = std::make_unique<TextLayout::Impl>();
     prepared->font = command.style.font;
     ComPtr<GlyphRunCollector> collector;
     collector.Attach(new GlyphRunCollector(*prepared));
@@ -2076,7 +2090,7 @@ FontHandle TextRenderSystem::LoadFontFile(
     return RequireFont(implementation_->LoadFontFile(fontFile));
 }
 
-TextLayout::TextLayout(std::shared_ptr<Impl> implementation) : implementation_(std::move(implementation))
+TextLayout::TextLayout(std::unique_ptr<Impl> implementation) : implementation_(std::move(implementation))
 {
 }
 TextLayout::~TextLayout() = default;
