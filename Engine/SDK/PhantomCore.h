@@ -859,6 +859,7 @@ namespace PhantomCore
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -878,9 +879,12 @@ enum class CrashDumpReason : std::uint8_t
 struct CrashDumpReport
 {
     CrashDumpReason reason{};
-    // The structured exception, when there is one; zero otherwise.
-    std::uint32_t exceptionCode{};
-    std::uint64_t exceptionAddress{};
+    // The structured exception's code. std::terminate and the C runtime
+    // handlers raise none, and neither does WriteNow.
+    std::optional<std::uint32_t> exceptionCode;
+    // Where the exception was raised, or for those handlers where they were
+    // called from. Empty for WriteNow.
+    std::optional<std::uint64_t> exceptionAddress;
     // The thread that crashed or asked.
     std::uint32_t threadId{};
     bool dumpWritten{};
@@ -4413,6 +4417,7 @@ class RenderSchedule final
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 // Diagnostics a Client can collect from one engine run. The engine decides
@@ -4452,19 +4457,23 @@ private:
 // resources out, and sharedUsageBytes what already lives in system memory.
 struct GraphicsMemoryInfo
 {
-    bool available{};
     std::uint64_t usageBytes{};
     std::uint64_t budgetBytes{};
     std::uint64_t sharedUsageBytes{};
 };
 
+// The engine call that failed with a lost device, and its result.
+struct FailedCall
+{
+    std::string operation;
+    std::uint32_t resultCode{};
+};
+
 // What the engine knows at the moment the graphics device is found lost.
 struct GraphicsDeviceLossReport
 {
-    // The engine call that failed and its result. Empty and zero when the
-    // loss was found while another failure was being handled.
-    std::string operation;
-    std::uint32_t resultCode{};
+    // Empty when the loss was found while another failure was being handled.
+    std::optional<FailedCall> failedCall;
     // The backend's reason for removing the device, as a number and a name
     // ("DXGI_ERROR_DEVICE_HUNG"); an unknown reason is named by its number.
     std::uint32_t removedReason{};
@@ -4475,13 +4484,13 @@ struct GraphicsDeviceLossReport
     std::uint32_t width{};
     std::uint32_t height{};
     std::uint32_t lastFrameDrawCalls{};
-    GraphicsMemoryInfo memory;
-    // EngineDiagnosticsConfig::graphicsDeviceRemovedData. When it was on,
-    // extendedData holds one line per command list (its last completed
-    // operation) and per allocation near a page fault, or a line saying that
-    // the backend kept none. It is empty only when the data was off.
-    bool extendedDataEnabled{};
-    std::vector<std::string> extendedData;
+    // Empty when the adapter could not be asked.
+    std::optional<GraphicsMemoryInfo> memory;
+    // EngineDiagnosticsConfig::graphicsDeviceRemovedData. Empty when it was
+    // off; otherwise one line per command list (its last completed operation)
+    // and per allocation near a page fault, or a line saying that the backend
+    // kept none, so it is never an empty list.
+    std::optional<std::vector<std::string>> extendedData;
     // EngineDiagnosticsConfig::gpuCrashDumps. The status is one line: whether
     // the driver's dumps were on and how far this one got. The dump is the
     // driver's own file content (NVIDIA ".nv-gpudmp") and the JSON is the same
@@ -4556,14 +4565,30 @@ enum class GraphicsValidation : std::uint8_t
     GpuBased,
 };
 
-// Which graphics adapter the device is created on.
-enum class GraphicsAdapterRequest : std::uint8_t
+// The first hardware adapter, by high-performance preference.
+struct DefaultAdapter
 {
-    Default, // the first hardware adapter, by high-performance preference
-    Warp,    // the software rasterizer: no GPU driver involved, much slower
-    Index,   // adapterIndex in the system's adapter list
-    Name,    // the first adapter whose name contains adapterName (ASCII, any case)
+    friend bool operator==(const DefaultAdapter&, const DefaultAdapter&) = default;
 };
+// The software rasterizer: no GPU driver involved, much slower.
+struct WarpAdapter
+{
+    friend bool operator==(const WarpAdapter&, const WarpAdapter&) = default;
+};
+// The adapter at this place in the system's adapter list.
+struct AdapterIndex
+{
+    std::uint32_t index{};
+    friend bool operator==(const AdapterIndex&, const AdapterIndex&) = default;
+};
+// The first adapter whose name contains this part (ASCII, any case).
+struct AdapterName
+{
+    std::string part;
+    friend bool operator==(const AdapterName&, const AdapterName&) = default;
+};
+// Which graphics adapter the device is created on.
+using GraphicsAdapterRequest = std::variant<DefaultAdapter, WarpAdapter, AdapterIndex, AdapterName>;
 
 // Graphics device switches for chasing a crash. The defaults are the engine's
 // normal behaviour, so a Client that sets nothing renders exactly as before.
@@ -4579,9 +4604,7 @@ struct GraphicsDeviceDiagnosticsConfig
     std::uint32_t validationMessageLimit{100};
     // An adapter that cannot be found or cannot create a device falls back to
     // Default, and the start record says so.
-    GraphicsAdapterRequest adapter{GraphicsAdapterRequest::Default};
-    std::uint32_t adapterIndex{};
-    std::string adapterName;
+    GraphicsAdapterRequest adapter{DefaultAdapter{}};
     // False presents without the tearing flag even where the display allows it.
     bool allowTearing{true};
     // Back buffers in the swap chain: 2 or 3 (other values are clamped).
