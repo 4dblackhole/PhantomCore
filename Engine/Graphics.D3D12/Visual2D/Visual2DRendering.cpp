@@ -116,6 +116,57 @@ namespace
     {
         using Visitors::operator()...;
     };
+
+    // A canvas texture pass of the open frame. End turns the target back into a shader resource and binds the
+    // frame's own viewport, scissor and render targets again. A pass left by a throw (RecordCanvases throws
+    // once for a font that fails to load) is ended on the way out, so the frame's later draws still go to
+    // the frame's targets.
+    class CanvasTexturePass final
+    {
+    public:
+        // A canvas texture starts transparent; the canvas draws over it.
+        static constexpr Float4 ClearColor{0.0F, 0.0F, 0.0F, 0.0F};
+
+        CanvasTexturePass(TextureManager& textures, ID3D12GraphicsCommandList& commands,
+            const RenderTargetTextureHandle& target, const RenderFrameContext& frame)
+            : textures_(textures), commands_(commands), target_(target), frame_(frame)
+        {
+            TextureRenderingBackend::BeginRenderTargetPass(textures_, commands_, target_, ClearColor);
+        }
+        ~CanvasTexturePass()
+        {
+            if (ended_)
+                return;
+            try
+            {
+                End();
+            }
+            // style-allow(catch): a destructor must not throw while another exception unwinds.
+            catch (...)
+            {
+                // The exception that left the pass is the one reported; this one would only hide it.
+            }
+        }
+        CanvasTexturePass(const CanvasTexturePass&) = delete;
+        CanvasTexturePass& operator=(const CanvasTexturePass&) = delete;
+
+        void End()
+        {
+            ended_ = true;
+            TextureRenderingBackend::EndRenderTargetPass(textures_, commands_, target_);
+            commands_.RSSetViewports(1, &frame_.viewport);
+            commands_.RSSetScissorRects(1, &frame_.scissorRectangle);
+            commands_.OMSetRenderTargets(1, &frame_.renderTargetView, FALSE, &frame_.depthStencilView);
+        }
+
+    private:
+        // Borrowed from RecordCanvasTexture, whose open frame and arguments outlive this scope.
+        TextureManager& textures_;
+        ID3D12GraphicsCommandList& commands_;
+        const RenderTargetTextureHandle& target_;
+        const RenderFrameContext& frame_;
+        bool ended_{};
+    };
 }
 
 struct D3D12Visual2DRenderer::Impl
@@ -1706,11 +1757,7 @@ void D3D12Visual2DRenderer::RecordCanvasTexture(
 
     D3D12Detail::GraphicsBindings& bindings = *frame->bindings;
     ID3D12GraphicsCommandList& commandList = bindings.Commands();
-    TextureManager& textureManager = state.meshRendering->Textures();
-    TextureRenderingBackend::BeginRenderTargetPass(
-        textureManager, commandList,
-        target,
-        {0.0F, 0.0F, 0.0F, 0.0F});
+    CanvasTexturePass pass(state.meshRendering->Textures(), commandList, target, *frame);
     const std::uint32_t targetWidth = target->Width();
     const std::uint32_t targetHeight = target->Height();
 
@@ -1723,12 +1770,7 @@ void D3D12Visual2DRenderer::RecordCanvasTexture(
     state.RecordCanvases(
         {bindings, context.frameIndex, targetWidth, targetHeight, context.renderIndex, state.textureTarget, flattenDepth},
         std::span{&drawing, 1});
-
-    TextureRenderingBackend::EndRenderTargetPass(textureManager, commandList, target);
-
-    commandList.RSSetViewports(1, &frame->viewport);
-    commandList.RSSetScissorRects(1, &frame->scissorRectangle);
-    commandList.OMSetRenderTargets(1, &frame->renderTargetView, FALSE, &frame->depthStencilView);
+    pass.End();
 }
 
 bool D3D12Visual2DRenderer::IsInitialized() const noexcept
