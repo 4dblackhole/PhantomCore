@@ -1520,8 +1520,9 @@ struct TriangleHit3D
 
 // Transforms a sphere by an affine world matrix. The radius uses the
 // largest world-axis scale and falls back to a conservative matrix-norm
-// bound when a transform hierarchy introduces shear.
-[[nodiscard]] Sphere3D TransformSphere(
+// bound when a transform hierarchy introduces shear. Empty when the sphere
+// or the matrix is not finite, or the result would not be.
+[[nodiscard]] std::optional<Sphere3D> TransformSphere(
     const Sphere3D& sphere,
     const Float4x4& world) noexcept;
 
@@ -1932,6 +1933,7 @@ public:
 // System feature: reusable hierarchical local and world transforms.
 
 
+#include <span>
 #include <vector>
 
 
@@ -1971,12 +1973,15 @@ public:
     // Transform links never own either endpoint. The object/scene tree is
     // the single lifetime owner and must outlive its TransformNode links.
     void SetParent(TransformNode* parent);
-    [[nodiscard]] TransformNode* Parent() const noexcept;
-    [[nodiscard]] const std::vector<TransformNode*>&
-        Children() const noexcept;
+    // A const node lends its links read-only; changing a linked node needs a non-const one.
+    [[nodiscard]] TransformNode* Parent() noexcept;
+    [[nodiscard]] const TransformNode* Parent() const noexcept;
+    [[nodiscard]] std::span<TransformNode* const> Children() noexcept;
+    [[nodiscard]] std::span<const TransformNode* const> Children() const noexcept;
 
     [[nodiscard]] const Float4x4& WorldMatrix() const;
-    void UpdateWorldRecursive();
+    // Fills the cached world matrices of this subtree; the transforms themselves do not change.
+    void UpdateWorldRecursive() const;
 
 private:
     void MarkWorldDirty() noexcept;
@@ -4726,6 +4731,7 @@ public:
 
 
 #include <cstdint>
+#include <optional>
 
 
 // Reusable wrapper that combines one GPU mesh, one material,
@@ -4754,7 +4760,8 @@ public:
     [[nodiscard]] const Float4& Color() const noexcept;
     void SetTextureIndex(std::uint32_t textureIndex) noexcept;
     void ClearTexture() noexcept;
-    [[nodiscard]] std::uint32_t TextureIndex() const noexcept;
+    // Empty when the instance draws without a texture.
+    [[nodiscard]] std::optional<std::uint32_t> TextureIndex() const noexcept;
     void SetUvTransform(
         const Float2& scale,
         const Float2& offset) noexcept;
@@ -4765,7 +4772,9 @@ public:
     [[nodiscard]] bool IsReady() const noexcept;
     [[nodiscard]] const Sphere3D&
         LocalBoundingSphere() const;
-    [[nodiscard]] Sphere3D WorldBoundingSphere() const;
+    // Empty when the bounds cannot be placed in the world (a non-finite
+    // transform); such an instance is never visible.
+    [[nodiscard]] std::optional<Sphere3D> WorldBoundingSphere() const;
     [[nodiscard]] bool IsVisible(const Camera& camera) const;
 
     // Queues this instance when its world bounding sphere is not outside
@@ -4773,7 +4782,7 @@ public:
     // pairs and performs DrawIndexedInstanced in EndFrame.
     void Submit(
         const RenderContext& context,
-        const Camera& camera);
+        const Camera& camera) const;
 
 private:
     // Shared: several instances may draw one mesh or material, and the renderer's frame resources keep each
@@ -4784,7 +4793,7 @@ private:
     Float4 color_{1.0F, 1.0F, 1.0F, 1.0F};
     Float2 uvScale_{1.0F, 1.0F};
     Float2 uvOffset_{0.0F, 0.0F};
-    std::uint32_t textureIndex_{NoTextureIndex};
+    std::optional<std::uint32_t> textureIndex_;
 };
 
 } // namespace PhantomCore
@@ -4898,7 +4907,9 @@ public:
     // lazily created object does not exist yet.
     [[nodiscard]] bool ContainsScene(std::string_view sceneId) const;
     [[nodiscard]] std::string_view CurrentSceneId() const noexcept;
-    [[nodiscard]] GameScene* CurrentScene() const noexcept;
+    // A const manager lends its scene read-only; changing the scene needs a non-const manager.
+    [[nodiscard]] GameScene* CurrentScene() noexcept;
+    [[nodiscard]] const GameScene* CurrentScene() const noexcept;
     [[nodiscard]] bool IsCurrentSceneTransient() const noexcept;
 
 private:

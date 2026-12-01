@@ -8,6 +8,7 @@
 #include "../../Math/Math.h"
 
 #include <cstdint>
+#include <optional>
 
 
 // Reusable wrapper that combines one GPU mesh, one material,
@@ -36,7 +37,8 @@ public:
     [[nodiscard]] const Float4& Color() const noexcept;
     void SetTextureIndex(std::uint32_t textureIndex) noexcept;
     void ClearTexture() noexcept;
-    [[nodiscard]] std::uint32_t TextureIndex() const noexcept;
+    // Empty when the instance draws without a texture.
+    [[nodiscard]] std::optional<std::uint32_t> TextureIndex() const noexcept;
     void SetUvTransform(
         const Float2& scale,
         const Float2& offset) noexcept;
@@ -47,7 +49,9 @@ public:
     [[nodiscard]] bool IsReady() const noexcept;
     [[nodiscard]] const Sphere3D&
         LocalBoundingSphere() const;
-    [[nodiscard]] Sphere3D WorldBoundingSphere() const;
+    // Empty when the bounds cannot be placed in the world (a non-finite
+    // transform); such an instance is never visible.
+    [[nodiscard]] std::optional<Sphere3D> WorldBoundingSphere() const;
     [[nodiscard]] bool IsVisible(const Camera& camera) const;
 
     // Queues this instance when its world bounding sphere is not outside
@@ -55,7 +59,7 @@ public:
     // pairs and performs DrawIndexedInstanced in EndFrame.
     void Submit(
         const RenderContext& context,
-        const Camera& camera);
+        const Camera& camera) const;
 
 private:
     // Shared: several instances may draw one mesh or material, and the renderer's frame resources keep each
@@ -66,7 +70,7 @@ private:
     Float4 color_{1.0F, 1.0F, 1.0F, 1.0F};
     Float2 uvScale_{1.0F, 1.0F};
     Float2 uvOffset_{0.0F, 0.0F};
-    std::uint32_t textureIndex_{NoTextureIndex};
+    std::optional<std::uint32_t> textureIndex_;
 };
 
 } // namespace PhantomCore

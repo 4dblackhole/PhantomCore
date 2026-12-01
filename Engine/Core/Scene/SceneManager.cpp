@@ -194,7 +194,12 @@ std::string_view SceneManager::CurrentSceneId() const noexcept
     return currentSceneId_;
 }
 
-GameScene* SceneManager::CurrentScene() const noexcept
+GameScene* SceneManager::CurrentScene() noexcept
+{
+    return currentScene_;
+}
+
+const GameScene* SceneManager::CurrentScene() const noexcept
 {
     return currentScene_;
 }

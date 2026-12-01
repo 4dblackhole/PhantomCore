@@ -4,6 +4,7 @@
 
 #include "../../Math/Math.h"
 
+#include <span>
 #include <vector>
 
 
@@ -43,12 +44,15 @@ public:
     // Transform links never own either endpoint. The object/scene tree is
     // the single lifetime owner and must outlive its TransformNode links.
     void SetParent(TransformNode* parent);
-    [[nodiscard]] TransformNode* Parent() const noexcept;
-    [[nodiscard]] const std::vector<TransformNode*>&
-        Children() const noexcept;
+    // A const node lends its links read-only; changing a linked node needs a non-const one.
+    [[nodiscard]] TransformNode* Parent() noexcept;
+    [[nodiscard]] const TransformNode* Parent() const noexcept;
+    [[nodiscard]] std::span<TransformNode* const> Children() noexcept;
+    [[nodiscard]] std::span<const TransformNode* const> Children() const noexcept;
 
     [[nodiscard]] const Float4x4& WorldMatrix() const;
-    void UpdateWorldRecursive();
+    // Fills the cached world matrices of this subtree; the transforms themselves do not change.
+    void UpdateWorldRecursive() const;
 
 private:
     void MarkWorldDirty() noexcept;
