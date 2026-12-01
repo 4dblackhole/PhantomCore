@@ -59,10 +59,11 @@ class RenderSchedule final
         nextRenderTime_ = now;
     }
 
-    // Cap while in the background. Rates of 1 Hz or less turn the cap off.
-    void SetBackgroundRate(const double hz) noexcept
+    // Cap while in the background. Empty, or a rate of 1 Hz or less, turns the cap off.
+    void SetBackgroundRate(const std::optional<double> hz) noexcept
     {
-        backgroundRateHz_ = hz > 1.0 ? std::optional<double>{hz} : std::nullopt;
+        const bool capped = hz.has_value() && *hz > 1.0;
+        backgroundRateHz_ = capped ? hz : std::nullopt;
     }
 
     // A change takes effect at once: the next frame is due at `now`, so a

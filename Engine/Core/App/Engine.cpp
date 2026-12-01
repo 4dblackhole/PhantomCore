@@ -451,14 +451,22 @@ namespace
         return !exitAfter.has_value() || state.renderedFrames < *exitAfter;
     }
 
+    // A device test hook set to a frame count above zero fires once that many frames are rendered.
+    [[nodiscard]] bool ReachedTestHookFrame(
+        const std::optional<std::uint64_t>& afterFrames,
+        const MainLoopState& state) noexcept
+    {
+        return afterFrames.has_value() && *afterFrames > 0 && state.renderedFrames >= *afterFrames;
+    }
+
     // Test hook of EngineDiagnosticsConfig: loses the device once, on purpose.
     void RemoveDeviceIfRequested(
         D3D12Renderer& renderer,
         const EngineConfig& config,
         MainLoopState& state)
     {
-        const std::uint64_t after = config.diagnostics.removeGraphicsDeviceAfterRenderedFrames;
-        if (after == 0 || state.deviceRemovedForTest || state.renderedFrames < after)
+        if (state.deviceRemovedForTest ||
+            !ReachedTestHookFrame(config.diagnostics.removeGraphicsDeviceAfterRenderedFrames, state))
             return;
         state.deviceRemovedForTest = true;
         renderer.RemoveDeviceForDiagnosticsTest();
@@ -470,8 +478,8 @@ namespace
         const EngineConfig& config,
         MainLoopState& state)
     {
-        const std::uint64_t after = config.diagnostics.hangGraphicsDeviceAfterRenderedFrames;
-        if (after == 0 || state.deviceHungForTest || state.renderedFrames < after)
+        if (state.deviceHungForTest ||
+            !ReachedTestHookFrame(config.diagnostics.hangGraphicsDeviceAfterRenderedFrames, state))
             return;
         state.deviceHungForTest = true;
         renderer.HangDeviceForDiagnosticsTest();

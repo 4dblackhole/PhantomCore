@@ -105,7 +105,10 @@ namespace
             config.diagnostics.sink = &sink_;
             config.diagnostics.graphicsDeviceRemovedData = extendedData_;
             config.diagnostics.gpuCrashDumps = requestGpuCrashDumps;
-            config.diagnostics.removeGraphicsDeviceAfterRenderedFrames = removeDevice_ ? FramesBeforeRemoval : 0;
+            if (removeDevice_)
+            {
+                config.diagnostics.removeGraphicsDeviceAfterRenderedFrames = FramesBeforeRemoval;
+            }
             return config;
         }
         void Initialize(const EngineServices &) override

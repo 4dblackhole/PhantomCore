@@ -23,6 +23,7 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -134,7 +135,7 @@ namespace
             config.renderRateMode = options_.rate;
             config.renderRateOverrideHz = options_.hz;
             // A run measures the device, so a window behind another one must not slow down.
-            config.backgroundRenderRateHz = 0.0;
+            config.backgroundRenderRateHz = std::nullopt;
             config.audio.preferredBackend = AudioOutputBackend::NoSound;
             config.clearColor = {0.05F, 0.05F, 0.08F, 1.0F};
             config.diagnostics.sink = &sink_;
