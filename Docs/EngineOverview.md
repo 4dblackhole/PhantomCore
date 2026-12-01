@@ -393,7 +393,7 @@ sphere-ray/OBB, OBB-OBB, triangle-ray와 ViewFrustum-sphere 3단계 분류가 �
 글꼴은 라이선스 파일을 함께 보관해야 한다.
 
 Visual2D의 `TextVisualComponent`와 `ComboBoxBehaviorComponent`는 `TextFont`로
-renderer 기본 글꼴, 시스템 family 또는 글꼴 파일을 선택한다. D3D12 backend는
+renderer 기본 글꼴, 시스템 family, 글꼴 파일 또는 빌린 메모리 글꼴 bytes를 선택한다. D3D12 backend는
 화면/texture 렌더러별로 불변 TextContent의 글꼴과 배치 handle을 유지한다.
 DrawPacket은 문자열 복사 대신 공유 payload를 전달하며 위치·색상 변경은 shaping을 반복하지 않는다.
 글리프는 clip 검사 뒤 제출하고 회색조 아틀라스의 기본 16MiB 예산은 표시 유지에 맞춰 확대·회수한다.

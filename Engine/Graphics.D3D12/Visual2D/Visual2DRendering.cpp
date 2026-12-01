@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cstdint>
 #include <cstring>
 #include <cmath>
 #include <cwctype>
@@ -288,18 +289,21 @@ struct D3D12Visual2DRenderer::Impl
         Shutdown();
     }
 
-    [[nodiscard]] FontHandle ResolveFont(
-        TextRenderSystem& rendering,
-        const FontHandle& defaultFont,
-        std::unordered_map<std::wstring, FontHandle>& cache,
-        const TextFont& font)
+    [[nodiscard]] static bool UsesDefaultFont(const TextFont& font) noexcept
     {
-        if (font.source == TextFontSource::Default ||
-            font.value.empty())
-        {
-            return defaultFont;
-        }
+        if (font.source == TextFontSource::Memory)
+            return font.bytes.empty();
+        return font.source == TextFontSource::Default || font.value.empty();
+    }
 
+    // The font cache key: the lower-case family or normalized path, or the address and size of memory bytes.
+    [[nodiscard]] static std::wstring FontKey(const TextFont& font)
+    {
+        if (font.source == TextFontSource::Memory)
+        {
+            return L"memory:" + std::to_wstring(reinterpret_cast<std::uintptr_t>(font.bytes.data())) + L":" +
+                   std::to_wstring(font.bytes.size());
+        }
         std::wstring key = font.source == TextFontSource::System
             ? L"system:"
             : L"file:";
@@ -313,16 +317,53 @@ struct D3D12Visual2DRenderer::Impl
             {
                 return static_cast<wchar_t>(std::towlower(character));
             });
+        return key;
+    }
+
+    [[nodiscard]] static std::variant<FontHandle, std::string> LoadFont(
+        TextRenderSystem& rendering, const TextFont& font)
+    {
+        switch (font.source)
+        {
+        case TextFontSource::System:
+            return rendering.TryLoadSystemFont(font.value);
+        case TextFontSource::Memory:
+            return rendering.TryLoadFontMemory(font.bytes);
+        default:
+            return rendering.TryLoadFontFile(std::filesystem::path(font.value));
+        }
+    }
+
+    // A font that does not load (an uninstalled family, a missing file, bytes that are not a font) is reported
+    // once: the first resolve throws its reason as std::runtime_error, as it did before failures were kept, and
+    // the cache keeps an empty handle for it, so later resolves return that empty handle and its text is not
+    // drawn rather than failing every frame. No other font takes its place.
+    [[nodiscard]] FontHandle ResolveFont(
+        TextRenderSystem& rendering,
+        const FontHandle& defaultFont,
+        std::unordered_map<std::wstring, FontHandle>& cache,
+        const TextFont& font)
+    {
+        if (UsesDefaultFont(font))
+        {
+            return defaultFont;
+        }
+
+        std::wstring key = FontKey(font);
         if (const auto found = cache.find(key); found != cache.end())
         {
             return found->second;
         }
 
-        FontHandle loaded = font.source == TextFontSource::System
-            ? rendering.LoadSystemFont(font.value)
-            : rendering.LoadFontFile(std::filesystem::path(font.value));
-        cache.emplace(std::move(key), loaded);
-        return loaded;
+        std::variant<FontHandle, std::string> loaded = LoadFont(rendering, font);
+        if (std::string* const failure = std::get_if<std::string>(&loaded))
+        {
+            cache.emplace(std::move(key), FontHandle{});
+            throw std::runtime_error(std::move(*failure));
+        }
+        FontHandle resolved = std::get<FontHandle>(std::move(loaded));
+        cache.emplace(std::move(key), resolved);
+        return resolved;
     }
 
     struct TextVariant
@@ -367,6 +408,9 @@ struct D3D12Visual2DRenderer::Impl
             retained.source = source;
             retained.font = std::move(font);
         }
+        // A font that failed has been reported once (ResolveFont); its text is not drawn.
+        if (!retained.font)
+            return {};
         command.style.font = retained.font;
         command.horizontalAlignment = ToTextAlignment(source->alignment);
         command.style.fontWeight = source->fontWeight;
@@ -1272,6 +1316,8 @@ struct D3D12Visual2DRenderer::Impl
         draw.style.color = ToFloat4(packet.color);
         draw.clipRectPixels = placed.clip;
         auto layout = (this->*target.policy.resolveText)(text.text, draw, {scaleX, scaleY}, target.renderIndex);
+        if (!layout)
+            return;
         pendingBatch.text.push_back({std::move(layout), std::move(draw)});
     }
 
