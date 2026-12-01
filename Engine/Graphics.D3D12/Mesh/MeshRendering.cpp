@@ -182,12 +182,12 @@ struct MaterialTemplate::Impl final
     Microsoft::WRL::ComPtr<ID3D12PipelineState> pipelineState_;
 };
 
-GpuMesh::GpuMesh()
+GpuMesh::GpuMesh(MeshResourceKey)
     : implementation_(std::make_unique<Impl>())
 {
 }
 GpuMesh::~GpuMesh() = default;
-MaterialTemplate::MaterialTemplate()
+MaterialTemplate::MaterialTemplate(MeshResourceKey)
     : implementation_(std::make_unique<Impl>())
 {
 }
@@ -220,7 +220,7 @@ MeshVertexLayout MaterialTemplate::RequiredVertexLayout() const noexcept
 }
 
 MaterialInstance::MaterialInstance(
-    MaterialTemplateHandle materialTemplate)
+    MeshResourceKey, MaterialTemplateHandle materialTemplate)
     : materialTemplate_(std::move(materialTemplate))
 {
 }
@@ -493,15 +493,14 @@ MaterialInstanceHandle MeshRenderSystem::Impl::CreateMaterial(
             "The requested built-in material is unavailable.");
     }
 
-    return MaterialInstanceHandle{
-        new MaterialInstance(std::move(materialTemplate))};
+    return std::make_shared<MaterialInstance>(MeshResourceKey{}, std::move(materialTemplate));
 }
 
 MaterialInstanceHandle MeshRenderSystem::Impl::CreatePremultipliedTextureMaterial()
 {
     if (!initialized_ || !premultipliedTextureTemplate_)
         throw std::logic_error("Mesh rendering must be initialized before creating a panel material.");
-    return MaterialInstanceHandle{new MaterialInstance(premultipliedTextureTemplate_)};
+    return std::make_shared<MaterialInstance>(MeshResourceKey{}, premultipliedTextureTemplate_);
 }
 
 TextureManager& MeshRenderSystem::Impl::Textures() noexcept
@@ -822,7 +821,7 @@ GpuMeshHandle MeshRenderSystem::Impl::CreateMeshData(
             "The mesh data is empty or exceeds D3D12 buffer limits.");
     }
 
-    std::shared_ptr<GpuMesh> mesh{new GpuMesh()};
+    std::shared_ptr<GpuMesh> mesh = std::make_shared<GpuMesh>(MeshResourceKey{});
     mesh->vertexLayout_ = layout;
     mesh->indexCount_ =
         static_cast<std::uint32_t>(indices.size());
@@ -956,8 +955,7 @@ std::shared_ptr<MaterialTemplate>
             "Root signature serialization failed: " + details);
     }
 
-    std::shared_ptr<MaterialTemplate> material{
-        new MaterialTemplate()};
+    std::shared_ptr<MaterialTemplate> material = std::make_shared<MaterialTemplate>(MeshResourceKey{});
     material->type_ = BuiltInMaterial::UnlitVertexColor;
     material->requiredVertexLayout_ =
         MeshVertexLayout::PositionColor;
@@ -1152,8 +1150,7 @@ std::shared_ptr<MaterialTemplate>
             details);
     }
 
-    std::shared_ptr<MaterialTemplate> material{
-        new MaterialTemplate()};
+    std::shared_ptr<MaterialTemplate> material = std::make_shared<MaterialTemplate>(MeshResourceKey{});
     material->type_ = materialType;
     material->requiredVertexLayout_ =
         MeshVertexLayout::PositionUvColor;
