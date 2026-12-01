@@ -69,17 +69,17 @@ D3D12·DXGI 호출이 장치 제거·멈춤·리셋 결과(`DXGI_ERROR_DEVICE_RE
 기존 처리기는 바뀌지 않습니다. 장치 끊김만 구분하고 싶은 처리기는 이 형식으로 잡습니다.
 
 예외가 `Run`까지 올라오면 엔진은 렌더러가 살아 있는 동안 보고서를 만들어 `OnGraphicsDeviceLost`로 넘깁니다.
-다른 예외를 처리하다가 장치가 이미 끊겨 있는 것을 알게 된 때도 같습니다(이때 `operation`은 비어 있습니다).
+다른 예외를 처리하다가 장치가 이미 끊겨 있는 것을 알게 된 때도 같습니다(이때 `failedCall`은 비어 있습니다).
 그다음 순서는 평소의 실패 종료와 같습니다: Client `Shutdown` → 엔진 서비스 해제 → `OnFatalError`.
 
 | 필드 | 뜻 |
 | --- | --- |
-| `operation`, `resultCode` | 실패한 엔진 호출의 이름과 결과 |
+| `failedCall` | 실패한 엔진 호출의 이름(`operation`)과 결과(`resultCode`). 모르면 비어 있음 |
 | `removedReason`, `removedReasonName` | 장치가 밝힌 제거 사유(숫자와 이름) |
 | `renderIndex`, `width`, `height` | 마지막으로 시작한 프레임 번호와 그때의 back buffer 크기 |
 | `lastFrameDrawCalls` | 마지막으로 끝낸 프레임의 draw call 수 |
-| `memory` | 이 프로세스의 그래픽 메모리 사용량·예산·시스템 메모리로 밀려난 양 |
-| `extendedDataEnabled`, `extendedData` | 아래 장치 제거 추가 정보 |
+| `memory` | 이 프로세스의 그래픽 메모리 사용량·예산·시스템 메모리로 밀려난 양. 어댑터에 물을 수 없으면 비어 있음 |
+| `extendedData` | 아래 장치 제거 추가 정보. 꺼져 있었으면 비어 있음 |
 | `gpuCrashDumpStatus`, `gpuCrashDump`, `gpuCrashDumpJson` | 아래 GPU 크래시 덤프 |
 
 엔진은 끊긴 장치를 되살리지 않습니다. 실행은 실패로 끝납니다.

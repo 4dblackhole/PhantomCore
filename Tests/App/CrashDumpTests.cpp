@@ -44,7 +44,7 @@ namespace
         {
             char line[96]{};
             const int length = sprintf_s(line, "reason=%d written=%d code=%08X\n", static_cast<int>(report.reason),
-                                         report.dumpWritten ? 1 : 0, report.exceptionCode);
+                                         report.dumpWritten ? 1 : 0, report.exceptionCode.value_or(0));
             DWORD written = 0;
             if (file_ != INVALID_HANDLE_VALUE && length > 0)
                 WriteFile(file_, line, static_cast<DWORD>(length), &written, nullptr);

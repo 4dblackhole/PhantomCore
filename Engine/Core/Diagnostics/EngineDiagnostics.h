@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 // Diagnostics a Client can collect from one engine run. The engine decides
@@ -44,19 +45,23 @@ private:
 // resources out, and sharedUsageBytes what already lives in system memory.
 struct GraphicsMemoryInfo
 {
-    bool available{};
     std::uint64_t usageBytes{};
     std::uint64_t budgetBytes{};
     std::uint64_t sharedUsageBytes{};
 };
 
+// The engine call that failed with a lost device, and its result.
+struct FailedCall
+{
+    std::string operation;
+    std::uint32_t resultCode{};
+};
+
 // What the engine knows at the moment the graphics device is found lost.
 struct GraphicsDeviceLossReport
 {
-    // The engine call that failed and its result. Empty and zero when the
-    // loss was found while another failure was being handled.
-    std::string operation;
-    std::uint32_t resultCode{};
+    // Empty when the loss was found while another failure was being handled.
+    std::optional<FailedCall> failedCall;
     // The backend's reason for removing the device, as a number and a name
     // ("DXGI_ERROR_DEVICE_HUNG"); an unknown reason is named by its number.
     std::uint32_t removedReason{};
@@ -67,13 +72,13 @@ struct GraphicsDeviceLossReport
     std::uint32_t width{};
     std::uint32_t height{};
     std::uint32_t lastFrameDrawCalls{};
-    GraphicsMemoryInfo memory;
-    // EngineDiagnosticsConfig::graphicsDeviceRemovedData. When it was on,
-    // extendedData holds one line per command list (its last completed
-    // operation) and per allocation near a page fault, or a line saying that
-    // the backend kept none. It is empty only when the data was off.
-    bool extendedDataEnabled{};
-    std::vector<std::string> extendedData;
+    // Empty when the adapter could not be asked.
+    std::optional<GraphicsMemoryInfo> memory;
+    // EngineDiagnosticsConfig::graphicsDeviceRemovedData. Empty when it was
+    // off; otherwise one line per command list (its last completed operation)
+    // and per allocation near a page fault, or a line saying that the backend
+    // kept none, so it is never an empty list.
+    std::optional<std::vector<std::string>> extendedData;
     // EngineDiagnosticsConfig::gpuCrashDumps. The status is one line: whether
     // the driver's dumps were on and how far this one got. The dump is the
     // driver's own file content (NVIDIA ".nv-gpudmp") and the JSON is the same

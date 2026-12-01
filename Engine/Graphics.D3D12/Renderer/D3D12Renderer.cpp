@@ -573,11 +573,11 @@ TextureDescriptorUsage D3D12Renderer::DescriptorUsage() const noexcept
     return meshRenderSystem_ ? meshRenderSystem_->Textures().DescriptorUsage() : TextureDescriptorUsage{};
 }
 
-GraphicsMemoryInfo D3D12Renderer::MemoryInfo() const noexcept
+std::optional<GraphicsMemoryInfo> D3D12Renderer::MemoryInfo() const noexcept
 {
     Microsoft::WRL::ComPtr<IDXGIAdapter3> adapter;
     if (adapter_ == nullptr || FAILED(adapter_.As(&adapter)))
-        return {};
+        return std::nullopt;
     return D3D12Detail::QueryGraphicsMemory(*adapter.Get());
 }
 
@@ -595,8 +595,8 @@ std::optional<GraphicsDeviceLossReport> D3D12Renderer::DeviceLossReport(
         return std::nullopt;
 
     GraphicsDeviceLossReport report;
-    report.operation = operation != nullptr ? operation : "";
-    report.resultCode = resultCode;
+    if (operation != nullptr)
+        report.failedCall = FailedCall{operation, resultCode};
     report.removedReason = static_cast<std::uint32_t>(reason);
     report.removedReasonName = D3D12Detail::DeviceRemovedReasonName(reason);
     report.renderIndex = nextRenderIndex_ - 1;
@@ -604,7 +604,6 @@ std::optional<GraphicsDeviceLossReport> D3D12Renderer::DeviceLossReport(
     report.height = height_;
     report.lastFrameDrawCalls = lastFrameDrawCalls_;
     report.memory = MemoryInfo();
-    report.extendedDataEnabled = deviceRemovedData_;
     if (deviceRemovedData_)
         report.extendedData = D3D12Detail::ReadDeviceRemovedExtendedData(*device_.Get());
     if (gpuCrashDumpsRequested_)
