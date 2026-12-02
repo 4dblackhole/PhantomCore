@@ -60,10 +60,11 @@ namespace
     public:
         FmodAudioVoice(
             FmodSystemGeneration system,
-            FMOD::Channel* const channel, FMOD::Sound* const sound) noexcept
+            FMOD::Channel* const channel, FMOD::Sound* const sound, IFmodSeekSource* const seekSource) noexcept
             : system_(std::move(system)),
               channel_(channel),
-              sound_(sound)
+              sound_(sound),
+              seekSource_(seekSource)
         {
         }
 
@@ -96,6 +97,8 @@ namespace
                 return state;
             if (seekStage_ == SeekStage::AwaitSource)
             {
+                if (seekSource_ != nullptr && !seekSource_->PrepareSeek(sourcePosition_))
+                    return AudioPreparationState::Loading;
                 const auto result = SetSourcePosition(channel_, sourcePosition_);
                 if (result == FMOD_ERR_NOTREADY)
                 {
@@ -309,6 +312,8 @@ namespace
         // Borrowed from the FmodAudioClip that played this voice. The public contract (AudioClip::Play) keeps that
         // clip alive until the voice is destroyed; AudioPlaybackManager holds the clip with each voice.
         FMOD::Sound* sound_{};
+        // Borrowed from that clip's owner, as the sound is.
+        IFmodSeekSource* seekSource_{};
         SeekStage seekStage_{};
         std::uint64_t sourcePosition_{};
         bool pausedAfterSeek_{};
@@ -317,8 +322,8 @@ namespace
     };
 }
 
-FmodAudioClip::FmodAudioClip(FmodHandle<FMOD::Sound> sound) noexcept
-    : sound_(std::move(sound))
+FmodAudioClip::FmodAudioClip(FmodHandle<FMOD::Sound> sound, IFmodSeekSource* const seekSource) noexcept
+    : sound_(std::move(sound)), seekSource_(seekSource)
 {
 }
 
@@ -406,8 +411,9 @@ std::unique_ptr<IAudioVoiceBackend> FmodAudioClip::Play(
             return failPlayback("FMOD::Channel::setDelay", result);
         }
     }
-    auto voice = std::make_unique<FmodAudioVoice>(sound_.System(), channel, sound_.Get());
-    if (settings.startPositionMicroseconds != 0)
+    auto voice = std::make_unique<FmodAudioVoice>(sound_.System(), channel, sound_.Get(), seekSource_);
+    // The start of a source that is not all loaded is a place to load like any other.
+    if (settings.startPositionMicroseconds != 0 || seekSource_ != nullptr)
     {
         if (!voice->BeginSeek(settings.startPositionMicroseconds, settings.startPaused, errorMessage))
         {

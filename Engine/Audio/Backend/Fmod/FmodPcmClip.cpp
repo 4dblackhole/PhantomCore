@@ -1,6 +1,7 @@
 #include "FmodPcmClip.h"
 #include "FmodAudioClip.h"
 #include "Decode/AudioPcmDecoder.h"
+#include "Decode/PcmBlockStream.h"
 #include "Processing/TimeStretch.h"
 #include "System/BackgroundWork.h"
 #include <cmath>
@@ -8,6 +9,7 @@
 
 #include <fmod_errors.h>
 #include <chrono>
+#include <cstring>
 #include <future>
 #include <limits>
 #include <optional>
@@ -84,8 +86,8 @@ namespace
 
     bool IsAsync(const AudioLoadMode mode)
     {
-        return mode == AudioLoadMode::StreamAsync || mode == AudioLoadMode::StreamAsyncAccurate ||
-               mode == AudioLoadMode::SampleAsync;
+        const bool stream = mode == AudioLoadMode::StreamAsync || mode == AudioLoadMode::StreamAsyncAccurate;
+        return stream || mode == AudioLoadMode::SampleAsync || mode == AudioLoadMode::StreamAsyncBuffered;
     }
 
     class StretchedVoice final : public IAudioVoiceBackend
@@ -113,6 +115,77 @@ namespace
         std::uint64_t duration_, physicalDuration_;
     };
 
+    // What FMOD reads a block stream through. FMOD calls it on its own threads; the sound is released before it.
+    class BlockSource final : public IFmodSeekSource
+    {
+    public:
+        explicit BlockSource(const std::filesystem::path& path) : stream_(path) {}
+
+        [[nodiscard]] PcmBlockStream& Stream() noexcept { return stream_; }
+        [[nodiscard]] bool PrepareSeek(const std::uint64_t microseconds) override
+        {
+            const auto state = stream_.Current();
+            const PcmFormat* const format = std::get_if<PcmFormat>(&state);
+            if (format == nullptr)
+                return false;
+            const auto frame = static_cast<std::uint64_t>(
+                std::llround(static_cast<long double>(microseconds) * format->rate / MicrosecondsPerSecond));
+            const std::uint64_t place = std::min(frame, format->frames - 1);
+            if (requested_ != place)
+            {
+                requested_ = place;
+                stream_.Request(place);
+            }
+            if (!stream_.Available(place))
+                return false;
+            requested_.reset();
+            return true;
+        }
+
+        static FMOD_RESULT F_CALL ReadPcm(FMOD_SOUND* const sound, void* const data, const unsigned int bytes)
+        {
+            BlockSource* const source = From(sound);
+            if (source == nullptr)
+                return FMOD_ERR_INVALID_HANDLE;
+            const std::span samples{static_cast<float*>(data), bytes / sizeof(float)};
+            const std::size_t frames = source->stream_.Read(source->next_, samples);
+            const std::size_t given = frames * source->channels_;
+            // Frames that are not there yet are silence; the position goes on, so the music stays in time.
+            std::ranges::fill(samples.subspan(given), 0.0F);
+            source->next_ += samples.size() / source->channels_;
+            return FMOD_OK;
+        }
+        static FMOD_RESULT F_CALL SetPosition(FMOD_SOUND* const sound, int, const unsigned int position,
+                                              const FMOD_TIMEUNIT unit)
+        {
+            BlockSource* const source = From(sound);
+            if (source == nullptr)
+                return FMOD_ERR_INVALID_HANDLE;
+            if (unit != FMOD_TIMEUNIT_PCM)
+                return FMOD_ERR_UNSUPPORTED;
+            source->next_ = position;
+            source->stream_.Arrive(position);
+            return FMOD_OK;
+        }
+        // Before FMOD reads.
+        void SetChannels(const std::uint32_t channels) noexcept { channels_ = channels; }
+
+    private:
+        static BlockSource* From(FMOD_SOUND* const sound)
+        {
+            void* data{};
+            return reinterpret_cast<FMOD::Sound*>(sound)->getUserData(&data) == FMOD_OK ? static_cast<BlockSource*>(data)
+                                                                                         : nullptr;
+        }
+        std::uint32_t channels_{1};
+        // The frame FMOD reads next; only its thread that reads and seeks this sound uses it.
+        std::uint64_t next_{};
+        // The place asked for and not there yet; the Client thread that polls uses it.
+        std::optional<std::uint64_t> requested_;
+        // Declared last: its worker stops before the rest goes.
+        PcmBlockStream stream_;
+    };
+
     // The load stages of a PCM clip. A worker decodes the file, then (when a rate was set) another stretches it,
     // then Poll opens the native sound.
     struct DecodingStage
@@ -125,10 +198,17 @@ namespace
         // The decoded source's duration, which is the clip's.
         std::uint64_t sourceDuration{};
     };
+    // A block stream is opening and loading the start of the source.
+    struct BufferingStage
+    {
+        std::unique_ptr<BlockSource> source;
+    };
     // The native sound exists; a non-blocking one may still be opening.
     struct OpenedStage
     {
         std::uint64_t sourceDuration{};
+        // What the sound reads from: the blocks (in this order, so the sound is released first), or pcm.
+        std::unique_ptr<BlockSource> blocks;
         // Declared before the clip, so the sound is released before the memory it was opened from.
         SourcePcm pcm;
         std::unique_ptr<FmodAudioClip> clip;
@@ -137,7 +217,7 @@ namespace
     {
         std::string reason;
     };
-    using LoadStage = std::variant<DecodingStage, StretchingStage, OpenedStage, FailedStage>;
+    using LoadStage = std::variant<DecodingStage, StretchingStage, BufferingStage, OpenedStage, FailedStage>;
 
     // The public clip retains the decoded source for raw-memory streams.
     // FMOD owns only playback/mixing; it never parses this compressed file.
@@ -147,11 +227,17 @@ namespace
         FmodPcmClip(std::shared_ptr<FmodSystemLifetime> lifetime,
                     const std::filesystem::path& path, const AudioLoadMode mode)
             : system_(std::move(lifetime)), mode_(mode),
-              stage_(DecodingStage{std::async(IsAsync(mode) ? std::launch::async : std::launch::deferred,
-                                              [path, stop = cancellation_.get_token()] { return ReadSource(path, stop); })})
+              path_(path),
+              stage_(mode == AudioLoadMode::StreamAsyncBuffered
+                         ? LoadStage{BufferingStage{std::make_unique<BlockSource>(path)}}
+                         : LoadStage{StartDecoding()})
         {
         }
-        ~FmodPcmClip() override { cancellation_.request_stop(); }
+        ~FmodPcmClip() override
+        {
+            cancellation_.request_stop();
+            ReleaseStage();
+        }
 
         // Only the worker stage (decoding, then time stretch) can stop early. Once the native sound exists the
         // clip finishes opening as usual; a decoded result that Poll has not published yet is discarded.
@@ -162,6 +248,8 @@ namespace
             if (!IsWorking())
                 return false;
             cancellation_.request_stop();
+            if (std::holds_alternative<BufferingStage>(stage_))
+                Fail(CancelledMessage);
             return true;
         }
 
@@ -169,9 +257,13 @@ namespace
         {
             if (!std::isfinite(rate) || rate < 0.5 || rate > 2.0)
             { error = "Time-stretch rate must be 0.5..2.0."; return false; }
-            if (!std::holds_alternative<DecodingStage>(stage_))
+            const bool unpolled = std::holds_alternative<DecodingStage>(stage_) || std::holds_alternative<BufferingStage>(stage_);
+            if (!unpolled)
             { error = "Time stretch must be configured before polling the clip."; return false; }
             stretchRate_ = rate;
+            // The stretch works on the whole source.
+            if (rate != 1.0)
+                DecodeWhole();
             error.clear();
             return true;
         }
@@ -180,7 +272,9 @@ namespace
         // stretch, then opens the native sound. Each stage runs on the Client thread that polls.
         AudioClipLoadState Poll(std::string& error) override
         {
-            if (IsWorking() && system_.IsLive())
+            if (system_.IsLive() && std::holds_alternative<BufferingStage>(stage_))
+                AdvanceBuffering();
+            else if (system_.IsLive() && IsWorking())
                 AdvanceLoad();
             return ReachedState(error);
         }
@@ -221,13 +315,48 @@ namespace
         }
 
     private:
-        // A worker is decoding or stretching the source.
-        [[nodiscard]] bool IsWorking() const noexcept
+        [[nodiscard]] DecodingStage StartDecoding()
         {
-            return std::holds_alternative<DecodingStage>(stage_) || std::holds_alternative<StretchingStage>(stage_);
+            return {std::async(IsAsync(mode_) ? std::launch::async : std::launch::deferred,
+                               [path = path_, stop = cancellation_.get_token()] { return ReadSource(path, stop); })};
         }
 
-        // Call only while IsWorking.
+        // Leaves the blocks for decoding the whole source.
+        void DecodeWhole()
+        {
+            if (!std::holds_alternative<BufferingStage>(stage_))
+                return;
+            ReleaseStage();
+            stage_ = StartDecoding();
+        }
+
+        // Large PCM and the thread that loads it go on the release thread. The native sound goes first, here.
+        void ReleaseStage() noexcept
+        {
+            if (OpenedStage* const opened = std::get_if<OpenedStage>(&stage_))
+            {
+                opened->clip.reset();
+                system_.Release(std::move(opened->blocks));
+                system_.Release(std::move(opened->pcm.samples));
+            }
+            else if (BufferingStage* const buffering = std::get_if<BufferingStage>(&stage_))
+                system_.Release(std::move(buffering->source));
+        }
+
+        void Fail(std::string reason)
+        {
+            ReleaseStage();
+            stage_ = FailedStage{std::move(reason)};
+        }
+
+        // A worker is loading, decoding or stretching the source.
+        [[nodiscard]] bool IsWorking() const noexcept
+        {
+            return std::holds_alternative<DecodingStage>(stage_) || std::holds_alternative<StretchingStage>(stage_) ||
+                   std::holds_alternative<BufferingStage>(stage_);
+        }
+
+        // Call only while decoding or stretching.
         [[nodiscard]] std::future<SourceResult>& Work()
         {
             if (DecodingStage* const decoding = std::get_if<DecodingStage>(&stage_))
@@ -255,6 +384,62 @@ namespace
                 return AudioClipLoadState::Loading;
             }
             return opened->clip->OpenState(error);
+        }
+
+        // Opens the native sound once the start of the source is in the blocks. A codec that cannot be read in blocks is
+        // decoded whole.
+        void AdvanceBuffering()
+        {
+            PcmBlockStream& stream = std::get<BufferingStage>(stage_).source->Stream();
+            const auto state = stream.Current();
+            if (std::holds_alternative<PcmBlockStream::Unsupported>(state))
+            {
+                DecodeWhole();
+                return;
+            }
+            if (const std::string* const reason = std::get_if<std::string>(&state))
+            {
+                Fail(*reason);
+                return;
+            }
+            const PcmFormat* const format = std::get_if<PcmFormat>(&state);
+            if (format == nullptr || !stream.Available(0))
+                return;
+            if (auto reason = OpenBlocks(*format))
+                Fail(std::move(*reason));
+        }
+
+        // Why the native sound could not be opened, or nothing.
+        [[nodiscard]] std::optional<std::string> OpenBlocks(const PcmFormat& format)
+        {
+            if (!IsSupportedFormat(format.channels, format.rate))
+                return "PCM source has an invalid or changing format.";
+            const std::uint64_t bytes = format.frames * format.channels * sizeof(float);
+            if (bytes > std::numeric_limits<unsigned int>::max())
+                return "PCM source exceeds the backend's byte-length range.";
+            OpenedStage opened{static_cast<std::uint64_t>(std::llround(
+                                   static_cast<long double>(format.frames) * MicrosecondsPerSecond / format.rate)),
+                               std::move(std::get<BufferingStage>(stage_).source), {}, nullptr};
+            opened.blocks->SetChannels(format.channels);
+            FMOD_CREATESOUNDEXINFO info{};
+            info.cbsize = sizeof(info);
+            info.length = static_cast<unsigned int>(bytes);
+            info.numchannels = static_cast<int>(format.channels);
+            info.defaultfrequency = static_cast<int>(format.rate);
+            info.format = FMOD_SOUND_FORMAT_PCMFLOAT;
+            info.decodebuffersize = NativeBufferFrames;
+            info.pcmreadcallback = &BlockSource::ReadPcm;
+            info.pcmsetposcallback = &BlockSource::SetPosition;
+            info.userdata = opened.blocks.get();
+            FMOD::Sound* sound{};
+            const auto result = system_.Native().createSound(
+                nullptr, FMOD_OPENUSER | FMOD_CREATESTREAM | FMOD_NONBLOCKING, &info, &sound);
+            if (result != FMOD_OK || !sound)
+                return std::string("FMOD block source creation failed: ") + FMOD_ErrorString(result);
+            FmodHandle<FMOD::Sound> owned(sound, system_);
+            opened.clip = std::make_unique<FmodAudioClip>(std::move(owned), opened.blocks.get());
+            stage_ = std::move(opened);
+            return std::nullopt;
         }
 
         // Takes the worker's result once it is ready. A failure becomes FailedStage, which ReachedState reports.
@@ -328,7 +513,7 @@ namespace
 
         void OpenPcm(SourcePcm source, const std::uint64_t sourceDuration)
         {
-            OpenedStage opened{sourceDuration, std::move(source), nullptr};
+            OpenedStage opened{sourceDuration, nullptr, std::move(source), nullptr};
             const SourcePcm& pcm = opened.pcm;
             FMOD_CREATESOUNDEXINFO info{};
             info.cbsize = sizeof(info);
@@ -353,11 +538,15 @@ namespace
             stage_ = std::move(opened);
         }
 
+        // Frames FMOD asks the blocks for at once; it keeps two of these ahead of the mixer.
+        static constexpr unsigned int NativeBufferFrames = 8192;
+
         FmodSystemGeneration system_;
         AudioLoadMode mode_;
         // Stopped by CancelLoading or the destructor; once stop_requested, nothing more is published.
         std::stop_source cancellation_;
         double stretchRate_{1.0};
+        std::filesystem::path path_;
         // Advanced only by Poll on the Client thread. Declared after cancellation_, whose token the first
         // worker takes.
         LoadStage stage_;

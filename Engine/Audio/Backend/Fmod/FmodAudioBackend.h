@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Decode/BackgroundRelease.h"
 #include "System/AudioSystem.h"
 
 #include <fmod.hpp>
@@ -18,6 +19,8 @@ struct FmodSystemLifetime
 {
     FMOD::System* system{};
     std::uint64_t generation{};
+    // Large PCM of released clips is destroyed here.
+    BackgroundRelease release;
 };
 
 // The FMOD system generation a native object was made in. System::close frees every object of its
@@ -40,6 +43,13 @@ public:
     [[nodiscard]] FMOD::System& Native() const noexcept
     {
         return *lifetime_->system;
+    }
+
+    // Destroys the value on the backend's release thread, or here when there is no backend any more.
+    template <class Value> void Release(Value value) const noexcept
+    {
+        if (lifetime_ != nullptr)
+            lifetime_->release.Take(std::move(value));
     }
 
 private:
