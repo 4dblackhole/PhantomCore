@@ -49,6 +49,29 @@ namespace
     constexpr float ScreenVisual2DCanvasDepthBand =
         ScreenUiDepthRange /
         static_cast<float>(MaximumScreenCanvasZOrder + 1);
+    // A screen Canvas lays out and rasterizes its text for a window this many pixels high, whatever the window.
+    constexpr float ScreenTextWindowHeight = 1080.0F;
+    // UTF-16 units of one label that are drawn. Text from files can be any length, and laying it out takes time
+    // and memory in proportion to it.
+    constexpr std::size_t MaximumLabelUnits = 1000;
+
+    // Target pixels a logical unit of a screen Canvas's text is made at. Resizing the window changes only the
+    // transform, so the same glyph images serve every size. A Canvas without a window scale keeps one to one.
+    [[nodiscard]] float ScreenTextScale(const Visual2DCanvas& canvas) noexcept
+    {
+        return canvas.ScaleMode() == CanvasScaleMode::FixedHeight
+            ? ScreenTextWindowHeight / canvas.ReferenceSize().height
+            : canvas.PixelScale();
+    }
+
+    // The part of a label's text that is drawn. A cut never splits a surrogate pair.
+    [[nodiscard]] std::wstring_view DrawnText(const std::wstring_view text) noexcept
+    {
+        if (text.size() <= MaximumLabelUnits)
+            return text;
+        const bool splitsPair = IS_HIGH_SURROGATE(text[MaximumLabelUnits - 1]);
+        return text.substr(0, splitsPair ? MaximumLabelUnits - 1 : MaximumLabelUnits);
+    }
 
     [[nodiscard]] Float4 ToFloat4(
         const Color color) noexcept
@@ -299,6 +322,8 @@ struct D3D12Visual2DRenderer::Impl
         Point origin{};
         float scaleX{};
         float scaleY{};
+        // Target pixels a logical unit of text is laid out and rasterized at.
+        Float2 textScale{};
         std::uint32_t zOrder{};
         std::vector<DrawPacket> commands;
     };
@@ -374,6 +399,7 @@ struct D3D12Visual2DRenderer::Impl
     {
         float scaleX;
         float scaleY;
+        Float2 textScale;
         Point center;
         float depth;
         Float4 clip;
@@ -543,7 +569,7 @@ struct D3D12Visual2DRenderer::Impl
         // while replacing obsolete resize variants rather than accumulating them.
         std::erase_if(retained.variants,
                       [renderIndex](const auto &variant) { return variant.lastUsed != renderIndex; });
-        auto layout = rendering.CreateLayout(source->value, command);
+        auto layout = rendering.CreateLayout(DrawnText(source->value), command);
         retained.variants.push_back({command.style.fontSizePixels, command.layoutSizePixels, renderIndex, layout});
         const auto size = layout->SizePixels();
         source->measuredSize = Size{size.x / logicalScale.x, size.y / logicalScale.y};
@@ -1221,7 +1247,7 @@ struct D3D12Visual2DRenderer::Impl
             {
                 return;
             }
-            PrimitivePlacement placed{scaleX, scaleY, center, depth,
+            PrimitivePlacement placed{scaleX, scaleY, canvas.textScale, center, depth,
                 ToPixelClipRect(packet.clipBounds, size, scaleX, scaleY,
                     canvas.origin, static_cast<float>(target.width), static_cast<float>(target.height)),
                 {}};
@@ -1303,8 +1329,9 @@ struct D3D12Visual2DRenderer::Impl
         }
         StartTextBatch(target);
         const Rect bounds = packet.bounds;
-        const float scaleX = placed.scaleX;
-        const float scaleY = placed.scaleY;
+        // The transform takes the text from its own pixels back to logical units and on to the target, so a window
+        // of another size shows the same glyph images scaled.
+        const auto [scaleX, scaleY] = placed.textScale;
         TextDrawCommand draw{};
         draw.positionPixels = {(bounds.x + text.textOffset.x) * scaleX,
             -(bounds.y + bounds.height + text.textOffset.y) * scaleY};
@@ -1567,6 +1594,8 @@ void D3D12Visual2DRenderer::SubmitScreen(
     drawing.origin = screenOrigin;
     drawing.scaleX = scale;
     drawing.scaleY = scale;
+    const float textScale = ScreenTextScale(canvas);
+    drawing.textScale = {textScale, textScale};
     drawing.zOrder = canvasZOrder;
     ++state.screenCanvasCount;
 }
@@ -1706,6 +1735,7 @@ void D3D12Visual2DRenderer::RecordCanvasTexture(
     drawing.origin = {};
     drawing.scaleX = static_cast<float>(targetWidth) / canvasSize.width;
     drawing.scaleY = static_cast<float>(targetHeight) / canvasSize.height;
+    drawing.textScale = {drawing.scaleX, drawing.scaleY};
     drawing.zOrder = 0;
     state.RecordCanvases(
         {bindings, context.frameIndex, targetWidth, targetHeight, context.renderIndex, state.textureTarget, flattenDepth},
