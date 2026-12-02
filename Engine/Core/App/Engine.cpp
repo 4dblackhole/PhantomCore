@@ -268,6 +268,7 @@ namespace
         bool lastBackgroundLimited{};
         std::uint64_t backgroundChangesSinceRecord{};
         double nextBackgroundRecordSeconds{};
+        bool skippedGlyphsRecorded{};
         bool deviceRemovedForTest{};
         bool deviceHungForTest{};
         RenderSchedule schedule;
@@ -320,6 +321,16 @@ namespace
         Record(state.diagnosticSink, line);
         state.backgroundChangesSinceRecord = 0;
         state.nextBackgroundRecordSeconds = state.totalSeconds + BackgroundRecordQuietSeconds;
+    }
+
+    // Once per run: the run goes on without those glyphs.
+    void RecordSkippedGlyphs(MainLoopState& state, const TextRenderStatistics& text)
+    {
+        if (text.skippedGlyphs == 0 || state.skippedGlyphsRecorded)
+            return;
+        state.skippedGlyphsRecorded = true;
+        Record(state.diagnosticSink, "text: every glyph atlas page (" + std::to_string(text.atlasPages) +
+            ") is in use, so " + std::to_string(text.skippedGlyphs) + " glyphs of one frame were not drawn");
     }
 
     void HandleWindowChanges(
@@ -445,6 +456,7 @@ namespace
         state.glyphRasterizationsSinceStatisticsReport += text.glyphRasterizations;
         state.atlasEvictionsSinceStatisticsReport += text.atlasEvictions;
         state.textAtlasPages = text.atlasPages;
+        RecordSkippedGlyphs(state, text);
         state.schedule.MarkRendered(state.totalSeconds);
 
         const std::optional<std::uint64_t> exitAfter = config.autoExitAfterRenderedFrames;

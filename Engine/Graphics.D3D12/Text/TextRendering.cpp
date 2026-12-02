@@ -46,12 +46,14 @@ namespace
     constexpr std::uint32_t AtlasWidth = 1024;
     constexpr std::uint32_t AtlasHeight = 1024;
     constexpr std::uint32_t DefaultAtlasPages = 16;
-    // Atlas pages one draw can sample: the size of the shader's page array and of a descriptor block.
-    // A draw binds the block of its glyphs; only an atlas past this many pages needs a second draw.
-    // It is four times the page budget: pages past the budget are kept only while their frames are in
-    // flight, so in practice every batch is one draw and no draw follows another with a new table.
-    constexpr std::uint32_t AtlasPagesPerDraw = 64;
-    static_assert(AtlasPagesPerDraw % DefaultAtlasPages == 0);
+    // The most atlas pages there can be (64 MiB of glyphs): the size of the shader's page array and of the
+    // descriptor block, so every batch is one draw with one table. Pages past the budget are kept only while
+    // their frames are in flight; a frame that needs more than this leaves its further new glyphs blank.
+    constexpr std::uint32_t MaximumAtlasPages = 64;
+    static_assert(MaximumAtlasPages % DefaultAtlasPages == 0);
+    // Glyph images are made up to this em size, 120 points at 96 dots per inch. Larger text enlarges that
+    // image, so one huge string cannot fill the atlas; a picture is sharper for such text.
+    constexpr float MaximumGlyphEmPixels = 120.0F * 96.0F / 72.0F;
     constexpr std::uint32_t GlyphPadding = 1;
 
     using D3D12Detail::BufferDescription;
@@ -350,7 +352,7 @@ namespace
             // glyph-instance range, and the viewport size to the shaders.
             D3D12_DESCRIPTOR_RANGE atlasRange{};
             atlasRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-            atlasRange.NumDescriptors = AtlasPagesPerDraw;
+            atlasRange.NumDescriptors = MaximumAtlasPages;
             atlasRange.BaseShaderRegister = 0;
             atlasRange.RegisterSpace = 0;
             atlasRange.OffsetInDescriptorsFromTableStart = 0;
@@ -529,7 +531,6 @@ namespace
         Float4 clipRectPixels{
             -1.0e9F, -1.0e9F, 1.0e9F, 1.0e9F};
         float depth{};
-        // The page within the descriptor block the draw binds.
         std::uint32_t atlasPage{};
     };
 
@@ -657,6 +658,7 @@ namespace
             if (frame.renderIndex != renderIndex)
             {
                 frame.renderIndex = renderIndex;
+                fullThisFrame = false;
 
                 // The renderer waited for this slot's last frame, and every frame submitted before it.
                 frame.retiredAtlasTextures.clear();
@@ -689,8 +691,8 @@ namespace
         void ClearPendingUploads() noexcept { pendingUploads.clear(); }
         void ClearPendingUploadsAndGlyphs() noexcept { pendingUploads.clear(); glyphCache.clear(); }
         void ReleasePages() noexcept { atlasPages.clear(); }
-        // The blocks go back to the texture heap. Shutdown runs after the GPU is idle.
-        void ReleaseDescriptorBlocks() noexcept { descriptorBlocks.clear(); }
+        // The block goes back to the texture heap. Shutdown runs after the GPU is idle.
+        void ReleaseDescriptorBlock() noexcept { descriptorBlock = {}; }
         void ReleaseFrames() noexcept
         {
             // The pages unmap as they are released.
@@ -705,6 +707,7 @@ namespace
             currentRenderIndex = 0;
             textures = nullptr;
             atlasDescriptorSize = 0;
+            fullThisFrame = false;
         }
         void RecordInstances(D3D12Detail::GraphicsBindings& bindings,
             const std::uint32_t viewportWidth, const std::uint32_t viewportHeight,
@@ -717,27 +720,13 @@ namespace
 
             FrameInstanceBuffer& frame = frameBuffers[currentFrameIndex];
             std::size_t allocationStart = 0;
-            // A batch whose glyphs are in more than one descriptor block is sorted by block first, as the first
-            // version of this renderer sorted by page: it is then one draw for each block, never a long run of
-            // small draws that each bind another table (the run that hung a GPU). Within the page budget every
-            // glyph is in block zero and nothing is sorted, so the submission order stays.
-            const auto block = [](const GlyphInstance& glyph) { return glyph.pageIndex / AtlasPagesPerDraw; };
-            const bool severalBlocks = std::ranges::any_of(
-                instances, [&](const GlyphInstance& glyph) { return block(glyph) != block(instances.front()); });
-            if (severalBlocks)
-            {
-                std::vector<GlyphInstance> sorted(instances.begin(), instances.end());
-                std::ranges::stable_sort(sorted, {}, block);
-                const FrameInstancePage& sortedPage = UploadInstances(frame, sorted, allocationStart);
-                BindPipeline(bindings, pipeline, viewportWidth, viewportHeight);
-                RecordPageBatches(bindings, sortedPage, allocationStart, sorted);
-                return;
-            }
             const FrameInstancePage& page = UploadInstances(frame, instances, allocationStart);
             BindPipeline(bindings, pipeline, viewportWidth, viewportHeight);
-            RecordPageBatches(bindings, page, allocationStart, instances);
+            RecordBatch(bindings, page, allocationStart, instances.size());
         }
-        [[nodiscard]] const GlyphEntry &FindOrCreateGlyph(IDWriteFontFace &fontFace, IUnknown *identity,
+        // The glyph, or null when this frame already uses every atlas page: the glyph then stays blank and is
+        // asked for again in a later frame.
+        [[nodiscard]] const GlyphEntry *FindOrCreateGlyph(IDWriteFontFace &fontFace, IUnknown *identity,
                                                           const std::uint16_t glyphIndex, const float fontEmSize,
                                                           const DWRITE_MEASURING_MODE measuringMode)
         {
@@ -746,8 +735,11 @@ namespace
             if (const auto found = glyphCache.find(key);
                 found != glyphCache.end())
             {
-                return found->second;
+                return &found->second;
             }
+            // Asked before the glyph is rasterized, so a frame that is full costs nothing for each further glyph.
+            if (fullThisFrame)
+                return nullptr;
 
             ++statistics.glyphRasterizations;
             // Rasterize exactly one glyph. Its font-face COM identity is part
@@ -787,10 +779,18 @@ namespace
             entry.bearingPixels = {
                 static_cast<float>(bounds.left),
                 static_cast<float>(bounds.top)};
-            if (width > 0 && height > 0)
+            // A glyph wider or taller than a page stays blank for good: nothing but a font can make one at the
+            // sizes glyphs are made at.
+            const bool hasPixels = width > 0 && height > 0;
+            if (hasPixels && FitsAtlasPage(width, height))
+            {
                 entry.slot = QueueGlyphUpload(*analysis.Get(), bounds, width, height);
+                fullThisFrame = !entry.slot;
+                if (fullThisFrame)
+                    return nullptr;
+            }
 
-            return glyphCache.emplace(key, std::move(entry)).first->second;
+            return &glyphCache.emplace(key, std::move(entry)).first->second;
         }
 
     private:
@@ -818,7 +818,7 @@ namespace
                     source.color,
                     source.clipRectPixels,
                     source.depth,
-                    source.pageIndex % AtlasPagesPerDraw};
+                    source.pageIndex};
             }
             return page;
         }
@@ -842,71 +842,63 @@ namespace
                 0);
         }
 
-        void RecordPageBatches(D3D12Detail::GraphicsBindings& bindings,
-            const FrameInstancePage& page, const std::size_t allocationStart,
-            const std::span<const GlyphInstance> instances)
+        void RecordBatch(D3D12Detail::GraphicsBindings& bindings,
+            const FrameInstancePage& page, const std::size_t firstInstance, const std::size_t instanceCount)
         {
-            // One instanced draw for each run of glyphs whose pages share a descriptor block. An atlas of up
-            // to AtlasPagesPerDraw pages is one block, so a batch is one draw however many pages it uses.
-            // The bindings bind a table only when it changes. On a GTX 1060 at two frames per display refresh,
-            // small text draws that each bound a table again hung the GPU at the start of a later frame, ten
-            // runs out of ten; the same draws with the table bound once ran for hundreds of thousands of frames.
+            // One instanced draw however many atlas pages the batch uses. The bindings bind the table only when
+            // it changes. On a GTX 1060 at two frames per display refresh, small text draws that each bound a
+            // table again hung the GPU at the start of a later frame, ten runs out of ten; the same draws with
+            // the table bound once ran for hundreds of thousands of frames.
             ID3D12GraphicsCommandList& commandList = bindings.Commands();
-            std::size_t firstInstance = 0;
-            while (firstInstance < instances.size())
-            {
-                const std::uint32_t block =
-                    instances[firstInstance].pageIndex / AtlasPagesPerDraw;
-                std::size_t endInstance = firstInstance + 1;
-                while (endInstance < instances.size() &&
-                    instances[endInstance].pageIndex / AtlasPagesPerDraw == block)
-                {
-                    ++endInstance;
-                }
-
-                const D3D12_GPU_DESCRIPTOR_HANDLE pageDescriptor = descriptorBlocks.at(block).gpuStart;
-                bindings.Table(0, pageDescriptor);
-                commandList.SetGraphicsRootShaderResourceView(
-                    1,
-                    page.buffer.Resource()->GetGPUVirtualAddress() +
-                        static_cast<UINT64>(
-                            allocationStart + firstInstance) *
-                        sizeof(GpuGlyphInstance));
-                D3D12Detail::MarkGpuDraw(frameDraws);
-                commandList.DrawInstanced(
-                    6,
-                    static_cast<UINT>(endInstance - firstInstance),
-                    0,
-                    0);
-                D3D12Detail::CountDraw(frameDraws);
-                ++statistics.drawCalls;
-                const std::size_t firstByte = (allocationStart + firstInstance) * sizeof(GpuGlyphInstance);
-                D3D12Detail::RecordDraw(frameDraws, {
-                    D3D12Detail::RecordedDrawKind::Text,
-                    std::nullopt,
-                    static_cast<std::uint32_t>(endInstance - firstInstance),
-                    sizeof(GpuGlyphInstance),
-                    page.buffer.Resource()->GetGPUVirtualAddress() + firstByte,
-                    page.capacity * sizeof(GpuGlyphInstance),
-                    pageDescriptor.ptr,
-                    page.buffer.Data() + firstByte});
-                firstInstance = endInstance;
-            }
+            bindings.Table(0, descriptorBlock.gpuStart);
+            const std::size_t firstByte = firstInstance * sizeof(GpuGlyphInstance);
+            commandList.SetGraphicsRootShaderResourceView(
+                1, page.buffer.Resource()->GetGPUVirtualAddress() + static_cast<UINT64>(firstByte));
+            D3D12Detail::MarkGpuDraw(frameDraws);
+            commandList.DrawInstanced(
+                6,
+                static_cast<UINT>(instanceCount),
+                0,
+                0);
+            D3D12Detail::CountDraw(frameDraws);
+            ++statistics.drawCalls;
+            D3D12Detail::RecordDraw(frameDraws, {
+                D3D12Detail::RecordedDrawKind::Text,
+                std::nullopt,
+                static_cast<std::uint32_t>(instanceCount),
+                sizeof(GpuGlyphInstance),
+                page.buffer.Resource()->GetGPUVirtualAddress() + firstByte,
+                page.capacity * sizeof(GpuGlyphInstance),
+                descriptorBlock.gpuStart.ptr,
+                page.buffer.Data() + firstByte});
         }
 
-        [[nodiscard]] AtlasSlot QueueGlyphUpload(IDWriteGlyphRunAnalysis& analysis, const RECT& bounds,
+        // Whether an empty page can hold a glyph of this size with its padding: the copied image has
+        // GlyphPadding on both sides, and TryAllocate keeps as much free around it.
+        [[nodiscard]] static constexpr bool FitsAtlasPage(const std::uint32_t width, const std::uint32_t height) noexcept
+        {
+            constexpr std::uint32_t Around = GlyphPadding * 4U;
+            return width <= AtlasWidth - Around && height <= AtlasHeight - Around;
+        }
+
+        // Where the glyph goes, after its pixels are queued for upload; empty when no page has room in this frame.
+        [[nodiscard]] std::optional<AtlasSlot> QueueGlyphUpload(IDWriteGlyphRunAnalysis& analysis, const RECT& bounds,
             const std::uint32_t width, const std::uint32_t height)
         {
+            const std::uint32_t uploadWidth =
+                width + GlyphPadding * 2U;
+            const std::uint32_t uploadHeight =
+                height + GlyphPadding * 2U;
+            const std::optional<AtlasRegion> region = AllocateAtlasRegion(uploadWidth, uploadHeight);
+            if (!region)
+                return std::nullopt;
+
             std::vector<std::uint8_t>& grayscalePixels = glyphPixelsScratch;
             grayscalePixels.assign(static_cast<std::size_t>(width) * height, 0U);
             ThrowIfFailed(analysis.CreateAlphaTexture(DWRITE_TEXTURE_ALIASED_1x1, &bounds, grayscalePixels.data(),
                                                        static_cast<UINT32>(grayscalePixels.size())),
                           "IDWriteGlyphRunAnalysis::CreateAlphaTexture");
 
-            const std::uint32_t uploadWidth =
-                width + GlyphPadding * 2U;
-            const std::uint32_t uploadHeight =
-                height + GlyphPadding * 2U;
             std::vector<std::uint8_t> coverage(
                 static_cast<std::size_t>(uploadWidth) * uploadHeight,
                 0U);
@@ -922,16 +914,14 @@ namespace
                 }
             }
 
-            const AtlasRegion region = AllocateAtlasRegion(uploadWidth, uploadHeight);
-
             // Padding prevents filtering from sampling an adjacent glyph
             // when the UV rectangle reaches an atlas-cell edge.
             const float left = static_cast<float>(
-                region.origin.x + GlyphPadding);
+                region->origin.x + GlyphPadding);
             const float top = static_cast<float>(
-                region.origin.y + GlyphPadding);
+                region->origin.y + GlyphPadding);
             const AtlasSlot slot{
-                region.pageIndex,
+                region->pageIndex,
                 {left / static_cast<float>(AtlasWidth),
                  top / static_cast<float>(AtlasHeight),
                  (left + static_cast<float>(width)) /
@@ -939,32 +929,28 @@ namespace
                  (top + static_cast<float>(height)) /
                      static_cast<float>(AtlasHeight)}};
             pendingUploads.push_back(PendingGlyphUpload{
-                region.pageIndex,
-                region.origin.x,
-                region.origin.y,
+                region->pageIndex,
+                region->origin.x,
+                region->origin.y,
                 uploadWidth,
                 uploadHeight,
                 std::move(coverage)});
             return slot;
         }
 
-        [[nodiscard]] AtlasRegion AllocateAtlasRegion(
+        // Room for a glyph that FitsAtlasPage: on a page that has some, on the page unused longest (emptied first)
+        // once the page budget is reached, on a new page; empty when the pages reached their limit and the GPU
+        // or this frame still uses every one of them.
+        [[nodiscard]] std::optional<AtlasRegion> AllocateAtlasRegion(
             const std::uint32_t width,
             const std::uint32_t height)
         {
-            // What an empty page can hold: TryAllocate keeps GlyphPadding free on both sides.
-            if (width + GlyphPadding * 2U > AtlasWidth || height + GlyphPadding * 2U > AtlasHeight)
-            {
-                throw std::runtime_error(
-                    "A rasterized glyph is larger than the glyph atlas.");
-            }
-
             for (std::uint32_t index = 0;
                  index < atlasPages.size();
                  ++index)
             {
                 if (const std::optional<AtlasPoint> origin = TryAllocate(atlasPages[index], width, height))
-                    return {index, *origin};
+                    return AtlasRegion{index, *origin};
             }
 
             if (atlasPages.size() >= DefaultAtlasPages)
@@ -981,22 +967,22 @@ namespace
                     candidate->nextX = GlyphPadding;
                     candidate->nextY = GlyphPadding;
                     candidate->rowHeight = 0;
-                    const std::optional<AtlasPoint> origin = TryAllocate(*candidate, width, height);
-                    if (!origin)
-                        throw std::runtime_error("A glyph cannot fit an empty atlas page.");
-                    return {pageIndex, *origin};
+                    return RegionOnEmptyPage(pageIndex, width, height);
                 }
             }
-            // Current and in-flight glyphs may temporarily exceed the soft budget.
+            // Current and in-flight glyphs may temporarily exceed the soft budget, up to the limit.
+            if (atlasPages.size() >= MaximumAtlasPages)
+                return std::nullopt;
             CreateAtlasPage();
-            const auto pageIndex =
-                static_cast<std::uint32_t>(atlasPages.size() - 1U);
-            const std::optional<AtlasPoint> origin = TryAllocate(atlasPages.back(), width, height);
+            return RegionOnEmptyPage(static_cast<std::uint32_t>(atlasPages.size() - 1U), width, height);
+        }
+
+        [[nodiscard]] AtlasRegion RegionOnEmptyPage(const std::uint32_t pageIndex, const std::uint32_t width,
+                                                    const std::uint32_t height)
+        {
+            const std::optional<AtlasPoint> origin = TryAllocate(atlasPages[pageIndex], width, height);
             if (!origin)
-            {
-                throw std::runtime_error(
-                    "Failed to allocate a glyph in a new atlas page.");
-            }
+                throw std::logic_error("A glyph that fits an atlas page must fit an empty one.");
             return {pageIndex, *origin};
         }
 
@@ -1026,9 +1012,6 @@ namespace
 
         void CreateAtlasPage()
         {
-            if (atlasPages.size() >= std::numeric_limits<std::uint32_t>::max())
-                throw std::length_error("Too many text atlas pages.");
-            EnsureDescriptorCapacity(static_cast<std::uint32_t>(atlasPages.size() + 1));
             D3D12_RESOURCE_DESC description{};
             description.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
             description.Width = AtlasWidth;
@@ -1081,20 +1064,12 @@ namespace
             }
         }
 
-        // Page p is slot p % AtlasPagesPerDraw of block p / AtlasPagesPerDraw. A block is borrowed when the
-        // first of its pages is made and kept until shutdown, so a recorded frame never reads a returned block.
-        void EnsureDescriptorCapacity(std::uint32_t required)
-        {
-            while (descriptorBlocks.size() * AtlasPagesPerDraw < required)
-                AcquireDescriptorBlock();
-        }
-
+        // Page p is slot p of the block, which is borrowed until shutdown.
         void AcquireDescriptorBlock()
         {
-            descriptorBlocks.push_back(TextureRenderingBackend::AcquireDescriptorBlock(*textures));
-            // A draw may bind a block that is not full: every slot holds a null view until a page takes it.
-            const std::size_t firstPage = (descriptorBlocks.size() - 1) * AtlasPagesPerDraw;
-            for (std::size_t index = firstPage; index < firstPage + AtlasPagesPerDraw; ++index)
+            descriptorBlock = TextureRenderingBackend::AcquireDescriptorBlock(*textures);
+            // A draw binds the whole block: every slot holds a null view until a page takes it.
+            for (std::size_t index = 0; index < MaximumAtlasPages; ++index)
                 WriteAtlasDescriptor(nullptr, index);
         }
 
@@ -1105,8 +1080,8 @@ namespace
             view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
             view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
             view.Texture2D.MipLevels = 1;
-            auto descriptor = descriptorBlocks.at(index / AtlasPagesPerDraw).cpuStart;
-            descriptor.ptr += (index % AtlasPagesPerDraw) * atlasDescriptorSize;
+            auto descriptor = descriptorBlock.cpuStart;
+            descriptor.ptr += index * atlasDescriptorSize;
             device->CreateShaderResourceView(texture, &view, descriptor);
         }
         static std::size_t AlignUploadOffset(std::size_t value)
@@ -1271,8 +1246,8 @@ namespace
         TextureManager* textures{};
         // Lent by the renderer, which outlives this atlas.
         D3D12Detail::FrameDrawRecorder* frameDraws{};
-        // Block b holds the views of pages b * AtlasPagesPerDraw onward.
-        std::vector<TextureDescriptorBlock> descriptorBlocks;
+        // Holds the views of the pages, page 0 first.
+        TextureDescriptorBlock descriptorBlock;
         std::uint32_t atlasDescriptorSize{};
         std::vector<AtlasPage> atlasPages;
         std::unordered_map<GlyphKey, GlyphEntry, GlyphKeyHash> glyphCache;
@@ -1285,6 +1260,8 @@ namespace
         std::array<FrameInstanceBuffer, D3D12Detail::FrameCount> frameBuffers{};
         std::uint32_t currentFrameIndex{};
         std::uint64_t currentRenderIndex{};
+        // Set when a glyph found no room in this frame. No room can appear before the next one.
+        bool fullThisFrame{};
         // Borrowed from the owning Impl's LayoutCache. Shutdown releases that factory just before ResetState
         // clears this pointer, and nothing between the two touches it.
         IDWriteFactory5* directWriteFactory{};
@@ -1442,7 +1419,7 @@ struct TextRenderSystem::Impl final
         layouts.ClearCaches();
         atlas.ReleasePages();
         pipeline.Reset();
-        atlas.ReleaseDescriptorBlocks();
+        atlas.ReleaseDescriptorBlock();
         layouts.ReleaseFactory();
         atlas.ResetState();
         statistics = {};
@@ -1550,6 +1527,8 @@ struct TextRenderSystem::Impl final
             throw std::invalid_argument("A prepared text layout is required.");
         for (const auto &run : layout->implementation_->runs)
         {
+            const float imageEm = std::min(run.size, MaximumGlyphEmPixels);
+            const float enlarged = run.size / imageEm;
             for (const auto &block : run.blocks)
             {
                 if (!IntersectsClip(block.bounds, command))
@@ -1559,21 +1538,26 @@ struct TextRenderSystem::Impl final
                     const auto &prepared = run.glyphs[index];
                     if (!IntersectsClip(prepared.bounds, command))
                         continue;
-                    const GlyphEntry &glyph = atlas.FindOrCreateGlyph(*run.face.Get(), run.identity.Get(), prepared.index,
-                                                                run.size, run.measuringMode);
-                    if (!glyph.slot)
+                    const GlyphEntry *const glyph = atlas.FindOrCreateGlyph(
+                        *run.face.Get(), run.identity.Get(), prepared.index, imageEm, run.measuringMode);
+                    if (glyph == nullptr)
+                    {
+                        ++statistics.skippedGlyphs;
                         continue;
-                    atlas.MarkUsed(glyph.slot->pageIndex);
+                    }
+                    if (!glyph->slot)
+                        continue;
+                    atlas.MarkUsed(glyph->slot->pageIndex);
                     pendingInstances.push_back(
                         GlyphInstance{command.transform,
-                                      {command.positionPixels.x + prepared.origin.x + glyph.bearingPixels.x,
-                                       command.positionPixels.y + prepared.origin.y + glyph.bearingPixels.y},
-                                      glyph.sizePixels,
-                                      glyph.slot->uvRectangle,
+                                      {command.positionPixels.x + prepared.origin.x + glyph->bearingPixels.x * enlarged,
+                                       command.positionPixels.y + prepared.origin.y + glyph->bearingPixels.y * enlarged},
+                                      {glyph->sizePixels.x * enlarged, glyph->sizePixels.y * enlarged},
+                                      glyph->slot->uvRectangle,
                                       command.style.color,
                                       command.clipRectPixels,
                                       command.depth,
-                                      glyph.slot->pageIndex});
+                                      glyph->slot->pageIndex});
                     ++statistics.submittedGlyphs;
                 }
             }

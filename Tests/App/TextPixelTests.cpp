@@ -5,7 +5,9 @@
 #include <cmath>
 #include <future>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
+#include <string>
 
 using namespace PhantomCore;
 
@@ -110,6 +112,106 @@ namespace
         PixelFixture &fixture_;
         bool rendered_{};
     };
+    // The height of the window decides every size; its width only moves what is aligned to a side or the middle. The
+    // same Canvas is drawn at two widths of one height, 1920x1080 and 2100x1080 at half size, and the pixels compared.
+    constexpr std::uint32_t AspectHeight = 540, NarrowWidth = 960, WideWidth = 1050;
+    constexpr std::uint32_t ItemWidth = 200; // Pixels each anchored item is compared over.
+    struct AspectFixture
+    {
+        std::shared_future<RgbaImage> narrow, wide;
+        std::optional<Size> narrowText, wideText;
+
+        // Whether the columns from narrowX of the narrow picture are those from wideX of the wide one.
+        [[nodiscard]] bool SameColumns(const std::uint32_t narrowX, const std::uint32_t wideX) const
+        {
+            const auto &first = narrow.get();
+            const auto &second = wide.get();
+            for (const auto *const image : {&first, &second})
+                if (image->width < WideWidth || image->height < AspectHeight)
+                    throw std::runtime_error("The frame image is " + std::to_string(image->width) + "x" + std::to_string(image->height));
+            std::size_t drawn = 0;
+            for (std::uint32_t y = 0; y < AspectHeight; ++y)
+                for (std::uint32_t x = 0; x < ItemWidth; ++x)
+                {
+                    const auto *const from = &first.pixels[(static_cast<std::size_t>(y) * first.width + narrowX + x) * 4];
+                    const auto *const to = &second.pixels[(static_cast<std::size_t>(y) * second.width + wideX + x) * 4];
+                    if (!std::equal(from, from + 3, to))
+                        return false;
+                    if (from[0] > 128)
+                        ++drawn;
+                }
+            return drawn > 100;
+        }
+        [[nodiscard]] bool Verify() const
+        {
+            const bool left = SameColumns(0, 0);
+            const bool middle = SameColumns((NarrowWidth - ItemWidth) / 2, (WideWidth - ItemWidth) / 2);
+            const bool right = SameColumns(NarrowWidth - ItemWidth, WideWidth - ItemWidth);
+            const bool text = narrowText && wideText && narrowText->width == wideText->width &&
+                              narrowText->height == wideText->height;
+            std::cout << "Window width: left same=" << left << ", middle same=" << middle << ", right same=" << right
+                      << ", text size same=" << text << std::endl;
+            return left && middle && right && text;
+        }
+    };
+    class AspectClient final : public IGameClient
+    {
+      public:
+        explicit AspectClient(AspectFixture &fixture) : fixture_(fixture) {}
+        EngineConfig GetEngineConfig() const override
+        {
+            EngineConfig config;
+            config.showWindow = false;
+            config.windowWidth = WideWidth;
+            config.windowHeight = AspectHeight;
+            config.clearColor = {.06F, .06F, .06F, 1};
+            config.audio.preferredBackend = AudioOutputBackend::NoSound;
+            return config;
+        }
+        void Initialize(const EngineServices &services) override
+        {
+            visuals_ = &services.visual2DRendering;
+            // Logical bounds: 100 units are 75 pixels in this window.
+            label_ = &AddItem(Anchor::TopLeft, {10, -60, 240, 50}, TextAlignment::Leading);
+            static_cast<void>(AddItem(Anchor::Center, {-120, -25, 240, 50}, TextAlignment::Center));
+            static_cast<void>(AddItem(Anchor::BottomRight, {-250, 10, 240, 50}, TextAlignment::Trailing));
+        }
+        bool Update(const UpdateContext &) override
+        {
+            const auto measured = label_->GetComponent<TextVisualComponent>()->MeasuredSize();
+            if (frames_ == 1)
+                fixture_.narrowText = measured;
+            if (frames_ == 2)
+                fixture_.wideText = measured;
+            return frames_ < 2;
+        }
+        void Render(const RenderContext &context) override
+        {
+            const bool wide = frames_ == 1;
+            canvas_.SetViewportSize({static_cast<float>(wide ? WideWidth : NarrowWidth), static_cast<float>(AspectHeight)});
+            visuals_->SubmitScreen(canvas_, context);
+            (wide ? fixture_.wide : fixture_.narrow) = context.ReadImage();
+            ++frames_;
+        }
+        void OnResize(std::uint32_t, std::uint32_t) override {}
+        void Shutdown() noexcept override {}
+
+      private:
+        Visual2DNode &AddItem(const Anchor anchor, const Rect bounds, const TextAlignment alignment)
+        {
+            auto &label = CreateLabel(canvas_.AnchorNode(anchor), bounds, L"Width \uB3D9\uCEBF 123", "Item");
+            auto &text = *label.GetComponent<TextVisualComponent>();
+            text.SetFontSize(22);
+            text.SetTextColor({1, 1, 1, 1});
+            text.SetHorizontalAlignment(alignment);
+            return label;
+        }
+        AspectFixture &fixture_;
+        Visual2DRenderSystem *visuals_{}; // The engine's, alive until Shutdown.
+        Visual2DCanvas canvas_{{1280, 720}};
+        Visual2DNode *label_{}; // canvas_'s.
+        int frames_{};
+    };
 } // namespace
 
 int TestTextPixelOrder()
@@ -118,4 +220,12 @@ int TestTextPixelOrder()
     if (Run(std::make_unique<PixelClient>(fixture)) != 0)
         return 1;
     return fixture.VerifyPixels() ? 0 : 1;
+}
+
+int TestWindowWidthPixels()
+{
+    AspectFixture fixture;
+    if (Run(std::make_unique<AspectClient>(fixture)) != 0)
+        return 1;
+    return fixture.Verify() ? 0 : 1;
 }

@@ -67,6 +67,8 @@ int main(int argc, char** argv)
         return TestTextBoundaries();
     if (argc == 2 && std::string_view(argv[1]) == "--text-pixels")
         return TestTextPixelOrder();
+    if (argc == 2 && std::string_view(argv[1]) == "--window-width")
+        return TestWindowWidthPixels();
     if (argc == 2 && std::string_view(argv[1]) == "--image-readback")
         return TestImageReadback();
     if (argc == 2 && std::string_view(argv[1]) == "--scene-manager")
