@@ -210,6 +210,9 @@ renderer는 payload를 약한 참조로 추적하고 화면/texture별 배치를
 업로드 arena 생성·업로드 바이트·현재 페이지 수·축출 수를 제공합니다.
 GPU 시간이나 총 프로세스 메모리를 나타내지는 않습니다.
 
+글리프 그림과 여백(양쪽 2픽셀씩)이 아틀라스 한 장에 들어가지 않으면 제출을 `std::runtime_error`로 거절하고 장을 만들지 않습니다.
+DirectWrite는 아주 큰 글리프의 그림을 만들지 않으며(한글은 약 800픽셀, `W`는 908픽셀부터) 그런 글리프는 아무것도 그리지 않습니다.
+
 현재 구현은 수평 단색 글리프를 대상으로 합니다. 컬러 이모지, 세로쓰기,
 underline, strikethrough, inline object, SDF 확대 렌더링은 지원하지 않습니다.
 
@@ -220,6 +223,7 @@ Debug/Release x64 빌드 후 `PhantomCore.Collision.Tests.exe`를 실행합니�
 `--text-rendering`은 실제 D3D12에서 LRU보다 많은 유지 배치, 긴 clip 문구,
 512개 한글의 단일 upload arena, 아틀라스 확대·회수·재생성을 검사합니다.
 서로 다른 굵기의 TextFormat·레이아웃·글리프가 혼동되지 않는 것도 검사합니다.
+`--text-boundaries`는 값·문자열·크기·캐시의 경계를 검사합니다([Testing](Testing.md)). 글자 스트레스도 그 문서에 있습니다.
 `--text-pixels`는 다중 페이지의 겹친 글자 합성 순서를 GPU readback으로 검사합니다.
 `--visual2d-pixels`는 공개 ReadImage와 그래픽 진단 API로 화면 알파, 글자 위 패널·이미지,
 Canvas Z와 동일 Z의 제출 순서, snapshot 및 프레임 자원 재사용을 검사합니다.

@@ -37,6 +37,7 @@ foreach ($configuration in 'Debug', 'Release') {
 | `--texture-lifetime` | 텍스처 변경 권한, descriptor 상한·재사용, fence 수명 |
 | `--texture-assets <자산 루트>` | 지정한 WIC 이미지 전체의 등록·재사용·Canvas 렌더링 |
 | `--text-rendering` | 글꼴·배치 캐시·아틀라스 회수와 GPU 진단 |
+| `--text-boundaries` | 글자 경계값: 거절하는 값(크기·영역·굵기·글꼴 없음·프레임 밖), 잉크 없는 글자와 깨진 문자열, 10만 자 한 줄, 아주 작은 크기와 DirectWrite가 그림을 만들지 않는 큰 크기, 아틀라스 한 장과 폭이 거의 같은 글자, 빈 clip과 NaN·무한대, 배치 캐시 2,048개와 2,049개 |
 | `--text-pixels` | 글자 합성 픽셀 |
 | `--visual2d-pixels` | Canvas의 사각형·이미지·글자 합성 순서와 깊이, 월드 패널 |
 | `--pixel-images` | CPU 픽셀 이미지의 화면 색, 잘못된 크기 거부, 용량 상한, 놓은 칸의 프레임 링 뒤 재사용과 새 픽셀 |
@@ -71,6 +72,28 @@ GPU·오디오 실행의 검증을 대신하지 않습니다.
 
 새 CPU 구현 의존성이 생기면 CPU 프로젝트의 소스/필터 목록도 함께 갱신하고,
 장치 초기화가 필요한 검사는 통합 실행 경로에 둡니다.
+
+## 글자 스트레스
+
+`PhantomCore.StressClient`의 `--kind text-*` 네 가지는 게임이 보이는 양을 크게 넘는 글자를 그립니다(사용자 요청 12-03).
+글자 그리기(`Engine/Graphics.D3D12/Text`)나 그것이 쓰는 Descriptor 힙·프레임 자원을 바꿨을 때만 돌립니다.
+
+| 종류 | 하는 일 | 볼 것 |
+| --- | --- | --- |
+| `text-pages --peak N` | 아틀라스를 N글자 분량까지 늘리고, 유지하고, 가장 새 장의 글자 하나만, 이어서 아무것도 안 그리고 되풀이 | 장 수가 16장으로 돌아오는지, `blocks`, `vram` |
+| `text-mass --peak N` | 한 프레임에 그리는 글자를 N개까지 두 배씩 늘리고 비우기를 되풀이 | 멈춤(`longest`), `private` |
+| `text-blink` | 글자 화면 전체를 프레임마다 보이기·숨기기 | `private`·`handles`·`vram`이 늘지 않는지, `raster` 0 |
+| `text-churn` | 프레임마다 글자 400개를 지우고 다른 글자·크기·굵기로 새로 만들기 | `private`·`handles`·`vram`이 늘지 않는지 |
+
+네 가지 모두 기준 글자를 2초마다 그려 화면 픽셀이 처음과 같은지 비교합니다. 종료 코드는 정상 0, 장치 손실 2, 픽셀이 다르거나 오류로 끝남 3입니다.
+1초마다의 값은 `--out` 폴더의 `engine.log`에 있습니다. `--hidden`이면 창을 띄우지 않습니다.
+
+```powershell
+bin\x64\Release\PhantomCore.StressClient.exe --out build\stress\blink --kind text-blink --seconds 120 --rate unlimited --hidden
+bin\x64\Release\PhantomCore.StressClient.exe --out build\stress\churn --kind text-churn --seconds 120 --hidden
+bin\x64\Release\PhantomCore.StressClient.exe --out build\stress\pages --kind text-pages --peak 3500 --seconds 120 --hidden
+bin\x64\Release\PhantomCore.StressClient.exe --out build\stress\mass --kind text-mass --peak 4000000 --seconds 90 --hidden
+```
 
 ## 스타일 검사
 
