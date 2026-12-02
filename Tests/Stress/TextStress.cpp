@@ -17,10 +17,10 @@ namespace
 {
     constexpr wchar_t FirstSyllable = 0xAC00;
     constexpr std::size_t SyllableCount = 11172;
-    // One syllable this large takes more than half of an atlas page, so most ask for a page of their own.
-    // Not larger: DirectWrite gives Hangul no bitmap from about 800 pixels on.
-    constexpr float PageGlyphSize = 640.0F;
-    constexpr std::size_t PagesAddedPerFrame = 8;
+    // The largest image the engine makes of a glyph: a few dozen of them fill an atlas page, and a peak past about
+    // 2,000 fills every page the atlas may have.
+    constexpr float PageGlyphSize = 160.0F;
+    constexpr std::size_t GlyphsAddedPerFrame = 8;
     constexpr std::size_t MassLineGlyphs = 1000;
     constexpr std::size_t MassFirstGlyphs = 10'000;
     constexpr double MassStepSeconds = 3.0;
@@ -106,7 +106,7 @@ namespace
             if (growing_)
             {
                 phaseName_ = "grow";
-                last_ = (std::min)(peak_, last_ + PagesAddedPerFrame);
+                last_ = (std::min)(peak_, last_ + GlyphsAddedPerFrame);
                 first_ = 0;
                 if (last_ != peak_)
                     return;

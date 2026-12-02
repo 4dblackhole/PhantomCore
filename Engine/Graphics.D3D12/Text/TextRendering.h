@@ -78,11 +78,13 @@ struct TextRenderStatistics
     std::size_t layoutCreations{};
     std::size_t glyphRasterizations{};
     std::size_t submittedGlyphs{};
+    // Glyphs left blank because the frame already used every atlas page (64).
+    std::size_t skippedGlyphs{};
     std::size_t uploadAllocations{};
     std::size_t uploadBytes{};
     std::size_t atlasPages{};
     std::size_t atlasEvictions{};
-    // Draw calls recorded for text. One for each batch while the atlas has at most 64 pages; past that, one for each block of 64 pages.
+    // Draw calls recorded for text, one for each batch.
     std::size_t drawCalls{};
 };
 
