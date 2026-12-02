@@ -197,9 +197,7 @@ namespace
             // small draws, and that load hung a GPU.
             if (stats.submittedGlyphs > 0)
             {
-                // One draw for each block of 64 atlas pages, whatever order the glyphs came in.
-                Require(stats.drawCalls <= (stats.atlasPages + 63) / 64,
-                        "A batch must be at most one draw for each block of 64 atlas pages.");
+                Require(stats.drawCalls <= 1, "A batch must be at most one draw, whatever order the glyphs came in.");
                 severalPagesInOneDraw_ = severalPagesInOneDraw_ || (stats.atlasPages > 1 && stats.drawCalls == 1);
             }
             if (frame == 8)

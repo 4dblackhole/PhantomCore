@@ -10,6 +10,7 @@
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -21,6 +22,8 @@ using namespace PhantomCore;
 namespace
 {
     constexpr float NotANumber = std::numeric_limits<float>::quiet_NaN();
+    constexpr float LargestImage = 160.0F; // 120 points.
+    constexpr std::size_t LabelLimit = 1000;
     constexpr float Infinite = std::numeric_limits<float>::infinity();
 
     void Require(const bool condition, const std::string &message)
@@ -53,7 +56,12 @@ namespace
     class ErrorSink final : public IEngineDiagnosticSink
     {
       public:
-        void OnEngineRecord(std::string_view) noexcept override {}
+        void OnEngineRecord(const std::string_view line) noexcept override
+        {
+            if (line.starts_with("text: every glyph atlas page"))
+                ++skippedGlyphLines;
+        }
+        std::size_t skippedGlyphLines{};
         void OnGraphicsDeviceLost(const GraphicsDeviceLossReport &) noexcept override { std::cerr << "device lost" << std::endl; }
         FatalErrorPresentation OnFatalError(const std::string_view message) noexcept override
         {
@@ -80,6 +88,7 @@ namespace
         void Initialize(const EngineServices &services) override
         {
             text_ = &services.textRendering;
+            visuals_ = &services.visual2DRendering;
             font_ = text_->LoadSystemFont(L"Segoe UI");
             Throws<std::logic_error>("Text outside a frame", [&] { text_->Submit(L"A", Command()); });
             AddRefusals();
@@ -87,6 +96,8 @@ namespace
             AddSizes();
             AddClips();
             AddLayoutCacheLimit();
+            AddFullAtlas();
+            AddLabels();
         }
         bool Update(const UpdateContext &) override
         {
@@ -211,40 +222,129 @@ namespace
             for (const float size : {64.0F, 128.0F, 255.0F, 256.0F, 257.0F, 512.0F, 700.0F})
                 Add("size " + std::to_string(static_cast<int>(size)), [this, size](const RenderContext &) { text_->Submit(L"W\uAC00", Command(size)); },
                     [](const TextRenderStatistics &statistics) { Require(statistics.submittedGlyphs == 2, "Both letters must draw up to 700 pixels."); });
-            // Past some size DirectWrite gives a glyph no bitmap (about 800 pixels for Hangul, 908 for W): it draws nothing.
+            // DirectWrite gives a glyph no bitmap past some size (about 800 pixels for Hangul), so larger text enlarges
+            // the image of the largest size that is made.
             for (const float size : {800.0F, 908.0F, 2000.0F, 50'000.0F})
                 Add("size " + std::to_string(static_cast<int>(size)), [this, size](const RenderContext &) { text_->Submit(L"\uAC00", Command(size)); },
-                    [](const TextRenderStatistics &statistics) { Require(statistics.submittedGlyphs == 0, "A glyph without a bitmap draws nothing."); });
-            AddWidestGlyph();
+                    [](const TextRenderStatistics &statistics) {
+                        Require(statistics.submittedGlyphs == 1 && statistics.glyphRasterizations == 0,
+                                "Every size past the largest image draws that image.");
+                    });
+            Add("the largest image and one size below it", [this](const RenderContext &) {
+                text_->Submit(L"Q", Command(LargestImage));
+                text_->Submit(L"Q", Command(LargestImage + 0.5F));
+                text_->Submit(L"Q", Command(LargestImage - 0.5F));
+            }, [](const TextRenderStatistics &statistics) {
+                Require(statistics.submittedGlyphs == 3 && statistics.glyphRasterizations == 2,
+                        "Sizes share an image from the largest one on, and not below it.");
+            });
+            // At any size a dash was wider than an atlas page before; now its image is enlarged.
+            Add("glyphs wider than an atlas page", [this](const RenderContext &) {
+                for (const float size : {900.0F, 1200.0F, 5000.0F})
+                    text_->Submit(L"\u2014", Command(size));
+            }, [](const TextRenderStatistics &statistics) { Require(statistics.submittedGlyphs == 3, "A glyph wider than a page must draw."); });
         }
 
-        // A long dash has a small bitmap that is wider than an atlas page from some size on. It is refused without
-        // making a page for it, and text after it still draws.
-        void AddWidestGlyph()
+        // A frame that needs more glyphs than the atlas can ever hold leaves the rest blank and goes on.
+        void AddFullAtlas()
         {
-            constexpr int firstSize = 900, lastSize = 1200;
-            Add("glyphs about as wide as an atlas page", [this](const RenderContext &) {
-                std::size_t drawn = 0, refused = 0;
-                for (int size = firstSize; size <= lastSize; ++size)
-                {
-                    const auto before = text_->Statistics();
-                    try
-                    {
-                        text_->Submit(L"\u2014", Command(static_cast<float>(size)));
-                        Require(refused == 0, "A wider glyph must not fit after a narrower one did not.");
-                        ++drawn;
-                    }
-                    catch (const std::runtime_error &error)
-                    {
-                        Require(std::string(error.what()).find("larger than the glyph atlas") != std::string::npos, error.what());
-                        Require(text_->Statistics().atlasPages == before.atlasPages, "A refused glyph must not make an atlas page.");
-                        ++refused;
-                    }
-                }
-                Require(drawn > 0 && refused > 0, "The sizes must reach both sides of the atlas page's width.");
-                std::cout << "  dash drawn up to " << firstSize + static_cast<int>(drawn) - 1 << " pixels\n";
-                text_->Submit(L"ABC", Command());
-            }, [](const TextRenderStatistics &statistics) { Require(statistics.submittedGlyphs > 3, "Text after a refused glyph must draw."); });
+            constexpr std::size_t glyphs = 4000;
+            static constexpr std::size_t MaximumPages = 64, BudgetPages = 16;
+            const auto syllables = [](const std::size_t first, const std::size_t count) {
+                std::wstring text;
+                for (std::size_t index = first; index < first + count; ++index)
+                    text.push_back(static_cast<wchar_t>(0xAC00 + index));
+                return text;
+            };
+            const auto everything = [this, syllables](const RenderContext &) { text_->Submit(syllables(0, glyphs), Command(LargestImage)); };
+            const auto full = [](const TextRenderStatistics &statistics) {
+                Require(statistics.atlasPages == MaximumPages, "The atlas stops at its page limit.");
+                Require(statistics.skippedGlyphs > 0 && statistics.submittedGlyphs + statistics.skippedGlyphs == glyphs,
+                        "What finds no page stays blank, and only that.");
+                Require(statistics.drawCalls == 1, "A full atlas is still one draw.");
+            };
+            Add("more glyphs than the atlas holds", everything, [this, full](const TextRenderStatistics &statistics) {
+                full(statistics);
+                Require(statistics.glyphRasterizations <= statistics.submittedGlyphs + 1,
+                        "After the first glyph without room no further glyph is made in that frame.");
+                skipped_ = statistics.skippedGlyphs;
+            });
+            Add("the same glyphs again", everything, [this, full](const TextRenderStatistics &statistics) {
+                full(statistics);
+                Require(statistics.skippedGlyphs == skipped_ && statistics.glyphRasterizations <= 1,
+                        "The pages in use are kept, so the same glyphs draw.");
+            });
+            // The GPU may still read the pages of the frame before, so new glyphs can wait for one frame.
+            Add("nothing", [](const RenderContext &) {}, [](const TextRenderStatistics &) {});
+            Add("nothing again", [](const RenderContext &) {}, [](const TextRenderStatistics &statistics) {
+                Require(statistics.atlasPages <= BudgetPages, "The pages past the budget are given back.");
+            });
+            Add("a glyph that stayed blank", [this, syllables](const RenderContext &) { text_->Submit(syllables(glyphs - 1, 1), Command(LargestImage)); },
+                [](const TextRenderStatistics &statistics) {
+                    Require(statistics.submittedGlyphs == 1 && statistics.skippedGlyphs == 0 && statistics.glyphRasterizations == 1,
+                            "A glyph that stayed blank draws once there is room.");
+                });
+            Add("the atlas again full", everything, full);
+            Add("text right after it", [this](const RenderContext &) { text_->Submit(L"ABC", Command()); }, [](const TextRenderStatistics &) {});
+            Add("text two frames after it", [this](const RenderContext &) { text_->Submit(L"ABC", Command()); },
+                [this](const TextRenderStatistics &statistics) {
+                    Require(statistics.submittedGlyphs == 3 && statistics.skippedGlyphs == 0, "Text after a full atlas must draw.");
+                    Require(sink_.skippedGlyphLines == 1, "A run says once that glyphs were not drawn.");
+                });
+        }
+
+        // Labels of a screen Canvas: one set of glyph images for every window size, and a limit on the text drawn.
+        void AddLabels()
+        {
+            label_ = &CreateLabel(canvas_.Root(), {-630, 290, 1200, 60}, L"Window \uD06C\uAE30 123", "Label");
+            label_->GetComponent<TextVisualComponent>()->SetFontSize(24);
+            const auto window = [this](const std::string &name, const Size size, const std::size_t madeLayouts) {
+                Add("window " + name, [this, size](const RenderContext &context) {
+                    canvas_.SetViewportSize(size);
+                    visuals_->SubmitScreen(canvas_, context);
+                }, [this, madeLayouts](const TextRenderStatistics &statistics) {
+                    Require(statistics.submittedGlyphs > 0, "The label must draw in every window.");
+                    Require(statistics.layoutCreations == madeLayouts, "Another window size makes no new layout.");
+                    Require(madeLayouts != 0 || statistics.glyphRasterizations == 0, "Another window size makes no new glyph image.");
+                    const auto measured = label_->GetComponent<TextVisualComponent>()->MeasuredSize();
+                    if (!measured || measured->width <= 0)
+                        throw std::runtime_error("The label must be measured.");
+                    Require(!labelWidth_ || *labelWidth_ == measured->width, "The measured logical size is the same in every window.");
+                    labelWidth_ = measured->width;
+                });
+            };
+            window("1920x1080", {1920, 1080}, 1);
+            window("1280x720", {1280, 720}, 0);
+            window("640x360", {640, 360}, 0);
+            window("2560x1440", {2560, 1440}, 0);
+            window("3840x2160", {3840, 2160}, 0);
+            window("2560x1080", {2560, 1080}, 0);
+
+            const auto text = [this](const std::string &name, std::wstring value, const std::size_t drawn) {
+                Add(name, [this, value = std::move(value)](const RenderContext &context) {
+                    canvas_.SetViewportSize({1920, 1080});
+                    label_->SetBounds({-630, 290, 1.0e6F, 60});
+                    label_->GetComponent<TextVisualComponent>()->SetText(value);
+                    visuals_->SubmitScreen(canvas_, context);
+                }, [this, drawn](const TextRenderStatistics &) {
+                    const auto measured = label_->GetComponent<TextVisualComponent>()->MeasuredSize();
+                    if (!measured)
+                        throw std::runtime_error("The label must be measured.");
+                    if (drawn == 999)
+                        widthOf999_ = measured->width;
+                    if (drawn == 1000)
+                        widthOf1000_ = measured->width;
+                    if (drawn == LabelLimit + 1)
+                        Require(measured->width == widthOf1000_, "A longer label is drawn up to its limit.");
+                    if (drawn == LabelLimit + 2)
+                        Require(measured->width == widthOf999_, "A cut never splits a surrogate pair.");
+                });
+            };
+            text("a label of 999 units", std::wstring(999, L'A'), 999);
+            text("a label of 1,000 units", std::wstring(1000, L'A'), 1000);
+            text("a label of 1,001 units", std::wstring(1001, L'A'), LabelLimit + 1);
+            text("a label of a million units", std::wstring(1'000'000, L'A'), LabelLimit + 1);
+            text("a surrogate pair across the limit", std::wstring(999, L'A') + L"\U0001D11E" + std::wstring(10, L'A'), LabelLimit + 2);
         }
 
         void AddClips()
@@ -298,6 +398,12 @@ namespace
         bool &completed_;
         ErrorSink &sink_; // The caller's, alive until the run ends.
         TextRenderSystem *text_{}; // The engine's, alive until Shutdown.
+        Visual2DRenderSystem *visuals_{}; // The engine's, alive until Shutdown.
+        Visual2DCanvas canvas_{{1280, 720}};
+        Visual2DNode *label_{}; // canvas_'s.
+        std::optional<float> labelWidth_;
+        float widthOf999_{}, widthOf1000_{};
+        std::size_t skipped_{};
         FontHandle font_;
         std::vector<Step> steps_;
         std::size_t drawn_{}, checked_{};
