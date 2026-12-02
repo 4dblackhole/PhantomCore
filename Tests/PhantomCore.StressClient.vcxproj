@@ -63,6 +63,8 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Stress\StressClientMain.cpp" />
+    <ClCompile Include="Stress\TextStress.cpp" />
+    <ClInclude Include="Stress\TextStress.h" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Engine\SDK\PhantomCore.vcxproj">

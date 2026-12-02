@@ -13,9 +13,16 @@
 // --kind mesh   N quads, each with its own material, so every quad is its own draw.
 // --kind meshtex   the same with textured materials that share one texture set: every draw binds the same
 //                  descriptor table again. --kind meshtex2: the materials alternate between two texture sets.
+// --kind text-pages   grows the glyph atlas to --peak pages, holds it, draws only the glyph on the newest page, then
+//                     nothing, and starts again.
+// --kind text-mass    draws a doubling number of small glyphs in one frame up to --peak, then none, and starts again.
+// --kind text-blink   shows and hides a screen of labels, one frame each.
+// --kind text-churn   replaces a screen of labels by others (text, size, weight) every frame.
+//     These four also draw a reference text every two seconds and compare its pixels with the first one.
 // The folder gets engine.log (the engine's records and one line of statistics a second), result.txt, and
 // loss.txt when the device was lost.
 #include "PhantomCore.h"
+#include "TextStress.h"
 
 #include <cstdint>
 #include <cstdlib>
@@ -62,6 +69,8 @@ namespace
         std::uint32_t width{1600};
         std::uint32_t height{900};
         bool hidden{};
+        // text-pages: atlas pages; text-mass: glyphs in one frame.
+        std::size_t peak{512};
     };
 
     struct RunState
@@ -352,6 +361,8 @@ namespace
                 options.draws = static_cast<std::size_t>(std::atoll(value.c_str()));
             else if (name == "--glyphs")
                 options.glyphs = static_cast<std::size_t>(std::atoll(value.c_str()));
+            else if (name == "--peak")
+                options.peak = static_cast<std::size_t>(std::atoll(value.c_str()));
             else if (name == "--fill")
                 options.fill = static_cast<std::size_t>(std::atoll(value.c_str()));
             else if (name == "--swap-ms")
@@ -389,20 +400,35 @@ int main(const int argc, char **argv)
     std::filesystem::create_directories(options.out);
     RunState state;
     Sink sink(options, state);
+    const TextStressOptions textOptions{options.kind, options.peak, options.seconds, options.width, options.height, options.rate, options.hidden};
+    TextStressResult text;
     int result = -1;
     try
     {
-        result = Run(std::make_unique<Client>(options, state, sink));
+        if (IsTextStress(options.kind))
+            result = Run(CreateTextStress(textOptions, text, sink, [&sink](const std::string_view line) { sink.Write("engine.log", line); }));
+        else
+            result = Run(std::make_unique<Client>(options, state, sink));
     }
     catch (const std::exception &error)
     {
         sink.Write("engine.log", std::string("exception: ") + error.what());
     }
+    if (IsTextStress(options.kind))
+    {
+        state.frames = text.frames;
+        state.seconds = text.seconds;
+    }
     const std::string line = "kind " + options.kind + ", draws asked " + std::to_string(options.draws) + ", frames " +
                              std::to_string(state.frames) + ", seconds " +
                              std::to_string(static_cast<int>(state.seconds)) + ", device lost " +
-                             (state.lost ? "yes" : "no") + ", run result " + std::to_string(result);
+                             (state.lost ? "yes" : "no") + ", run result " + std::to_string(result) +
+                             (IsTextStress(options.kind) ? ", reference compared " + std::to_string(text.compared) + " different " +
+                                                               std::to_string(text.different)
+                                                         : std::string());
     sink.Write("result.txt", line);
     std::cout << line << '\n';
-    return state.lost ? 2 : 0;
+    if (state.lost)
+        return 2;
+    return result != 0 || text.different != 0 ? 3 : 0;
 }

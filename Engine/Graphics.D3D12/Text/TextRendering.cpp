@@ -952,7 +952,8 @@ namespace
             const std::uint32_t width,
             const std::uint32_t height)
         {
-            if (width > AtlasWidth || height > AtlasHeight)
+            // What an empty page can hold: TryAllocate keeps GlyphPadding free on both sides.
+            if (width + GlyphPadding * 2U > AtlasWidth || height + GlyphPadding * 2U > AtlasHeight)
             {
                 throw std::runtime_error(
                     "A rasterized glyph is larger than the glyph atlas.");

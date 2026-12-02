@@ -88,6 +88,7 @@
     <ClCompile Include="App\ThrownExceptionWatchTests.cpp" />
     <ClCompile Include="App\BackgroundWorkTests.cpp" />
     <ClCompile Include="App\MainLoopWatchTests.cpp" />
+    <ClCompile Include="App\TextBoundaryTests.cpp" />
     <ClCompile Include="App\TextRenderingTests.cpp" />
     <ClCompile Include="App\TextPixelTests.cpp" />
     <ClCompile Include="App\ImageReadbackTests.cpp" />
@@ -107,6 +108,7 @@
     <ClInclude Include="App\ThrownExceptionWatchTests.h" />
     <ClInclude Include="App\BackgroundWorkTests.h" />
     <ClInclude Include="App\MainLoopWatchTests.h" />
+    <ClInclude Include="App\TextBoundaryTests.h" />
     <ClInclude Include="App\TextRenderingTests.h" />
     <ClInclude Include="App\TextPixelTests.h" />
   </ItemGroup>
