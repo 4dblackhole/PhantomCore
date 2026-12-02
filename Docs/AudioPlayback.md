@@ -112,6 +112,19 @@ UI caller는 준비가 끝날 때까지 소유권을 유지하고, 정지한 cli
 Ready/Playing이 된 후 `AudioVoice::SetDelay(startDspClock, endDspClock, error)`와 SetPaused(false)로
 실제 시작을 예약한다. 기본 시작 위치 0인 새 Voice는 불필요한 seek를 수행하지 않는다.
 
+`StreamAsyncBuffered`는 긴 음원을 통째로 풀지 않고 6분짜리 칸 두 개(`PcmBlockStream`)로 나눠 풉니다(사용자 결정 2026-12-03).
+
+- 한 칸을 재생하는 동안 낮은 우선순위의 스레드가 다음 칸을 1분에 걸쳐 고르게 채웁니다. 재생보다 6배 빠릅니다.
+- 시작과 이동은 그 자리의 2초를 쉬지 않고 풀면 준비됩니다. 새로 연 칸은 그 자리의 10초 앞부터 담아 짧은 되감기가 바로 됩니다.
+- 칸 밖으로 이동하면 그 자리까지 다시 풉니다. MP3는 풀면서 30초마다 해독기 상태를 기억해 그 지점부터, OGG는 처음부터 풉니다.
+  dr_mp3와 stb_vorbis의 seek는 통째로 푼 것과 샘플이 어긋나므로 쓰지 않습니다.
+- 재생하는 샘플은 통째로 푼 것과 같습니다. 길이는 파일에 적힌 값이라 실제보다 조금 길 수 있고 그 부분은 무음입니다.
+- MP3·OGG가 아닌 음원, 길이가 적혀 있지 않은 음원과 고정 속도 변환(`PrepareTimeStretch`, 1배가 아닐 때)은 통째로 풉니다.
+- 이동을 요청하면 Voice는 멈춘 채로 있고 그 자리가 준비될 때까지 `PreparationState`가 Loading입니다.
+
+Clip이 쥔 큰 PCM과 칸은 backend가 소유한 `BackgroundRelease` 스레드에서 해제합니다. 수백 MB를 돌려주는 데 수십 ms가 걸려
+주 스레드에서 하면 화면 전환이 멈칫하기 때문입니다. native sound는 그 전에 주 스레드에서 release합니다.
+
 UI 소유자가 취소/정지한 Clip은 `AudioSystem::RetireClip(shared_ptr)`로 소유권을 넘길 수 있다.
 AudioSystem::Update는 Clip을 Poll하여 Ready/Failed가 된 Clip을 해제하며 Loading/Playing은 유지한다.
 

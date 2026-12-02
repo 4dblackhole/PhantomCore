@@ -34,6 +34,10 @@ enum class AudioLoadMode : std::uint8_t
     StreamAsyncAccurate,
     // Decode a memory-resident sample without blocking the caller.
     SampleAsync,
+    // As StreamAsyncAccurate, but only two blocks of a long source are decoded at a time (PcmBlockStream), so it is
+    // ready sooner and takes less memory. Sources other than MP3 and Ogg Vorbis and time-stretched ones are decoded
+    // whole.
+    StreamAsyncBuffered,
 };
 
 enum class AudioEffectType : std::uint8_t

@@ -57,6 +57,7 @@ foreach ($configuration in 'Debug', 'Release') {
 | `--background-work` | 메인 루프 밖의 작업 표시(`BackgroundWork`): 진행 중인 덩어리의 이름·스레드 목록, 시작·끝 알림과 결과(성공·실패·취소, 예외는 실패), 표 한도 32개, 관찰은 한 번에 하나만 |
 | `--thrown-exceptions` | 시험 전용 예외 계수(`ThrownExceptionWatch`): 다른 스레드를 포함한 이 프로그램의 throw를 형식·`what()`·스택과 함께 셈, 다시 던지기(`throw;`, `std::rethrow_exception`)는 한 번 더 셈, 기록은 처음 16개, 한 번에 하나만 |
 | `--crash-dump` | 크래시 덤프: 자식 프로세스의 구조적 예외·스택 넘침·`std::terminate`·순수 가상 호출·잘못된 인자마다 덤프 파일과 관찰자 통지, 요청한 덤프와 보관 개수 한도. 임시 폴더 사용 |
+| `--pcm-blocks [경로]` | 음원을 칸으로 나눠 푼 것이 통째로 푼 것과 샘플까지 같은지, 천천히 채우는 속도, 이동·멈춤·해제 |
 | `--audio-pcm [경로]` | 공통 PCM 디코딩과 고정 속도 변환, Media Foundation WAV 반복 디코드(같은 샘플·핸들 증가 없음), 비동기 Clip 로딩 취소(Ready가 되지 않음·Voice 없음·같은 파일 다시 열기·완료와 겹친 취소·retire 해제·로딩 중 해제, 이 모두에서 던진 예외 0개), 비동기 소리 읽기가 표시된 작업 하나로 알려짐 |
 
 이 프로젝트와 전체 솔루션의 빌드에는 FMOD SDK가 필요합니다. CPU CI 통과는 실제

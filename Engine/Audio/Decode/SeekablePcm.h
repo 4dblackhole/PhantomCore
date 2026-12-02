@@ -1,0 +1,39 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <span>
+#include <stop_token>
+#include <string>
+#include <variant>
+
+namespace PhantomCore
+{
+struct PcmFormat
+{
+    std::uint32_t channels{}, rate{};
+    // Source frames without codec priming and padding. Some files say a little more than they hold.
+    std::uint64_t frames{};
+};
+
+// Reads a file's PCM from any frame, sample for sample what DecodeAudioPcm gives there. One thread uses it at a time.
+class ISeekablePcm
+{
+public:
+    virtual ~ISeekablePcm() = default;
+    [[nodiscard]] virtual const PcmFormat& Format() const noexcept = 0;
+    // The next frames, interleaved. Fewer frames than fit only at the end of the source, or when it was stopped.
+    [[nodiscard]] virtual std::size_t Read(std::span<float> samples) = 0;
+    // Makes `frame` the next one read. False when the source ends before it or the reader was stopped.
+    [[nodiscard]] virtual bool Seek(std::uint64_t frame) = 0;
+};
+
+// The reader, null for a codec that cannot be read this way (the whole file has to be decoded), or the reason the
+// file could not be opened. Throws std::runtime_error on data that does not decode, as DecodeAudioPcm does. `stop`
+// ends a call of the reader early; what it gave is then not used.
+[[nodiscard]] std::variant<std::unique_ptr<ISeekablePcm>, std::string> OpenSeekablePcm(
+    const std::filesystem::path& path, std::stop_token stop);
+
+} // namespace PhantomCore
