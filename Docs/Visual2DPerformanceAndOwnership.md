@@ -65,7 +65,7 @@ Scene의 Canvas dispatcher가 결정한다.
 
 ## GPU 자원 소유권
 
-`Visual2DRenderSystem::PrepareImages(paths, error)`는 D3D12에서 복사한 파일 경로의 WIC
+`Visual2DRenderSystem::PrepareImages(paths)`(준비 중, 준비됨 또는 실패한 이유를 값 하나로 돌려줌)는 D3D12에서 복사한 파일 경로의 WIC
 디코드를 worker로 보냅니다. false는 준비 중이며, true라도 error가 있으면 실패입니다.
 Ready 뒤 기존 LoadImageFile/RegisterImage로 GPU 자원을 만듭니다. 다른 renderer의 기본 구현은
 동기 LoadImageFile 계약을 유지합니다. worker는 그래픽/Scene observer를 빌리지 않습니다.

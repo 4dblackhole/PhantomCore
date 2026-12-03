@@ -14,6 +14,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 
@@ -51,9 +52,9 @@ struct AudioConfig
     // Empty uses the output API's default device.
     std::optional<int> driverIndex;
     int maxVirtualChannels{256};
-    // Zero keeps the output driver's preferred mixer rate. Set an explicit
-    // value only when the game needs a fixed software-mixer rate.
-    int sampleRate{};
+    // Empty keeps the output driver's preferred mixer rate. Set a value only
+    // when the game needs a fixed software-mixer rate.
+    std::optional<int> sampleRate;
     std::uint32_t dspBufferLength{256};
     int dspBufferCount{4};
     // Seconds of one block of a StreamAsyncBuffered clip. Shorter ones are for tests: they change places often.
@@ -68,7 +69,9 @@ struct AudioConfig
 // A backend-specific clip owns one native sound object. The Client owns
 // the public AudioClip wrapper, while FMOD and other implementation types
 // remain outside the generated SDK header.
-enum class AudioClipLoadState { Loading, Ready, Playing, Failed };
+enum class AudioClipLoadState { Loading, Ready, Playing };
+// Where loading is, or why it failed.
+using AudioClipStatus = std::variant<AudioClipLoadState, std::string>;
 
 class IAudioClipBackend
 {
@@ -83,10 +86,9 @@ public:
     // Reads the state the last Poll reached; empty with the reason while loading or after a failure.
     [[nodiscard]] virtual std::optional<std::uint64_t> GetDurationMicroseconds(
         std::string& errorMessage) const = 0;
-    // Advances the loading work and reports its state. Backends that open synchronously are Ready at once.
-    [[nodiscard]] virtual AudioClipLoadState Poll(std::string& errorMessage)
+    // Advances the loading work and reports where it is. Backends that open synchronously are Ready at once.
+    [[nodiscard]] virtual AudioClipStatus Poll()
     {
-        errorMessage.clear();
         return AudioClipLoadState::Ready;
     }
     // See AudioClip::CancelLoading. Backends without cancellable loading work have nothing to stop.
@@ -119,13 +121,13 @@ public:
     // The source duration once Poll has reached Ready or Playing; empty with the reason before that or after a
     // failure. Reads only: it does not advance loading.
     [[nodiscard]] std::optional<std::uint64_t> GetDurationMicroseconds(std::string& errorMessage) const;
-    // Advances asynchronous loading (decoding, time stretch, opening the native sound) and reports its state.
-    // Poll until Ready before playing an async stream. Releasing Loading or
+    // Advances asynchronous loading (decoding, time stretch, opening the native sound) and reports where it is,
+    // or why it failed. Poll until Ready before playing an async stream. Releasing Loading or
     // Playing streams can wait for native I/O or the mixer to finish.
-    [[nodiscard]] AudioClipLoadState Poll(std::string& errorMessage);
+    [[nodiscard]] AudioClipStatus Poll();
     // Stops the decoding or time-stretch work of an async clip the caller no longer wants, before its native
     // sound is opened. A cancelled clip never becomes Ready: Poll reports Loading until the worker has
-    // stopped (it checks between PCM blocks), then Failed, so polling or RetireClip releases it
+    // stopped (it checks between PCM blocks), then the reason, so polling or RetireClip releases it
     // without waiting for the whole file. Returns true when the load is cancelled (again on repeated calls),
     // false when the native sound already exists, the clip failed, or the backend has no such work.
     // Call on the Client thread, like Poll.
@@ -184,7 +186,8 @@ public:
         int driverIndex,
         std::string& errorMessage) = 0;
 
-    [[nodiscard]] virtual int RequestedSampleRate() const noexcept = 0;
+    // Empty when the driver's own rate was asked for.
+    [[nodiscard]] virtual std::optional<int> RequestedSampleRate() const noexcept = 0;
     [[nodiscard]] virtual int SampleRate() const noexcept = 0;
     [[nodiscard]] virtual std::uint32_t DspBufferLength() const noexcept = 0;
     [[nodiscard]] virtual int DspBufferCount() const noexcept = 0;
@@ -274,7 +277,8 @@ public:
         int driverIndex,
         std::string& errorMessage);
 
-    [[nodiscard]] int RequestedSampleRate() const noexcept;
+    // Empty when the driver's own rate was asked for, and before Initialize.
+    [[nodiscard]] std::optional<int> RequestedSampleRate() const noexcept;
     [[nodiscard]] int SampleRate() const noexcept;
     [[nodiscard]] std::uint32_t DspBufferLength() const noexcept;
     [[nodiscard]] int DspBufferCount() const noexcept;

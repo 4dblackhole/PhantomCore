@@ -160,22 +160,22 @@ namespace
             const std::vector<std::uint8_t> white(8 * 8 * 4, 255);
             ImageHandle image;
             if (options_.kind == "image")
-                image = services.visual2DRendering.CreatePixelImage(8, 8, white);
+                image = std::get<ImageHandle>(services.visual2DRendering.CreatePixelImage(8, 8, white));
             // A texture set holds 64 images: the first and the sixty-fifth are in different sets.
             std::vector<ImageHandle> images;
             const std::vector<std::uint8_t> large(static_cast<std::size_t>(options_.imageSize) * options_.imageSize * 4, 200);
             for (std::size_t index = 0; options_.kind == "image2" && index < 65; ++index)
             {
                 const bool drawn = index == 0 || index == 64;
-                images.push_back(drawn ? services.visual2DRendering.CreatePixelImage(options_.imageSize, options_.imageSize, large)
-                                       : services.visual2DRendering.CreatePixelImage(8, 8, white));
+                images.push_back(drawn ? std::get<ImageHandle>(services.visual2DRendering.CreatePixelImage(options_.imageSize, options_.imageSize, large))
+                                       : std::get<ImageHandle>(services.visual2DRendering.CreatePixelImage(8, 8, white)));
             }
             if (options_.fill != 0)
             {
                 std::vector<std::uint8_t> pixels(1024 * 1024 * 4);
                 for (std::size_t index = 0; index < pixels.size(); ++index)
                     pixels[index] = static_cast<std::uint8_t>((index * 31 + index / 4096) & 0xFF);
-                const ImageHandle background = services.visual2DRendering.CreatePixelImage(1024, 1024, pixels);
+                const ImageHandle background = std::get<ImageHandle>(services.visual2DRendering.CreatePixelImage(1024, 1024, pixels));
                 for (std::size_t index = 0; index < options_.fill; ++index)
                 {
                     auto &layer = CreateSprite(canvas_.Root(), {-width / 2, -height / 2, width, height}, background);
@@ -186,7 +186,7 @@ namespace
             if (options_.swapMilliseconds > 0.0)
             {
                 swapPixels_.assign(512 * 512 * 4, 200);
-                swapImage_ = rendering_->CreatePixelImage(512, 512, swapPixels_);
+                swapImage_ = std::get<ImageHandle>(rendering_->CreatePixelImage(512, 512, swapPixels_));
                 swapSprite_ = &CreateSprite(canvas_.Root(), {-width / 2, -height / 2, 256.0F, 256.0F}, swapImage_);
             }
             const TextFont font{TextFontSource::System, L"Segoe UI"};
@@ -282,7 +282,7 @@ namespace
                 nextSwap_ = context.totalSeconds + options_.swapMilliseconds / 1000.0;
                 rendering_->ReleaseImage(swapImage_);
                 swapPixels_[swaps_++ % swapPixels_.size()] ^= 0x55;
-                swapImage_ = rendering_->CreatePixelImage(512, 512, swapPixels_);
+                swapImage_ = std::get<ImageHandle>(rendering_->CreatePixelImage(512, 512, swapPixels_));
                 swapSprite_->GetComponent<SpriteVisualComponent>()->SetImage(swapImage_);
             }
             return context.totalSeconds < options_.seconds;
@@ -298,8 +298,10 @@ namespace
                 {
                     const float x = -15.0F + static_cast<float>(index % 16) * 2.0F;
                     const float y = -8.0F + static_cast<float>((index / 16) % 9) * 2.0F;
-                    context.meshRendering->Submit(mesh_, materials_[index], TranslationMatrix(x, y, 1.0F), viewProjection,
-                                                  {1, 1, 1, 1}, {1, 1}, {}, Textured() ? std::optional<std::uint32_t>{0} : std::nullopt);
+                    MeshSubmission mesh{mesh_, materials_[index], TranslationMatrix(x, y, 1.0F), viewProjection};
+                    if (Textured())
+                        mesh.textureIndex = 0;
+                    context.meshRendering->Submit(std::move(mesh));
                 }
                 return;
             }

@@ -515,8 +515,7 @@ namespace
         Float2 sizePixels{};
         Float4 uvRectangle{};
         Float4 color{1.0F, 1.0F, 1.0F, 1.0F};
-        Float4 clipRectPixels{
-            -1.0e9F, -1.0e9F, 1.0e9F, 1.0e9F};
+        Float4 clipRectPixels{D3D12Detail::WholeTarget};
         float depth{};
         std::uint32_t pageIndex{};
     };
@@ -528,8 +527,7 @@ namespace
         Float2 sizePixels{};
         Float4 uvRectangle{};
         Float4 color{1.0F, 1.0F, 1.0F, 1.0F};
-        Float4 clipRectPixels{
-            -1.0e9F, -1.0e9F, 1.0e9F, 1.0e9F};
+        Float4 clipRectPixels{D3D12Detail::WholeTarget};
         float depth{};
         std::uint32_t atlasPage{};
     };
@@ -1516,7 +1514,7 @@ struct TextRenderSystem::Impl final
                 top = std::min(top, py);
                 bottom = std::max(bottom, py);
             }
-        const auto &clip = command.clipRectPixels;
+        const Float4 clip = command.clipRectPixels.value_or(D3D12Detail::WholeTarget);
         return left < clip.z && top < clip.w && right > clip.x && bottom > clip.y;
     }
 
@@ -1555,7 +1553,7 @@ struct TextRenderSystem::Impl final
                                       {glyph->sizePixels.x * enlarged, glyph->sizePixels.y * enlarged},
                                       glyph->slot->uvRectangle,
                                       command.style.color,
-                                      command.clipRectPixels,
+                                      command.clipRectPixels.value_or(D3D12Detail::WholeTarget),
                                       command.depth,
                                       glyph->slot->pageIndex});
                     ++statistics.submittedGlyphs;

@@ -258,7 +258,7 @@ struct TextureManager::Impl final
         ID3D12CommandQueue& commandQueue,
         D3D12Detail::FrameDrawRecorder* frameDraws);
     void Shutdown() noexcept;
-    bool PrepareImages(std::span<const std::filesystem::path> paths, std::string &error);
+    [[nodiscard]] ImagePreparationStatus PrepareImages(std::span<const std::filesystem::path> paths);
     void CollectCompletedUploads();
 
     [[nodiscard]] std::variant<TextureSetHandle, std::string> LoadTextureSet(
@@ -317,9 +317,9 @@ struct TextureManager::Impl final
         const std::filesystem::path& path);
     [[nodiscard]] DecodeResult TakePreparedImage(const std::filesystem::path &path);
     void PollPreparation();
-    // The steps of PrepareImages: the first reported failure of the requested paths (empty for none), the
+    // The steps of PrepareImages: the first reported failure of the requested paths, the
     // paths with nothing prepared yet, and the worker that decodes them.
-    [[nodiscard]] std::string TakeReportedFailure(std::span<const std::filesystem::path> paths);
+    [[nodiscard]] std::optional<std::string> TakeReportedFailure(std::span<const std::filesystem::path> paths);
     [[nodiscard]] std::vector<std::filesystem::path> MissingPaths(std::span<const std::filesystem::path> paths) const;
     void StartPreparation(std::vector<std::filesystem::path> paths);
     void ReleasePreparedImages(std::span<const std::filesystem::path> paths);
@@ -568,29 +568,27 @@ void TextureManager::Impl::PollPreparation()
     releasedWhilePreparing_.clear();
 }
 
-bool TextureManager::Impl::PrepareImages(std::span<const std::filesystem::path> paths, std::string &error)
+ImagePreparationStatus TextureManager::Impl::PrepareImages(const std::span<const std::filesystem::path> paths)
 {
     RequireOwnerThread();
     if (!initialized_)
         throw std::logic_error("Image preparation requires an initialized texture manager.");
     PollPreparation();
-    error = TakeReportedFailure(paths);
-    if (!error.empty())
-        return true;
+    if (auto failure = TakeReportedFailure(paths))
+        return std::move(*failure);
     std::vector<std::filesystem::path> missing = MissingPaths(paths);
     if (missing.empty())
-        return true;
+        return ImagePreparation::Ready;
     // One preparation runs at a time; a request made meanwhile starts when it is done.
-    if (preparation_.valid())
-        return false;
-    StartPreparation(std::move(missing));
-    return false;
+    if (!preparation_.valid())
+        StartPreparation(std::move(missing));
+    return ImagePreparation::Pending;
 }
 
-std::string TextureManager::Impl::TakeReportedFailure(const std::span<const std::filesystem::path> paths)
+std::optional<std::string> TextureManager::Impl::TakeReportedFailure(const std::span<const std::filesystem::path> paths)
 {
     // A failure of a requested path is reported once and forgotten, like a taken image.
-    std::string error;
+    std::optional<std::string> first;
     for (const auto &path : paths)
     {
         const auto failed = preparedImages_.find(path.lexically_normal());
@@ -599,11 +597,11 @@ std::string TextureManager::Impl::TakeReportedFailure(const std::span<const std:
         std::string *const failure = std::get_if<std::string>(&failed->second);
         if (failure == nullptr || failure->empty())
             continue;
-        if (error.empty())
-            error = std::move(*failure);
+        if (!first)
+            first = std::move(*failure);
         preparedImages_.erase(failed);
     }
-    return error;
+    return first;
 }
 
 std::vector<std::filesystem::path> TextureManager::Impl::MissingPaths(
@@ -1569,10 +1567,10 @@ void TextureManager::ReleasePreparedImages(const std::span<const std::filesystem
     implementation_->ReleasePreparedImages(paths);
 }
 
-bool TextureManager::PrepareImages(
-    const std::span<const std::filesystem::path> paths, std::string& error)
+ImagePreparationStatus TextureManager::PrepareImages(
+    const std::span<const std::filesystem::path> paths)
 {
-    return implementation_->PrepareImages(paths, error);
+    return implementation_->PrepareImages(paths);
 }
 
 std::variant<TextureSetHandle, std::string> TextureManager::TryLoadTextureSet(

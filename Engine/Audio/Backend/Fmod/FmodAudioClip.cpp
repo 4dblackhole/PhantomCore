@@ -74,26 +74,25 @@ namespace
             pausedAfterSeek_ = paused;
             seekStage_ = SeekStage::AwaitSource;
             sourceReady_ = false;
-            preparationError_.clear();
-            return PreparationState(error) != AudioPreparationState::Failed;
+            preparationError_.reset();
+            auto status = PreparationState();
+            std::string* const failure = std::get_if<std::string>(&status);
+            if (failure != nullptr)
+                error = std::move(*failure);
+            return failure == nullptr;
         }
 
-        AudioPreparationState PreparationState(std::string& error) override
+        AudioPreparationStatus PreparationState() override
         {
-            if (!preparationError_.empty())
-            {
-                error = preparationError_;
-                return AudioPreparationState::Failed;
-            }
+            if (preparationError_)
+                return *preparationError_;
             if (!HasLiveSystem())
-                return FailPreparation(FMOD_ERR_INVALID_HANDLE, error);
+                return FailPreparation(FMOD_ERR_INVALID_HANDLE);
             if (sourceReady_ && seekStage_ == SeekStage::None)
-            {
-                error.clear();
                 return AudioPreparationState::Ready;
-            }
-            auto state = SourceState(error);
-            if (state != AudioPreparationState::Ready)
+            const AudioPreparationStatus ready{AudioPreparationState::Ready};
+            auto state = SourceState();
+            if (state != ready)
                 return state;
             if (seekStage_ == SeekStage::AwaitSource)
             {
@@ -101,25 +100,21 @@ namespace
                     return AudioPreparationState::Loading;
                 const auto result = SetSourcePosition(channel_, sourcePosition_);
                 if (result == FMOD_ERR_NOTREADY)
-                {
-                    error.clear();
                     return AudioPreparationState::Loading;
-                }
                 if (result != FMOD_OK)
-                    return FailPreparation(result, error);
+                    return FailPreparation(result);
                 seekStage_ = SeekStage::AwaitSeek;
-                state = SourceState(error);
-                if (state != AudioPreparationState::Ready)
+                state = SourceState();
+                if (state != ready)
                     return state;
             }
             if (seekStage_ == SeekStage::AwaitSeek)
             {
                 const auto result = channel_->setPaused(pausedAfterSeek_);
                 if (result != FMOD_OK)
-                    return FailPreparation(result, error);
+                    return FailPreparation(result);
                 seekStage_ = SeekStage::None;
             }
-            error.clear();
             sourceReady_ = true;
             return AudioPreparationState::Ready;
         }
@@ -270,20 +265,18 @@ namespace
                 errorMessage);
         }
 
-        AudioPreparationState FailPreparation(FMOD_RESULT result, std::string& error)
+        AudioPreparationStatus FailPreparation(const FMOD_RESULT result)
         {
             preparationError_ = FmodDetail::MakeFmodError("FMOD voice preparation", result);
-            error = preparationError_;
-            return AudioPreparationState::Failed;
+            return *preparationError_;
         }
 
-        AudioPreparationState SourceState(std::string& error)
+        AudioPreparationStatus SourceState()
         {
             FMOD_OPENSTATE state{};
             const auto result = sound_->getOpenState(&state, nullptr, nullptr, nullptr);
             if (result != FMOD_OK || state == FMOD_OPENSTATE_ERROR)
-                return FailPreparation(result != FMOD_OK ? result : FMOD_ERR_INTERNAL, error);
-            error.clear();
+                return FailPreparation(result != FMOD_OK ? result : FMOD_ERR_INTERNAL);
             return state == FMOD_OPENSTATE_READY || state == FMOD_OPENSTATE_PLAYING
                 ? AudioPreparationState::Ready : AudioPreparationState::Loading;
         }
@@ -318,7 +311,8 @@ namespace
         std::uint64_t sourcePosition_{};
         bool pausedAfterSeek_{};
         bool sourceReady_{};
-        std::string preparationError_;
+        // Why preparing failed; empty while it has not.
+        std::optional<std::string> preparationError_;
     };
 }
 
@@ -432,26 +426,19 @@ std::unique_ptr<IAudioVoiceBackend> FmodAudioClip::Play(
     return voice;
 }
 
-AudioClipLoadState FmodAudioClip::Poll(std::string& errorMessage)
+AudioClipStatus FmodAudioClip::Poll()
 {
-    return OpenState(errorMessage);
+    return OpenState();
 }
 
-AudioClipLoadState FmodAudioClip::OpenState(std::string& errorMessage) const
+AudioClipStatus FmodAudioClip::OpenState() const
 {
     if (!sound_.IsLive())
-    {
-        errorMessage = "The audio clip no longer belongs to a live audio system.";
-        return AudioClipLoadState::Failed;
-    }
+        return std::string("The audio clip no longer belongs to a live audio system.");
     FMOD_OPENSTATE state{};
     const auto result = sound_.Get()->getOpenState(&state, nullptr, nullptr, nullptr);
     if (result != FMOD_OK || state == FMOD_OPENSTATE_ERROR)
-    {
-        errorMessage = FmodDetail::MakeFmodError("FMOD::Sound::getOpenState", result);
-        return AudioClipLoadState::Failed;
-    }
-    errorMessage.clear();
+        return FmodDetail::MakeFmodError("FMOD::Sound::getOpenState", result);
     if (state == FMOD_OPENSTATE_READY)
         return AudioClipLoadState::Ready;
     if (state == FMOD_OPENSTATE_PLAYING)

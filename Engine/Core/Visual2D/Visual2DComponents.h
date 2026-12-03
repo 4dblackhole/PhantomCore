@@ -57,7 +57,7 @@ public:
     [[nodiscard]] Color TextColor() const noexcept;
     void SetTextColor(Color color) noexcept;
     [[nodiscard]] TextAlignment HorizontalAlignment() const noexcept;
-    void SetHorizontalAlignment(TextAlignment alignment) noexcept;
+    void SetHorizontalAlignment(TextAlignment alignment);
     [[nodiscard]] Rect ContentBounds() const noexcept;
     void SetContentBounds(Rect bounds);
     [[nodiscard]] std::optional<Size> MeasuredSize() const noexcept;
@@ -71,6 +71,8 @@ public:
         std::vector<DrawPacket>& packets) const override;
 
 private:
+    void RenewContent();
+
     std::wstring text_;
     TextFont font_;
     float fontSize_{18.0F};
@@ -80,7 +82,9 @@ private:
     std::optional<Rect> contentBounds_;
     Point textOffset_{};
     std::optional<Point> repeatOffset_;
-    mutable TextContentHandle content_;
+    // Made anew by every change of text, font, size, weight or alignment; null while there is no text.
+    TextContentHandle content_;
+    TextMeasurementHandle measurement_;
 };
 
 class RectangleCollider2DComponent final : public Visual2DComponent
@@ -222,6 +226,7 @@ private:
 class ComboBoxBehaviorComponent final : public Visual2DComponent
 {
 public:
+    ComboBoxBehaviorComponent();
     void SetItems(std::vector<std::wstring> items);
     [[nodiscard]] const std::vector<std::wstring>& Items() const noexcept;
     [[nodiscard]] std::size_t SelectedIndex() const noexcept;
@@ -265,7 +270,8 @@ private:
         std::size_t visibleCount) const;
     void DragList(const PointerEvent& event) noexcept;
     [[nodiscard]] Rect PopupBounds() const noexcept;
-    void EnsureTextContent() const;
+    void RenewItemContent();
+    void RenewArrowContent();
     [[nodiscard]] std::size_t VisibleItemCount() const noexcept;
     [[nodiscard]] std::optional<std::size_t> ItemIndexAt(
         Point localPosition) const noexcept;
@@ -275,8 +281,9 @@ private:
     [[nodiscard]] const VisualStyle& OwnerStyle() const noexcept;
 
     std::vector<std::wstring> items_;
-    mutable std::vector<TextContentHandle> itemContent_;
-    mutable std::array<TextContentHandle, 2> arrowContent_;
+    // One for each item, and the closed and the open arrow.
+    std::vector<TextContentHandle> itemContent_;
+    std::array<TextContentHandle, 2> arrowContent_;
     std::size_t selectedIndex_{};
     std::size_t firstVisibleIndex_{};
     std::size_t maxVisibleItems_{4};

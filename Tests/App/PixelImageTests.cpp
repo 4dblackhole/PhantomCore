@@ -52,8 +52,8 @@ namespace
             Expect([&] { static_cast<void>(rendering_->CreatePixelImage(2, 1, short_)); }, true, "wrong byte count");
             // Left half red, right half blue.
             const auto twoColors = Pixels({{255, 0, 0}, {0, 0, 255}});
-            firstImage_ = rendering_->CreatePixelImage(2, 1, twoColors);
-            if (rendering_->GetImageSize(firstImage_).width != 2)
+            firstImage_ = std::get<ImageHandle>(rendering_->CreatePixelImage(2, 1, twoColors));
+            if (rendering_->GetImageSize(firstImage_).value_or(Size{}).width != 2)
                 failures_.push_back("A pixel image must report its pixel size.");
             sprite_ = &CreateSprite(canvas_.Root(), {-64, -64, 128, 128}, firstImage_);
             sprite_->GetComponent<SpriteVisualComponent>()->SetTint({1, 1, 1, 1});
@@ -67,16 +67,16 @@ namespace
             {
                 // Fill every slot, then release one: it is not free while the frame ring may still sample it.
                 while (images_.size() + 1 < MaxPixelImages)
-                    images_.push_back(rendering_->CreatePixelImage(1, 1, green));
-                Expect([&] { static_cast<void>(rendering_->CreatePixelImage(1, 1, green)); }, true, "capacity");
+                    images_.push_back(std::get<ImageHandle>(rendering_->CreatePixelImage(1, 1, green)));
+                ExpectNoRoom(green, "capacity");
                 rendering_->ReleaseImage(images_.back());
                 images_.pop_back();
             }
             if (frame_ == 3)
-                Expect([&] { static_cast<void>(rendering_->CreatePixelImage(1, 1, green)); }, true, "retired slot reuse");
+                ExpectNoRoom(green, "retired slot reuse");
             if (frame_ == 6)
             {
-                Expect([&] { images_.push_back(rendering_->CreatePixelImage(1, 1, green)); }, false, "slot after the ring");
+                Expect([&] { images_.push_back(std::get<ImageHandle>(rendering_->CreatePixelImage(1, 1, green))); }, false, "slot after the ring");
                 // The sprite keeps naming the released image and draws nothing until it gets the next one.
                 rendering_->ReleaseImage(firstImage_);
                 rendering_->ReleaseImage(firstImage_);
@@ -84,7 +84,7 @@ namespace
             if (frame_ == 10)
             {
                 const auto yellow = Pixels({{255, 255, 0}});
-                const auto reused = rendering_->CreatePixelImage(1, 1, yellow);
+                const auto reused = std::get<ImageHandle>(rendering_->CreatePixelImage(1, 1, yellow));
                 sprite_->GetComponent<SpriteVisualComponent>()->SetImage(reused);
             }
             canvas_.SetViewportSize({static_cast<float>(context.width), static_cast<float>(context.height)});
@@ -98,6 +98,16 @@ namespace
         void Shutdown() noexcept override {}
 
     private:
+        // No room is expected and is a reason, not an exception, and nothing is made.
+        void ExpectNoRoom(const std::vector<std::uint8_t> &pixels, const char *name)
+        {
+            const ThrownExceptionWatch watch;
+            const auto made = rendering_->CreatePixelImage(1, 1, pixels);
+            const auto *const reason = std::get_if<std::string>(&made);
+            const bool said = reason != nullptr && !reason->empty();
+            if (!said || watch.Count() != 0)
+                failures_.push_back(std::string(name) + ": a full set of slots must be a reason and no exception");
+        }
         template <class Action> void Expect(Action action, bool throws, const char *name)
         {
             bool threw = false;

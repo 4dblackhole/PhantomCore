@@ -73,7 +73,7 @@ namespace
             for (std::size_t index = 0; index < paths_.size(); ++index)
             {
                 const auto image = RequireImage(services.visual2DRendering.LoadImageFile(paths_[index]));
-                const auto extent = services.visual2DRendering.GetImageSize(image);
+                const auto extent = services.visual2DRendering.GetImageSize(image).value();
                 Require(image.value != 0 && extent.width > 0 && extent.height > 0,
                     "Every requested asset must have a valid image handle and decoded extent.");
                 Require(RequireImage(services.visual2DRendering.LoadImageFile(paths_[index])).value == image.value,

@@ -359,7 +359,7 @@ struct D3D12Visual2DRenderer::Impl
         const ComPtr<ID3D12PipelineState>& rectanglePipeline;
         const ComPtr<ID3D12PipelineState>& imagePipeline;
         TextLayoutHandle (Impl::*resolveText)(
-            const TextContentHandle& source, TextDrawCommand& command, Float2 logicalScale, std::uint64_t renderIndex);
+            const TextContentHandle& source, TextDrawCommand& command, std::uint64_t renderIndex);
         void (Impl::*drawText)(const CanvasTarget& target);
     };
 
@@ -536,7 +536,7 @@ struct D3D12Visual2DRenderer::Impl
 
     static TextLayoutHandle ResolveLayout(TextRenderSystem &rendering, TextPath &path,
                                           const TextContentHandle &source, TextDrawCommand &command,
-                                          Float2 logicalScale, std::uint64_t renderIndex)
+                                          std::uint64_t renderIndex)
     {
         if (!source)
             throw std::invalid_argument("A Visual2D text packet requires content.");
@@ -561,8 +561,6 @@ struct D3D12Visual2DRenderer::Impl
                 variant.area.y == command.layoutSizePixels.y)
             {
                 variant.lastUsed = renderIndex;
-                const auto size = variant.layout->SizePixels();
-                source->measuredSize = Size{size.x / logicalScale.x, size.y / logicalScale.y};
                 return variant.layout;
             }
         // Keep variants actually used together (e.g. combo header + popup),
@@ -571,8 +569,6 @@ struct D3D12Visual2DRenderer::Impl
                       [renderIndex](const auto &variant) { return variant.lastUsed != renderIndex; });
         auto layout = rendering.CreateLayout(DrawnText(source->value), command);
         retained.variants.push_back({command.style.fontSizePixels, command.layoutSizePixels, renderIndex, layout});
-        const auto size = layout->SizePixels();
-        source->measuredSize = Size{size.x / logicalScale.x, size.y / logicalScale.y};
         return layout;
     }
 
@@ -777,7 +773,7 @@ struct D3D12Visual2DRenderer::Impl
         }
     }
 
-    [[nodiscard]] ImageHandle CreatePixelImage(
+    [[nodiscard]] std::variant<ImageHandle, std::string> CreatePixelImage(
         const std::uint32_t width, const std::uint32_t height, const std::span<const std::uint8_t> rgba8)
     {
         if (!initialized || meshRendering == nullptr)
@@ -813,7 +809,7 @@ struct D3D12Visual2DRenderer::Impl
                     open = page;
             }
             if (allocated >= MaxPixelImages)
-                throw std::length_error("All pixel image slots are in use or waiting for their frames.");
+                return std::string("All pixel image slots are in use or waiting for their frames.");
             if (open)
             {
                 ImagePage& page = imagePages[*open];
@@ -862,19 +858,19 @@ struct D3D12Visual2DRenderer::Impl
         }
     }
 
-    [[nodiscard]] Size GetImageSize(
+    [[nodiscard]] std::optional<Size> GetImageSize(
         const ImageHandle image) const noexcept
     {
         const auto found = imagesByHandle.find(image.value);
         if (!image || found == imagesByHandle.end())
         {
-            return {};
+            return std::nullopt;
         }
 
         const ImageResource& resource = found->second.slot;
         const TextureInfo& info = imagePages[resource.pageIndex].textures->
             Info(resource.textureIndex);
-        return {
+        return Size{
             static_cast<float>(info.width),
             static_cast<float>(info.height)};
     }
@@ -1345,9 +1341,14 @@ struct D3D12Visual2DRenderer::Impl
         draw.style.fontSizePixels = text.text->fontSize * std::min(scaleX, scaleY);
         draw.style.color = ToFloat4(packet.color);
         draw.clipRectPixels = placed.clip;
-        auto layout = (this->*target.policy.resolveText)(text.text, draw, {scaleX, scaleY}, target.renderIndex);
+        auto layout = (this->*target.policy.resolveText)(text.text, draw, target.renderIndex);
         if (!layout)
             return;
+        if (text.measurement)
+        {
+            const Float2 size = layout->SizePixels();
+            text.measurement->size = Size{size.x / scaleX, size.y / scaleY};
+        }
         pendingBatch.text.push_back({std::move(layout), std::move(draw)});
     }
 
@@ -1398,15 +1399,15 @@ struct D3D12Visual2DRenderer::Impl
     }
 
     [[nodiscard]] TextLayoutHandle ResolveScreenText(const TextContentHandle& source, TextDrawCommand& command,
-                                                     const Float2 logicalScale, const std::uint64_t renderIndex)
+                                                     const std::uint64_t renderIndex)
     {
-        return ResolveLayout(*screenTextRendering, screenText, source, command, logicalScale, renderIndex);
+        return ResolveLayout(*screenTextRendering, screenText, source, command, renderIndex);
     }
 
     [[nodiscard]] TextLayoutHandle ResolveTextureText(const TextContentHandle& source, TextDrawCommand& command,
-                                                      const Float2 logicalScale, const std::uint64_t renderIndex)
+                                                      const std::uint64_t renderIndex)
     {
-        return ResolveLayout(textureTextRendering, textureText, source, command, logicalScale, renderIndex);
+        return ResolveLayout(textureTextRendering, textureText, source, command, renderIndex);
     }
 
     void DrawScreenText(const CanvasTarget& target)
@@ -1504,7 +1505,7 @@ std::variant<ImageHandle, std::string> D3D12Visual2DRenderer::LoadImageFile(
     return implementation_->LoadImageFile(path);
 }
 
-ImageHandle D3D12Visual2DRenderer::CreatePixelImage(
+std::variant<ImageHandle, std::string> D3D12Visual2DRenderer::CreatePixelImage(
     const std::uint32_t width, const std::uint32_t height, const std::span<const std::uint8_t> rgba8)
 {
     return implementation_->CreatePixelImage(width, height, rgba8);
@@ -1515,13 +1516,13 @@ void D3D12Visual2DRenderer::ReleaseImage(const ImageHandle image) noexcept
     implementation_->ReleaseImage(image);
 }
 
-Size D3D12Visual2DRenderer::GetImageSize(
+std::optional<Size> D3D12Visual2DRenderer::GetImageSize(
     const ImageHandle image) const noexcept
 {
     return implementation_->GetImageSize(image);
 }
 
-bool D3D12Visual2DRenderer::PrepareImages(std::span<const std::filesystem::path> paths, std::string &error)
+ImagePreparationStatus D3D12Visual2DRenderer::PrepareImages(const std::span<const std::filesystem::path> paths)
 {
     if (!IsInitialized())
         throw std::logic_error("Image preparation requires an initialized Visual2D renderer.");
@@ -1540,7 +1541,7 @@ bool D3D12Visual2DRenderer::PrepareImages(std::span<const std::filesystem::path>
         ++missingCount;
     }
     return implementation_->meshRendering->Textures().PrepareImages(
-        std::span<const std::filesystem::path>(missing).first(missingCount), error);
+        std::span<const std::filesystem::path>(missing).first(missingCount));
 }
 
 void D3D12Visual2DRenderer::ReleasePreparedImages(std::span<const std::filesystem::path> paths)
@@ -1667,8 +1668,9 @@ void D3D12Visual2DRenderer::SubmitPlane(
     const Float4x4 world = NativeMath::StoreFloat4x4(
         DirectX::XMMatrixScaling(surfaceWorldSize.width, surfaceWorldSize.height, 1.0F) *
         NativeMath::LoadFloat4x4(surfaceWorld));
-    state.meshRendering->Submit(state.imageMesh, drawing.material, world, viewProjection,
-        {1.0F, 1.0F, 1.0F, 1.0F}, {1.0F, 1.0F}, {}, 0);
+    MeshSubmission submission{state.imageMesh, drawing.material, world, viewProjection};
+    submission.textureIndex = 0;
+    state.meshRendering->Submit(std::move(submission));
     ++state.planeDrawingCount;
 }
 

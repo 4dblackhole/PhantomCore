@@ -167,7 +167,7 @@ public:
         int driverIndex,
         std::string& errorMessage) override;
 
-    [[nodiscard]] int RequestedSampleRate() const noexcept override;
+    [[nodiscard]] std::optional<int> RequestedSampleRate() const noexcept override;
     [[nodiscard]] int SampleRate() const noexcept override;
     [[nodiscard]] std::uint32_t DspBufferLength() const noexcept override;
     [[nodiscard]] int DspBufferCount() const noexcept override;
@@ -206,13 +206,13 @@ private:
     [[nodiscard]] bool CreateSystem(std::string& errorMessage);
     [[nodiscard]] bool InitializeMixer(
         AudioOutputBackend output,
-        int sampleRate,
+        std::optional<int> sampleRate,
         std::uint32_t bufferLength,
         int bufferCount,
         std::optional<int> driverIndex,
         std::string& errorMessage);
     [[nodiscard]] bool RestartMixer(
-        int sampleRate,
+        std::optional<int> sampleRate,
         std::uint32_t bufferLength,
         int bufferCount,
         std::string& errorMessage);
@@ -248,7 +248,7 @@ private:
     int driverCount_{};
     std::optional<int> activeDriverIndex_;
     std::vector<AudioDeviceInfo> currentDrivers_;
-    int requestedSampleRate_{};
+    std::optional<int> requestedSampleRate_;
     int sampleRate_{};
     std::uint32_t dspBufferLength_{};
     int dspBufferCount_{};
