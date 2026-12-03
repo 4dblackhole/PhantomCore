@@ -112,12 +112,14 @@ public:
 namespace PhantomCore
 {
 // A long source as two blocks of PCM: one is read (played) while a worker slowly fills the other with what follows,
-// and they change places at the end of each. Only the blocks are in memory. Reading somewhere else fills a block from
-// shortly before there at full speed.
+// and they change places at the end of each. Only the blocks are in memory. The first block is filled at full speed
+// before anything counts as there; then the next one comes slowly. Reading somewhere else fills a block from shortly
+// before there, of which only the next seconds are waited for.
 class PcmBlockStream final
 {
 public:
-    // Seconds of one block, kept before a position read from anew, and needed after one before it counts as there.
+    // Seconds of one block, kept before a position read from anew, and needed after one read later than the
+    // first block before it counts as there.
     static constexpr double BlockSeconds = 360.0, LeadSeconds = 10.0, ReadySeconds = 2.0;
     // What is not needed at once is spread out evenly: a whole block takes this long (user decision 12-03), so no
     // frame of the game notices it. Still several times faster than any playback rate reads it.
@@ -143,7 +145,8 @@ public:
     [[nodiscard]] State Current() const;
     // Reading goes on at `frame`. Until Arrive, reads elsewhere (what a player still has in flight) load nothing.
     void Request(std::uint64_t frame);
-    // Whether ReadySeconds from there, or the rest of the source, are in memory.
+    // Whether what is needed from there (the whole first block, later ReadySeconds) or the rest of the source is in
+    // memory.
     [[nodiscard]] bool Available(std::uint64_t frame) const;
     // The player reads on from there now.
     void Arrive(std::uint64_t frame);
@@ -190,7 +193,8 @@ private:
     mutable std::mutex mutex_; // style-allow(mutable): the const queries lock it to read the worker's progress
     std::condition_variable_any changed_;
     State state_;
-    std::uint64_t blockFrames_{}, leadFrames_{}, readyFrames_{};
+    // neededFrames_: after a position before it counts as there; a block until the first is there, then readyFrames_.
+    std::uint64_t blockFrames_{}, leadFrames_{}, readyFrames_{}, neededFrames_{};
     std::array<Block, 2> blocks_;
     std::uint64_t position_{};
     bool arriving_{};
@@ -697,6 +701,7 @@ private:
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -721,6 +726,15 @@ struct AudioDeviceInfo
     int speakerChannels{};
 };
 
+// Hears what the mixer gives out, for tests and measurements. Called on the mixer's thread, so it must return quickly.
+class IAudioMixObserver
+{
+public:
+    virtual ~IAudioMixObserver() = default;
+    // Interleaved samples of one mixed block.
+    virtual void OnMixed(std::span<const float> samples, std::uint32_t channels) noexcept = 0;
+};
+
 struct AudioConfig
 {
     AudioOutputBackend preferredBackend{AudioOutputBackend::Automatic};
@@ -732,9 +746,13 @@ struct AudioConfig
     int sampleRate{};
     std::uint32_t dspBufferLength{256};
     int dspBufferCount{4};
+    // Seconds of one block of a StreamAsyncBuffered clip. Shorter ones are for tests: they change places often.
+    double streamBlockSeconds{PcmBlockStream::BlockSeconds};
     bool fallBackToWasapi{true};
     bool allowNoSoundFallback{true};
     void* nativeWindowHandle{};
+    // Borrowed; outlives the audio system. Null when nothing listens.
+    IAudioMixObserver* mixObserver{};
 };
 
 // A backend-specific clip owns one native sound object. The Client owns

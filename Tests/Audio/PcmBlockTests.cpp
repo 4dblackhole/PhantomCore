@@ -1,4 +1,5 @@
 #include "PcmBlockTests.h"
+#include "LongMp3.h"
 #include "PhantomCore.h"
 
 #include <algorithm>
@@ -60,40 +61,6 @@ namespace
 
     private:
         std::uint64_t state_{20261203};
-    };
-
-    // The fixture's MP3 frames over and over, without the frame that tells the length: a source of many seconds.
-    class LongMp3 final
-    {
-    public:
-        LongMp3(const std::filesystem::path& fixture, const int times)
-            : path_(std::filesystem::temp_directory_path() / "phantomcore-long.mp3")
-        {
-            std::ifstream input(fixture, std::ios::binary);
-            std::vector<char> bytes((std::istreambuf_iterator<char>(input)), {});
-            const auto at = [&](const std::size_t i) { return static_cast<unsigned char>(bytes.at(i)); };
-            std::size_t begin = 0;
-            if (bytes.size() > 10 && std::string_view(bytes.data(), 3) == "ID3")
-                begin = 10 + (at(6) << 21 | at(7) << 14 | at(8) << 7 | at(9));
-            // The first frame is the tag: the next one starts at the next frame header like it.
-            std::size_t next = begin + 4;
-            while (!(at(next) == 0xff && at(next + 1) == at(begin + 1) && at(next + 2) == at(begin + 2)))
-                ++next;
-            std::ofstream output(path_, std::ios::binary);
-            for (int i = 0; i < times; ++i)
-                output.write(bytes.data() + next, static_cast<std::streamsize>(bytes.size() - next));
-        }
-        ~LongMp3()
-        {
-            std::error_code ignored;
-            std::filesystem::remove(path_, ignored);
-        }
-        LongMp3(const LongMp3&) = delete;
-        LongMp3& operator=(const LongMp3&) = delete;
-        [[nodiscard]] const std::filesystem::path& Path() const noexcept { return path_; }
-
-    private:
-        std::filesystem::path path_;
     };
 
     void VerifySeekable(const std::filesystem::path& path, const Whole& whole)
@@ -210,15 +177,25 @@ namespace
     void VerifyPace(const std::filesystem::path& path)
     {
         PcmBlockStream stream(path, TestBlockSeconds);
+        const auto opening = std::chrono::steady_clock::now();
         const PcmFormat format = WaitFormat(stream);
-        WaitAvailable(stream, 0);
+        // The start counts as there only with the whole first block, which does not wait for the pace.
+        while (!stream.Available(0))
+            std::this_thread::sleep_for(std::chrono::microseconds{50});
         const auto started = std::chrono::steady_clock::now();
-        // The rest of the first block and the whole second one.
+        std::vector<float> first(static_cast<std::size_t>(TestBlockSeconds * format.rate) * format.channels);
+        // A requested place, so this read does not count as a player's going on.
+        stream.Request(0);
+        const std::size_t there = stream.Read(0, first);
+        Require(there == first.size() / format.channels, "Opening waits for the whole first block: " + std::to_string(there));
+        stream.Arrive(0);
+        const std::chrono::duration<double> opened = started - opening;
+        // The whole second block.
         const auto last = static_cast<std::uint64_t>(2 * TestBlockSeconds * format.rate) - format.rate / 2;
         WaitAvailable(stream, last);
         const std::chrono::duration<double> took = std::chrono::steady_clock::now() - started;
         constexpr double Pace = PcmBlockStream::FillSeconds / PcmBlockStream::BlockSeconds;
-        constexpr double SourceSeconds = 2 * TestBlockSeconds - 1.0, Tolerance = 0.5;
+        constexpr double SourceSeconds = TestBlockSeconds, Tolerance = 0.5;
         Require(took.count() > SourceSeconds * Pace * (1 - Tolerance),
                 "Filling ahead must be spread out: " + std::to_string(took.count()) + " s");
         // A far place is needed now, so it does not wait for that pace.
@@ -227,7 +204,8 @@ namespace
         stream.Request(far);
         WaitAvailable(stream, far);
         const std::chrono::duration<double> waited = std::chrono::steady_clock::now() - asked;
-        std::cout << "PCM blocks: filling ahead took " << took.count() << " s for " << SourceSeconds
+        Require(opened.count() < TestBlockSeconds * Pace, "The first block must come at full speed.");
+        std::cout << "PCM blocks: opening took " << opened.count() << " s, filling ahead took " << took.count() << " s for " << SourceSeconds
                   << " s of sound, a far place " << waited.count() << " s\n";
     }
 

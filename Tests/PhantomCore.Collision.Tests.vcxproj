@@ -124,5 +124,5 @@
   <ImportGroup Label="ExtensionTargets" />
   <ItemGroup><ClInclude Include="App\WindowControlTests.h" /></ItemGroup>
   <ItemGroup><ClCompile Include="App\WindowControlTests.cpp" /></ItemGroup>
-  <ItemGroup><ClInclude Include="Audio\AudioPcmTests.h" /><ClCompile Include="Audio\AudioPcmTests.cpp" /><ClInclude Include="Audio\PcmBlockTests.h" /><ClCompile Include="Audio\PcmBlockTests.cpp" /><None Include="Audio\Fixtures\PaddedTone.mp3" /></ItemGroup>
+  <ItemGroup><ClInclude Include="Audio\AudioPcmTests.h" /><ClCompile Include="Audio\AudioPcmTests.cpp" /><ClInclude Include="Audio\PcmBlockTests.h" /><ClCompile Include="Audio\PcmBlockTests.cpp" /><ClInclude Include="Audio\LongMp3.h" /><ClInclude Include="Audio\BlockPlaybackTests.h" /><ClCompile Include="Audio\BlockPlaybackTests.cpp" /><None Include="Audio\Fixtures\PaddedTone.mp3" /></ItemGroup>
 </Project>

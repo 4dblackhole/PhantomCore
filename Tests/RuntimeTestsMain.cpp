@@ -1,6 +1,7 @@
 #include "Audio/AudioClockSnapshotTests.h"
 #include "Audio/AudioMixerClockTests.h"
 #include "Audio/AudioPcmTests.h"
+#include "Audio/BlockPlaybackTests.h"
 #include "Audio/PcmBlockTests.h"
 #include "App/HeadlessRunTests.h"
 #include "App/DeviceLossTests.h"
@@ -38,6 +39,8 @@ int main(int argc, char** argv)
         return TestAudioPcm(argc == 3 ? argv[2] : nullptr);
     if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--pcm-blocks")
         return TestPcmBlocks(argc == 3 ? argv[2] : nullptr);
+    if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--block-playback")
+        return TestBlockPlayback(argc == 3 ? argv[2] : nullptr);
     if (argc == 2 && std::string_view(argv[1]) == "--audio-clock")
         return TestAudioClockSnapshot();
     if (argc == 2 && std::string_view(argv[1]) == "--window-control")
