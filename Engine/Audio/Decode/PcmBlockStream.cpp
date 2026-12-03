@@ -1,8 +1,6 @@
 #include "PcmBlockStream.h"
 #include "System/BackgroundWork.h"
 
-#include <Windows.h>
-
 #include <algorithm>
 #include <chrono>
 #include <cstring>
@@ -42,7 +40,8 @@ PcmBlockStream::State PcmBlockStream::Current() const
 
 void PcmBlockStream::Run(const std::stop_token& stop)
 {
-    static_cast<void>(SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL));
+    // Of normal priority: a lower one gets no turn while every core is busy, and the sound would break off. Pieces are
+    // short and spread out, so nothing else waits for them.
     BackgroundWork work("stream sound in blocks");
     const auto publish = [this](State state) {
         const std::lock_guard lock(mutex_);
@@ -69,6 +68,7 @@ void PcmBlockStream::Run(const std::stop_token& stop)
             blockFrames_ = std::min(ToFrames(blockSeconds_, format.rate), format.frames);
             leadFrames_ = std::min(ToFrames(LeadSeconds, format.rate), blockFrames_ / SmallestShare);
             readyFrames_ = std::min(ToFrames(ReadySeconds, format.rate), blockFrames_ / SmallestShare);
+            neededFrames_ = blockFrames_;
             state_ = format;
         }
         Load(*reader, stop);
@@ -119,6 +119,8 @@ void PcmBlockStream::Load(ISeekablePcm& reader, const std::stop_token& stop)
         {
             const std::lock_guard lock(mutex_);
             block.filled += fill->count;
+            if (IsThere(position_))
+                neededFrames_ = readyFrames_;
         }
         changed_.notify_all();
         if (fill->urgent)
@@ -207,7 +209,7 @@ bool PcmBlockStream::IsThere(const std::uint64_t frame) const
     const PcmFormat* const format = std::get_if<PcmFormat>(&state_);
     if (format == nullptr)
         return false;
-    const std::uint64_t needed = std::min(frame + readyFrames_, format->frames);
+    const std::uint64_t needed = std::min(frame + neededFrames_, format->frames);
     for (std::uint64_t at = frame; at < needed;)
     {
         const auto index = BlockAt(at);

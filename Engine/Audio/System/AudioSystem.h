@@ -4,12 +4,14 @@
 
 #include "System/AudioPlayback.h"
 #include "System/AudioMixerClock.h"
+#include "Decode/PcmBlockStream.h"
 
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -34,6 +36,15 @@ struct AudioDeviceInfo
     int speakerChannels{};
 };
 
+// Hears what the mixer gives out, for tests and measurements. Called on the mixer's thread, so it must return quickly.
+class IAudioMixObserver
+{
+public:
+    virtual ~IAudioMixObserver() = default;
+    // Interleaved samples of one mixed block.
+    virtual void OnMixed(std::span<const float> samples, std::uint32_t channels) noexcept = 0;
+};
+
 struct AudioConfig
 {
     AudioOutputBackend preferredBackend{AudioOutputBackend::Automatic};
@@ -45,9 +56,13 @@ struct AudioConfig
     int sampleRate{};
     std::uint32_t dspBufferLength{256};
     int dspBufferCount{4};
+    // Seconds of one block of a StreamAsyncBuffered clip. Shorter ones are for tests: they change places often.
+    double streamBlockSeconds{PcmBlockStream::BlockSeconds};
     bool fallBackToWasapi{true};
     bool allowNoSoundFallback{true};
     void* nativeWindowHandle{};
+    // Borrowed; outlives the audio system. Null when nothing listens.
+    IAudioMixObserver* mixObserver{};
 };
 
 // A backend-specific clip owns one native sound object. The Client owns

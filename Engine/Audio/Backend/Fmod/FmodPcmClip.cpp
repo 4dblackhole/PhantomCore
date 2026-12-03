@@ -119,7 +119,7 @@ namespace
     class BlockSource final : public IFmodSeekSource
     {
     public:
-        explicit BlockSource(const std::filesystem::path& path) : stream_(path) {}
+        BlockSource(const std::filesystem::path& path, const double blockSeconds) : stream_(path, blockSeconds) {}
 
         [[nodiscard]] PcmBlockStream& Stream() noexcept { return stream_; }
         [[nodiscard]] bool PrepareSeek(const std::uint64_t microseconds) override
@@ -229,7 +229,7 @@ namespace
             : system_(std::move(lifetime)), mode_(mode),
               path_(path),
               stage_(mode == AudioLoadMode::StreamAsyncBuffered
-                         ? LoadStage{BufferingStage{std::make_unique<BlockSource>(path)}}
+                         ? LoadStage{BufferingStage{std::make_unique<BlockSource>(path, system_.StreamBlockSeconds())}}
                          : LoadStage{StartDecoding()})
         {
         }
@@ -331,16 +331,25 @@ namespace
         }
 
         // Large PCM and the thread that loads it go on the release thread. The native sound goes first, here.
-        void ReleaseStage() noexcept
+        void ReleaseStage()
         {
             if (OpenedStage* const opened = std::get_if<OpenedStage>(&stage_))
             {
                 opened->clip.reset();
+                if (opened->blocks != nullptr)
+                    RecordUnderruns(opened->blocks->Stream().Underruns());
                 system_.Release(std::move(opened->blocks));
                 system_.Release(std::move(opened->pcm.samples));
             }
             else if (BufferingStage* const buffering = std::get_if<BufferingStage>(&stage_))
                 system_.Release(std::move(buffering->source));
+        }
+
+        // The player heard silence there.
+        void RecordUnderruns(const std::uint64_t count) const
+        {
+            if (count > 0)
+                system_.Record("a streamed sound ran out of samples " + std::to_string(count) + " times");
         }
 
         void Fail(std::string reason)

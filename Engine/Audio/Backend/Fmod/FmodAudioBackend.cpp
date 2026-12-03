@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <iterator>
 #include <string>
 #include <utility>
 
@@ -132,9 +134,10 @@ namespace
         }
         if (userData != nullptr)
         {
-            static_cast<AudioMixerClockEstimator*>(userData)->RecordMixedBlock(
-                counter.QuadPart,
-                static_cast<std::uint64_t>(blockClock) + length);
+            static_cast<FmodAudioBackend*>(userData)->OnBlockMixed(
+                counter.QuadPart, static_cast<std::uint64_t>(blockClock) + length,
+                std::span<const float>(inBuffer, static_cast<std::size_t>(length) * static_cast<std::size_t>(inChannels)),
+                static_cast<std::uint32_t>(inChannels));
         }
         return FMOD_OK;
     }
@@ -169,12 +172,19 @@ bool FmodAudioBackend::Initialize(
         return false;
     }
 
+    if (!std::isfinite(config.streamBlockSeconds) || config.streamBlockSeconds <= 0)
+    {
+        errorMessage = "The length of a stream block must be positive.";
+        return false;
+    }
+
     requestedOutput_ = config.preferredBackend;
     requestedSampleRate_ = config.sampleRate;
     dspBufferLength_ = config.dspBufferLength;
     dspBufferCount_ = config.dspBufferCount;
     maxVirtualChannels_ = config.maxVirtualChannels;
     nativeWindowHandle_ = config.nativeWindowHandle;
+    mixObserver_ = config.mixObserver;
 
     if (std::optional<std::string> failure = OpenConfiguredSystem(config))
     {
@@ -201,6 +211,8 @@ std::optional<std::string> FmodAudioBackend::OpenConfiguredSystem(const AudioCon
     {
         return error;
     }
+
+    lifetime_->streamBlockSeconds = config.streamBlockSeconds;
 
     // The first driver query occurs only after System::init succeeds and
     // is scoped to the one output API that FMOD actually selected.
@@ -262,7 +274,10 @@ void FmodAudioBackend::FollowDeviceListChange()
 
 std::vector<std::string> FmodAudioBackend::TakeRecords()
 {
-    return std::exchange(records_, {});
+    auto records = std::exchange(records_, {});
+    if (lifetime_ != nullptr)
+        std::ranges::move(std::exchange(lifetime_->records, {}), std::back_inserter(records));
+    return records;
 }
 
 void FmodAudioBackend::Shutdown() noexcept
@@ -291,6 +306,7 @@ void FmodAudioBackend::Shutdown() noexcept
     dspBufferCount_ = 0;
     maxVirtualChannels_ = 256;
     nativeWindowHandle_ = nullptr;
+    mixObserver_ = nullptr;
     initialized_ = false;
 }
 
@@ -926,6 +942,14 @@ void FmodAudioBackend::ResetMixerClock() noexcept
     mixerClock_.Reset(sampleRate_, PerformanceCounterFrequency());
 }
 
+void FmodAudioBackend::OnBlockMixed(const std::int64_t performanceCounterTicks, const std::uint64_t dspClockAfterBlock,
+                                    const std::span<const float> samples, const std::uint32_t channels) noexcept
+{
+    mixerClock_.RecordMixedBlock(performanceCounterTicks, dspClockAfterBlock);
+    if (mixObserver_ != nullptr)
+        mixObserver_->OnMixed(samples, channels);
+}
+
 void FmodAudioBackend::AttachMixerClockProbe() noexcept
 {
     if (mixerClockProbe_.Get() != nullptr || masterChannelGroup_ == nullptr)
@@ -941,7 +965,7 @@ void FmodAudioBackend::AttachMixerClockProbe() noexcept
     description.numinputbuffers = 1;
     description.numoutputbuffers = 1;
     description.read = &RecordMixerClock;
-    description.userdata = &mixerClock_;
+    description.userdata = this;
 
     FMOD::DSP* probe = nullptr;
     FMOD_RESULT result = system_->createDSP(&description, &probe);
