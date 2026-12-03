@@ -49,9 +49,9 @@ bool AudioVoice::IsPlaying() const noexcept
     return implementation_->IsPlaying();
 }
 
-AudioPreparationState AudioVoice::PreparationState(std::string& errorMessage)
+AudioPreparationStatus AudioVoice::PreparationState()
 {
-    return implementation_->PreparationState(errorMessage);
+    return implementation_->PreparationState();
 }
 
 bool AudioVoice::Restart(

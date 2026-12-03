@@ -95,7 +95,7 @@ namespace
     public:
         StretchedVoice(std::unique_ptr<IAudioVoiceBackend> voice, double rate, std::uint64_t duration, std::uint64_t physicalDuration)
             : voice_(std::move(voice)), rate_(rate), duration_(duration), physicalDuration_(physicalDuration) {}
-        AudioPreparationState PreparationState(std::string &e) override { return voice_->PreparationState(e); }
+        AudioPreparationStatus PreparationState() override { return voice_->PreparationState(); }
         bool IsPlaying() const noexcept override { return voice_->IsPlaying(); }
         bool Restart(const AudioPlaybackSettings &settings, IAudioBusBackend *bus, std::string &error) override
         {
@@ -270,25 +270,23 @@ namespace
 
         // Advances the load one step when its work is done: publishes the decoded source, starts the time
         // stretch, then opens the native sound. Each stage runs on the Client thread that polls.
-        AudioClipLoadState Poll(std::string& error) override
+        AudioClipStatus Poll() override
         {
             if (system_.IsLive() && std::holds_alternative<BufferingStage>(stage_))
                 AdvanceBuffering();
             else if (system_.IsLive() && IsWorking())
                 AdvanceLoad();
-            return ReachedState(error);
+            return ReachedState();
         }
 
         // Reads the stage the last Poll reached; a finished worker is not published here.
         std::optional<std::uint64_t> GetDurationMicroseconds(std::string& error) const override
         {
-            const auto state = ReachedState(error);
-            if (state == AudioClipLoadState::Loading)
+            if (auto reason = WhyNotOpen(ReachedState()))
             {
-                error = "The PCM source is still loading.";
+                error = std::move(*reason);
                 return std::nullopt;
             }
-            if (state == AudioClipLoadState::Failed) return std::nullopt;
             error.clear();
             // Neither loading nor failed: the sound is open.
             return std::get<OpenedStage>(stage_).sourceDuration;
@@ -297,11 +295,11 @@ namespace
         std::unique_ptr<IAudioVoiceBackend> Play(const AudioPlaybackSettings& settings,
                                                 IAudioBusBackend* bus, std::string& error) override
         {
-            const auto state = Poll(error);
-            if (state == AudioClipLoadState::Loading)
-                error = "The PCM source is still loading.";
-            if (state != AudioClipLoadState::Ready && state != AudioClipLoadState::Playing)
+            if (auto reason = WhyNotOpen(Poll()))
+            {
+                error = std::move(*reason);
                 return nullptr;
+            }
             const OpenedStage& opened = std::get<OpenedStage>(stage_);
             if (settings.startPositionMicroseconds >= opened.sourceDuration)
             { error = "Source position is past the clip end."; return nullptr; }
@@ -315,6 +313,16 @@ namespace
         }
 
     private:
+        // Nothing once the native sound is open.
+        [[nodiscard]] static std::optional<std::string> WhyNotOpen(AudioClipStatus status)
+        {
+            if (std::string* const reason = std::get_if<std::string>(&status))
+                return std::move(*reason);
+            if (std::get<AudioClipLoadState>(status) == AudioClipLoadState::Loading)
+                return "The PCM source is still loading.";
+            return std::nullopt;
+        }
+
         [[nodiscard]] DecodingStage StartDecoding()
         {
             return {std::async(IsAsync(mode_) ? std::launch::async : std::launch::deferred,
@@ -374,25 +382,16 @@ namespace
         }
 
         // The state Poll last reached, without advancing: Loading until the native sound exists.
-        [[nodiscard]] AudioClipLoadState ReachedState(std::string& error) const
+        [[nodiscard]] AudioClipStatus ReachedState() const
         {
             if (const FailedStage* const failed = std::get_if<FailedStage>(&stage_))
-            {
-                error = failed->reason;
-                return AudioClipLoadState::Failed;
-            }
+                return failed->reason;
             if (!system_.IsLive())
-            {
-                error = "The PCM clip no longer belongs to a live audio system.";
-                return AudioClipLoadState::Failed;
-            }
+                return std::string("The PCM clip no longer belongs to a live audio system.");
             const OpenedStage* const opened = std::get_if<OpenedStage>(&stage_);
             if (opened == nullptr)
-            {
-                error.clear();
                 return AudioClipLoadState::Loading;
-            }
-            return opened->clip->OpenState(error);
+            return opened->clip->OpenState();
         }
 
         // Opens the native sound once the start of the source is in the blocks. A codec that cannot be read in blocks is
@@ -569,8 +568,15 @@ std::unique_ptr<IAudioClipBackend> CreateFmodPcmClip(
     try
     {
         auto result = std::make_unique<FmodPcmClip>(backend.Lifetime(), path, mode);
-        if (!IsAsync(mode) && result->Poll(error) == AudioClipLoadState::Failed)
-            return nullptr;
+        if (!IsAsync(mode))
+        {
+            auto status = result->Poll();
+            if (std::string* const reason = std::get_if<std::string>(&status))
+            {
+                error = std::move(*reason);
+                return nullptr;
+            }
+        }
         error.clear();
         return result;
     }

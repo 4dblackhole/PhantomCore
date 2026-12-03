@@ -102,6 +102,10 @@ struct TextureDescriptorUsage final
     std::uint32_t renderTargetDescriptorCapacity{};
 };
 
+enum class ImagePreparation : std::uint8_t { Pending, Ready };
+// How far every asked path is, or why the first of them that failed did.
+using ImagePreparationStatus = std::variant<ImagePreparation, std::string>;
+
 // Decodes common image formats through WIC and owns the shader-visible
 // descriptor heap used by textured materials. Upload lifetimes are retained
 // until their fence completes; decoding can be prepared on a worker.
@@ -114,9 +118,8 @@ public:
     TextureManager(const TextureManager&) = delete;
     TextureManager& operator=(const TextureManager&) = delete;
 
-    // Starts or polls decoding on a worker. True when every path is ready or one failed (error names it);
-    // a failure reaches only a request that names that path.
-    bool PrepareImages(std::span<const std::filesystem::path> paths, std::string& error);
+    // Starts or polls decoding on a worker. A failure reaches only a request that names that path, once.
+    [[nodiscard]] ImagePreparationStatus PrepareImages(std::span<const std::filesystem::path> paths);
     // Drops prepared pixels nobody took, also of a decoding still running (its result is dropped on arrival).
     void ReleasePreparedImages(std::span<const std::filesystem::path> paths);
     // An image file that is missing or does not decode is expected (user content): the Try calls return the

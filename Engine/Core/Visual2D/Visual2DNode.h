@@ -148,18 +148,25 @@ struct TextFont
     }
 };
 
-// Immutable content/style shared by draw packets. Render-owned measurement
-// is published on the same engine thread as Visual2D Update/Submit.
+// Immutable content/style shared by draw packets.
 struct TextContent
 {
     std::wstring value;
     TextFont font;
     float fontSize{18.0F};
     TextAlignment alignment{TextAlignment::Leading};
-    mutable std::optional<Size> measuredSize;
     std::uint16_t fontWeight{400};
 };
 using TextContentHandle = std::shared_ptr<const TextContent>;
+
+// What the renderer measured of a text it drew, in logical units; empty until then. It is published on the engine
+// thread that also runs Visual2D Update/Submit. Shared by the component that asks and the packets it makes, which a
+// frame can keep after the component is gone.
+struct TextMeasurement
+{
+    std::optional<Size> size;
+};
+using TextMeasurementHandle = std::shared_ptr<TextMeasurement>;
 
 struct RectanglePrimitive
 {
@@ -186,6 +193,8 @@ struct TextPacket
 {
     TextContentHandle text;
     Point textOffset{};
+    // Where the renderer publishes the size; null when nobody asks.
+    TextMeasurementHandle measurement;
 };
 
 // Immutable local geometry is shared across frames; tree collection copies

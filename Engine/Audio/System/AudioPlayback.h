@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
 
 
 namespace PhantomCore
@@ -97,7 +98,9 @@ struct AudioClockSnapshot
     bool smoothed{};
 };
 
-enum class AudioPreparationState : std::uint8_t { Loading, Ready, Failed };
+enum class AudioPreparationState : std::uint8_t { Loading, Ready };
+// Where the preparation of a voice is, or why it failed.
+using AudioPreparationStatus = std::variant<AudioPreparationState, std::string>;
 
 class IAudioBusBackend;
 class AudioBus;
@@ -108,9 +111,8 @@ public:
     virtual ~IAudioVoiceBackend() = default;
     // Synchronous backends are ready immediately. Async backends advance
     // pending source seeks here without blocking the caller.
-    [[nodiscard]] virtual AudioPreparationState PreparationState(std::string& errorMessage)
+    [[nodiscard]] virtual AudioPreparationStatus PreparationState()
     {
-        errorMessage.clear();
         return AudioPreparationState::Ready;
     }
     [[nodiscard]] virtual bool IsPlaying() const noexcept = 0;
@@ -196,7 +198,7 @@ public:
 
     [[nodiscard]] bool IsPlaying() const noexcept;
     // Poll before anchoring a transport clock or unpausing a prepared voice.
-    [[nodiscard]] AudioPreparationState PreparationState(std::string& errorMessage);
+    [[nodiscard]] AudioPreparationStatus PreparationState();
     [[nodiscard]] bool Restart(
         const AudioPlaybackSettings& settings,
         AudioBus* bus,

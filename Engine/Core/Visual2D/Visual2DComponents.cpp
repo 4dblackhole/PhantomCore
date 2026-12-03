@@ -21,12 +21,12 @@ namespace
     }
 
     [[nodiscard]] DrawPacket MakeText(const Rect bounds, const Color color, TextContentHandle text,
-                                      const Point offset = {})
+                                      const Point offset = {}, TextMeasurementHandle measurement = nullptr)
     {
         DrawPacket packet{};
         packet.bounds = bounds;
         packet.color = color;
-        packet.content = TextPacket{std::move(text), offset};
+        packet.content = TextPacket{std::move(text), offset, std::move(measurement)};
         return packet;
     }
 
@@ -182,6 +182,17 @@ ImageHandle SpriteVisualComponent::CurrentImage() const noexcept
 TextVisualComponent::TextVisualComponent(std::wstring text)
     : text_(std::move(text))
 {
+    RenewContent();
+}
+
+void TextVisualComponent::RenewContent()
+{
+    content_.reset();
+    measurement_.reset();
+    if (text_.empty())
+        return;
+    content_ = std::make_shared<const TextContent>(TextContent{text_, font_, fontSize_, alignment_, fontWeight_});
+    measurement_ = std::make_shared<TextMeasurement>();
 }
 
 std::wstring_view TextVisualComponent::Text() const noexcept
@@ -194,7 +205,7 @@ void TextVisualComponent::SetText(std::wstring text)
     if (text_ == text)
         return;
     text_ = std::move(text);
-    content_.reset();
+    RenewContent();
 }
 
 const TextFont& TextVisualComponent::Font() const noexcept
@@ -208,7 +219,7 @@ void TextVisualComponent::SetFont(TextFont font)
     if (font_ == font)
         return;
     font_ = std::move(font);
-    content_.reset();
+    RenewContent();
 }
 
 float TextVisualComponent::FontSize() const noexcept
@@ -222,7 +233,7 @@ void TextVisualComponent::SetFontSize(const float fontSize)
     if (fontSize_ == fontSize)
         return;
     fontSize_ = fontSize;
-    content_.reset();
+    RenewContent();
 }
 
 Color TextVisualComponent::TextColor() const noexcept
@@ -242,7 +253,7 @@ void TextVisualComponent::SetFontWeight(const std::uint16_t weight)
     if (fontWeight_ == weight)
         return;
     fontWeight_ = weight;
-    content_.reset();
+    RenewContent();
 }
 
 void TextVisualComponent::SetTextColor(const Color color) noexcept
@@ -256,12 +267,12 @@ TextAlignment TextVisualComponent::HorizontalAlignment() const noexcept
 }
 
 void TextVisualComponent::SetHorizontalAlignment(
-    const TextAlignment alignment) noexcept
+    const TextAlignment alignment)
 {
     if (alignment_ == alignment)
         return;
     alignment_ = alignment;
-    content_.reset();
+    RenewContent();
 }
 
 Rect TextVisualComponent::ContentBounds() const noexcept
@@ -282,26 +293,23 @@ void TextVisualComponent::SetContentBounds(const Rect bounds)
 void TextVisualComponent::AppendDrawPackets(
     std::vector<DrawPacket>& packets) const
 {
-    if (!text_.empty())
+    if (content_)
     {
-        if (!content_)
-            content_ =
-                std::make_shared<TextContent>(TextContent{text_, font_, fontSize_, alignment_, {}, fontWeight_});
         const Rect bounds = ContentBounds();
         const Color color{textColor_.red, textColor_.green, textColor_.blue,
                           Owner().IsEnabled() ? textColor_.alpha : textColor_.alpha * 0.55F};
-        packets.push_back(MakeText(bounds, color, content_, textOffset_));
+        packets.push_back(MakeText(bounds, color, content_, textOffset_, measurement_));
         if (repeatOffset_)
         {
             packets.push_back(MakeText(bounds, color, content_,
-                                       {textOffset_.x + repeatOffset_->x, textOffset_.y + repeatOffset_->y}));
+                                       {textOffset_.x + repeatOffset_->x, textOffset_.y + repeatOffset_->y}, measurement_));
         }
     }
 }
 
 std::optional<Size> TextVisualComponent::MeasuredSize() const noexcept
 {
-    return content_ ? content_->measuredSize : std::nullopt;
+    return measurement_ ? measurement_->size : std::nullopt;
 }
 
 void TextVisualComponent::SetTextOffset(Point offset)
@@ -645,10 +653,15 @@ void CycleSelectorBehaviorComponent::RefreshText()
     }
 }
 
+ComboBoxBehaviorComponent::ComboBoxBehaviorComponent()
+{
+    RenewArrowContent();
+}
+
 void ComboBoxBehaviorComponent::SetItems(std::vector<std::wstring> items)
 {
     items_ = std::move(items);
-    itemContent_.clear();
+    RenewItemContent();
     if (selectedIndex_ >= items_.size())
     {
         selectedIndex_ = 0;
@@ -724,8 +737,8 @@ void ComboBoxBehaviorComponent::SetFont(TextFont font)
     if (font_ == font)
         return;
     font_ = std::move(font);
-    itemContent_.clear();
-    arrowContent_ = {};
+    RenewItemContent();
+    RenewArrowContent();
 }
 
 void ComboBoxBehaviorComponent::SetFontSize(const float fontSize)
@@ -734,8 +747,8 @@ void ComboBoxBehaviorComponent::SetFontSize(const float fontSize)
     if (fontSize_ == fontSize)
         return;
     fontSize_ = fontSize;
-    itemContent_.clear();
-    arrowContent_ = {};
+    RenewItemContent();
+    RenewArrowContent();
 }
 
 Color ComboBoxBehaviorComponent::TextColor() const noexcept
@@ -786,7 +799,6 @@ void ComboBoxBehaviorComponent::Collapse() noexcept
 void ComboBoxBehaviorComponent::AppendDrawPackets(
     std::vector<DrawPacket>& packets) const
 {
-    EnsureTextContent();
     const Size size = Owner().NodeSize();
     const float arrowWidth = std::min(34.0F, size.width);
     if (!items_.empty())
@@ -875,28 +887,21 @@ void ComboBoxBehaviorComponent::AppendScrollbar(
     }
 }
 
-void ComboBoxBehaviorComponent::EnsureTextContent() const
+void ComboBoxBehaviorComponent::RenewItemContent()
 {
-    if (itemContent_.size() != items_.size())
-        itemContent_.resize(items_.size());
-    const auto prepareItem = [this](std::size_t index)
-    {
-        if (!itemContent_[index])
-            itemContent_[index] = std::make_shared<TextContent>(
-                TextContent{items_[index], font_, fontSize_, TextAlignment::Leading, {}});
-    };
-    if (!items_.empty())
-        prepareItem(selectedIndex_);
-    if (expanded_)
-        for (std::size_t row = 0; row < VisibleItemCount(); ++row)
-            prepareItem(firstVisibleIndex_ + row);
-    if (!arrowContent_[0])
-    {
-        arrowContent_[0] = std::make_shared<TextContent>(
-            TextContent{L"▼", font_, std::min(fontSize_, 14.0F), TextAlignment::Center, {}});
-        arrowContent_[1] = std::make_shared<TextContent>(
-            TextContent{L"▲", font_, std::min(fontSize_, 14.0F), TextAlignment::Center, {}});
-    }
+    itemContent_.clear();
+    itemContent_.reserve(items_.size());
+    for (const std::wstring& item : items_)
+        itemContent_.push_back(
+            std::make_shared<const TextContent>(TextContent{item, font_, fontSize_, TextAlignment::Leading}));
+}
+
+void ComboBoxBehaviorComponent::RenewArrowContent()
+{
+    constexpr float LargestArrow = 14.0F;
+    const float size = std::min(fontSize_, LargestArrow);
+    arrowContent_ = {std::make_shared<const TextContent>(TextContent{L"▼", font_, size, TextAlignment::Center}),
+                     std::make_shared<const TextContent>(TextContent{L"▲", font_, size, TextAlignment::Center})};
 }
 
 bool ComboBoxBehaviorComponent::HitTest(

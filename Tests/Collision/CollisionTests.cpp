@@ -64,11 +64,11 @@ namespace
             return ImageHandle{static_cast<std::uint64_t>(imageLoads)};
         }
 
-        [[nodiscard]] Size GetImageSize(
+        [[nodiscard]] std::optional<Size> GetImageSize(
             const ImageHandle image) const noexcept override
         {
-            return image ? Size{64.0F, 32.0F}
-                         : Size{};
+            return image ? std::optional{Size{64.0F, 32.0F}}
+                         : std::nullopt;
         }
 
         void SubmitScreen(
@@ -140,7 +140,7 @@ namespace
         Check(first.value == duplicate.value && renderer.imageLoads == 1 &&
             manager.ImageCount() == 1,
             "screen presentation manager caches normalized image paths");
-        Check(NearlyEqual(manager.GetImageSize(first).width, 64.0F),
+        Check(NearlyEqual(manager.GetImageSize(first).value().width, 64.0F),
             "screen presentation manager exposes registered image metadata");
         const std::variant<ImageHandle, std::string> missing = manager.TryRegisterImage("images/missing.png");
         Check(std::holds_alternative<std::string>(missing) && manager.ImageCount() == 1,
@@ -1298,7 +1298,7 @@ int TestCollisionAndVisual2D()
         Check(moved.size() == 2 && TextOf(moved[0]).text == source && TextOf(moved[1]).text == source &&
                   TextOf(moved[0]).textOffset.x == -20 && TextOf(moved[1]).textOffset.x == 180,
               "Position, color and a repeated copy preserve immutable text content");
-        source->measuredSize = Size{220, 20};
+        TextOf(moved[0]).measurement->size = Size{220, 20};
         Check(text.MeasuredSize() && text.MeasuredSize()->width == 220,
               "Backend measurement is available in logical Canvas units");
         text.SetText(L"Changed");
@@ -1346,7 +1346,7 @@ int TestCollisionAndVisual2D()
         batch.content = RectangleBatchPacket{geometry};
         DrawPacket text;
         text.content = TextPacket{
-            std::make_shared<TextContent>(TextContent{L"after geometry", {}, 18, TextAlignment::Leading, {}})};
+            std::make_shared<TextContent>(TextContent{L"after geometry", {}, 18, TextAlignment::Leading})};
         visual.commands = {batch, text};
         auto retained = canvas.BuildDrawList();
         visual.commands.clear();

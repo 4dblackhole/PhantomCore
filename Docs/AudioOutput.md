@@ -51,8 +51,8 @@ API를 조용히 선택하지 않는다.
 
 ## Sample rate와 DSP buffer
 
-`AudioConfig::sampleRate`, `dspBufferLength`, `dspBufferCount`는 초기 mixer 설정을
-결정한다. 초기 sample rate가 0이면 output driver의 선호값을 사용하고, 명시적인
+`AudioConfig::sampleRate`(비우면 드라이버 기본값), `dspBufferLength`, `dspBufferCount`는 초기 mixer 설정을
+결정한다. 초기 sample rate가 비어 있으면 output driver의 선호값을 사용하고, 명시적인
 값은 8000~192000 Hz 범위여야 한다. 요청값과 실제 사용값은 다음 함수로 확인한다.
 
 ```cpp
