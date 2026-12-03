@@ -165,6 +165,30 @@ private:
 // it, and each frame that drew it keeps it until its fence.
 using MaterialInstanceHandle = std::shared_ptr<MaterialInstance>;
 
+// The corners of a mesh cut round: the rectangle in mesh coordinates and their radius there.
+struct MeshRounding final
+{
+    Float4 rectLocal{};
+    float radiusLocal{};
+};
+
+// One mesh to draw.
+struct MeshSubmission final
+{
+    GpuMeshHandle mesh;
+    MaterialInstanceHandle material;
+    Float4x4 world{};
+    Float4x4 viewProjection{};
+    Float4 color{1.0F, 1.0F, 1.0F, 1.0F};
+    Float2 uvScale{1.0F, 1.0F};
+    Float2 uvOffset{};
+    // A texture of a textured material's set; empty draws untextured.
+    std::optional<std::uint32_t> textureIndex;
+    // Pixel-space {left, top, right, bottom}; empty draws unclipped.
+    std::optional<Float4> clipRectPixels;
+    std::optional<MeshRounding> rounding;
+};
+
 // Owns common material pipelines, uploads Shape data, batches submitted
 // mesh instances, and records DrawIndexedInstanced calls.
 class MeshRenderSystem final
@@ -206,21 +230,8 @@ public:
     [[nodiscard]] const TextureManager& Textures() const noexcept;
 
     // Stores CPU-side instance data only. The engine batches equal
-    // mesh/material pairs when it records the frame. textureIndex picks a
-    // texture of a textured material's set; empty draws untextured.
-    void Submit(
-        GpuMeshHandle mesh,
-        MaterialInstanceHandle material,
-        const Float4x4& world,
-        const Float4x4& viewProjection,
-        const Float4& color,
-        const Float2& uvScale,
-        const Float2& uvOffset,
-        std::optional<std::uint32_t> textureIndex,
-        Float4 clipRectPixels = {
-            -1.0e9F, -1.0e9F, 1.0e9F, 1.0e9F},
-        Float4 roundedRectLocal = {},
-        float cornerRadiusLocal = 0.0F);
+    // mesh/material pairs when it records the frame.
+    void Submit(MeshSubmission submission);
 
 private:
     friend struct MeshRenderingBackend;

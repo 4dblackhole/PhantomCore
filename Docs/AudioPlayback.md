@@ -7,7 +7,7 @@
 ## 비동기 위치 준비
 
 Play/Restart의 성공은 요청 수락이며 비동기 탐색 완료를 의미하지 않습니다.
-`AudioVoice::PreparationState(error)`는 Loading/Ready/Failed를 반환하며,
+`AudioVoice::PreparationState()`는 Loading/Ready 또는 실패한 이유(문자열)를 값 하나로 반환하며,
 스트림 생성 내부 탐색 → 요청 위치 탐색 → 완료를 겹치지 않게 진행합니다.
 호출자는 paused Voice를 유지하고 매 Update에서 확인한 뒤, Ready일 때 새 clock snapshot으로
 예약하고 unpause합니다. 탐색 중 새 요청은 이전 native 탐색 완료 후 최신 목표로 이동합니다.
@@ -90,7 +90,7 @@ Client의 에디터 회귀는 실제 MP3의 정확한 비동기 열기/끝부분
 위치 거부를 FMOD NoSound로 검사한다. 물리 장치 청취나 수동 UI 검증은 아니다.
 
 `AudioLoadMode::StreamAsync`는 FMOD 비동기 파일 열기를 사용한다. 생성 직후의 clip은
-재생 준비가 끝나지 않았을 수 있으므로 `AudioClip::Poll(error)`를 polling한다. Poll만 로딩을 진행하고,
+재생 준비가 끝나지 않았을 수 있으므로 `AudioClip::Poll()`을 polling한다(Loading/Ready/Playing 또는 실패한 이유. 아래에서 Failed는 이유를 받은 상태). Poll만 로딩을 진행하고,
 const인 `GetDurationMicroseconds`는 마지막 Poll이 도달한 상태를 읽기만 한다.
 `Ready`에서 재생하고 `Failed`의 오류를 처리한다. `Loading`은 열기/버퍼 작업 중,
 `Playing`은 mixer가 사용 중인 상태다. 기존 Sample/Stream의 동기 로드는 유지한다.

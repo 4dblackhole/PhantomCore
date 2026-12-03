@@ -95,7 +95,7 @@ namespace
     public:
         std::optional<std::uint64_t> GetDurationMicroseconds(std::string&) const override
         { return 1'000'000; }
-        AudioClipLoadState Poll(std::string&) override { return testClipState; }
+        AudioClipStatus Poll() override { return testClipState; }
         std::unique_ptr<IAudioVoiceBackend> Play(
             const AudioPlaybackSettings& settings,
             IAudioBusBackend*, std::string& error) override

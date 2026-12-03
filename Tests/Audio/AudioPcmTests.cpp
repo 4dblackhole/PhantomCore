@@ -45,14 +45,14 @@ namespace
     }
     void WaitReady(AudioSystem& audio, AudioClip& clip)
     {
-        std::string error;
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
         while (true)
         {
             audio.Update();
-            const auto state = clip.Poll(error);
-            Require(state != AudioClipLoadState::Failed, error);
-            if (state != AudioClipLoadState::Loading)
+            const auto status = clip.Poll();
+            if (const auto* const reason = std::get_if<std::string>(&status))
+                throw std::runtime_error(*reason);
+            if (std::get<AudioClipLoadState>(status) != AudioClipLoadState::Loading)
                 return;
             Require(std::chrono::steady_clock::now() < deadline, "PCM clip loading timed out.");
             std::this_thread::sleep_for(std::chrono::milliseconds{1});
@@ -65,25 +65,28 @@ namespace
         while (true)
         {
             audio.Update();
-            const auto state = clip.Poll(error);
-            Require(state == AudioClipLoadState::Loading || state == AudioClipLoadState::Failed,
-                    "A cancelled clip never becomes Ready or Playing.");
-            if (state == AudioClipLoadState::Failed)
+            const auto status = clip.Poll();
+            if (const auto* const reason = std::get_if<std::string>(&status))
+            {
+                error = *reason;
                 return;
+            }
+            Require(std::get<AudioClipLoadState>(status) == AudioClipLoadState::Loading,
+                    "A cancelled clip never becomes Ready or Playing.");
             Require(std::chrono::steady_clock::now() < deadline, "Cancelled clip loading did not stop.");
             std::this_thread::sleep_for(std::chrono::milliseconds{1});
         }
     }
     void WaitVoice(AudioSystem& audio, AudioVoice& voice)
     {
-        std::string error;
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{3};
         while (true)
         {
             audio.Update();
-            const auto state = voice.PreparationState(error);
-            Require(state != AudioPreparationState::Failed, error);
-            if (state == AudioPreparationState::Ready)
+            const auto status = voice.PreparationState();
+            if (const auto* const reason = std::get_if<std::string>(&status))
+                throw std::runtime_error(*reason);
+            if (std::get<AudioPreparationState>(status) == AudioPreparationState::Ready)
                 return;
             Require(std::chrono::steady_clock::now() < deadline, "PCM source seeking timed out.");
             std::this_thread::sleep_for(std::chrono::milliseconds{1});
@@ -179,7 +182,7 @@ namespace
         settings.startPaused = true;
         Require(cancelled->Play(settings, nullptr, error) == nullptr, "A cancelled clip never gets a voice.");
         const bool stillCancelled = cancelled->CancelLoading();
-        Require(stillCancelled && cancelled->Poll(error) == AudioClipLoadState::Failed,
+        Require(stillCancelled && std::holds_alternative<std::string>(cancelled->Poll()),
                 "Cancelling a failed cancelled clip reports the cancellation and leaves it failed.");
 
         // The same file requested again decodes on its own worker to the full source.
@@ -191,7 +194,7 @@ namespace
         if (fullLoad > std::chrono::milliseconds{300})
             Require(cancelledAfter < fullLoad / 2, "Cancellation stops decoding before the whole file is read.");
         Require(!again->CancelLoading(), "A Ready clip has nothing left to cancel.");
-        Require(again->Poll(error) == AudioClipLoadState::Ready, "Cancelling a Ready clip leaves it Ready.");
+        Require(again->Poll() == AudioClipStatus{AudioClipLoadState::Ready}, "Cancelling a Ready clip leaves it Ready.");
         auto voice = again->Play(settings, nullptr, error);
         Require(voice != nullptr, error);
         WaitVoice(audio, *voice);
@@ -383,15 +386,23 @@ namespace
         for (std::size_t i = 0; i < written.size(); ++i)
             Require(std::abs(first.samples[i] * 32768.0F - written[i]) <= 1.0F,
                     "Media Foundation returns the WAV's samples.");
-        constexpr int repeats = 24;
-        const auto before = ProcessHandles();
-        for (int i = 0; i < repeats; ++i)
-            Require(Probe(wave.path).samples == first.samples,
-                    "Repeated Media Foundation decodes return identical samples.");
-        const auto after = ProcessHandles();
-        Require(after <= before + 4, "Repeated Media Foundation decodes leave no handles behind: " +
-                                         std::to_string(before) + " -> " + std::to_string(after) + " after " +
-                                         std::to_string(repeats) + " decodes.");
+        constexpr int Repeats = 24, Rounds = 6;
+        constexpr DWORD Allowed = 4;
+        // A leak adds handles in every round. Threads the system adds to its pools while the PC is busy come once.
+        std::string counts = std::to_string(ProcessHandles());
+        bool steady = false;
+        for (int round = 0; round < Rounds && !steady; ++round)
+        {
+            const auto before = ProcessHandles();
+            for (int i = 0; i < Repeats; ++i)
+                Require(Probe(wave.path).samples == first.samples,
+                        "Repeated Media Foundation decodes return identical samples.");
+            const auto after = ProcessHandles();
+            counts += " -> " + std::to_string(after);
+            steady = after <= before + Allowed;
+        }
+        std::cout << "Process handles after each " << Repeats << " decodes: " << counts << '\n';
+        Require(steady, "Repeated Media Foundation decodes leave no handles behind: " + counts);
     }
 }
 

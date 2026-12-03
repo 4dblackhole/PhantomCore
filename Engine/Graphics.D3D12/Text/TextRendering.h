@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -117,10 +118,9 @@ struct TextDrawCommand
         TextHorizontalAlignment::Leading};
     TextVerticalAlignment verticalAlignment{
         TextVerticalAlignment::Near};
-    // Pixel-space {left, top, right, bottom}. The default leaves text
-    // unclipped inside the current render target.
-    Float4 clipRectPixels{
-        -1.0e9F, -1.0e9F, 1.0e9F, 1.0e9F};
+    // Pixel-space {left, top, right, bottom}; empty leaves text unclipped
+    // inside the current render target.
+    std::optional<Float4> clipRectPixels;
     TextStyle style{};
 };
 

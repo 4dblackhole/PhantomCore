@@ -48,9 +48,9 @@ bool AudioClip::IsValid() const noexcept
     return implementation_ != nullptr;
 }
 
-AudioClipLoadState AudioClip::Poll(std::string& errorMessage)
+AudioClipStatus AudioClip::Poll()
 {
-    return implementation_->Poll(errorMessage);
+    return implementation_->Poll();
 }
 
 bool AudioClip::CancelLoading() noexcept
@@ -177,9 +177,10 @@ void AudioSystem::Update()
         backend_->Update();
     }
     std::erase_if(retiredClips_, [](const auto& clip) {
-        std::string error;
-        const auto state = clip->Poll(error);
-        return state == AudioClipLoadState::Ready || state == AudioClipLoadState::Failed;
+        const AudioClipStatus status = clip->Poll();
+        const AudioClipLoadState* const state = std::get_if<AudioClipLoadState>(&status);
+        // Ready or failed: nothing native still runs.
+        return state == nullptr || *state == AudioClipLoadState::Ready;
     });
 }
 
@@ -293,9 +294,9 @@ bool AudioSystem::SetOutputDriver(
     return true;
 }
 
-int AudioSystem::RequestedSampleRate() const noexcept
+std::optional<int> AudioSystem::RequestedSampleRate() const noexcept
 {
-    return backend_ != nullptr ? backend_->RequestedSampleRate() : 0;
+    return backend_ != nullptr ? backend_->RequestedSampleRate() : std::nullopt;
 }
 
 int AudioSystem::SampleRate() const noexcept

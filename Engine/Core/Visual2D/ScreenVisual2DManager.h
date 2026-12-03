@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <variant>
@@ -111,10 +112,11 @@ public:
     // that does not decode, without opening the file. The path keeps it until ReleaseImage of that image. A
     // path that is already registered keeps its own image and false is returned.
     bool AliasImage(const std::filesystem::path& path, ImageHandle image);
-    [[nodiscard]] Size GetImageSize(ImageHandle image) const noexcept;
+    // Empty for an image this manager's renderer does not have.
+    [[nodiscard]] std::optional<Size> GetImageSize(ImageHandle image) const noexcept;
     // Pixel images through the renderer (see Visual2DRenderSystem::CreatePixelImage).
-    [[nodiscard]] ImageHandle CreatePixelImage(std::uint32_t width, std::uint32_t height,
-                                               std::span<const std::uint8_t> rgba8);
+    [[nodiscard]] std::variant<ImageHandle, std::string> CreatePixelImage(std::uint32_t width, std::uint32_t height,
+                                                                          std::span<const std::uint8_t> rgba8);
     // Releases a pixel image or a registered file image (see Visual2DRenderSystem::ReleaseImage). A file
     // image is shared by every holder of its handle, so release it only when none of them draws it any
     // more; its path then registers again as a new image.

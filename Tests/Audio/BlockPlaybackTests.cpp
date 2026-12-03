@@ -106,13 +106,13 @@ namespace
         };
         auto clip = audio.LoadSound(path, mode, error);
         Require(clip != nullptr, error);
-        until([&] { return clip->Poll(error) != AudioClipLoadState::Loading; });
+        until([&] { return clip->Poll() != AudioClipStatus{AudioClipLoadState::Loading}; });
         AudioPlaybackSettings settings;
         settings.startPaused = true;
         settings.pitch = pitch;
         auto voice = clip->Play(settings, nullptr, error);
         Require(voice != nullptr, error);
-        until([&] { return voice->PreparationState(error) != AudioPreparationState::Loading; });
+        until([&] { return voice->PreparationState() != AudioPreparationStatus{AudioPreparationState::Loading}; });
         const auto started = std::chrono::steady_clock::now();
         tap.Start();
         Require(voice->SetPaused(false, error), error);

@@ -151,10 +151,9 @@ void AudioPlaybackManager::Update()
 {
     std::erase_if(playbacks_, [](const auto& entry)
     {
-        std::string error;
         // Progress async Play even for callers that only use the manager.
         // Prepared rhythm transports also poll explicitly before scheduling.
-        static_cast<void>(entry.second.voice->PreparationState(error));
+        static_cast<void>(entry.second.voice->PreparationState());
         return !entry.second.voice->IsPlaying();
     });
 }

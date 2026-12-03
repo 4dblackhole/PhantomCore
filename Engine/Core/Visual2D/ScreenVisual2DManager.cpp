@@ -230,13 +230,13 @@ bool ScreenVisual2DManager::AliasImage(const std::filesystem::path& path, const 
     return images_.emplace(Visual2DDetail::ImageCacheKey(path.lexically_normal()), image).second;
 }
 
-Size ScreenVisual2DManager::GetImageSize(
+std::optional<Size> ScreenVisual2DManager::GetImageSize(
     const ImageHandle image) const noexcept
 {
-    return rendering_ == nullptr ? Size{} : rendering_->GetImageSize(image);
+    return rendering_ == nullptr ? std::nullopt : rendering_->GetImageSize(image);
 }
 
-ImageHandle ScreenVisual2DManager::CreatePixelImage(
+std::variant<ImageHandle, std::string> ScreenVisual2DManager::CreatePixelImage(
     const std::uint32_t width, const std::uint32_t height, const std::span<const std::uint8_t> rgba8)
 {
     if (rendering_ == nullptr)
