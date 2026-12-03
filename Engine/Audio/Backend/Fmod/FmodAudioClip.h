@@ -28,8 +28,8 @@ public:
     // clip and its voices.
     explicit FmodAudioClip(FmodHandle<FMOD::Sound> sound, IFmodSeekSource* seekSource = nullptr) noexcept;
     // FMOD opens the sound by itself, so polling only reads its open state.
-    AudioClipLoadState Poll(std::string& errorMessage) override;
-    [[nodiscard]] AudioClipLoadState OpenState(std::string& errorMessage) const;
+    AudioClipStatus Poll() override;
+    [[nodiscard]] AudioClipStatus OpenState() const;
     std::optional<std::uint64_t> GetDurationMicroseconds(std::string& errorMessage) const override;
 
     [[nodiscard]] std::unique_ptr<IAudioVoiceBackend> Play(

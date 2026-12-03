@@ -297,19 +297,7 @@ struct MeshRenderSystem::Impl final
 
     // Stores CPU-side instance data only.  Flush sorts equal mesh/material
     // pairs and records one instanced draw for each batch.
-    void Submit(
-        GpuMeshHandle mesh,
-        MaterialInstanceHandle material,
-        const Float4x4& world,
-        const Float4x4& viewProjection,
-        const Float4& color,
-        const Float2& uvScale,
-        const Float2& uvOffset,
-        std::optional<std::uint32_t> textureIndex,
-        Float4 clipRectPixels = {
-            -1.0e9F, -1.0e9F, 1.0e9F, 1.0e9F},
-        Float4 roundedRectLocal = {},
-        float cornerRadiusLocal = 0.0F);
+    void Submit(MeshSubmission submission);
 
     void Flush(D3D12Detail::GraphicsBindings& bindings);
 
@@ -318,8 +306,7 @@ struct MeshRenderSystem::Impl final
         Float4x4 worldViewProjection{};
         Float4 color{1.0F, 1.0F, 1.0F, 1.0F};
         Float4 uvTransform{1.0F, 1.0F, 0.0F, 0.0F};
-        Float4 clipRectPixels{
-            -1.0e9F, -1.0e9F, 1.0e9F, 1.0e9F};
+        Float4 clipRectPixels{D3D12Detail::WholeTarget};
         Float4 roundedRectLocal{};
         float cornerRadiusLocal{};
         std::uint32_t textureIndex{NoTextureIndex};
@@ -567,19 +554,10 @@ void MeshRenderSystem::Impl::BeginFrame(const std::uint32_t frameIndex)
     frameOpen_ = true;
 }
 
-void MeshRenderSystem::Impl::Submit(
-    GpuMeshHandle mesh,
-    MaterialInstanceHandle material,
-    const Float4x4& world,
-    const Float4x4& viewProjection,
-    const Float4& color,
-    const Float2& uvScale,
-    const Float2& uvOffset,
-    const std::optional<std::uint32_t> textureIndex,
-    const Float4 clipRectPixels,
-    const Float4 roundedRectLocal,
-    const float cornerRadiusLocal)
+void MeshRenderSystem::Impl::Submit(MeshSubmission submission)
 {
+    const auto& [mesh, material, world, viewProjection, color, uvScale, uvOffset, textureIndex, clipRectPixels, rounding] =
+        submission;
     if (!frameOpen_)
     {
         throw std::logic_error(
@@ -627,14 +605,15 @@ void MeshRenderSystem::Impl::Submit(
         uvScale.y,
         uvOffset.x,
         uvOffset.y};
-    instance.clipRectPixels = clipRectPixels;
-    instance.roundedRectLocal = roundedRectLocal;
-    instance.cornerRadiusLocal = cornerRadiusLocal;
+    instance.clipRectPixels = clipRectPixels.value_or(D3D12Detail::WholeTarget);
+    const MeshRounding corners = rounding.value_or(MeshRounding{});
+    instance.roundedRectLocal = corners.rectLocal;
+    instance.cornerRadiusLocal = corners.radiusLocal;
     instance.textureIndex = textureIndex.value_or(NoTextureIndex);
 
     pendingItems_.push_back(PendingItem{
-        std::move(mesh),
-        std::move(material),
+        std::move(submission.mesh),
+        std::move(submission.material),
         instance});
 }
 
@@ -1173,15 +1152,9 @@ const TextureManager& MeshRenderSystem::Textures() const noexcept
 {
     return implementation_->Textures();
 }
-void MeshRenderSystem::Submit(GpuMeshHandle mesh, MaterialInstanceHandle material,
-    const Float4x4& world, const Float4x4& viewProjection,
-    const Float4& color, const Float2& uvScale, const Float2& uvOffset,
-    const std::optional<std::uint32_t> textureIndex, const Float4 clipRectPixels,
-    const Float4 roundedRectLocal, const float cornerRadiusLocal)
+void MeshRenderSystem::Submit(MeshSubmission submission)
 {
-    implementation_->Submit(std::move(mesh), std::move(material), world, viewProjection,
-        color, uvScale, uvOffset, textureIndex, clipRectPixels, roundedRectLocal,
-        cornerRadiusLocal);
+    implementation_->Submit(std::move(submission));
 }
 void MeshRenderingBackend::Initialize(MeshRenderSystem& meshes, ID3D12Device& device,
     ID3D12CommandQueue& queue, const DXGI_FORMAT color, const DXGI_FORMAT depth,

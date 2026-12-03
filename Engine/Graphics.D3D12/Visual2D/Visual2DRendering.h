@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 #include <variant>
@@ -36,12 +37,11 @@ public:
     // and nothing is loaded or used up. A failing device or WIC itself still throws.
     [[nodiscard]] virtual std::variant<ImageHandle, std::string> LoadImageFile(
         const std::filesystem::path& path) = 0;
-    // Start/poll CPU decoding without waiting. On true, inspect error;
-    // successful images can then be registered on the render thread.
-    virtual bool PrepareImages(std::span<const std::filesystem::path>, std::string &error)
+    // Start/poll CPU decoding without waiting: pending, ready (the images can then be registered on the render
+    // thread) or why one of them failed.
+    [[nodiscard]] virtual ImagePreparationStatus PrepareImages(std::span<const std::filesystem::path>)
     {
-        error.clear();
-        return true;
+        return ImagePreparation::Ready;
     }
     // Drops prepared images nobody registered, for example when the Scene that asked for them ends. Each request
     // gets its own failures, so a broken image of one Scene never reaches the next one.
@@ -50,23 +50,23 @@ public:
     }
 
     // Returns the original decoded pixel extent for an image handle.
-    // Invalid or expired handles return a zero size. Sprite bounds remain
+    // Empty for an invalid or expired handle. Sprite bounds remain
     // a Client presentation choice; this lets them preserve source aspect
     // ratios when scaling to a game-specific target width or height.
-    [[nodiscard]] virtual Size GetImageSize(
+    [[nodiscard]] virtual std::optional<Size> GetImageSize(
         ImageHandle image) const noexcept = 0;
 
     // Creates an image from CPU pixels: tightly packed RGBA8 rows, top row first, exactly
     // width * height * 4 bytes (copied). Use it like a file image in sprites and draw packets.
     // Call on the engine thread (Initialize, Update or Render). It lives until ReleaseImage or
-    // renderer shutdown. Throws std::invalid_argument for an empty size or a wrong byte count and
-    // std::length_error while MaxPixelImages slots are alive or still waiting for their frames
-    // (see ReleaseImage). A backend without textures (a test fake) returns an empty handle;
-    // draw nothing or fall back on that.
-    [[nodiscard]] virtual ImageHandle CreatePixelImage(
+    // renderer shutdown. While MaxPixelImages slots are alive or still waiting for their frames
+    // (see ReleaseImage) there is no room: the reason is returned and nothing is made. Throws
+    // std::invalid_argument for an empty size or a wrong byte count. A backend without textures
+    // (a test fake) returns an empty handle; draw nothing or fall back on that.
+    [[nodiscard]] virtual std::variant<ImageHandle, std::string> CreatePixelImage(
         std::uint32_t, std::uint32_t, std::span<const std::uint8_t>)
     {
-        return {};
+        return ImageHandle{};
     }
     // Releases an image made by CreatePixelImage or LoadImageFile; unknown handles are ignored.
     // Frames already submitted keep sampling it, so its slot is reused only after the frame ring

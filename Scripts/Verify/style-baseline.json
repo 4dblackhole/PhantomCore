@@ -130,16 +130,13 @@
  "Engine/Core/Visual2D/Visual2DComponents.cpp": {
   "throw": 15
  },
- "Engine/Core/Visual2D/Visual2DComponents.h": {
-  "mutable": 3
- },
  "Engine/Core/Visual2D/Visual2DNode.cpp": {
   "const-cast": 1,
   "throw": 8
  },
  "Engine/Core/Visual2D/Visual2DNode.h": {
   "const-cast": 1,
-  "mutable": 3,
+  "mutable": 2,
   "raw-pointer-member": 3,
   "shared-ptr-reason": 1,
   "throw": 1
@@ -219,31 +216,20 @@
   "enum-switch": 2,
   "raw-new": 5,
   "raw-pointer-member": 1,
-  "throw": 24
+  "throw": 21
  },
  "Engine/Graphics.D3D12/Texture/TextureManager.cpp": {
-  "bool-out-error": 3,
   "catch": 4,
   "mutable": 1,
   "raw-pointer-member": 1,
   "shared-ptr-reason": 2,
   "throw": 31
  },
- "Engine/Graphics.D3D12/Texture/TextureManager.h": {
-  "bool-out-error": 1
- },
- "Engine/Graphics.D3D12/Visual2D/D3D12Visual2DRenderer.h": {
-  "bool-out-error": 1
- },
  "Engine/Graphics.D3D12/Visual2D/Visual2DRendering.cpp": {
-  "bool-out-error": 1,
   "catch": 1,
   "enum-switch": 2,
   "raw-pointer-member": 2,
-  "throw": 17
- },
- "Engine/Graphics.D3D12/Visual2D/Visual2DRendering.h": {
-  "bool-out-error": 1
+  "throw": 16
  },
  "Engine/Platform.Win32/Input/Input.cpp": {
   "catch": 2

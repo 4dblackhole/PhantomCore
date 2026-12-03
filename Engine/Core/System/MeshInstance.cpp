@@ -178,15 +178,7 @@ void MeshInstance::Submit(
     }
 
     const Float4x4 viewProjection = camera.ViewProjectionMatrix();
-    context.meshRendering->Submit(
-        mesh_,
-        material_,
-        world,
-        viewProjection,
-        color_,
-        uvScale_,
-        uvOffset_,
-        textureIndex_);
+    context.meshRendering->Submit({mesh_, material_, world, viewProjection, color_, uvScale_, uvOffset_, textureIndex_});
 }
 
 } // namespace PhantomCore

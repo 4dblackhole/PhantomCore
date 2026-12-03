@@ -183,7 +183,7 @@ namespace
                 ++loaded_;
                 if (Load(paths_[next_]).value != image.value)
                     failures_.push_back("A live path must keep its handle.");
-                if (rendering_->GetImageSize(image).width != WidthOf(next_))
+                if (rendering_->GetImageSize(image).value_or(Size{}).width != WidthOf(next_))
                     failures_.push_back("Image " + std::to_string(next_) + " reports a wrong size.");
                 live_.push_back({image, frame_});
             }
@@ -191,7 +191,7 @@ namespace
             while (!live_.empty() && live_.front().frame + 2 <= frame_)
             {
                 rendering_->ReleaseImage(live_.front().image);
-                if (rendering_->GetImageSize(live_.front().image).width != 0)
+                if (rendering_->GetImageSize(live_.front().image))
                     failures_.push_back("A released image must report no size.");
                 live_.pop_front();
             }
@@ -202,14 +202,14 @@ namespace
             // Paths 0 and 1 were released at frame 3, and released slots are free by now: path 0 loads again
             // as a new image in a reused slot.
             const auto again = Load(paths_[0]);
-            if (!again || rendering_->GetImageSize(again).width != WidthOf(0))
+            if (!again || rendering_->GetImageSize(again).value_or(Size{}).width != WidthOf(0))
                 failures_.push_back("A released path must load again.");
             live_.push_back({again, frame_});
             // The screen registry forgets a released path too.
             const auto registered = screen_.RegisterImage(paths_[1]);
             screen_.ReleaseImage(registered);
             const auto reregistered = screen_.RegisterImage(paths_[1]);
-            if (reregistered.value == registered.value || screen_.GetImageSize(reregistered).width != WidthOf(1))
+            if (reregistered.value == registered.value || screen_.GetImageSize(reregistered).value_or(Size{}).width != WidthOf(1))
                 failures_.push_back("RegisterImage after ReleaseImage must load a new image.");
             screen_.ReleaseImage(reregistered);
             // A file that cannot be decoded is refused and leaves the free slots usable (the next loads still fit).
@@ -255,7 +255,7 @@ namespace
             // The full heap leaves exactly the released slot: this load takes it.
             const auto image = Load(finalPath_);
             left_->GetComponent<SpriteVisualComponent>()->SetImage(image);
-            if (!image || rendering_->GetImageSize(image).width != 3)
+            if (!image || rendering_->GetImageSize(image).value_or(Size{}).width != 3)
                 failures_.push_back("After the frame ring a released file slot takes the next file at its own size.");
         }
 

@@ -292,6 +292,7 @@ std::optional<std::vector<float>> TimeStretchPcm(std::span<const float> source, 
 #include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
 
 
 namespace PhantomCore
@@ -381,7 +382,9 @@ struct AudioClockSnapshot
     bool smoothed{};
 };
 
-enum class AudioPreparationState : std::uint8_t { Loading, Ready, Failed };
+enum class AudioPreparationState : std::uint8_t { Loading, Ready };
+// Where the preparation of a voice is, or why it failed.
+using AudioPreparationStatus = std::variant<AudioPreparationState, std::string>;
 
 class IAudioBusBackend;
 class AudioBus;
@@ -392,9 +395,8 @@ public:
     virtual ~IAudioVoiceBackend() = default;
     // Synchronous backends are ready immediately. Async backends advance
     // pending source seeks here without blocking the caller.
-    [[nodiscard]] virtual AudioPreparationState PreparationState(std::string& errorMessage)
+    [[nodiscard]] virtual AudioPreparationStatus PreparationState()
     {
-        errorMessage.clear();
         return AudioPreparationState::Ready;
     }
     [[nodiscard]] virtual bool IsPlaying() const noexcept = 0;
@@ -480,7 +482,7 @@ public:
 
     [[nodiscard]] bool IsPlaying() const noexcept;
     // Poll before anchoring a transport clock or unpausing a prepared voice.
-    [[nodiscard]] AudioPreparationState PreparationState(std::string& errorMessage);
+    [[nodiscard]] AudioPreparationStatus PreparationState();
     [[nodiscard]] bool Restart(
         const AudioPlaybackSettings& settings,
         AudioBus* bus,
@@ -704,6 +706,7 @@ private:
 #include <span>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 
@@ -741,9 +744,9 @@ struct AudioConfig
     // Empty uses the output API's default device.
     std::optional<int> driverIndex;
     int maxVirtualChannels{256};
-    // Zero keeps the output driver's preferred mixer rate. Set an explicit
-    // value only when the game needs a fixed software-mixer rate.
-    int sampleRate{};
+    // Empty keeps the output driver's preferred mixer rate. Set a value only
+    // when the game needs a fixed software-mixer rate.
+    std::optional<int> sampleRate;
     std::uint32_t dspBufferLength{256};
     int dspBufferCount{4};
     // Seconds of one block of a StreamAsyncBuffered clip. Shorter ones are for tests: they change places often.
@@ -758,7 +761,9 @@ struct AudioConfig
 // A backend-specific clip owns one native sound object. The Client owns
 // the public AudioClip wrapper, while FMOD and other implementation types
 // remain outside the generated SDK header.
-enum class AudioClipLoadState { Loading, Ready, Playing, Failed };
+enum class AudioClipLoadState { Loading, Ready, Playing };
+// Where loading is, or why it failed.
+using AudioClipStatus = std::variant<AudioClipLoadState, std::string>;
 
 class IAudioClipBackend
 {
@@ -773,10 +778,9 @@ public:
     // Reads the state the last Poll reached; empty with the reason while loading or after a failure.
     [[nodiscard]] virtual std::optional<std::uint64_t> GetDurationMicroseconds(
         std::string& errorMessage) const = 0;
-    // Advances the loading work and reports its state. Backends that open synchronously are Ready at once.
-    [[nodiscard]] virtual AudioClipLoadState Poll(std::string& errorMessage)
+    // Advances the loading work and reports where it is. Backends that open synchronously are Ready at once.
+    [[nodiscard]] virtual AudioClipStatus Poll()
     {
-        errorMessage.clear();
         return AudioClipLoadState::Ready;
     }
     // See AudioClip::CancelLoading. Backends without cancellable loading work have nothing to stop.
@@ -809,13 +813,13 @@ public:
     // The source duration once Poll has reached Ready or Playing; empty with the reason before that or after a
     // failure. Reads only: it does not advance loading.
     [[nodiscard]] std::optional<std::uint64_t> GetDurationMicroseconds(std::string& errorMessage) const;
-    // Advances asynchronous loading (decoding, time stretch, opening the native sound) and reports its state.
-    // Poll until Ready before playing an async stream. Releasing Loading or
+    // Advances asynchronous loading (decoding, time stretch, opening the native sound) and reports where it is,
+    // or why it failed. Poll until Ready before playing an async stream. Releasing Loading or
     // Playing streams can wait for native I/O or the mixer to finish.
-    [[nodiscard]] AudioClipLoadState Poll(std::string& errorMessage);
+    [[nodiscard]] AudioClipStatus Poll();
     // Stops the decoding or time-stretch work of an async clip the caller no longer wants, before its native
     // sound is opened. A cancelled clip never becomes Ready: Poll reports Loading until the worker has
-    // stopped (it checks between PCM blocks), then Failed, so polling or RetireClip releases it
+    // stopped (it checks between PCM blocks), then the reason, so polling or RetireClip releases it
     // without waiting for the whole file. Returns true when the load is cancelled (again on repeated calls),
     // false when the native sound already exists, the clip failed, or the backend has no such work.
     // Call on the Client thread, like Poll.
@@ -874,7 +878,8 @@ public:
         int driverIndex,
         std::string& errorMessage) = 0;
 
-    [[nodiscard]] virtual int RequestedSampleRate() const noexcept = 0;
+    // Empty when the driver's own rate was asked for.
+    [[nodiscard]] virtual std::optional<int> RequestedSampleRate() const noexcept = 0;
     [[nodiscard]] virtual int SampleRate() const noexcept = 0;
     [[nodiscard]] virtual std::uint32_t DspBufferLength() const noexcept = 0;
     [[nodiscard]] virtual int DspBufferCount() const noexcept = 0;
@@ -964,7 +969,8 @@ public:
         int driverIndex,
         std::string& errorMessage);
 
-    [[nodiscard]] int RequestedSampleRate() const noexcept;
+    // Empty when the driver's own rate was asked for, and before Initialize.
+    [[nodiscard]] std::optional<int> RequestedSampleRate() const noexcept;
     [[nodiscard]] int SampleRate() const noexcept;
     [[nodiscard]] std::uint32_t DspBufferLength() const noexcept;
     [[nodiscard]] int DspBufferCount() const noexcept;
@@ -2465,18 +2471,25 @@ struct TextFont
     }
 };
 
-// Immutable content/style shared by draw packets. Render-owned measurement
-// is published on the same engine thread as Visual2D Update/Submit.
+// Immutable content/style shared by draw packets.
 struct TextContent
 {
     std::wstring value;
     TextFont font;
     float fontSize{18.0F};
     TextAlignment alignment{TextAlignment::Leading};
-    mutable std::optional<Size> measuredSize;
     std::uint16_t fontWeight{400};
 };
 using TextContentHandle = std::shared_ptr<const TextContent>;
+
+// What the renderer measured of a text it drew, in logical units; empty until then. It is published on the engine
+// thread that also runs Visual2D Update/Submit. Shared by the component that asks and the packets it makes, which a
+// frame can keep after the component is gone.
+struct TextMeasurement
+{
+    std::optional<Size> size;
+};
+using TextMeasurementHandle = std::shared_ptr<TextMeasurement>;
 
 struct RectanglePrimitive
 {
@@ -2503,6 +2516,8 @@ struct TextPacket
 {
     TextContentHandle text;
     Point textOffset{};
+    // Where the renderer publishes the size; null when nobody asks.
+    TextMeasurementHandle measurement;
 };
 
 // Immutable local geometry is shared across frames; tree collection copies
@@ -3070,6 +3085,7 @@ private:
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <variant>
@@ -3175,10 +3191,11 @@ public:
     // that does not decode, without opening the file. The path keeps it until ReleaseImage of that image. A
     // path that is already registered keeps its own image and false is returned.
     bool AliasImage(const std::filesystem::path& path, ImageHandle image);
-    [[nodiscard]] Size GetImageSize(ImageHandle image) const noexcept;
+    // Empty for an image this manager's renderer does not have.
+    [[nodiscard]] std::optional<Size> GetImageSize(ImageHandle image) const noexcept;
     // Pixel images through the renderer (see Visual2DRenderSystem::CreatePixelImage).
-    [[nodiscard]] ImageHandle CreatePixelImage(std::uint32_t width, std::uint32_t height,
-                                               std::span<const std::uint8_t> rgba8);
+    [[nodiscard]] std::variant<ImageHandle, std::string> CreatePixelImage(std::uint32_t width, std::uint32_t height,
+                                                                          std::span<const std::uint8_t> rgba8);
     // Releases a pixel image or a registered file image (see Visual2DRenderSystem::ReleaseImage). A file
     // image is shared by every holder of its handle, so release it only when none of them draws it any
     // more; its path then registers again as a new image.
@@ -3275,7 +3292,7 @@ public:
     [[nodiscard]] Color TextColor() const noexcept;
     void SetTextColor(Color color) noexcept;
     [[nodiscard]] TextAlignment HorizontalAlignment() const noexcept;
-    void SetHorizontalAlignment(TextAlignment alignment) noexcept;
+    void SetHorizontalAlignment(TextAlignment alignment);
     [[nodiscard]] Rect ContentBounds() const noexcept;
     void SetContentBounds(Rect bounds);
     [[nodiscard]] std::optional<Size> MeasuredSize() const noexcept;
@@ -3289,6 +3306,8 @@ public:
         std::vector<DrawPacket>& packets) const override;
 
 private:
+    void RenewContent();
+
     std::wstring text_;
     TextFont font_;
     float fontSize_{18.0F};
@@ -3298,7 +3317,9 @@ private:
     std::optional<Rect> contentBounds_;
     Point textOffset_{};
     std::optional<Point> repeatOffset_;
-    mutable TextContentHandle content_;
+    // Made anew by every change of text, font, size, weight or alignment; null while there is no text.
+    TextContentHandle content_;
+    TextMeasurementHandle measurement_;
 };
 
 class RectangleCollider2DComponent final : public Visual2DComponent
@@ -3440,6 +3461,7 @@ private:
 class ComboBoxBehaviorComponent final : public Visual2DComponent
 {
 public:
+    ComboBoxBehaviorComponent();
     void SetItems(std::vector<std::wstring> items);
     [[nodiscard]] const std::vector<std::wstring>& Items() const noexcept;
     [[nodiscard]] std::size_t SelectedIndex() const noexcept;
@@ -3483,7 +3505,8 @@ private:
         std::size_t visibleCount) const;
     void DragList(const PointerEvent& event) noexcept;
     [[nodiscard]] Rect PopupBounds() const noexcept;
-    void EnsureTextContent() const;
+    void RenewItemContent();
+    void RenewArrowContent();
     [[nodiscard]] std::size_t VisibleItemCount() const noexcept;
     [[nodiscard]] std::optional<std::size_t> ItemIndexAt(
         Point localPosition) const noexcept;
@@ -3493,8 +3516,9 @@ private:
     [[nodiscard]] const VisualStyle& OwnerStyle() const noexcept;
 
     std::vector<std::wstring> items_;
-    mutable std::vector<TextContentHandle> itemContent_;
-    mutable std::array<TextContentHandle, 2> arrowContent_;
+    // One for each item, and the closed and the open arrow.
+    std::vector<TextContentHandle> itemContent_;
+    std::array<TextContentHandle, 2> arrowContent_;
     std::size_t selectedIndex_{};
     std::size_t firstVisibleIndex_{};
     std::size_t maxVisibleItems_{4};
@@ -3796,6 +3820,7 @@ namespace PhantomCore
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -3904,10 +3929,9 @@ struct TextDrawCommand
         TextHorizontalAlignment::Leading};
     TextVerticalAlignment verticalAlignment{
         TextVerticalAlignment::Near};
-    // Pixel-space {left, top, right, bottom}. The default leaves text
-    // unclipped inside the current render target.
-    Float4 clipRectPixels{
-        -1.0e9F, -1.0e9F, 1.0e9F, 1.0e9F};
+    // Pixel-space {left, top, right, bottom}; empty leaves text unclipped
+    // inside the current render target.
+    std::optional<Float4> clipRectPixels;
     TextStyle style{};
 };
 
@@ -4062,6 +4086,10 @@ struct TextureDescriptorUsage final
     std::uint32_t renderTargetDescriptorCapacity{};
 };
 
+enum class ImagePreparation : std::uint8_t { Pending, Ready };
+// How far every asked path is, or why the first of them that failed did.
+using ImagePreparationStatus = std::variant<ImagePreparation, std::string>;
+
 // Decodes common image formats through WIC and owns the shader-visible
 // descriptor heap used by textured materials. Upload lifetimes are retained
 // until their fence completes; decoding can be prepared on a worker.
@@ -4074,9 +4102,8 @@ public:
     TextureManager(const TextureManager&) = delete;
     TextureManager& operator=(const TextureManager&) = delete;
 
-    // Starts or polls decoding on a worker. True when every path is ready or one failed (error names it);
-    // a failure reaches only a request that names that path.
-    bool PrepareImages(std::span<const std::filesystem::path> paths, std::string& error);
+    // Starts or polls decoding on a worker. A failure reaches only a request that names that path, once.
+    [[nodiscard]] ImagePreparationStatus PrepareImages(std::span<const std::filesystem::path> paths);
     // Drops prepared pixels nobody took, also of a decoding still running (its result is dropped on arrival).
     void ReleasePreparedImages(std::span<const std::filesystem::path> paths);
     // An image file that is missing or does not decode is expected (user content): the Try calls return the
@@ -4277,6 +4304,30 @@ private:
 // it, and each frame that drew it keeps it until its fence.
 using MaterialInstanceHandle = std::shared_ptr<MaterialInstance>;
 
+// The corners of a mesh cut round: the rectangle in mesh coordinates and their radius there.
+struct MeshRounding final
+{
+    Float4 rectLocal{};
+    float radiusLocal{};
+};
+
+// One mesh to draw.
+struct MeshSubmission final
+{
+    GpuMeshHandle mesh;
+    MaterialInstanceHandle material;
+    Float4x4 world{};
+    Float4x4 viewProjection{};
+    Float4 color{1.0F, 1.0F, 1.0F, 1.0F};
+    Float2 uvScale{1.0F, 1.0F};
+    Float2 uvOffset{};
+    // A texture of a textured material's set; empty draws untextured.
+    std::optional<std::uint32_t> textureIndex;
+    // Pixel-space {left, top, right, bottom}; empty draws unclipped.
+    std::optional<Float4> clipRectPixels;
+    std::optional<MeshRounding> rounding;
+};
+
 // Owns common material pipelines, uploads Shape data, batches submitted
 // mesh instances, and records DrawIndexedInstanced calls.
 class MeshRenderSystem final
@@ -4318,21 +4369,8 @@ public:
     [[nodiscard]] const TextureManager& Textures() const noexcept;
 
     // Stores CPU-side instance data only. The engine batches equal
-    // mesh/material pairs when it records the frame. textureIndex picks a
-    // texture of a textured material's set; empty draws untextured.
-    void Submit(
-        GpuMeshHandle mesh,
-        MaterialInstanceHandle material,
-        const Float4x4& world,
-        const Float4x4& viewProjection,
-        const Float4& color,
-        const Float2& uvScale,
-        const Float2& uvOffset,
-        std::optional<std::uint32_t> textureIndex,
-        Float4 clipRectPixels = {
-            -1.0e9F, -1.0e9F, 1.0e9F, 1.0e9F},
-        Float4 roundedRectLocal = {},
-        float cornerRadiusLocal = 0.0F);
+    // mesh/material pairs when it records the frame.
+    void Submit(MeshSubmission submission);
 
 private:
     friend struct MeshRenderingBackend;
@@ -4428,6 +4466,7 @@ private:
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 #include <variant>
@@ -4453,12 +4492,11 @@ public:
     // and nothing is loaded or used up. A failing device or WIC itself still throws.
     [[nodiscard]] virtual std::variant<ImageHandle, std::string> LoadImageFile(
         const std::filesystem::path& path) = 0;
-    // Start/poll CPU decoding without waiting. On true, inspect error;
-    // successful images can then be registered on the render thread.
-    virtual bool PrepareImages(std::span<const std::filesystem::path>, std::string &error)
+    // Start/poll CPU decoding without waiting: pending, ready (the images can then be registered on the render
+    // thread) or why one of them failed.
+    [[nodiscard]] virtual ImagePreparationStatus PrepareImages(std::span<const std::filesystem::path>)
     {
-        error.clear();
-        return true;
+        return ImagePreparation::Ready;
     }
     // Drops prepared images nobody registered, for example when the Scene that asked for them ends. Each request
     // gets its own failures, so a broken image of one Scene never reaches the next one.
@@ -4467,23 +4505,23 @@ public:
     }
 
     // Returns the original decoded pixel extent for an image handle.
-    // Invalid or expired handles return a zero size. Sprite bounds remain
+    // Empty for an invalid or expired handle. Sprite bounds remain
     // a Client presentation choice; this lets them preserve source aspect
     // ratios when scaling to a game-specific target width or height.
-    [[nodiscard]] virtual Size GetImageSize(
+    [[nodiscard]] virtual std::optional<Size> GetImageSize(
         ImageHandle image) const noexcept = 0;
 
     // Creates an image from CPU pixels: tightly packed RGBA8 rows, top row first, exactly
     // width * height * 4 bytes (copied). Use it like a file image in sprites and draw packets.
     // Call on the engine thread (Initialize, Update or Render). It lives until ReleaseImage or
-    // renderer shutdown. Throws std::invalid_argument for an empty size or a wrong byte count and
-    // std::length_error while MaxPixelImages slots are alive or still waiting for their frames
-    // (see ReleaseImage). A backend without textures (a test fake) returns an empty handle;
-    // draw nothing or fall back on that.
-    [[nodiscard]] virtual ImageHandle CreatePixelImage(
+    // renderer shutdown. While MaxPixelImages slots are alive or still waiting for their frames
+    // (see ReleaseImage) there is no room: the reason is returned and nothing is made. Throws
+    // std::invalid_argument for an empty size or a wrong byte count. A backend without textures
+    // (a test fake) returns an empty handle; draw nothing or fall back on that.
+    [[nodiscard]] virtual std::variant<ImageHandle, std::string> CreatePixelImage(
         std::uint32_t, std::uint32_t, std::span<const std::uint8_t>)
     {
-        return {};
+        return ImageHandle{};
     }
     // Releases an image made by CreatePixelImage or LoadImageFile; unknown handles are ignored.
     // Frames already submitted keep sampling it, so its slot is reused only after the frame ring

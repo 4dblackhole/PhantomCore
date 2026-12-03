@@ -39,11 +39,11 @@ public:
 
     [[nodiscard]] std::variant<ImageHandle, std::string> LoadImageFile(
         const std::filesystem::path& path) override;
-    bool PrepareImages(std::span<const std::filesystem::path> paths, std::string &error) override;
+    [[nodiscard]] ImagePreparationStatus PrepareImages(std::span<const std::filesystem::path> paths) override;
     void ReleasePreparedImages(std::span<const std::filesystem::path> paths) override;
-    [[nodiscard]] Size GetImageSize(
+    [[nodiscard]] std::optional<Size> GetImageSize(
         ImageHandle image) const noexcept override;
-    [[nodiscard]] ImageHandle CreatePixelImage(
+    [[nodiscard]] std::variant<ImageHandle, std::string> CreatePixelImage(
         std::uint32_t width, std::uint32_t height, std::span<const std::uint8_t> rgba8) override;
     void ReleaseImage(ImageHandle image) noexcept override;
     void SubmitScreen(

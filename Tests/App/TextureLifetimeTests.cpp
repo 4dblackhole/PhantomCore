@@ -171,8 +171,9 @@ namespace
             Float4x4 world, viewProjection;
             world = TranslationMatrix(x, 0, 1);
             viewProjection = camera_.ViewProjectionMatrix();
-            context.meshRendering->Submit(mesh_, material, world, viewProjection,
-                                          {1, 1, 1, 1}, {1, 1}, {}, 0);
+            MeshSubmission mesh{mesh_, material, world, viewProjection};
+            mesh.textureIndex = 0;
+            context.meshRendering->Submit(std::move(mesh));
         }
 
         Report &report_;

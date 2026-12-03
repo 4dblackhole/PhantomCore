@@ -142,6 +142,12 @@ namespace
         return FMOD_OK;
     }
 
+    constexpr int LowestSampleRate = 8000, HighestSampleRate = 192000;
+    bool IsSupportedSampleRate(const int rate) noexcept
+    {
+        return rate >= LowestSampleRate && rate <= HighestSampleRate;
+    }
+
     std::int64_t PerformanceCounterFrequency() noexcept
     {
         LARGE_INTEGER frequency{};
@@ -160,8 +166,7 @@ bool FmodAudioBackend::Initialize(
     std::string& errorMessage)
 {
     Shutdown();
-    if (config.sampleRate != 0 &&
-        (config.sampleRate < 8000 || config.sampleRate > 192000))
+    if (config.sampleRate && !IsSupportedSampleRate(*config.sampleRate))
     {
         errorMessage = "The FMOD mixer sample rate must be between 8000 and 192000 Hz.";
         return false;
@@ -300,7 +305,7 @@ void FmodAudioBackend::Shutdown() noexcept
     driverCount_ = 0;
     activeDriverIndex_.reset();
     currentDrivers_.clear();
-    requestedSampleRate_ = 0;
+    requestedSampleRate_.reset();
     sampleRate_ = 0;
     dspBufferLength_ = 0;
     dspBufferCount_ = 0;
@@ -414,7 +419,7 @@ bool FmodAudioBackend::SetOutputDriver(
     return true;
 }
 
-int FmodAudioBackend::RequestedSampleRate() const noexcept
+std::optional<int> FmodAudioBackend::RequestedSampleRate() const noexcept
 {
     return requestedSampleRate_;
 }
@@ -452,7 +457,7 @@ bool FmodAudioBackend::SetSampleRate(
     const int sampleRate,
     std::string& errorMessage)
 {
-    if (sampleRate < 8000 || sampleRate > 192000)
+    if (!IsSupportedSampleRate(sampleRate))
     {
         errorMessage = "The FMOD mixer sample rate must be between 8000 and 192000 Hz.";
         return false;
@@ -625,7 +630,7 @@ bool FmodAudioBackend::CreateSystem(std::string& errorMessage)
 
 bool FmodAudioBackend::InitializeMixer(
     const AudioOutputBackend output,
-    const int sampleRate,
+    const std::optional<int> sampleRate,
     const std::uint32_t bufferLength,
     const int bufferCount,
     const std::optional<int> driverIndex,
@@ -638,10 +643,10 @@ bool FmodAudioBackend::InitializeMixer(
         return false;
     }
 
-    if (sampleRate > 0)
+    if (sampleRate)
     {
         result = system_->setSoftwareFormat(
-            sampleRate,
+            *sampleRate,
             FMOD_SPEAKERMODE_DEFAULT,
             0);
         if (result != FMOD_OK)
@@ -741,7 +746,7 @@ void FmodAudioBackend::RestoreOutputAfterFailedSwitch(
 }
 
 bool FmodAudioBackend::RestartMixer(
-    const int sampleRate,
+    const std::optional<int> sampleRate,
     const std::uint32_t bufferLength,
     const int bufferCount,
     std::string& errorMessage)
@@ -752,7 +757,7 @@ bool FmodAudioBackend::RestartMixer(
         return false;
     }
 
-    const int previousSampleRate = requestedSampleRate_;
+    const std::optional<int> previousSampleRate = requestedSampleRate_;
     const int previousActualSampleRate = sampleRate_;
     const std::uint32_t previousBufferLength = dspBufferLength_;
     const int previousBufferCount = dspBufferCount_;
@@ -790,9 +795,7 @@ bool FmodAudioBackend::RestartMixer(
     std::string recoveryError;
     if (InitializeMixer(
             requestedOutput_,
-            previousSampleRate > 0
-                ? previousSampleRate
-                : previousActualSampleRate,
+            previousSampleRate.value_or(previousActualSampleRate),
             previousBufferLength,
             previousBufferCount,
             previousDriver,
