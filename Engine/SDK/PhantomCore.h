@@ -51,6 +51,219 @@ void DecodeAudioPcm(const std::filesystem::path& path,
 } // namespace PhantomCore
 // ===== END Engine\Audio\Decode\AudioPcmDecoder.h =====
 
+// ===== BEGIN Engine\Audio\Decode\SeekablePcm.h =====
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <span>
+#include <stop_token>
+#include <string>
+#include <variant>
+
+namespace PhantomCore
+{
+struct PcmFormat
+{
+    std::uint32_t channels{}, rate{};
+    // Source frames without codec priming and padding. Some files say a little more than they hold.
+    std::uint64_t frames{};
+};
+
+// Reads a file's PCM from any frame, sample for sample what DecodeAudioPcm gives there. One thread uses it at a time.
+class ISeekablePcm
+{
+public:
+    virtual ~ISeekablePcm() = default;
+    [[nodiscard]] virtual const PcmFormat& Format() const noexcept = 0;
+    // The next frames, interleaved. Fewer frames than fit only at the end of the source, or when it was stopped.
+    [[nodiscard]] virtual std::size_t Read(std::span<float> samples) = 0;
+    // Makes `frame` the next one read. False when the source ends before it or the reader was stopped.
+    [[nodiscard]] virtual bool Seek(std::uint64_t frame) = 0;
+};
+
+// The reader, null for a codec that cannot be read this way (the whole file has to be decoded), or the reason the
+// file could not be opened. Throws std::runtime_error on data that does not decode, as DecodeAudioPcm does. `stop`
+// ends a call of the reader early; what it gave is then not used.
+[[nodiscard]] std::variant<std::unique_ptr<ISeekablePcm>, std::string> OpenSeekablePcm(
+    const std::filesystem::path& path, std::stop_token stop);
+
+} // namespace PhantomCore
+// ===== END Engine\Audio\Decode\SeekablePcm.h =====
+
+// ===== BEGIN Engine\Audio\Decode\PcmBlockStream.h =====
+
+
+#include <array>
+#include <condition_variable>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <span>
+#include <stop_token>
+#include <string>
+#include <thread>
+#include <variant>
+
+namespace PhantomCore
+{
+// A long source as two blocks of PCM: one is read (played) while a worker slowly fills the other with what follows,
+// and they change places at the end of each. Only the blocks are in memory. The first block is filled at full speed
+// before anything counts as there; then the next one comes slowly. Reading somewhere else fills a block from shortly
+// before there, of which only the next seconds are waited for.
+class PcmBlockStream final
+{
+public:
+    // Seconds of one block, kept before a position read from anew, and needed after one read later than the
+    // first block before it counts as there.
+    static constexpr double BlockSeconds = 360.0, LeadSeconds = 10.0, ReadySeconds = 2.0;
+    // What is not needed at once is spread out evenly: a whole block takes this long (user decision 12-03), so no
+    // frame of the game notices it. Still several times faster than any playback rate reads it.
+    static constexpr double FillSeconds = 60.0;
+
+    struct Opening
+    {
+    };
+    // The codec cannot be read in blocks or the file does not say its length; nothing of this stream is of use.
+    struct Unsupported
+    {
+    };
+    // Opening, the format once it is known, or why there is none (a string: the file does not open or decode).
+    using State = std::variant<Opening, PcmFormat, Unsupported, std::string>;
+
+    // blockSeconds: for tests, which have no source of many minutes.
+    explicit PcmBlockStream(std::filesystem::path path, double blockSeconds = BlockSeconds);
+    // Stops the worker, waits for the piece it is decoding and frees the blocks.
+    ~PcmBlockStream();
+    PcmBlockStream(const PcmBlockStream&) = delete;
+    PcmBlockStream& operator=(const PcmBlockStream&) = delete;
+
+    [[nodiscard]] State Current() const;
+    // Reading goes on at `frame`. Until Arrive, reads elsewhere (what a player still has in flight) load nothing.
+    void Request(std::uint64_t frame);
+    // Whether what is needed from there (the whole first block, later ReadySeconds) or the rest of the source is in
+    // memory.
+    [[nodiscard]] bool Available(std::uint64_t frame) const;
+    // The player reads on from there now.
+    void Arrive(std::uint64_t frame);
+    // Copies the frames from there that are in memory and returns how many; whole frames only.
+    [[nodiscard]] std::size_t Read(std::uint64_t frame, std::span<float> samples);
+    // Reads that found fewer frames than they asked for before the source's end.
+    [[nodiscard]] std::uint64_t Underruns() const;
+
+private:
+    struct Block
+    {
+        std::unique_ptr<float[]> samples; // blockFrames_ frames, made once and reused
+        // Empty while the block holds no part of the source.
+        std::optional<std::uint64_t> first;
+        std::uint64_t frames{}, filled{};
+
+        [[nodiscard]] bool Covers(const std::uint64_t frame) const noexcept
+        {
+            return first && frame >= *first && frame < *first + frames;
+        }
+    };
+    // One piece to decode: `count` frames of the source from `first` into a block at `offset`.
+    struct Fill
+    {
+        std::size_t block{};
+        std::uint64_t offset{}, first{};
+        std::size_t count{};
+        bool urgent{};
+    };
+    void Run(const std::stop_token& stop);
+    void Load(ISeekablePcm& reader, const std::stop_token& stop);
+    // Call the rest with mutex_ held. NextFill gives a block to other frames when one is needed; nothing when what
+    // follows is all there.
+    [[nodiscard]] std::optional<Fill> NextFill();
+    [[nodiscard]] Fill Piece(std::size_t block) const;
+    [[nodiscard]] std::optional<std::size_t> BlockAt(std::uint64_t frame) const noexcept;
+    void Begin(std::size_t block, std::uint64_t first);
+    [[nodiscard]] bool IsThere(std::uint64_t frame) const;
+
+    const std::filesystem::path path_;
+    const double blockSeconds_;
+    // Guards everything below it but the worker. Samples are written outside it: only the filled part of a block is
+    // read, and only the worker writes past that part or gives the block to other frames, which it does holding it.
+    mutable std::mutex mutex_; // style-allow(mutable): the const queries lock it to read the worker's progress
+    std::condition_variable_any changed_;
+    State state_;
+    // neededFrames_: after a position before it counts as there; a block until the first is there, then readyFrames_.
+    std::uint64_t blockFrames_{}, leadFrames_{}, readyFrames_{}, neededFrames_{};
+    std::array<Block, 2> blocks_;
+    std::uint64_t position_{};
+    bool arriving_{};
+    std::uint64_t underruns_{};
+    // Declared last: it uses everything above, so it stops first.
+    std::jthread worker_;
+};
+
+} // namespace PhantomCore
+// ===== END Engine\Audio\Decode\PcmBlockStream.h =====
+
+// ===== BEGIN Engine\Audio\Decode\BackgroundRelease.h =====
+
+#include <condition_variable>
+#include <memory>
+#include <mutex>
+#include <stop_token>
+#include <thread>
+#include <utility>
+#include <vector>
+
+namespace PhantomCore
+{
+// Destroys what it is given on its own thread. Giving back hundreds of megabytes takes the system tens of
+// milliseconds, which the thread that draws the game must not wait for.
+class BackgroundRelease final
+{
+public:
+    BackgroundRelease();
+    // Destroys what is still waiting first.
+    ~BackgroundRelease();
+    BackgroundRelease(const BackgroundRelease&) = delete;
+    BackgroundRelease& operator=(const BackgroundRelease&) = delete;
+
+    // Takes the value. When there is no memory to remember it, it is destroyed at once, here.
+    template <class Value> void Take(Value value) noexcept
+    {
+        try
+        {
+            Add(std::make_unique<Held<Value>>(std::move(value)));
+        }
+        catch (...) // style-allow(catch): out of memory only; the value is destroyed as this returns
+        {
+        }
+    }
+
+private:
+    struct IHeld
+    {
+        virtual ~IHeld() = default;
+    };
+    template <class Value> struct Held final : IHeld
+    {
+        explicit Held(Value&& taken) : value(std::move(taken)) {}
+        Value value;
+    };
+    void Add(std::unique_ptr<IHeld> held);
+    void Run(const std::stop_token& stop);
+
+    std::mutex mutex_;
+    std::condition_variable_any added_;
+    std::vector<std::unique_ptr<IHeld>> waiting_;
+    // Declared last: it uses everything above, so it stops first.
+    std::jthread worker_;
+};
+
+} // namespace PhantomCore
+// ===== END Engine\Audio\Decode\BackgroundRelease.h =====
+
 // ===== BEGIN Engine\Audio\Processing\TimeStretch.h =====
 #include <cstdint>
 #include <optional>
@@ -105,6 +318,10 @@ enum class AudioLoadMode : std::uint8_t
     StreamAsyncAccurate,
     // Decode a memory-resident sample without blocking the caller.
     SampleAsync,
+    // As StreamAsyncAccurate, but only two blocks of a long source are decoded at a time (PcmBlockStream), so it is
+    // ready sooner and takes less memory. Sources other than MP3 and Ogg Vorbis and time-stretched ones are decoded
+    // whole.
+    StreamAsyncBuffered,
 };
 
 enum class AudioEffectType : std::uint8_t
@@ -484,6 +701,7 @@ private:
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -508,6 +726,15 @@ struct AudioDeviceInfo
     int speakerChannels{};
 };
 
+// Hears what the mixer gives out, for tests and measurements. Called on the mixer's thread, so it must return quickly.
+class IAudioMixObserver
+{
+public:
+    virtual ~IAudioMixObserver() = default;
+    // Interleaved samples of one mixed block.
+    virtual void OnMixed(std::span<const float> samples, std::uint32_t channels) noexcept = 0;
+};
+
 struct AudioConfig
 {
     AudioOutputBackend preferredBackend{AudioOutputBackend::Automatic};
@@ -519,9 +746,13 @@ struct AudioConfig
     int sampleRate{};
     std::uint32_t dspBufferLength{256};
     int dspBufferCount{4};
+    // Seconds of one block of a StreamAsyncBuffered clip. Shorter ones are for tests: they change places often.
+    double streamBlockSeconds{PcmBlockStream::BlockSeconds};
     bool fallBackToWasapi{true};
     bool allowNoSoundFallback{true};
     void* nativeWindowHandle{};
+    // Borrowed; outlives the audio system. Null when nothing listens.
+    IAudioMixObserver* mixObserver{};
 };
 
 // A backend-specific clip owns one native sound object. The Client owns

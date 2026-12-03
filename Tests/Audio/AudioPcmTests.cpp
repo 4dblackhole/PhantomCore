@@ -142,7 +142,7 @@ namespace
     void VerifyMissingFile(AudioSystem& audio)
     {
         const ThrownExceptionWatch watch;
-        for (const auto mode : {AudioLoadMode::Sample, AudioLoadMode::StreamAsyncAccurate})
+        for (const auto mode : {AudioLoadMode::Sample, AudioLoadMode::StreamAsyncAccurate, AudioLoadMode::StreamAsyncBuffered})
         {
             std::string error;
             auto clip = audio.LoadSound("missing-audio-file.ogg", mode, error);
@@ -255,7 +255,9 @@ namespace
             Require(clip != nullptr, error);
             WaitReady(audio, *clip);
         }
-        const auto events = recorder.Events();
+        // The streams of clips released before can still be ending.
+        auto events = recorder.Events();
+        std::erase_if(events, [](const BackgroundWorkEvent& event) { return std::string_view(event.name) != "read sound"; });
         Require(events.size() == 2, "Reading one sound is one piece of work: a start and an end.");
         const bool named = std::string_view(events[0].name) == "read sound" && events[0].name == events[1].name;
         Require(named && !events[0].end, "The piece is named and starts first.");
@@ -290,7 +292,8 @@ namespace
             Require(voice->Stop(error), error);
             voice.reset(); clip.reset();
         }
-        for (auto mode : {AudioLoadMode::Sample, AudioLoadMode::SampleAsync, AudioLoadMode::StreamAsyncAccurate})
+        for (auto mode : {AudioLoadMode::Sample, AudioLoadMode::SampleAsync, AudioLoadMode::StreamAsyncAccurate,
+                          AudioLoadMode::StreamAsyncBuffered})
         {
             auto clip = audio.LoadSound(path, mode, error);
             Require(clip != nullptr, error);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Decode/BackgroundRelease.h"
 #include "System/AudioSystem.h"
 
 #include <fmod.hpp>
@@ -7,7 +8,10 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
+#include <string>
 #include <utility>
+#include <vector>
 
 
 // Shared only with Client-owned FmodAudioClip objects so they can detect
@@ -18,6 +22,11 @@ struct FmodSystemLifetime
 {
     FMOD::System* system{};
     std::uint64_t generation{};
+    double streamBlockSeconds{PcmBlockStream::BlockSeconds};
+    // What released clips have to say; the Client thread that releases them and takes the records uses it.
+    std::vector<std::string> records;
+    // Large PCM of released clips is destroyed here.
+    BackgroundRelease release;
 };
 
 // The FMOD system generation a native object was made in. System::close frees every object of its
@@ -40,6 +49,23 @@ public:
     [[nodiscard]] FMOD::System& Native() const noexcept
     {
         return *lifetime_->system;
+    }
+
+    [[nodiscard]] double StreamBlockSeconds() const noexcept
+    {
+        return lifetime_ != nullptr ? lifetime_->streamBlockSeconds : PcmBlockStream::BlockSeconds;
+    }
+    void Record(std::string line) const
+    {
+        if (lifetime_ != nullptr)
+            lifetime_->records.push_back(std::move(line));
+    }
+
+    // Destroys the value on the backend's release thread, or here when there is no backend any more.
+    template <class Value> void Release(Value value) const noexcept
+    {
+        if (lifetime_ != nullptr)
+            lifetime_->release.Take(std::move(value));
     }
 
 private:
@@ -169,6 +195,9 @@ public:
     [[nodiscard]] const std::shared_ptr<FmodSystemLifetime>&
         Lifetime() const noexcept;
     [[nodiscard]] bool IsMixerInitialized() const noexcept;
+    // The mixer's thread calls it once per block, when the block is mixed.
+    void OnBlockMixed(std::int64_t performanceCounterTicks, std::uint64_t dspClockAfterBlock,
+                      std::span<const float> samples, std::uint32_t channels) noexcept;
 
 private:
     // The steps of Initialize after its checks: the reason the first failed step gave, or empty when all
@@ -211,6 +240,8 @@ private:
     // member so it outlives the probe DSP, which is released before close.
     FmodHandle<FMOD::DSP> mixerClockProbe_;
     AudioMixerClockEstimator mixerClock_;
+    // Borrowed from AudioConfig, which says it outlives this; the probe is released before it is forgotten.
+    IAudioMixObserver* mixObserver_{};
     std::shared_ptr<FmodSystemLifetime> lifetime_;
     AudioOutputBackend requestedOutput_{AudioOutputBackend::Automatic};
     AudioOutputBackend activeOutput_{AudioOutputBackend::NoSound};
