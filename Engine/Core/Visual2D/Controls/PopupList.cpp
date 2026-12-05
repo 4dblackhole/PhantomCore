@@ -154,7 +154,6 @@ namespace
         row.AddComponent<RectangleCollider2DComponent>();
         row.AddComponent<PopupRowComponent>();
         static_cast<void>(CreatePanel(row, {}, RowBarName));
-        static_cast<void>(CreatePanel(row, {}, RuleName));
         for (const char* name : {CheckShortName, CheckLongName})
             CreatePanel(row, {0.0F, 0.0F, 1.0F, 1.0F}, name).SetPivot({0.5F, 0.5F});
         auto& label = CreateLabel(row, {}, L"", LabelName);
@@ -375,9 +374,13 @@ void PopupListComponent::ShowRows()
         bar->SetVisible(active);
         bar->SetBounds({0.0F, 0.0F, style_.activeBarWidth, rowHeight});
         Fill(*bar, style_.activeBar);
-        if (Visual2DNode* rule = FindNamed(*row, RuleName))
+        // A rule is made only for a row that starts a group, so a list without rules (every drop-down) has none.
+        const bool starts = index > 0 && std::ranges::find(rulesBefore_, index) != rulesBefore_.end();
+        Visual2DNode* rule = FindNamed(*row, RuleName);
+        if (rule == nullptr && starts)
+            rule = &CreatePanel(*row, {}, RuleName);
+        if (rule != nullptr)
         {
-            const bool starts = index > 0 && std::ranges::find(rulesBefore_, index) != rulesBefore_.end();
             rule->SetVisible(starts);
             // In the middle of the gap above the row, or along the row's top without a gap.
             const float ruleBottom = style_.ruleGap > 0.0F ? rowHeight + (style_.ruleGap - style_.ruleThickness) * 0.5F

@@ -14,6 +14,11 @@ namespace
     constexpr char32_t SupplementaryBase = 0x10000;
     constexpr int SurrogateShift = 10;
 
+    [[nodiscard]] bool IsHighSurrogate(const wchar_t unit) noexcept
+    {
+        return unit >= FirstHighSurrogate && unit <= LastHighSurrogate;
+    }
+
     // The character at index and how many UTF-16 units it takes (a lone surrogate counts as itself).
     struct Character
     {
@@ -24,7 +29,7 @@ namespace
     [[nodiscard]] Character At(const std::wstring_view text, const std::size_t index) noexcept
     {
         const wchar_t unit = text[index];
-        const bool high = unit >= FirstHighSurrogate && unit <= LastHighSurrogate;
+        const bool high = IsHighSurrogate(unit);
         if (!high || index + 1 >= text.size())
             return {unit, 1};
         const wchar_t next = text[index + 1];
@@ -62,14 +67,18 @@ float EstimateGlyphWidth(const char32_t character, const float size, const Glyph
     return size * (character == U' ' ? shares.space : shares.narrow);
 }
 
+// One step per unit (lists measure every item when they open): a pair's high half stands for the whole code point,
+// which is wide like the half itself, and its low half adds nothing. A lone surrogate counts as itself, as in At.
 float EstimateTextWidth(const std::wstring_view text, const float size, const GlyphShares shares) noexcept
 {
     float width = 0.0F;
-    for (std::size_t index = 0; index < text.size();)
+    for (std::size_t index = 0; index < text.size(); ++index)
     {
-        const Character character = At(text, index);
-        width += EstimateGlyphWidth(character.code, size, shares);
-        index += character.units;
+        const wchar_t unit = text[index];
+        const bool low = unit >= FirstLowSurrogate && unit <= LastLowSurrogate;
+        if (low && index > 0 && IsHighSurrogate(text[index - 1]))
+            continue;
+        width += EstimateGlyphWidth(unit, size, shares);
     }
     return width;
 }
