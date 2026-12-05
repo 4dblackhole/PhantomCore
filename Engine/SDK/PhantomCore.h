@@ -3592,8 +3592,8 @@ private:
     void Forget() noexcept;
     void PlaceScrim(Visual2DNode& scrim) const;
 
-    Visual2DNode* root_{};
-    std::vector<Action>* actions_{};
+    Visual2DNode* root_{}; // The Canvas root, borrowed from the Canvas that owns this layer.
+    std::vector<Action>* actions_{}; // The Canvas's actions, borrowed the same way.
     std::optional<NodeId> layer_;
     std::vector<Entry> entries_;
     OverlayId nextId_{1};
@@ -4565,8 +4565,8 @@ private:
     std::optional<ControlState> painted_;
 };
 
-// A scrollbar for scrollView (a node holding a ScrollViewComponent) whose strip is rail in that node's coordinates.
-// It is a child of scrollView, above the content.
+// A scrollbar for scrollView (a node holding a ScrollViewComponent) whose strip is rail in that node's coordinates,
+// inside the view or beside it (only the content is clipped). It is a child of scrollView, above the content.
 [[nodiscard]] Visual2DNode& CreateScrollbar(Visual2DNode& scrollView, Rect rail, ScrollbarStyle style = {},
                                             std::string name = "Scrollbar");
 

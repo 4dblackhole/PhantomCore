@@ -79,8 +79,8 @@ private:
     std::optional<ControlState> painted_;
 };
 
-// A scrollbar for scrollView (a node holding a ScrollViewComponent) whose strip is rail in that node's coordinates.
-// It is a child of scrollView, above the content.
+// A scrollbar for scrollView (a node holding a ScrollViewComponent) whose strip is rail in that node's coordinates,
+// inside the view or beside it (only the content is clipped). It is a child of scrollView, above the content.
 [[nodiscard]] Visual2DNode& CreateScrollbar(Visual2DNode& scrollView, Rect rail, ScrollbarStyle style = {},
                                             std::string name = "Scrollbar");
 

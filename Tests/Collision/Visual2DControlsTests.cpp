@@ -127,6 +127,12 @@ namespace
         static_cast<void>(horizontal.SetOffset(60));
         Check(horizontal.MaximumOffset() == 150.0F && horizontal.Content().Bounds().x == -60.0F,
               "A horizontal view moves its content left");
+        const auto& clip = horizontal.Content().ClipRect();
+        Check(clip && clip->x == 60.0F && clip->width == 100.0F, "The content is clipped to the viewport");
+        Visual2DNode& beside = CreateScrollbar(across, {0, -10, 100, 8});
+        canvas.Update(0.0);
+        Check(beside.GetComponent<ScrollbarComponent>()->IsShown() && !beside.ClipRect(),
+              "A scrollbar beside the view is not cut by the content clip");
     }
 
     void TestScrollbar()
