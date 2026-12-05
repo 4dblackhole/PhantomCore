@@ -72,6 +72,14 @@ namespace
         bool dismiss_{};
         bool wheelPasses_{};
     };
+
+    // Kept content is open exactly while its entry node and the entry's children (the content, a scrim) are visible.
+    void ShowKept(Visual2DNode& entry, const bool open) noexcept
+    {
+        entry.SetVisible(open);
+        for (const auto& child : entry.Children())
+            child->SetVisible(open);
+    }
 }
 
 bool Visual2DOverlayLayer::CloseContaining(Visual2DNode& node) noexcept
@@ -84,7 +92,7 @@ bool Visual2DOverlayLayer::CloseContaining(Visual2DNode& node) noexcept
             return false;
         if (entry->Name() == KeptEntryName && layer->Name() == LayerName)
         {
-            entry->SetVisible(false);
+            ShowKept(*entry, false);
             return true;
         }
         if (entry->Name() == EntryName && layer->Name() == LayerName)
@@ -101,6 +109,11 @@ void Visual2DOverlayLayer::Attach(Visual2DNode& root, std::vector<Action>& actio
     Visual2DNode& layer = root.CreateChild(LayerName);
     layer.SetZIndex(std::numeric_limits<std::int32_t>::max());
     layer_ = layer.Id();
+}
+
+bool Visual2DOverlayLayer::CanOpen() const noexcept
+{
+    return Layer() != nullptr;
 }
 
 Visual2DNode* Visual2DOverlayLayer::Layer() const noexcept
@@ -162,8 +175,15 @@ OverlayId Visual2DOverlayLayer::Open(const NodeId owner, std::unique_ptr<Visual2
     Visual2DNode& added = node.AddChild(std::move(content));
     added.SetZIndex(1);
     const OverlayId id = nextId_++;
-    entries_.push_back({id, owner, node.Id(), added.Id(), policy});
+    entries_.push_back({id, owner, node.Id(), added.Id(), policy, nullptr, {}});
+    removalsSeen_.reset();
     return id;
+}
+
+void Visual2DOverlayLayer::SetResizeHandler(const OverlayId id, std::function<void(Size)> handler)
+{
+    if (const auto found = std::ranges::find(entries_, id, &Entry::id); found != entries_.end())
+        found->onResize = std::move(handler);
 }
 
 std::int32_t Visual2DOverlayLayer::NextZ(const OverlayTier tier) noexcept
@@ -171,15 +191,25 @@ std::int32_t Visual2DOverlayLayer::NextZ(const OverlayTier tier) noexcept
     return static_cast<std::int32_t>(tier) * TierBand + static_cast<std::int32_t>(nextOrder_++ % TierBand);
 }
 
-void Visual2DOverlayLayer::Shut(Visual2DNode& layer, const Entry& entry) noexcept
+void Visual2DOverlayLayer::Shut(Visual2DNode& layer, const Entry& entry, const bool report)
 {
     if (!entry.policy.kept)
     {
         static_cast<void>(layer.RemoveChild(entry.node));
         return;
     }
-    if (Visual2DNode* node = EntryNode(entry))
-        node->SetVisible(false);
+    Visual2DNode* node = EntryNode(entry);
+    if (node == nullptr || !node->IsVisible())
+        return;
+    if (report)
+        Report(entry);
+    ShowKept(*node, false);
+}
+
+void Visual2DOverlayLayer::Report(const Entry& entry)
+{
+    if (actions_ != nullptr)
+        actions_->push_back(Action{entry.owner, Action::Dismissed{}, 0});
 }
 
 bool Visual2DOverlayLayer::Close(const OverlayId id) noexcept
@@ -190,7 +220,8 @@ bool Visual2DOverlayLayer::Close(const OverlayId id) noexcept
     if (found == entries_.end() || layer == nullptr)
         return false;
     const bool open = IsOpen(id);
-    Shut(*layer, *found);
+    Shut(*layer, *found, false);
+    CloseOrphans(*layer);
     Forget();
     return open;
 }
@@ -203,7 +234,7 @@ bool Visual2DOverlayLayer::Show(const OverlayId id) noexcept
     if (node == nullptr || !found->policy.kept)
         return false;
     node->SetZIndex(NextZ(found->policy.tier));
-    node->SetVisible(true);
+    ShowKept(*node, true);
     return true;
 }
 
@@ -224,7 +255,7 @@ void Visual2DOverlayLayer::CloseAll() noexcept
     if (Visual2DNode* layer = Layer())
     {
         for (const Entry& entry : entries_)
-            Shut(*layer, entry);
+            Shut(*layer, entry, true);
     }
     Forget();
 }
@@ -236,8 +267,9 @@ void Visual2DOverlayLayer::CloseTier(const OverlayTier tier) noexcept
         for (const Entry& entry : entries_)
         {
             if (entry.policy.tier == tier)
-                Shut(*layer, entry);
+                Shut(*layer, entry, true);
         }
+        CloseOrphans(*layer);
     }
     Forget();
 }
@@ -312,35 +344,67 @@ void Visual2DOverlayLayer::Resize(const Size logicalSize)
                 PlaceScrim(*child);
         }
     }
-}
-
-// Removing nodes leaves entries_ alone, so the walk needs no copy; Forget drops the closed entries after it.
-void Visual2DOverlayLayer::Update()
-{
-    Visual2DNode* layer = Layer();
-    if (layer == nullptr)
-        return;
+    // A handler may open or close content; it runs over a copy of the handlers.
+    std::vector<std::function<void(Size)>> handlers;
     for (const Entry& entry : entries_)
     {
-        const Visual2DNode* owner = root_->Find(entry.owner);
-        if (owner == nullptr)
-        {
-            static_cast<void>(layer->RemoveChild(entry.node));
-            continue;
-        }
-        // Content whose owner is hidden (a list of a drop-down in a closed dialog) closes too; kept content is its
-        // own owner's business.
-        if (!entry.policy.kept && !IsShown(*owner))
-            static_cast<void>(layer->RemoveChild(entry.node));
+        if (entry.onResize)
+            handlers.push_back(entry.onResize);
     }
+    for (const auto& handler : handlers)
+        handler(logicalSize_);
+}
+
+void Visual2DOverlayLayer::Update()
+{
+    if (Visual2DNode* layer = Layer())
+        CloseOrphans(*layer);
     Forget();
+}
+
+// Owner nodes are looked up only after a node left the tree (or an entry came), not on every frame.
+void Visual2DOverlayLayer::FindOwners() noexcept
+{
+    const std::uint64_t removals = root_->NodeIds().Removals();
+    if (removalsSeen_ == removals)
+        return;
+    removalsSeen_ = removals;
+    for (Entry& entry : entries_)
+    {
+        // Content that is its own owner (a dialog) needs no search: it is there while its entry is.
+        entry.ownerNode = entry.owner == entry.content ? nullptr : root_->Find(entry.owner);
+    }
+}
+
+// A removal may take owners of later entries with it, so the walk starts again (owners looked up anew) after each.
+void Visual2DOverlayLayer::CloseOrphans(Visual2DNode& layer)
+{
+    for (bool removed = true; removed;)
+    {
+        removed = false;
+        Forget();
+        FindOwners();
+        for (const Entry& entry : entries_)
+        {
+            if (entry.owner == entry.content)
+                continue;
+            // Content whose owner is hidden (a list of a drop-down in a closed dialog) closes too; kept content is
+            // its own owner's business.
+            const bool orphan = entry.ownerNode == nullptr || (!entry.policy.kept && !IsShown(*entry.ownerNode));
+            if (orphan && layer.RemoveChild(entry.node))
+            {
+                removed = true;
+                break;
+            }
+        }
+    }
 }
 
 void Visual2DOverlayLayer::Dismiss(Visual2DNode& layer, const Entry& entry)
 {
-    if (actions_ != nullptr)
-        actions_->push_back(Action{entry.owner, Action::Dismissed{}, 0});
-    Shut(layer, entry);
+    if (!entry.policy.kept)
+        Report(entry);
+    Shut(layer, entry, true);
 }
 
 void Visual2DOverlayLayer::Forget() noexcept

@@ -31,6 +31,10 @@ struct InputStateTestAccess final
     {
         input.SetKey('F', down, time);
     }
+    static void KeyOf(InputState &input, std::uint16_t virtualKey, bool down, std::int64_t time)
+    {
+        input.SetKey(virtualKey, down, time);
+    }
     static void Press(InputState &input, std::int64_t time)
     {
         input.SetMouseButton(MouseButton::Left, true, time);

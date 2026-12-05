@@ -17,6 +17,7 @@ namespace
     constexpr char LeftEndName[] = "Button.LeftEnd";
     constexpr char RightEndName[] = "Button.RightEnd";
     constexpr char TextName[] = "Button.Text";
+    constexpr char UnderlineName[] = "Button.Underline";
     // The shown text sits above the slanted fill and ends.
     constexpr std::int32_t TextAbove = 1;
     constexpr char EndFillName[] = "Fill";
@@ -116,6 +117,14 @@ void ButtonStyleComponent::Layout()
     }
     else
         DropPart(owner, icon_);
+    if (style_.underlineHeight > 0.0F)
+    {
+        Visual2DNode& line = EnsurePart(owner, underline_, UnderlineName);
+        line.SetZIndex(TextAbove);
+        line.SetBounds({0.0F, 0.0F, size.width, std::min(style_.underlineHeight, size.height)});
+    }
+    else
+        DropPart(owner, underline_);
     const Rect textArea{textLeft, 0.0F, std::max(size.width - textLeft, 1.0F), size.height};
     if (auto* text = owner.GetComponent<TextVisualComponent>())
     {
@@ -197,6 +206,8 @@ void ButtonStyleComponent::Paint(const ControlState state)
                 Fill(*child, frame);
         }
     }
+    if (Visual2DNode* line = FindChild(owner, underline_))
+        Fill(*line, style_.underline.ColorFor(state));
     if (Visual2DNode* icon = FindChild(owner, icon_))
     {
         if (auto* sprite = icon->GetComponent<SpriteVisualComponent>())

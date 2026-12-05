@@ -46,9 +46,20 @@ public:
     {
         return next_.fetch_add(1, std::memory_order_relaxed);
     }
+    // Counts nodes taken out of a tree of this source (RemoveChild), so a holder of node pointers can tell when to
+    // look them up again.
+    void NoteRemoval() noexcept
+    {
+        removals_.fetch_add(1, std::memory_order_relaxed);
+    }
+    [[nodiscard]] std::uint64_t Removals() const noexcept
+    {
+        return removals_.load(std::memory_order_relaxed);
+    }
 
 private:
     std::atomic<NodeId> next_{1};
+    std::atomic<std::uint64_t> removals_{};
 };
 
 struct ImageHandle
