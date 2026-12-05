@@ -93,6 +93,7 @@
     <ClInclude Include="..\Core\Text\CaretGeometry.h" />
     <ClInclude Include="..\Core\Text\TextBoundaries.h" />
     <ClInclude Include="..\Core\Text\TextEditBuffer.h" />
+    <ClInclude Include="..\Core\Text\TextWrap.h" />
     <ClInclude Include="..\Core\Text\TextEditCommands.h" />
     <ClInclude Include="..\Core\Visual2D\Visual2DKeyboardRouter.h" />
     <ClInclude Include="..\Core\Visual2D\Visual2DOverlayLayer.h" />
@@ -105,6 +106,9 @@
     <ClInclude Include="..\Core\Visual2D\Controls\Switch.h" />
     <ClInclude Include="..\Core\Visual2D\Controls\TabGroup.h" />
     <ClInclude Include="..\Core\Visual2D\Controls\Slider.h" />
+    <ClInclude Include="..\Core\Visual2D\Controls\Tooltip.h" />
+    <ClInclude Include="..\Core\Visual2D\Controls\PopupMenu.h" />
+    <ClInclude Include="..\Core\Visual2D\Controls\MarqueeText.h" />
     <ClInclude Include="..\Core\Visual2D\Visual2DTextField.h" />
     <ClInclude Include="..\Core\Visual2D\Visual2DSurface.h" />
     <ClInclude Include="..\Core\Visual2D\Visual2DWidgets.h" />
@@ -181,6 +185,7 @@
     <ClCompile Include="..\Core\Text\CaretGeometry.cpp" />
     <ClCompile Include="..\Core\Text\TextBoundaries.cpp" />
     <ClCompile Include="..\Core\Text\TextEditBuffer.cpp" />
+    <ClCompile Include="..\Core\Text\TextWrap.cpp" />
     <ClCompile Include="..\Core\Text\TextEditCommands.cpp" />
     <ClCompile Include="..\Core\Visual2D\Visual2DKeyboardRouter.cpp" />
     <ClCompile Include="..\Core\Visual2D\Visual2DOverlayLayer.cpp" />
@@ -193,6 +198,9 @@
     <ClCompile Include="..\Core\Visual2D\Controls\Switch.cpp" />
     <ClCompile Include="..\Core\Visual2D\Controls\TabGroup.cpp" />
     <ClCompile Include="..\Core\Visual2D\Controls\Slider.cpp" />
+    <ClCompile Include="..\Core\Visual2D\Controls\Tooltip.cpp" />
+    <ClCompile Include="..\Core\Visual2D\Controls\PopupMenu.cpp" />
+    <ClCompile Include="..\Core\Visual2D\Controls\MarqueeText.cpp" />
     <ClCompile Include="..\Core\Visual2D\Visual2DTextField.cpp" />
     <ClCompile Include="..\Core\Visual2D\Visual2DSurface.cpp" />
     <ClCompile Include="..\Core\Visual2D\Visual2DWidgets.cpp" />

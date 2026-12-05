@@ -527,6 +527,9 @@ public:
     // (it keeps the turn at its end too, so an outer area does not move). A button or a row does not use it, so
     // the turn over it scrolls the area around it. False unless a component overrides it.
     [[nodiscard]] virtual bool UsesWheel() const noexcept;
+    // A node one of whose components passes the wheel lets a turn over it reach what lies below it instead (an
+    // overlay's scrim over a list the content belongs to). False unless a component overrides it.
+    [[nodiscard]] virtual bool PassesWheel() const noexcept;
     // Keyboard focus (see Visual2DKeyboardRouter). A component that accepts it makes its node focusable; the
     // router calls the others only on the focused node. Each does nothing unless a component overrides it.
     [[nodiscard]] virtual bool AcceptsKeyboardFocus() const noexcept;
@@ -688,9 +691,11 @@ private:
         Point localPosition{};
     };
 
+    // skip: a node whose subtree the test passes over (what lies below it is found).
     [[nodiscard]] HitResult HitTest(
         Point canvasPosition,
-        const std::optional<Rect>& inheritedClip = std::nullopt);
+        const std::optional<Rect>& inheritedClip = std::nullopt,
+        const Visual2DNode* skip = nullptr);
     // Empty when the transform cannot be inverted or the point does not reach the node's plane.
     [[nodiscard]] std::optional<Point> MapCanvasPointToLocal(
         Point canvasPosition) const noexcept;

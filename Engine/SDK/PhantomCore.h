@@ -2719,6 +2719,37 @@ using TextEditOperation = TextEditResult (TextEditBuffer::*)(const TextEditConte
 } // namespace PhantomCore
 // ===== END Engine\Core\Text\TextEditBuffer.h =====
 
+// ===== BEGIN Engine\Core\Text\TextWrap.h =====
+
+// Width estimates and line breaking for text the renderer lays out on one line. Widths are estimates per character
+// (code point: a surrogate pair is one character) for layout before the renderer has measured a string.
+
+#include <string>
+#include <string_view>
+
+
+namespace PhantomCore
+{
+// Shares of the font size one character takes: wide ones (from the Hangul Jamo block on: CJK, Hangul, emoji), a
+// space and the rest.
+struct GlyphShares
+{
+    float wide{1.0F};
+    float space{0.3F};
+    float narrow{0.6F};
+};
+
+// The estimated width of one character (a code point) at size.
+[[nodiscard]] float EstimateGlyphWidth(char32_t character, float size, GlyphShares shares = {}) noexcept;
+[[nodiscard]] float EstimateTextWidth(std::wstring_view text, float size, GlyphShares shares = {}) noexcept;
+// text broken into lines ('\n') no wider than width by the estimates. Lines break after a space; Japanese kana and
+// Han also break after any character, while Hangul words stay whole like Latin ones. A word wider than a line breaks
+// inside it, between characters (never inside a surrogate pair). Breaks already in text stay.
+[[nodiscard]] std::wstring WrapText(std::wstring_view text, float size, float width, GlyphShares shares = {});
+
+} // namespace PhantomCore
+// ===== END Engine\Core\Text\TextWrap.h =====
+
 // ===== BEGIN Engine\Core\Text\TextEditCommands.h =====
 
 // Which edit a key does in a single-line field. A table lookup, so a new key is a new row.
@@ -3268,6 +3299,9 @@ public:
     // (it keeps the turn at its end too, so an outer area does not move). A button or a row does not use it, so
     // the turn over it scrolls the area around it. False unless a component overrides it.
     [[nodiscard]] virtual bool UsesWheel() const noexcept;
+    // A node one of whose components passes the wheel lets a turn over it reach what lies below it instead (an
+    // overlay's scrim over a list the content belongs to). False unless a component overrides it.
+    [[nodiscard]] virtual bool PassesWheel() const noexcept;
     // Keyboard focus (see Visual2DKeyboardRouter). A component that accepts it makes its node focusable; the
     // router calls the others only on the focused node. Each does nothing unless a component overrides it.
     [[nodiscard]] virtual bool AcceptsKeyboardFocus() const noexcept;
@@ -3429,9 +3463,11 @@ private:
         Point localPosition{};
     };
 
+    // skip: a node whose subtree the test passes over (what lies below it is found).
     [[nodiscard]] HitResult HitTest(
         Point canvasPosition,
-        const std::optional<Rect>& inheritedClip = std::nullopt);
+        const std::optional<Rect>& inheritedClip = std::nullopt,
+        const Visual2DNode* skip = nullptr);
     // Empty when the transform cannot be inverted or the point does not reach the node's plane.
     [[nodiscard]] std::optional<Point> MapCanvasPointToLocal(
         Point canvasPosition) const noexcept;
@@ -3574,6 +3610,9 @@ struct OverlayPolicy
 {
     OverlayTier tier{OverlayTier::Popup};
     OutsidePress outsidePress{OutsidePress::PassesThrough};
+    // A wheel turn outside goes to what lies below and leaves the content open (a menu over the list it belongs to);
+    // otherwise the scrim takes it like a press. Only with a scrim (OutsidePress other than PassesThrough).
+    bool wheelPassesThrough{};
     // Opening it closes the other content of its tier (reporting Dismissed for each).
     bool exclusiveInTier{};
     // While it is the topmost such content, the keyboard focus stays inside it.
@@ -3722,7 +3761,8 @@ private:
     friend class Visual2DInputRouter;
     friend class Visual2DKeyboardRouter;
 
-    [[nodiscard]] Visual2DNode::HitResult HitTest(Point position);
+    // skip: a node whose subtree the test passes over.
+    [[nodiscard]] Visual2DNode::HitResult HitTest(Point position, const Visual2DNode* skip = nullptr);
     void CreateAnchors();
     void UpdateAnchorTransforms();
     [[nodiscard]] static std::size_t AnchorIndex(Anchor anchor) noexcept;
@@ -4618,6 +4658,8 @@ struct PopupListStyle
     float textLeft{34.0F};
     float textRight{14.0F};
     Color panel{1.0F, 1.0F, 1.0F, 1.0F};
+    // The panel's corners; 0 for square ones.
+    float cornerRadius{0.0F};
     // The line along the list's edge next to its opener.
     Color edge{0.0F, 0.0F, 0.0F, 1.0F};
     float edgeThickness{3.0F};
@@ -4629,6 +4671,12 @@ struct PopupListStyle
     float activeBarWidth{3.0F};
     // The check before the chosen item.
     Color check{0.0F, 0.0F, 0.0F, 1.0F};
+    // The line across the top of a row that starts a group (SetRulesBefore), inset from both sides.
+    Color rule{0.0F, 0.0F, 0.0F, 0.2F};
+    float ruleThickness{1.0F};
+    float ruleInset{12.0F};
+    // Room added above a row that starts a group; the rule is drawn in its middle (0: the rule tops the row).
+    float ruleGap{0.0F};
     // The one row of a list without items.
     std::wstring emptyText{L"No items"};
     ControlTextStyle empty{};
@@ -4654,13 +4702,17 @@ public:
 class PopupListComponent final : public Visual2DComponent
 {
 public:
-    // opener: the node that opened the list; its actions come from there.
-    PopupListComponent(PopupListStyle style, std::vector<std::wstring> items, std::size_t chosen, NodeId opener);
+    // opener: the node that opened the list; its actions come from there. chosen: the item checked and pointed at
+    // first; none for a menu, whose rows are pointed at only by the pointer or the keys.
+    PopupListComponent(PopupListStyle style, std::vector<std::wstring> items, std::optional<std::size_t> chosen,
+                       NodeId opener);
 
     [[nodiscard]] const std::vector<std::wstring>& Items() const noexcept;
-    [[nodiscard]] std::size_t Chosen() const noexcept;
-    // The row the pointer or the keys point at.
-    [[nodiscard]] std::size_t Active() const noexcept;
+    [[nodiscard]] std::optional<std::size_t> Chosen() const noexcept;
+    // The row the pointer or the keys point at; none until one does in a list without a chosen item.
+    [[nodiscard]] std::optional<std::size_t> Active() const noexcept;
+    // Rows that start a group: each gets a rule across its top (none above the first row).
+    void SetRulesBefore(std::vector<std::size_t> rows);
     // The width the items want (estimated from their text and the bar), at least minimum, at most the style's
     // maximum unless minimum is wider.
     [[nodiscard]] float PreferredWidth(float minimum) const noexcept;
@@ -4694,6 +4746,12 @@ private:
     [[nodiscard]] std::size_t RowCount() const noexcept;
     [[nodiscard]] float ListWidth() const noexcept;
     [[nodiscard]] bool Scrolls() const noexcept;
+    // Group rules (SetRulesBefore) up to and including row index, and where a row's top is in the content.
+    [[nodiscard]] std::size_t RulesThrough(std::size_t index) const noexcept;
+    [[nodiscard]] float RowTop(std::size_t index) const noexcept;
+    [[nodiscard]] float ContentLength() const noexcept;
+    // The first row the view shows at offset.
+    [[nodiscard]] std::size_t FirstRowAt(float offset) const noexcept;
     // Gives the pooled row nodes the rows the view shows now.
     void ShowRows();
     void HandleKey(std::uint16_t virtualKey, std::vector<Action>& actions);
@@ -4702,8 +4760,9 @@ private:
 
     PopupListStyle style_;
     std::vector<std::wstring> items_;
-    std::size_t chosen_{};
-    std::size_t active_{};
+    std::optional<std::size_t> chosen_;
+    std::optional<std::size_t> active_;
+    std::vector<std::size_t> rulesBefore_;
     NodeId opener_{};
     std::optional<NodeId> edge_;
     std::optional<NodeId> view_;
@@ -4720,9 +4779,14 @@ private:
     double typedAt_{};
 };
 
+// How an open list sits in the overlay layer: above the rest of its Canvas, a press or wheel turn outside closes it,
+// one list or menu at a time, and the keyboard stays in it.
+[[nodiscard]] OverlayPolicy PopupListPolicy() noexcept;
+
 // A list node for an overlay, sized from its items: Place it before showing it.
 [[nodiscard]] std::unique_ptr<Visual2DNode> CreatePopupList(NodeIdSource& ids, PopupListStyle style,
-                                                            std::vector<std::wstring> items, std::size_t chosen,
+                                                            std::vector<std::wstring> items,
+                                                            std::optional<std::size_t> chosen,
                                                             NodeId opener, std::string name = "PopupList");
 
 } // namespace PhantomCore
@@ -5127,6 +5191,265 @@ private:
 
 } // namespace PhantomCore
 // ===== END Engine\Core\Visual2D\Controls\Slider.h =====
+
+// ===== BEGIN Engine\Core\Visual2D\Controls\Tooltip.h =====
+
+// The hint of the control under the pointer: when it appears, where, and its plate. It appears after the pointer
+// rests on a control with a hint, at once when the pointer moves straight from one hint to the next, and hides on a
+// press, a wheel turn or a key (and stays hidden on that control until the pointer leaves it). It is drawn in its
+// Canvas's overlay layer (Hint tier) and takes no pointer: what lies under it still gets the pointer.
+
+
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+
+namespace PhantomCore
+{
+class Visual2DCanvas;
+
+// Where the plate goes: under its control (above it when there is no room), or to its right (under it when there is
+// no room there).
+enum class TooltipSide : std::uint8_t
+{
+    Below,
+    Right,
+};
+
+// What joins a key chip to the one before it: nothing (the first), a chord ("+": pressed together) or an
+// alternative ("/": either one). The style holds each join's text and width.
+enum class TooltipJoin : std::uint8_t
+{
+    None,
+    Chord,
+    Alternative,
+};
+
+// One key chip of a shortcut.
+struct TooltipKey
+{
+    std::wstring text;
+    TooltipJoin joinBefore{TooltipJoin::None};
+};
+
+struct TooltipContent
+{
+    std::wstring label;
+    // Key chips after the label and the note. How a shortcut's text splits into chips is the game's.
+    std::vector<TooltipKey> keys;
+    // A lighter note after the label.
+    std::wstring note;
+    TooltipSide side{TooltipSide::Below};
+    // The style's large text and plate, for a hint of several lines.
+    bool large{};
+
+    [[nodiscard]] bool Empty() const noexcept;
+};
+
+// The text size, line height and widest plate of one size of hint. A label alone breaks into lines at the plate's
+// width.
+struct TooltipScale
+{
+    float textSize{13.0F};
+    float lineHeight{18.0F};
+    float maximumWidth{300.0F};
+};
+
+struct TooltipStyle
+{
+    Color plate{0.10F, 0.17F, 0.33F, 1.0F};
+    // The label's and the note's faces, weights and colours; their sizes come from the scale.
+    ControlTextStyle label{};
+    ControlTextStyle note{};
+    TooltipScale regular{};
+    TooltipScale large{15.0F, 21.0F, 380.0F};
+    // A key chip: its text, fill, the line along its top, height, narrowest width and room beside the text.
+    ControlTextStyle key{};
+    Color keyFill{1.0F, 1.0F, 1.0F, 0.14F};
+    Color keyLine{1.0F, 1.0F, 1.0F, 0.26F};
+    float keyLineThickness{2.0F};
+    float keyHeight{20.0F};
+    float keyMinimumWidth{20.0F};
+    float keyPadding{5.0F};
+    // The text between chips, centred in a fixed width per kind of join.
+    ControlTextStyle join{};
+    std::wstring chordJoin{L"+"};
+    float chordJoinWidth{8.0F};
+    std::wstring alternativeJoin{L"/"};
+    float alternativeJoinWidth{14.0F};
+    // Room inside the plate, between its parts, from the control, from the Canvas's edges; the arrow's size.
+    float paddingX{10.0F};
+    float paddingY{6.0F};
+    float gap{10.0F};
+    float offset{8.0F};
+    float margin{8.0F};
+    float arrowSize{10.0F};
+    // Seconds the pointer rests before a hint appears; after a hint hid, the next one within warmSeconds appears
+    // after warmDelaySeconds.
+    double delaySeconds{0.5};
+    double warmSeconds{0.3};
+    double warmDelaySeconds{0.06};
+};
+
+// The hints of one Canvas. The Canvas is borrowed and must outlive this; the plate belongs to the overlay layer.
+class Tooltip final
+{
+public:
+    Tooltip(Visual2DCanvas& canvas, TooltipStyle style);
+    Tooltip(const Tooltip&) = delete;
+    Tooltip& operator=(const Tooltip&) = delete;
+    ~Tooltip();
+
+    // Gives target a hint or replaces it; empty content removes it. A pointed child shows its nearest ancestor's hint.
+    void Set(const Visual2DNode& target, TooltipContent content);
+    // Hints a line inside a control that keeps the pointer itself (a card's title): it shows while the pointer is
+    // over the line and the pointed control holds it. Needs the pointer in Update.
+    void SetLine(const Visual2DNode& line, TooltipContent content);
+    // hovered: the node under the pointer (the input router's). enabled is false while the hinted controls are
+    // covered. pointer (Canvas coordinates) is needed only for lines.
+    void Update(double elapsedSeconds, const InputState& input, std::optional<NodeId> hovered, bool enabled = true,
+                std::optional<Point> pointer = std::nullopt);
+    void Hide() noexcept;
+    // Forgets every hint, for a host that rebuilds its controls.
+    void Clear() noexcept;
+    [[nodiscard]] bool IsShown() const noexcept;
+    // The control whose hint shows; none while hidden.
+    [[nodiscard]] std::optional<NodeId> ShownTarget() const noexcept;
+    // The plate's bounds in Canvas coordinates while shown.
+    [[nodiscard]] std::optional<Rect> PlateBounds() const noexcept;
+    [[nodiscard]] std::size_t HintCount() const noexcept;
+
+private:
+    [[nodiscard]] std::optional<NodeId> ResolveTarget(std::optional<NodeId> hovered,
+                                                      std::optional<Point> pointer) const;
+    [[nodiscard]] std::optional<NodeId> ResolveLine(NodeId hovered, Point pointer) const;
+    [[nodiscard]] Visual2DNode* Plate() noexcept;
+    void Show();
+    // Builds the plate's parts for the content and lays them out beside the target.
+    void Build(const TooltipContent& content);
+    void Layout();
+
+    Visual2DCanvas& canvas_;
+    TooltipStyle style_;
+    std::map<NodeId, TooltipContent> hints_;
+    // Hinted lines that take no pointer themselves (SetLine).
+    std::set<NodeId> lines_;
+    std::optional<NodeId> armed_;
+    std::optional<NodeId> dismissed_;
+    std::optional<OverlayId> overlay_;
+    double waitSeconds_{};
+    double clock_{};
+    // When a shown hint last hid; empty until one did, so the first hint waits the full delay.
+    std::optional<double> hiddenAt_;
+    // The shown content's size and side.
+    bool shownLarge_{};
+    TooltipSide shownSide_{TooltipSide::Below};
+};
+
+} // namespace PhantomCore
+// ===== END Engine\Core\Visual2D\Controls\Tooltip.h =====
+
+// ===== BEGIN Engine\Core\Visual2D\Controls\PopupMenu.h =====
+
+// A menu opened at a point (a right-click): a PopupList of items without a chosen one, in the overlay layer. The
+// game owns the items and what each does; the menu only reports which was chosen.
+
+
+#include <string>
+#include <vector>
+
+
+namespace PhantomCore
+{
+struct PopupMenuItem
+{
+    std::wstring label;
+    // A rule above the item starts a group (none above the first item).
+    bool ruleBefore{};
+};
+
+struct PopupMenuStyle
+{
+    PopupListStyle list{};
+    // The menu is at least this wide, wider when an item needs it (up to the list's maximum width).
+    float width{200.0F};
+    // Room kept between the menu and the Canvas's edges.
+    float screenMargin{0.0F};
+};
+
+// Opens a menu of items for owner with its corner at point (Canvas coordinates, Y up): below and to the right of the
+// point, to the left and above it when there is no room there, and never past the Canvas's edges. A click on an item
+// or Enter reports SelectionChanged{index} from owner and closes it; Escape, Tab or a press outside closes it with
+// Dismissed from owner. A wheel turn outside scrolls what lies below and leaves the menu open. It closes by itself, reporting nothing more, when owner leaves the tree. One menu or list is
+// open at a time and the keyboard stays in it. Returns its overlay id; 0 when there are no items.
+OverlayId OpenPopupMenu(Visual2DOverlayLayer& overlays, Visual2DNode& owner, Point point,
+                        const std::vector<PopupMenuItem>& items, const PopupMenuStyle& style);
+
+} // namespace PhantomCore
+// ===== END Engine\Core\Visual2D\Controls\PopupMenu.h =====
+
+// ===== BEGIN Engine\Core\Visual2D\Controls\MarqueeText.h =====
+
+// Text that scrolls sideways inside its node when it is wider than the node: after a pause the whole string moves
+// left at a steady pace and a second copy follows a few characters behind, then it pauses again. Text that fits
+// stays still. It lives on a node with a TextVisualComponent (CreateLabel) and clips the node to the text's area.
+
+
+#include <cstddef>
+#include <string>
+#include <string_view>
+
+
+namespace PhantomCore
+{
+struct MarqueeStyle
+{
+    // The pace: seconds for the text to move one average character.
+    double secondsPerCharacter{0.28};
+    // The still time before each pass.
+    double pauseSeconds{1.0};
+    // Average characters between the end of the text and its following copy.
+    std::size_t gapCharacters{5};
+};
+
+class MarqueeTextComponent final : public Visual2DComponent
+{
+public:
+    // A pace that is not a finite positive number takes the default one; it is at least MinimumSecondsPerCharacter.
+    explicit MarqueeTextComponent(std::wstring text = {}, MarqueeStyle style = {});
+
+    static constexpr double MinimumSecondsPerCharacter = 0.05;
+
+    // New text starts from the beginning again.
+    void SetText(std::wstring text);
+    [[nodiscard]] std::wstring_view Text() const noexcept;
+    // How far the text has moved left.
+    [[nodiscard]] double Offset() const noexcept;
+
+    // Uses the renderer's measured width of the shown text, which arrives a frame after the text changes.
+    void Update(double elapsedSeconds) override;
+
+private:
+    void ShowText(TextVisualComponent& visual);
+
+    std::wstring text_;
+    MarqueeStyle style_;
+    double elapsedSeconds_{};
+    double offset_{};
+    std::size_t characters_{1};
+    bool textDirty_{true};
+};
+
+// A label (CreateLabel) whose text scrolls when it does not fit.
+[[nodiscard]] Visual2DNode& CreateMarqueeText(Visual2DNode& parent, Rect bounds, std::wstring text,
+                                              MarqueeStyle style = {}, std::string name = "MarqueeText");
+
+} // namespace PhantomCore
+// ===== END Engine\Core\Visual2D\Controls\MarqueeText.h =====
 
 // ===== BEGIN Engine\Core\Visual2D\Visual2DInputRouter.h =====
 
