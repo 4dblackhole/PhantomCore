@@ -21,13 +21,21 @@ enum class OverlayTier : std::uint8_t
     Hint,
 };
 
+// What a press outside the content does.
+enum class OutsidePress : std::uint8_t
+{
+    // It reaches what lies below.
+    PassesThrough,
+    // A full-Canvas scrim takes it; nothing below sees it.
+    Blocked,
+    // The scrim takes it, closes the content and reports Dismissed from its owner.
+    Dismisses,
+};
+
 struct OverlayPolicy
 {
     OverlayTier tier{OverlayTier::Popup};
-    // Presses outside the content never reach what lies below (a full-Canvas scrim takes them).
-    bool blocksPointerBelow{};
-    // A press outside the content closes it and reports Dismissed from its owner. Needs blocksPointerBelow.
-    bool dismissOnOutsidePress{};
+    OutsidePress outsidePress{OutsidePress::PassesThrough};
     // Opening it closes the other content of its tier (reporting Dismissed for each).
     bool exclusiveInTier{};
     // While it is the topmost such content, the keyboard focus stays inside it.
@@ -80,7 +88,8 @@ private:
     [[nodiscard]] Visual2DNode* Layer() const noexcept;
     [[nodiscard]] std::optional<NodeId> LayerId() const noexcept { return layer_; }
     [[nodiscard]] Visual2DNode* EntryNode(const Entry& entry) const noexcept;
-    void Dismiss(const Entry& entry);
+    // Removes the entry's node and reports Dismissed from its owner; Forget then drops the entry.
+    void Dismiss(Visual2DNode& layer, const Entry& entry);
     void Forget() noexcept;
     void PlaceScrim(Visual2DNode& scrim) const;
 

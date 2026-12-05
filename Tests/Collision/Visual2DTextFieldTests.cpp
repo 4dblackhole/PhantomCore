@@ -207,6 +207,19 @@ namespace
     }
 
     // #3: a click on another field while composing.
+    // The focused frame takes the focused image as well as the focused colour.
+    void TestFocusedFrame()
+    {
+        Screen screen;
+        TextFieldStyle style;
+        style.frame.focusedImage = ImageHandle{7};
+        Visual2DNode& node = CreateTextField(screen.canvas.Root(), {100, 300, 300, 40}, style, {}, "Framed");
+        const auto& frame = *node.GetComponent<SpriteVisualComponent>();
+        Check(frame.Style().normalImage.value == 0, "An unfocused field shows the normal frame");
+        screen.Click(Center(node));
+        Check(FieldOf(node).HasKeyboardFocus() && frame.Style().normalImage.value == 7, "A focused field shows the focused image");
+    }
+
     void TestFocusMove()
     {
         Screen screen;
@@ -461,6 +474,7 @@ int TestVisual2DTextField()
 {
     failures = 0;
     TestTypingAndBlur();
+    TestFocusedFrame();
     TestFocusMove();
     TestRemovedAndHidden();
     TestEscape();

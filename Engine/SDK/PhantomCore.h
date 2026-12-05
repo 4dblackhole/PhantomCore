@@ -3163,7 +3163,7 @@ struct Action
     {
         return static_cast<ActionType>(change.index());
     }
-    // The new value of a ValueChanged action; empty for another kind.
+    // The new value of a ValueChanged or ValueCommitted action; empty for another kind.
     [[nodiscard]] std::optional<float> Value() const noexcept
     {
         if (const auto* committed = std::get_if<ValueCommitted>(&change))
@@ -3243,6 +3243,9 @@ public:
     virtual void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions);
     virtual void OnPointerRelease(const PointerEvent& event, std::vector<Action>& actions);
     virtual void OnPointerClick(const PointerEvent& event, std::vector<Action>& actions);
+    // The node stopped being pressed however that happened: a release, the input router's Reset, or the node
+    // hidden or disabled. A component that holds a drag ends it here. Does nothing unless a component overrides it.
+    virtual void OnPressEnded() noexcept;
     // A wheel turn goes to the node under the pointer and then up through its ancestors, and stops at the first node
     // with a component that uses it: a control that the wheel changes (a slider), or a scroll area that can scroll
     // (it keeps the turn at its end too, so an outer area does not move). A button or a row does not use it, so
@@ -3531,13 +3534,21 @@ enum class OverlayTier : std::uint8_t
     Hint,
 };
 
+// What a press outside the content does.
+enum class OutsidePress : std::uint8_t
+{
+    // It reaches what lies below.
+    PassesThrough,
+    // A full-Canvas scrim takes it; nothing below sees it.
+    Blocked,
+    // The scrim takes it, closes the content and reports Dismissed from its owner.
+    Dismisses,
+};
+
 struct OverlayPolicy
 {
     OverlayTier tier{OverlayTier::Popup};
-    // Presses outside the content never reach what lies below (a full-Canvas scrim takes them).
-    bool blocksPointerBelow{};
-    // A press outside the content closes it and reports Dismissed from its owner. Needs blocksPointerBelow.
-    bool dismissOnOutsidePress{};
+    OutsidePress outsidePress{OutsidePress::PassesThrough};
     // Opening it closes the other content of its tier (reporting Dismissed for each).
     bool exclusiveInTier{};
     // While it is the topmost such content, the keyboard focus stays inside it.
@@ -3590,7 +3601,8 @@ private:
     [[nodiscard]] Visual2DNode* Layer() const noexcept;
     [[nodiscard]] std::optional<NodeId> LayerId() const noexcept { return layer_; }
     [[nodiscard]] Visual2DNode* EntryNode(const Entry& entry) const noexcept;
-    void Dismiss(const Entry& entry);
+    // Removes the entry's node and reports Dismissed from its owner; Forget then drops the entry.
+    void Dismiss(Visual2DNode& layer, const Entry& entry);
     void Forget() noexcept;
     void PlaceScrim(Visual2DNode& scrim) const;
 
@@ -4017,9 +4029,13 @@ using PointerHandler = std::function<void(
 class PointerReceiverComponent final : public Visual2DComponent
 {
 public:
-    explicit PointerReceiverComponent(PointerHandler handler = {});
+    // wheelHandler: given, it takes the wheel turns (instead of handler) and the receiver uses the wheel, so the
+    // turn stops here (Visual2DComponent::UsesWheel); without it the turns go to handler and on to the scroll area
+    // around the node.
+    explicit PointerReceiverComponent(PointerHandler handler = {}, PointerHandler wheelHandler = {});
     void SetHandler(PointerHandler handler);
-    // Every pointer event goes to the one handler.
+    void SetWheelHandler(PointerHandler wheelHandler);
+    // Every other pointer event goes to the one handler.
     void OnPointerEnter(const PointerEvent& event, std::vector<Action>& actions) override;
     void OnPointerLeave(const PointerEvent& event, std::vector<Action>& actions) override;
     void OnPointerMove(const PointerEvent& event, std::vector<Action>& actions) override;
@@ -4027,10 +4043,12 @@ public:
     void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions) override;
     void OnPointerRelease(const PointerEvent& event, std::vector<Action>& actions) override;
     void OnPointerClick(const PointerEvent& event, std::vector<Action>& actions) override;
+    [[nodiscard]] bool UsesWheel() const noexcept override;
 
 private:
     void Forward(const PointerEvent& event, std::vector<Action>& actions);
     PointerHandler handler_;
+    PointerHandler wheelHandler_;
 };
 
 using AnimationHandler = std::function<void(Visual2DNode&, double)>;
@@ -4273,7 +4291,7 @@ struct TextFieldStyle
     // The whole composition gets the thin line, the part being converted the thick one.
     float compositionUnderlineThickness{1.0F};
     float targetUnderlineThickness{2.0F};
-    // The frame in each state; focused (normal when empty) while the field has the keyboard.
+    // The frame in each state; the focused colour and image (normal when empty) while the field has the keyboard.
     StateColors frame{FocusedFrame()};
     float cornerRadius{6.0F};
     // Room between the frame and the text on the left and the right.
@@ -4451,7 +4469,9 @@ public:
     // Each returns whether the position moved.
     bool SetOffset(float offset);
     bool ScrollBy(float delta);
-    // Scrolls as little as possible to show [begin, end) of the content (its start when it does not fit).
+    // Scrolls as little as possible to show [begin, end) of the content: to its start when the start is before the
+    // view, else to its end when the end is past it (a range longer than the view whose start shows ends at the
+    // view's end).
     bool ScrollToShow(float begin, float end);
     // Content units one wheel unit scrolls; a positive turn (away from the user) scrolls back.
     [[nodiscard]] float WheelStep() const noexcept;
@@ -4459,8 +4479,17 @@ public:
     // Changes whenever the position, the content or the viewport length changes, for what follows the view.
     [[nodiscard]] std::uint64_t Revision() const noexcept;
 
+    // Off by default. On, a left press on the view itself (not on a control inside) and a drag move the content with
+    // the pointer until the press ends.
+    [[nodiscard]] bool DragScrolls() const noexcept;
+    void SetDragScrolls(bool dragScrolls) noexcept;
+    [[nodiscard]] bool IsDragging() const noexcept;
+
     void Update(double elapsedSeconds) override;
     void OnPointerWheel(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPointerMove(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPressEnded() noexcept override;
     // Uses the wheel while it can scroll, also at its end; the turn over a card or a row inside reaches it.
     [[nodiscard]] bool UsesWheel() const noexcept override;
 
@@ -4476,6 +4505,9 @@ private:
     std::optional<float> viewportLength_;
     float offset_{};
     float wheelStep_{40.0F};
+    bool dragScrolls_{};
+    // The pointer's last position in the view's own coordinates while a drag scrolls it.
+    std::optional<Point> dragPoint_;
     Size appliedSize_{};
     std::uint64_t revision_{};
 };
@@ -4530,6 +4562,8 @@ public:
     void OnPointerMove(const PointerEvent& event, std::vector<Action>& actions) override;
     void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions) override;
     void OnPointerRelease(const PointerEvent& event, std::vector<Action>& actions) override;
+    // A press that ends another way (the router's Reset, the bar hidden) ends the drag too.
+    void OnPressEnded() noexcept override;
 
 private:
     struct Parts
@@ -4559,6 +4593,9 @@ private:
     std::optional<NodeId> thumb_;
     // Distance from the thumb's leading end to the pointer while dragging.
     float grab_{};
+    // The pointer's last canvas position over the strip or during a drag: the thumb follows it again when the view
+    // changes under a drag, and the hover look follows a thumb that moved under a resting pointer.
+    std::optional<Point> pointer_;
     bool dragging_{};
     bool pointed_{};
     bool shown_{};
