@@ -108,6 +108,11 @@ std::wstring_view TextFieldComponent::Text() const noexcept
     return buffer_.Text();
 }
 
+std::wstring_view TextFieldComponent::ShownText() const noexcept
+{
+    return shown_;
+}
+
 void TextFieldComponent::SetText(const std::wstring_view text)
 {
     buffer_.SetText(text);

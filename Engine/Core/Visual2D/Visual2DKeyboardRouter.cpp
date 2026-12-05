@@ -133,12 +133,12 @@ void Visual2DKeyboardRouter::FocusConfinedContent(const std::span<const Keyboard
         if (entry.canvas == nullptr)
             continue;
         const bool focusedHere = focus_.has_value() && focus_->canvas == entry.canvas;
-        const std::optional<NodeId> scope = entry.canvas->Overlays().KeyboardScope();
-        if (focusedHere || !scope.has_value())
+        const std::optional<NodeId> target = entry.canvas->Overlays().KeyboardTarget();
+        if (focusedHere || !target.has_value())
             continue;
-        if (Focusable(*entry.canvas, *scope) != nullptr)
+        if (Focusable(*entry.canvas, *target) != nullptr)
         {
-            MoveFocus({entry.canvas, *scope, entry.screenOrigin}, host);
+            MoveFocus({entry.canvas, *target, entry.screenOrigin}, host);
             return;
         }
     }
