@@ -48,7 +48,9 @@ Update와 Router의 `Process`는 순회마다 할당하지 않고, 삭제 경로
 - `ImagePreparation::Pending`, `Ready` 또는 실패 이유를 돌려준다. `Ready` 뒤 `LoadImageFile`/`RegisterImage`로 등록한다.
 - 실패는 그 그림을 이름 댄 요청만 받는다. worker는 한 번에 하나이고, 그동안 온 다른 요청은 `Pending`이다.
 - `ReleasePreparedImages(requests)`는 준비만 하고 등록하지 않은 픽셀을 버린다. Scene이 끝날 때 자기 요청을 놓는다.
-  요청은 자기 단계만, 경로 형태는 그 파일의 모든 단계를 버린다.
+  요청마다 자기 단계만 버린다. `ReleasePreparedFiles(paths)`는 그 파일의 모든 단계를 버린다.
+- 동작마다 virtual은 하나다. 경로만 받는 `LoadImageFile(path)`·`PrepareImages(paths)`는 파일 크기 요청으로 바꿔 부르는
+  wrapper이므로 backend(시험 가짜 포함)는 `LoadImageFile(path, fit)`·`PrepareImages(requests)`만 재정의한다.
 - 한 번의 준비에서 같은 단계가 되는 요청(예: 100×100과 120×90)은 한 번만 디코드한다.
 - D3D12 텍스처 한 변(16384)이나 8192×8192 화소(RGBA8 256 MiB)를 넘는 그림은 비율을 지켜 디코드하면서 줄인다.
   요청 단계가 더 작으면 그 크기로 줄인다. `GetImageSize`는 줄인 크기다.

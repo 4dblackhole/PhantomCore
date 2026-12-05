@@ -30,7 +30,7 @@ namespace
     // Columns: stripes and edge drawn 32x32; the large edge read at 1/8 directly and through preparation, each drawn
     // 64x64 (one screen pixel per texel); stripes and an alpha-bled edge drawn 40x40 on half pixels; then the 6x6
     // squares of odd and swapped files.
-    constexpr std::uint32_t CanvasWidth = 328;
+    constexpr std::uint32_t CanvasWidth = 344;
     constexpr float Aligned = 32.0F;
     constexpr float Unaligned = 40.0F;
     constexpr float UnalignedStripesX = 196.5F;
@@ -47,8 +47,13 @@ namespace
     // A 1024x512 file read at each size step from 64 to 2048.
     constexpr std::array<std::uint32_t, 6> FitSteps{64, 128, 256, 512, 1024, 2048};
     constexpr unsigned PreparationCancels = 10;
-    // A jacket smaller than the step its larger windows ask for (512 and 1024 read it at its size).
+    // A jacket smaller than the step its larger windows ask for (512 and 1024 read it at its size), and an editor
+    // background; no other file of the test has their sizes or colours, so a slot another file refilled shows.
     constexpr std::uint32_t JacketSide = 300;
+    constexpr TestPng::Rgba JacketColour{90, 30, 200, 255};
+    constexpr std::uint32_t BackgroundWidth = 1000;
+    constexpr std::uint32_t BackgroundHeight = 500;
+    constexpr TestPng::Rgba BackgroundColour{30, 160, 90, 255};
     using Rgba = TestPng::Rgba;
     // Solid files of odd sizes, each drawn as a 6x6 square, and the file swapped into a slot Initialize released and
     // then a 256x256 one swapped back into the 1x1 slot.
@@ -87,7 +92,13 @@ namespace
     constexpr unsigned StressRounds = 20;
     constexpr unsigned RoundFrames = 5;
     constexpr unsigned StressStart = SwapCaptureFrame + 2;
-    constexpr unsigned Frames = StressStart + StressRounds * RoundFrames + RoundFrames;
+    // The last round's release has passed the frame ring at CheckFrame; its capture completes before the run ends.
+    constexpr unsigned CheckFrame = StressStart + StressRounds * RoundFrames + RoundFrames - 1;
+    constexpr unsigned Frames = CheckFrame + 3;
+
+    // The squares after the odd files and the swapped one: the grown jacket and the thumbnail.
+    constexpr std::size_t JacketSquare = 5;
+    constexpr std::size_t ThumbnailSquare = 6;
 
     // The x of the index-th 6x6 square from the canvas's left edge.
     constexpr float SquareX(const std::size_t index)
@@ -106,11 +117,13 @@ namespace
         double load4096Fit{};
     };
 
-    // The two captures: the first with the 1x1 file in a released slot, the second with the 256x256 file back in it.
+    // The captures: the first with the 1x1 file in a released slot, the second with the 256x256 file back in it, the
+    // last after the stress with the jacket and thumbnail still drawn from their shared slots.
     struct Captures
     {
         std::shared_future<RgbaImage> first;
         std::shared_future<RgbaImage> swapped;
+        std::shared_future<RgbaImage> last;
     };
 
     // 1. Level counts: a file texture has its whole chain, odd sizes too; pixel textures and render targets one level.
@@ -185,6 +198,8 @@ namespace
             for (std::size_t index = 0; index < OddFiles.size(); ++index)
                 Place(Load(directory_ / OddFiles[index].name), SquareX(index), SquareSide);
             swapSprite_ = &Place({}, SquareX(OddFiles.size()), SquareSide);
+            Place(grownJacket_, SquareX(JacketSquare), SquareSide);
+            Place(thumbnail_, SquareX(ThumbnailSquare), SquareSide);
         }
         bool Update(const UpdateContext &) override { return true; }
         void Render(const RenderContext &context) override
@@ -195,7 +210,7 @@ namespace
             if (frame_ >= StressStart && stressFrame < StressRounds * RoundFrames)
                 Stress(stressFrame);
             // After the last round's release and the frame ring: as many blocks as after the first round.
-            if (frame_ == Frames - 1)
+            if (frame_ == CheckFrame)
             {
                 const auto blocks = textures_->DescriptorUsage().blocksInUse;
                 if (blocks != blocksAfterFirstRound_)
@@ -205,7 +220,8 @@ namespace
                 // The stress filled every retired slot again: a slot still lent to a live handle was never retired.
                 Expect(HasSize(grownJacket_, JacketSide, JacketSide),
                        "The jacket grown and released step by step lost its slot to another image.");
-                Expect(HasSize(thumbnail_, 1024, 512), "The thumbnail lost its slot when the full-size view was released.");
+                Expect(HasSize(thumbnail_, BackgroundWidth, BackgroundHeight),
+                       "The thumbnail lost its slot when the full-size view was released.");
             }
             canvas_.SetViewportSize({static_cast<float>(context.width), static_cast<float>(context.height)});
             context.visual2DRendering->SubmitScreen(canvas_, context, {}, 0);
@@ -213,6 +229,8 @@ namespace
                 captured_.first = context.ReadImage();
             if (frame_ == SwapCaptureFrame)
                 captured_.swapped = context.ReadImage();
+            if (frame_ == CheckFrame)
+                captured_.last = context.ReadImage();
         }
         void OnResize(std::uint32_t, std::uint32_t) override {}
         void Shutdown() noexcept override {}
@@ -341,9 +359,7 @@ namespace
         void CheckSharedSlots()
         {
             const auto jacket = directory_ / "jacket-300.png";
-            TestPng::Write(jacket, JacketSide, JacketSide, [](std::uint32_t x, std::uint32_t y) {
-                return Rgba{static_cast<std::uint8_t>(x), static_cast<std::uint8_t>(y), 30, 255};
-            });
+            TestPng::Write(jacket, JacketSide, JacketSide, [](std::uint32_t, std::uint32_t) { return JacketColour; });
             const auto at256 = Load(jacket, {160, 160});
             Expect(HasSize(at256, 256, 256), "300x300 asked to cover 160x160 is read at step 256.");
             const auto at512 = Load(jacket, {320, 320});
@@ -356,15 +372,14 @@ namespace
             grownJacket_ = at1024;
             // Its own file: the stress loads wide.png at every step, and the same step would return this handle.
             const auto background = directory_ / "editor-background.png";
-            TestPng::Write(background, 1024, 512, [](std::uint32_t x, std::uint32_t) {
-                return Rgba{static_cast<std::uint8_t>(x), 60, 200, 255};
-            });
+            TestPng::Write(background, BackgroundWidth, BackgroundHeight,
+                           [](std::uint32_t, std::uint32_t) { return BackgroundColour; });
             const auto view = Load(background);
             thumbnail_ = Load(background, {128, 72});
-            Expect(thumbnail_.value != view.value && HasSize(thumbnail_, 1024, 512),
+            Expect(thumbnail_.value != view.value && HasSize(thumbnail_, BackgroundWidth, BackgroundHeight),
                    "A thumbnail asked while the full-size view is live shares its image under its own handle.");
             rendering_->ReleaseImage(view);
-            Expect(HasSize(thumbnail_, 1024, 512), "Releasing the full-size view keeps the thumbnail.");
+            Expect(HasSize(thumbnail_, BackgroundWidth, BackgroundHeight), "Releasing the full-size view keeps the thumbnail.");
         }
 
         // A file whose short side equals its step is read at its size, not reduced: larger steps and the file's
@@ -397,7 +412,7 @@ namespace
             if (!WaitPrepared(requests))
                 return;
             const std::array paths{path};
-            rendering_->ReleasePreparedImages(paths);
+            rendering_->ReleasePreparedFiles(paths);
             std::filesystem::remove(path);
             const auto loaded = rendering_->LoadImageFile(path, {100, 100});
             Expect(std::holds_alternative<std::string>(loaded), "A fit released by its path keeps prepared pixels.");
@@ -634,6 +649,16 @@ int TestImageMipmaps()
         }
         else
             failures.push_back("No capture was taken after the swap.");
+        // A slot retired while a handle still used it was refilled by the stress (other sizes and colours).
+        if (captured.last.valid())
+        {
+            if (!SquareIs(captured.last.get(), JacketSquare, JacketColour))
+                failures.push_back("The grown jacket is drawn from another image after the stress.");
+            if (!SquareIs(captured.last.get(), ThumbnailSquare, BackgroundColour))
+                failures.push_back("The thumbnail is drawn from another image after the stress.");
+        }
+        else
+            failures.push_back("No capture was taken after the stress.");
         std::cout << "Mip chain build: 1920x1080 " << timings.chain1080 << " ms, 4096x4096 " << timings.chain4096
                   << " ms, 1919x1079 " << timings.chainOdd1080 << " ms, 4095x4095 " << timings.chainOdd4096
                   << " ms. Registration with the chain: 1920x1080 " << timings.load1080 << " ms, 4096x4096 "
