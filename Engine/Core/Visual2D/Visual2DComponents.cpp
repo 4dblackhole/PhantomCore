@@ -130,6 +130,47 @@ void SpriteVisualComponent::SetUvTransform(
     uvOffset_ = offset;
 }
 
+const ImageSlices& SpriteVisualComponent::Slices() const noexcept
+{
+    return slices_;
+}
+
+void SpriteVisualComponent::SetSlices(const ImageSlices slices) noexcept
+{
+    slices_ = slices;
+}
+
+// The ends keep the image's proportions at the drawn height; on a node narrower than both ends together, both shrink
+// by the same ratio and the middle is left out. Ends that would cover the image are fitted first (ImageSlices::Fitted).
+void SpriteVisualComponent::AppendSlices(std::vector<DrawPacket>& packets, const Rect bounds, const ImageHandle image,
+                                         const Color color) const
+{
+    const ImageSlices fitted = slices_.Fitted();
+    const float scale = bounds.height / fitted.source.height;
+    float left = fitted.left * scale;
+    float right = fitted.right * scale;
+    if (const float ends = left + right; ends > bounds.width)
+    {
+        left *= bounds.width / ends;
+        right *= bounds.width / ends;
+    }
+    const float leftShare = fitted.left / fitted.source.width;
+    const float rightShare = fitted.right / fitted.source.width;
+    const float middle = bounds.width - left - right;
+    const auto slice = [&](const float x, const float width, const float u, const float uWidth) {
+        if (width <= 0.0F || uWidth <= 0.0F)
+            return;
+        DrawPacket packet{};
+        packet.bounds = {bounds.x + x, bounds.y, width, bounds.height};
+        packet.color = color;
+        packet.content = ImagePacket{image, {uWidth, 1.0F}, {u, 0.0F}, 0.0F};
+        packets.push_back(std::move(packet));
+    };
+    slice(0.0F, left, 0.0F, leftShare);
+    slice(left, middle, leftShare, 1.0F - leftShare - rightShare);
+    slice(left + middle, right, 1.0F - rightShare, rightShare);
+}
+
 void SpriteVisualComponent::AppendDrawPackets(
     std::vector<DrawPacket>& packets) const
 {
@@ -139,7 +180,13 @@ void SpriteVisualComponent::AppendDrawPackets(
         return;
     }
     const Color color = CurrentColor();
-    if (const ImageHandle image = CurrentImage(); image)
+    const ImageHandle image = CurrentImage();
+    if (image && slices_.Sliced())
+    {
+        AppendSlices(packets, bounds, image, color);
+        return;
+    }
+    if (image)
     {
         DrawPacket packet{};
         packet.bounds = bounds;
