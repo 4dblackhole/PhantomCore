@@ -74,7 +74,8 @@ private:
     friend class Visual2DInputRouter;
     friend class Visual2DKeyboardRouter;
 
-    [[nodiscard]] Visual2DNode::HitResult HitTest(Point position);
+    // skip: a node whose subtree the test passes over.
+    [[nodiscard]] Visual2DNode::HitResult HitTest(Point position, const Visual2DNode* skip = nullptr);
     void CreateAnchors();
     void UpdateAnchorTransforms();
     [[nodiscard]] static std::size_t AnchorIndex(Anchor anchor) noexcept;

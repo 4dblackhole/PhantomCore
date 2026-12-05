@@ -6,6 +6,7 @@
 
 #include "Visual2D/Controls/ControlStyle.h"
 #include "Visual2D/Controls/Scrollbar.h"
+#include "Visual2D/Visual2DOverlayLayer.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -30,6 +31,8 @@ struct PopupListStyle
     float textLeft{34.0F};
     float textRight{14.0F};
     Color panel{1.0F, 1.0F, 1.0F, 1.0F};
+    // The panel's corners; 0 for square ones.
+    float cornerRadius{0.0F};
     // The line along the list's edge next to its opener.
     Color edge{0.0F, 0.0F, 0.0F, 1.0F};
     float edgeThickness{3.0F};
@@ -41,6 +44,12 @@ struct PopupListStyle
     float activeBarWidth{3.0F};
     // The check before the chosen item.
     Color check{0.0F, 0.0F, 0.0F, 1.0F};
+    // The line across the top of a row that starts a group (SetRulesBefore), inset from both sides.
+    Color rule{0.0F, 0.0F, 0.0F, 0.2F};
+    float ruleThickness{1.0F};
+    float ruleInset{12.0F};
+    // Room added above a row that starts a group; the rule is drawn in its middle (0: the rule tops the row).
+    float ruleGap{0.0F};
     // The one row of a list without items.
     std::wstring emptyText{L"No items"};
     ControlTextStyle empty{};
@@ -66,13 +75,17 @@ public:
 class PopupListComponent final : public Visual2DComponent
 {
 public:
-    // opener: the node that opened the list; its actions come from there.
-    PopupListComponent(PopupListStyle style, std::vector<std::wstring> items, std::size_t chosen, NodeId opener);
+    // opener: the node that opened the list; its actions come from there. chosen: the item checked and pointed at
+    // first; none for a menu, whose rows are pointed at only by the pointer or the keys.
+    PopupListComponent(PopupListStyle style, std::vector<std::wstring> items, std::optional<std::size_t> chosen,
+                       NodeId opener);
 
     [[nodiscard]] const std::vector<std::wstring>& Items() const noexcept;
-    [[nodiscard]] std::size_t Chosen() const noexcept;
-    // The row the pointer or the keys point at.
-    [[nodiscard]] std::size_t Active() const noexcept;
+    [[nodiscard]] std::optional<std::size_t> Chosen() const noexcept;
+    // The row the pointer or the keys point at; none until one does in a list without a chosen item.
+    [[nodiscard]] std::optional<std::size_t> Active() const noexcept;
+    // Rows that start a group: each gets a rule across its top (none above the first row).
+    void SetRulesBefore(std::vector<std::size_t> rows);
     // The width the items want (estimated from their text and the bar), at least minimum, at most the style's
     // maximum unless minimum is wider.
     [[nodiscard]] float PreferredWidth(float minimum) const noexcept;
@@ -106,6 +119,12 @@ private:
     [[nodiscard]] std::size_t RowCount() const noexcept;
     [[nodiscard]] float ListWidth() const noexcept;
     [[nodiscard]] bool Scrolls() const noexcept;
+    // Group rules (SetRulesBefore) up to and including row index, and where a row's top is in the content.
+    [[nodiscard]] std::size_t RulesThrough(std::size_t index) const noexcept;
+    [[nodiscard]] float RowTop(std::size_t index) const noexcept;
+    [[nodiscard]] float ContentLength() const noexcept;
+    // The first row the view shows at offset.
+    [[nodiscard]] std::size_t FirstRowAt(float offset) const noexcept;
     // Gives the pooled row nodes the rows the view shows now.
     void ShowRows();
     void HandleKey(std::uint16_t virtualKey, std::vector<Action>& actions);
@@ -114,8 +133,9 @@ private:
 
     PopupListStyle style_;
     std::vector<std::wstring> items_;
-    std::size_t chosen_{};
-    std::size_t active_{};
+    std::optional<std::size_t> chosen_;
+    std::optional<std::size_t> active_;
+    std::vector<std::size_t> rulesBefore_;
     NodeId opener_{};
     std::optional<NodeId> edge_;
     std::optional<NodeId> view_;
@@ -132,9 +152,14 @@ private:
     double typedAt_{};
 };
 
+// How an open list sits in the overlay layer: above the rest of its Canvas, a press or wheel turn outside closes it,
+// one list or menu at a time, and the keyboard stays in it.
+[[nodiscard]] OverlayPolicy PopupListPolicy() noexcept;
+
 // A list node for an overlay, sized from its items: Place it before showing it.
 [[nodiscard]] std::unique_ptr<Visual2DNode> CreatePopupList(NodeIdSource& ids, PopupListStyle style,
-                                                            std::vector<std::wstring> items, std::size_t chosen,
+                                                            std::vector<std::wstring> items,
+                                                            std::optional<std::size_t> chosen,
                                                             NodeId opener, std::string name = "PopupList");
 
 } // namespace PhantomCore

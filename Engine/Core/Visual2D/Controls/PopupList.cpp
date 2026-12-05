@@ -1,5 +1,6 @@
 #include "Visual2D/Controls/PopupList.h"
 
+#include "Text/TextWrap.h"
 #include "Visual2D/Controls/ScrollView.h"
 #include "Visual2D/Visual2DComponents.h"
 #include "Visual2D/Visual2DOverlayLayer.h"
@@ -25,6 +26,9 @@ namespace
     constexpr char CheckShortName[] = "Check.Short";
     constexpr char CheckLongName[] = "Check.Long";
     constexpr char LabelName[] = "Label";
+    constexpr char RuleName[] = "Rule";
+    // Width estimates of list items before they are measured.
+    constexpr GlyphShares ItemShares{1.0F, 0.3F, 0.58F};
     // Letters typed within this many seconds of each other make one prefix.
     constexpr double TypeAheadSeconds = 1.0;
     // The check's strokes and place, for the 34-unit row the style's defaults use; they grow with the row.
@@ -50,21 +54,6 @@ namespace
     constexpr std::uint16_t KeyHome = 0x24;
     constexpr std::uint16_t KeyUp = 0x26;
     constexpr std::uint16_t KeyDown = 0x28;
-    // Character width estimates as a share of the font size: CJK, space and the rest.
-    constexpr float WideShare = 1.0F, SpaceShare = 0.3F, NarrowShare = 0.58F;
-    constexpr wchar_t FirstWide = 0x1100;
-
-    [[nodiscard]] float EstimateWidth(const std::wstring_view text, const float size) noexcept
-    {
-        float width = 0.0F;
-        for (const wchar_t character : text)
-        {
-            const bool wide = character >= FirstWide;
-            width += size * (wide ? WideShare : (character == L' ' ? SpaceShare : NarrowShare));
-        }
-        return width;
-    }
-
     [[nodiscard]] Visual2DNode* FindChild(Visual2DNode& parent, const std::optional<NodeId> id) noexcept
     {
         if (!id.has_value())
@@ -165,6 +154,7 @@ namespace
         row.AddComponent<RectangleCollider2DComponent>();
         row.AddComponent<PopupRowComponent>();
         static_cast<void>(CreatePanel(row, {}, RowBarName));
+        static_cast<void>(CreatePanel(row, {}, RuleName));
         for (const char* name : {CheckShortName, CheckLongName})
             CreatePanel(row, {0.0F, 0.0F, 1.0F, 1.0F}, name).SetPivot({0.5F, 0.5F});
         auto& label = CreateLabel(row, {}, L"", LabelName);
@@ -179,16 +169,19 @@ PopupListStyle PopupListStyle::Scaled(const float scale) const
     for (float* length : {&scaled.rowHeight, &scaled.padding, &scaled.maximumWidth, &scaled.textLeft,
                           &scaled.textRight, &scaled.edgeThickness, &scaled.activeBarWidth, &scaled.item.size,
                           &scaled.chosenItem.size, &scaled.empty.size, &scaled.scrollbarThickness,
-                          &scaled.scrollbar.minimumThumbLength})
+                          &scaled.scrollbar.minimumThumbLength, &scaled.ruleThickness, &scaled.ruleInset,
+                          &scaled.cornerRadius, &scaled.ruleGap})
         *length *= scale;
     return scaled;
 }
 
-PopupListComponent::PopupListComponent(PopupListStyle style, std::vector<std::wstring> items, const std::size_t chosen,
-                                       const NodeId opener)
-    : style_(std::move(style)), items_(std::move(items)), chosen_(chosen < items_.size() ? chosen : 0),
-      active_(chosen_), opener_(opener)
+PopupListComponent::PopupListComponent(PopupListStyle style, std::vector<std::wstring> items,
+                                       const std::optional<std::size_t> chosen, const NodeId opener)
+    : style_(std::move(style)), items_(std::move(items)), opener_(opener)
 {
+    if (chosen.has_value() && *chosen < items_.size())
+        chosen_ = chosen;
+    active_ = chosen_;
 }
 
 const std::vector<std::wstring>& PopupListComponent::Items() const noexcept
@@ -196,14 +189,20 @@ const std::vector<std::wstring>& PopupListComponent::Items() const noexcept
     return items_;
 }
 
-std::size_t PopupListComponent::Chosen() const noexcept
+std::optional<std::size_t> PopupListComponent::Chosen() const noexcept
 {
     return chosen_;
 }
 
-std::size_t PopupListComponent::Active() const noexcept
+std::optional<std::size_t> PopupListComponent::Active() const noexcept
 {
     return active_;
+}
+
+void PopupListComponent::SetRulesBefore(std::vector<std::size_t> rows)
+{
+    rulesBefore_ = std::move(rows);
+    rowsDirty_ = true;
 }
 
 std::size_t PopupListComponent::RowCount() const noexcept
@@ -217,7 +216,35 @@ bool PopupListComponent::Scrolls() const noexcept
     const float rows = static_cast<float>(RowCount());
     if (placedSize_.height <= 0.0F)
         return rows > style_.visibleRows;
-    return rows * style_.rowHeight > placedSize_.height - style_.padding * 2.0F;
+    return ContentLength() > placedSize_.height - style_.padding * 2.0F;
+}
+
+std::size_t PopupListComponent::RulesThrough(const std::size_t index) const noexcept
+{
+    return static_cast<std::size_t>(std::ranges::count_if(
+        rulesBefore_, [index](const std::size_t row) { return row > 0 && row <= index; }));
+}
+
+float PopupListComponent::RowTop(const std::size_t index) const noexcept
+{
+    const float rules = style_.ruleGap > 0.0F ? static_cast<float>(RulesThrough(index)) : 0.0F;
+    return static_cast<float>(index) * style_.rowHeight + rules * style_.ruleGap;
+}
+
+float PopupListComponent::ContentLength() const noexcept
+{
+    return RowTop(RowCount() - 1) + style_.rowHeight;
+}
+
+std::size_t PopupListComponent::FirstRowAt(const float offset) const noexcept
+{
+    // Without gaps every row is as high as the next; with them (a short menu) the rows are walked.
+    if (style_.ruleGap <= 0.0F || rulesBefore_.empty())
+        return static_cast<std::size_t>(std::max(std::floor(offset / style_.rowHeight), 0.0F));
+    std::size_t first = 0;
+    while (first + 1 < RowCount() && RowTop(first) + style_.rowHeight <= offset)
+        ++first;
+    return first;
 }
 
 float PopupListComponent::ListWidth() const noexcept
@@ -230,14 +257,19 @@ float PopupListComponent::PreferredWidth(const float minimum) const noexcept
     const float bar = Scrolls() ? style_.scrollbarThickness : 0.0F;
     float widest = minimum;
     for (const auto& item : items_)
-        widest = std::max(widest, EstimateWidth(item, style_.item.size) + style_.textLeft + style_.textRight + bar);
+    {
+        const float text = EstimateTextWidth(item, style_.item.size, ItemShares);
+        widest = std::max(widest, text + style_.textLeft + style_.textRight + bar);
+    }
     return std::min(widest, std::max(style_.maximumWidth, minimum));
 }
 
 float PopupListComponent::PreferredHeight() const noexcept
 {
-    const float rows = std::min(static_cast<float>(RowCount()), style_.visibleRows);
-    return rows * style_.rowHeight + style_.padding * 2.0F;
+    // Every row with its gaps while they fit in the rows in view, else the rows in view.
+    const bool fits = static_cast<float>(RowCount()) <= style_.visibleRows;
+    const float content = fits ? ContentLength() : style_.visibleRows * style_.rowHeight;
+    return content + style_.padding * 2.0F;
 }
 
 PopupListComponent::Parts PopupListComponent::EnsureParts()
@@ -281,11 +313,12 @@ void PopupListComponent::Place(const Rect bounds, const bool edgeOnTop)
     const float viewport = std::max(bounds.height - style_.padding * 2.0F, 0.0F);
     parts.view.SetBounds({0.0F, style_.padding, bounds.width, viewport});
     auto* view = parts.view.GetComponent<ScrollViewComponent>();
-    view->SetContentLength(static_cast<float>(RowCount()) * style_.rowHeight);
+    view->SetContentLength(ContentLength());
     if (Visual2DNode* bar = FindNamed(parts.view, BarName))
         bar->SetBounds({bounds.width - style_.scrollbarThickness, 0.0F, style_.scrollbarThickness, viewport});
     if (first)
-        static_cast<void>(view->SetOffset((static_cast<float>(chosen_) - RowsAboveChosen) * style_.rowHeight));
+        static_cast<void>(
+            view->SetOffset(RowTop(chosen_.value_or(0)) - RowsAboveChosen * style_.rowHeight));
     rowsDirty_ = true;
     ShowRows();
 }
@@ -302,7 +335,7 @@ void PopupListComponent::ShowRows()
     while (rows_.size() < pool)
         rows_.push_back(CreateRow(content).Id());
     const std::size_t count = RowCount();
-    const auto first = static_cast<std::size_t>(std::floor(view->Offset() / rowHeight));
+    const std::size_t first = FirstRowAt(view->Offset());
     const float width = std::max(ListWidth() - (Scrolls() ? style_.scrollbarThickness : 0.0F), 1.0F);
     const float scale = rowHeight / BaseRowHeight;
     // After a scroll the row under a resting pointer shows another item; that item is the pointed one now.
@@ -325,11 +358,11 @@ void PopupListComponent::ShowRows()
         row->SetVisible(index < count);
         if (index >= count)
             continue;
-        row->SetBounds({0.0F, viewport - static_cast<float>(index + 1) * rowHeight, width, rowHeight});
+        row->SetBounds({0.0F, viewport - RowTop(index) - rowHeight, width, rowHeight});
         row->GetComponent<PopupRowComponent>()->SetIndex(index);
         const bool empty = items_.empty();
-        const bool active = !empty && index == active_;
-        const bool chosen = !empty && index == chosen_;
+        const bool active = !empty && active_ == index;
+        const bool chosen = !empty && chosen_ == index;
         Fill(*row, active ? style_.activeFill : Color{0.0F, 0.0F, 0.0F, 0.0F});
         Visual2DNode* bar = FindNamed(*row, RowBarName);
         Visual2DNode* checkShort = FindNamed(*row, CheckShortName);
@@ -342,6 +375,17 @@ void PopupListComponent::ShowRows()
         bar->SetVisible(active);
         bar->SetBounds({0.0F, 0.0F, style_.activeBarWidth, rowHeight});
         Fill(*bar, style_.activeBar);
+        if (Visual2DNode* rule = FindNamed(*row, RuleName))
+        {
+            const bool starts = index > 0 && std::ranges::find(rulesBefore_, index) != rulesBefore_.end();
+            rule->SetVisible(starts);
+            // In the middle of the gap above the row, or along the row's top without a gap.
+            const float ruleBottom = style_.ruleGap > 0.0F ? rowHeight + (style_.ruleGap - style_.ruleThickness) * 0.5F
+                                                           : rowHeight - style_.ruleThickness;
+            rule->SetBounds({style_.ruleInset, ruleBottom, std::max(width - style_.ruleInset * 2.0F, 0.0F),
+                             style_.ruleThickness});
+            Fill(*rule, style_.rule);
+        }
         // A check: a short stroke down to the corner, then a long one up to the right.
         const Point corner{CheckCornerX * scale, rowHeight * 0.5F - CheckCornerDrop * scale};
         checkShort->SetVisible(chosen);
@@ -376,7 +420,7 @@ void PopupListComponent::SetActive(const std::size_t index, const bool scrollInt
     {
         if (auto* view = View())
         {
-            const float top = static_cast<float>(index) * style_.rowHeight;
+            const float top = RowTop(index);
             static_cast<void>(view->ScrollToShow(top, top + style_.rowHeight));
         }
     }
@@ -409,7 +453,10 @@ void PopupListComponent::SetStyle(PopupListStyle style)
     rows_.clear();
     placedSize_ = {};
     if (auto* panel = Owner().GetComponent<SpriteVisualComponent>())
+    {
         panel->SetStyle(StateColors::Solid(style_.panel));
+        panel->SetCornerRadius(style_.cornerRadius);
+    }
     rowsDirty_ = true;
 }
 
@@ -480,24 +527,28 @@ void PopupListComponent::HandleKey(const std::uint16_t virtualKey, std::vector<A
         return;
     if (virtualKey == KeyReturn)
     {
-        Choose(active_, actions, 0);
+        if (active_.has_value())
+            Choose(*active_, actions, 0);
         return;
     }
     const std::size_t last = items_.size() - 1;
     const auto page = static_cast<std::size_t>(std::max(1.0F, std::floor(style_.visibleRows)));
+    // With no row pointed at yet, Down and Page Down start at the first row and Up and Page Up at the last.
+    const bool none = !active_.has_value();
+    const std::size_t at = active_.value_or(0);
     std::optional<std::size_t> target;
     if (virtualKey == KeyUp)
-        target = active_ > 0 ? active_ - 1 : 0;
+        target = none ? last : (at > 0 ? at - 1 : 0);
     else if (virtualKey == KeyDown)
-        target = std::min(active_ + 1, last);
+        target = none ? 0 : std::min(at + 1, last);
     else if (virtualKey == KeyHome)
         target = 0;
     else if (virtualKey == KeyEnd)
         target = last;
     else if (virtualKey == KeyPageUp)
-        target = active_ > page ? active_ - page : 0;
+        target = none ? last : (at > page ? at - page : 0);
     else if (virtualKey == KeyPageDown)
-        target = std::min(active_ + page, last);
+        target = none ? 0 : std::min(at + page, last);
     if (target.has_value())
         SetActive(*target, true);
 }
@@ -518,12 +569,15 @@ void PopupListComponent::FindTyped(const std::wstring_view text)
     typed_ += folded;
     const wchar_t first = typed_.front();
     const bool sameLetter = std::ranges::all_of(typed_, [first](const wchar_t typed) { return typed == first; });
-    if (!sameLetter && FindFrom(active_, typed_))
+    // From the pointed row, or from the top when none is.
+    const std::size_t at = active_.value_or(0);
+    if (!sameLetter && FindFrom(at, typed_))
         return;
     if (!sameLetter)
         typed_ = folded;
     const bool single = typed_.size() == 1 || sameLetter;
-    static_cast<void>(FindFrom(single ? active_ + 1 : active_, single ? std::wstring(1, typed_.front()) : typed_));
+    const std::size_t next = active_.has_value() ? at + 1 : 0;
+    static_cast<void>(FindFrom(single ? next : at, single ? std::wstring(1, typed_.front()) : typed_));
 }
 
 // Points at the first item from start on (wrapping) that starts with prefix; false when none does.
@@ -542,12 +596,24 @@ bool PopupListComponent::FindFrom(const std::size_t start, const std::wstring_vi
     return false;
 }
 
+OverlayPolicy PopupListPolicy() noexcept
+{
+    OverlayPolicy policy;
+    policy.tier = OverlayTier::Popup;
+    policy.outsidePress = OutsidePress::Dismisses;
+    policy.exclusiveInTier = true;
+    policy.confinesKeyboard = true;
+    return policy;
+}
+
 std::unique_ptr<Visual2DNode> CreatePopupList(NodeIdSource& ids, PopupListStyle style, std::vector<std::wstring> items,
-                                              const std::size_t chosen, const NodeId opener, std::string name)
+                                              const std::optional<std::size_t> chosen, const NodeId opener,
+                                              std::string name)
 {
     auto node = std::make_unique<Visual2DNode>(ids, std::move(name));
     node->AddComponent<SpriteVisualComponent>();
     Fill(*node, style.panel);
+    node->GetComponent<SpriteVisualComponent>()->SetCornerRadius(style.cornerRadius);
     node->AddComponent<RectangleCollider2DComponent>();
     node->AddComponent<PopupListComponent>(std::move(style), std::move(items), chosen, opener);
     return node;

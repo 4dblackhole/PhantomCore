@@ -22,7 +22,10 @@ namespace
     class OverlayScrimComponent final : public Visual2DComponent
     {
     public:
-        OverlayScrimComponent(const NodeId owner, const bool dismiss) noexcept : opener_(owner), dismiss_(dismiss) {}
+        OverlayScrimComponent(const NodeId owner, const bool dismiss, const bool wheelPasses) noexcept
+            : opener_(owner), dismiss_(dismiss), wheelPasses_(wheelPasses)
+        {
+        }
 
         void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions) override
         {
@@ -30,12 +33,17 @@ namespace
         }
         void OnPointerWheel(const PointerEvent& event, std::vector<Action>& actions) override
         {
-            Dismiss(event, actions);
+            if (!wheelPasses_)
+                Dismiss(event, actions);
         }
-        // Nothing below scrolls under the scrim.
+        // Nothing below scrolls under the scrim, unless the policy sends the wheel below.
         [[nodiscard]] bool UsesWheel() const noexcept override
         {
-            return true;
+            return !wheelPasses_;
+        }
+        [[nodiscard]] bool PassesWheel() const noexcept override
+        {
+            return wheelPasses_;
         }
 
     private:
@@ -49,6 +57,7 @@ namespace
 
         NodeId opener_{};
         bool dismiss_{};
+        bool wheelPasses_{};
     };
 }
 
@@ -129,7 +138,8 @@ OverlayId Visual2DOverlayLayer::Open(const NodeId owner, std::unique_ptr<Visual2
         Visual2DNode& scrim = node.CreateChild(ScrimName);
         PlaceScrim(scrim);
         scrim.AddComponent<RectangleCollider2DComponent>();
-        scrim.AddComponent<OverlayScrimComponent>(owner, policy.outsidePress == OutsidePress::Dismisses);
+        scrim.AddComponent<OverlayScrimComponent>(owner, policy.outsidePress == OutsidePress::Dismisses,
+                                                  policy.wheelPassesThrough);
     }
     Visual2DNode& added = node.AddChild(std::move(content));
     added.SetZIndex(1);

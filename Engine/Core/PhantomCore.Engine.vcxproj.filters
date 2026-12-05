@@ -68,6 +68,7 @@
     <ClInclude Include="Text\CaretGeometry.h"><Filter>Text</Filter></ClInclude>
     <ClInclude Include="Text\TextBoundaries.h"><Filter>Text</Filter></ClInclude>
     <ClInclude Include="Text\TextEditBuffer.h"><Filter>Text</Filter></ClInclude>
+    <ClInclude Include="Text\TextWrap.h"><Filter>Text</Filter></ClInclude>
     <ClInclude Include="Text\TextEditCommands.h"><Filter>Text</Filter></ClInclude>
     <ClInclude Include="Visual2D\Visual2DKeyboardRouter.h"><Filter>Visual2D</Filter></ClInclude>
     <ClInclude Include="Visual2D\Visual2DOverlayLayer.h"><Filter>Visual2D</Filter></ClInclude>
@@ -80,6 +81,9 @@
     <ClInclude Include="Visual2D\Controls\Switch.h"><Filter>Visual2D\Controls</Filter></ClInclude>
     <ClInclude Include="Visual2D\Controls\TabGroup.h"><Filter>Visual2D\Controls</Filter></ClInclude>
     <ClInclude Include="Visual2D\Controls\Slider.h"><Filter>Visual2D\Controls</Filter></ClInclude>
+    <ClInclude Include="Visual2D\Controls\Tooltip.h"><Filter>Visual2D\Controls</Filter></ClInclude>
+    <ClInclude Include="Visual2D\Controls\PopupMenu.h"><Filter>Visual2D\Controls</Filter></ClInclude>
+    <ClInclude Include="Visual2D\Controls\MarqueeText.h"><Filter>Visual2D\Controls</Filter></ClInclude>
     <ClInclude Include="Visual2D\Visual2DTextField.h"><Filter>Visual2D</Filter></ClInclude>
     <ClInclude Include="Visual2D\Visual2DSurface.h"><Filter>Visual2D</Filter></ClInclude>
     <ClInclude Include="Visual2D\Visual2DWidgets.h"><Filter>Visual2D</Filter></ClInclude>
@@ -120,6 +124,7 @@
     <ClCompile Include="Text\CaretGeometry.cpp"><Filter>Text</Filter></ClCompile>
     <ClCompile Include="Text\TextBoundaries.cpp"><Filter>Text</Filter></ClCompile>
     <ClCompile Include="Text\TextEditBuffer.cpp"><Filter>Text</Filter></ClCompile>
+    <ClCompile Include="Text\TextWrap.cpp"><Filter>Text</Filter></ClCompile>
     <ClCompile Include="Text\TextEditCommands.cpp"><Filter>Text</Filter></ClCompile>
     <ClCompile Include="Visual2D\Visual2DKeyboardRouter.cpp"><Filter>Visual2D</Filter></ClCompile>
     <ClCompile Include="Visual2D\Visual2DOverlayLayer.cpp"><Filter>Visual2D</Filter></ClCompile>
@@ -132,6 +137,9 @@
     <ClCompile Include="Visual2D\Controls\Switch.cpp"><Filter>Visual2D\Controls</Filter></ClCompile>
     <ClCompile Include="Visual2D\Controls\TabGroup.cpp"><Filter>Visual2D\Controls</Filter></ClCompile>
     <ClCompile Include="Visual2D\Controls\Slider.cpp"><Filter>Visual2D\Controls</Filter></ClCompile>
+    <ClCompile Include="Visual2D\Controls\Tooltip.cpp"><Filter>Visual2D\Controls</Filter></ClCompile>
+    <ClCompile Include="Visual2D\Controls\PopupMenu.cpp"><Filter>Visual2D\Controls</Filter></ClCompile>
+    <ClCompile Include="Visual2D\Controls\MarqueeText.cpp"><Filter>Visual2D\Controls</Filter></ClCompile>
     <ClCompile Include="Visual2D\Visual2DTextField.cpp"><Filter>Visual2D</Filter></ClCompile>
     <ClCompile Include="Visual2D\Visual2DSurface.cpp"><Filter>Visual2D</Filter></ClCompile>
     <ClCompile Include="Visual2D\Visual2DWidgets.cpp"><Filter>Visual2D</Filter></ClCompile>
