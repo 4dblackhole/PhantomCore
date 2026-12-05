@@ -859,9 +859,10 @@ namespace
         auto& slider = CreateSlider(
             canvas.AnchorNode(Anchor::TopLeft),
             topLeftRect(20.0F, 80.0F, 200.0F, 40.0F),
+            SliderRange{},
             0.0F);
         auto* sliderBehavior = slider.GetComponent<
-            SliderBehaviorComponent>();
+            SliderComponent>();
         router.Process(
             canvas,
             {canvasPoint(30.0F, 100.0F),
