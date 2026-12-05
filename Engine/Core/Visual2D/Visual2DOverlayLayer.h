@@ -90,11 +90,6 @@ public:
     [[nodiscard]] std::size_t OpenCount() const noexcept;
     // The content node the keyboard focus must stay inside: the topmost open content that confines it.
     [[nodiscard]] std::optional<NodeId> KeyboardScope() const noexcept;
-    // The node inside content that takes the keyboard while the content holds it (a list's search field); the
-    // content node itself unless set. target must lie inside the content.
-    void SetKeyboardTarget(OverlayId id, NodeId target);
-    // The node the keyboard router gives the focus while KeyboardScope holds it: that content's keyboard target.
-    [[nodiscard]] std::optional<NodeId> KeyboardTarget() const noexcept;
     // Whether the content that holds the keyboard (KeyboardScope) is of tier: a screen gives its own handlers
     // key-free input while a list or menu (Popup) holds it, but keeps its keys while its dialog (Modal) does.
     [[nodiscard]] bool KeyboardHeldBy(OverlayTier tier) const noexcept;
@@ -116,9 +111,7 @@ private:
         // The owner node, looked up again whenever a node left the tree since (removalsSeen_); null when it is gone.
         const Visual2DNode* ownerNode{};
         std::function<void(Size)> onResize;
-        std::optional<NodeId> keyboardTarget;
     };
-    [[nodiscard]] const Entry* KeyboardHolder() const noexcept;
 
     // Called by the Canvas: makes the layer node under root and keeps the Canvas's actions for Dismissed reports.
     // Both belong to the Canvas, which owns this layer and outlives every call.

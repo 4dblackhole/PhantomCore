@@ -181,8 +181,8 @@ namespace
         Check(!dropdown.IsOpen() && dropdown.SelectedIndex() == 0, "A new drop-down is closed on its first item");
         screen.Click(CenterOf(box));
         Check(dropdown.IsOpen() && screen.canvas.Overlays().OpenCount() == 1, "A click opens the list in the overlay layer");
-        Check(screen.keyboard.FocusedNode() == ListOfBox(dropdown)->SearchField(),
-              "The open list takes the keyboard in its search field");
+        Check(screen.keyboard.FocusedNode() == dropdown.List()->Id() && !ListOfBox(dropdown)->SearchField().has_value(),
+              "The open list takes the keyboard; its search field waits for the first text");
         const Rect list = dropdown.List()->BoundsInCanvas();
         Check(list.y + list.height <= box.BoundsInCanvas().y + 0.01F && list.width >= 200.0F,
               "The list opens under the box, at least as wide as it");
@@ -357,15 +357,20 @@ namespace
         auto& dropdown = *box.GetComponent<DropdownComponent>();
         screen.Click(CenterOf(box));
         auto* list = ListOf(dropdown);
-        Check(host.activations == 1 && host.keyActivations == 0, "The search field takes typed text with the IME on");
-        const Rect fieldRect = screen.canvas.FindNode(*list->SearchField())->BoundsInCanvas();
-        const Rect boxRect = box.BoundsInCanvas();
-        Check(std::abs(fieldRect.x - boxRect.x) < 0.01F && std::abs(fieldRect.y - boxRect.y) < 0.01F &&
-                  std::abs(fieldRect.width - boxRect.width) < 0.01F,
-              "The search field covers the box");
+        Check(host.activations == 1 && host.keyActivations == 0, "A list with a search takes typed text with the IME on");
         const float height = dropdown.List()->BoundsInCanvas().height;
 
         Type(screen, L"an");
+        const Visual2DNode* fieldNode = screen.canvas.FindNode(list->SearchField().value_or(0));
+        const Rect boxRect = box.BoundsInCanvas();
+        const Rect fieldRect = fieldNode != nullptr ? fieldNode->BoundsInCanvas() : Rect{};
+        const float beforeChevron = boxRect.width - dropdown.Style().arrowRoom;
+        Check(fieldNode != nullptr && fieldNode->IsVisible() && std::abs(fieldRect.x - boxRect.x) < 0.01F &&
+                  std::abs(fieldRect.width - beforeChevron) < 0.01F,
+              "The first text makes the search field over the box, short of its chevron");
+        Check(screen.keyboard.FocusedNode() == dropdown.List()->Id() &&
+                  fieldNode->GetComponent<TextFieldComponent>()->HasKeyboardFocus(),
+              "The list keeps the keyboard and hands it to its field");
         Check(list->Search() == L"an" && list->ShownItems() == std::vector<std::size_t>{1} && list->Active() == 1,
               "Text keeps the items that contain it and points at the first");
         Check(dropdown.List()->BoundsInCanvas().height == height, "The list keeps its size while it filters");
@@ -397,9 +402,10 @@ namespace
         Check(dropdown.IsOpen() && CountType(screen.canvas.TakeActions(), ActionType::SelectionChanged) == 0,
               "Enter chooses nothing without a match");
         screen.Key(KeyEscape);
+        const Visual2DNode* emptied = screen.canvas.FindNode(list->SearchField().value_or(0));
         Check(dropdown.IsOpen() && list->Search().empty() && list->ShownItems().size() == names.size() &&
-                  screen.keyboard.FocusedNode() == list->SearchField(),
-              "The first Escape empties the search and keeps the list and the keyboard");
+                  screen.keyboard.FocusedNode() == dropdown.List()->Id() && emptied != nullptr && !emptied->IsVisible(),
+              "The first Escape empties and hides the search and keeps the list and the keyboard");
         Check(list->Active() == 4, "An emptied search points at the chosen item again");
         Check(CountType(screen.canvas.TakeActions(), ActionType::Dismissed) == 0, "and reports nothing");
         screen.Key(KeyEscape);
@@ -422,13 +428,11 @@ namespace
         static_cast<void>(screen.Keys({TextInputEvent{TextInputEvent::CompositionEnd{}}}));
         Check(list->Search() == L"\uBC14" && list->ShownItems().size() == 2, "A dropped composition widens it again");
 
-        // A press on the box area: with a search it edits the search, without one it closes the list.
+        // A press on the box area closes the list, with or without a search; the chevron stays in view.
         Type(screen, L"x");
         screen.Click(CenterOf(korean));
-        Check(koreanBox.IsOpen(), "A press on the search field with text keeps the list");
-        screen.Key(KeyEscape);
-        screen.Click(CenterOf(korean));
-        Check(!koreanBox.IsOpen(), "A press on the empty search field closes the list like a press on the box");
+        Check(!koreanBox.IsOpen() && CountType(screen.canvas.TakeActions(), ActionType::Dismissed) == 1,
+              "A press on the search closes the list like a press on the box");
 
         // A few items follow the same rule; new items while open close the list and its search.
         Visual2DNode& few = CreateDropdown(screen.canvas.Root(), {-400, 0, 200, 30}, Items(3), {}, "Few");
