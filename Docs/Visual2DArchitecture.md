@@ -65,6 +65,8 @@ Update는 노드의 컴포넌트 목록을 먼저, 자식 목록을 나중에 �
 - 각 부모는 stacking context 하나다. 형제는 `ZIndex` 오름차순, 같은 값은 삽입 순서로 그린다. hit test는 그 역순이다.
 - Canvas 사이의 순서는 [두 단계 Z-Order](Visual2DPerformanceAndOwnership.md#두-단계-z-order)에 있다.
 - `PressedInLastProcess()`와 `LastPressedNode()`는 마지막 `Process`의 왼쪽 누르기와 그 누르기가 맞힌 노드다.
+- 휠은 맞힌 노드에 가고, 이어서 그 노드나 조상 중 `TakesBubbledWheel()`이 참인 가장 가까운 노드(지금 스크롤할 수 있는
+  스크롤 영역)에도 간다. 목록 안의 카드 위에서 굴려도 목록이 스크롤된다.
 
 ## 키보드 포커스와 입력칸
 
@@ -119,11 +121,51 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
 - 글을 바꾼 직후 그 글의 stop이 게시될 때까지(보통 한 프레임) 커서·선택·밑줄을 숨긴다.
 - 커서 깜빡임과 더블클릭 시간·거리는 호스트의 사용자 설정, 없으면 `DefaultCaretBlinkSeconds`(0.53초)다.
 - 안내 글은 비었고 포커스가 없을 때만 보인다.
-- `TextFieldStyle::fontChoice`(`TextFontChoice`: 글 → `TextFont`)가 있으면 보이는 글(조합 포함)과 안내 글의
-  글꼴을 그 글에 따라 고른다. 없으면 `font`다.
+- 보이는 글(조합 포함)과 안내 글의 글꼴은 `TextFieldStyle::text.fonts`(`TextFontSet`)가 그 글마다 고른다.
+  틀 색은 `frame`(`StateColors`), 포커스 중에는 `frame.focused`(비면 보통 색)다.
 - IME 후보창 위치는 커서 사각형을 `Visual2DCanvas::MapToScreen`(`MapScreenPointer`의 역)으로 창 픽셀로 바꿔
   `SetCompositionArea`로 알린다. 바뀔 때만 보낸다.
 - 오른쪽에서 왼쪽 글, 여러 줄, 되돌리기, 화면 낭독기는 지원하지 않는다.
+
+## 컨트롤 공통
+
+엔진 컨트롤은 `Engine/Core/Visual2D/Controls/`에 컨트롤마다 파일 하나(헤더에 팩토리 `Create<이름>`)로 둔다.
+
+- 공개면은 스타일(값), 값 읽기·쓰기, 액션 셋뿐이다. 자식 노드·이름·패킷은 비공개라 게임이 칠하거나 찾지 않는다.
+- 상태는 `ControlState`(보통·hover·눌림·포커스·비활성, 우선은 비활성 > 눌림 > 포커스 > hover)와 `ControlStateOf(node, focused)`.
+- 상태별 색·그림은 `StateColors`(Sprite의 `VisualStyle` + `focused`). `Fixed(state)`는 한 상태로 칠한 Sprite 스타일이다.
+- 글 모양은 `ControlTextStyle`(`TextFontSet`·크기·굵기·색). `TextFontSet`은 기본 글꼴과 "이 범위의 코드 포인트가 하나라도
+  있으면 이 글꼴" 규칙 목록인 값이다. 글 하나에 글꼴 하나를 고르고 함수를 넘기지 않는다.
+- 액션 낱말은 고정이다: `Clicked`, `ValueChanged`/`ValueCommitted`, `SelectionChanged`, `TextChanged`/`TextSubmitted`/
+  `TextCanceled`/`FocusChanged`, `Dismissed`. 새 컨트롤은 이 중에서 고르고 종류를 늘리지 않는다. 값은 `action.source`의
+  컨트롤에서 읽는다.
+
+### 스크롤 영역과 스크롤바
+
+- `ScrollViewComponent`(`CreateScrollView`)가 스크롤 위치의 유일한 주인이다: 범위, 휠, clip. 내용 노드(`Content()`)는 영역과
+  같은 크기이고 위치만큼 움직인다(세로는 위로, 가로는 왼쪽으로). 내용의 자식은 내용 노드의 Y-up 좌표에 둔다.
+- 범위 = 내용 길이 - 보는 길이(기본은 노드 크기, `SetViewportLength`로 바꿈). 위치는 늘 범위 안이다. 내용이 줄면 위치가
+  범위로 돌아온다.
+- `SetOffset`·`ScrollBy`·`ScrollToShow`는 움직였는지를 돌려준다. `Revision()`은 위치·내용·보는 길이가 바뀔 때마다 바뀐다
+  (보이는 줄만 만드는 목록은 이것을 보고 줄을 다시 고른다).
+- 휠은 `WheelStep`(휠 1단위의 내용 단위)만큼, 앞으로 굴리면 처음 쪽으로 움직인다. 스크롤할 수 없으면 휠을 받지 않는다.
+- `ScrollbarComponent`(`CreateScrollbar(scrollView, rail, style)`)는 그 스크롤 영역의 자식이고 위치를 읽고 끌기로 바꾼다.
+  스크롤할 것이 없으면 레일과 막대를 숨기고 누르기도 받지 않는다.
+- 막대 길이 = 레일 길이 × 보는 길이 / 내용 길이(최소 `minimumThumbLength`). 막대를 누르면 잡은 자리를 지키고, 레일을 누르면
+  막대 가운데가 포인터로 온다. 끌기는 놓을 때까지(띠 밖에서도) 따라간다. 끄는 중 내용 길이가 바뀌면 새 범위로 따라간다.
+- `ScrollbarStyle`: 레일 색, 막대 `StateColors`(보통·hover·눌림), 띠 두께 중 그리는 비율(`barRatio`), 최소 막대 길이.
+
+### 겹침 층
+
+`Visual2DOverlayLayer`(`canvas.Overlays()`)는 Canvas가 소유하고 트리보다 위에 그리며 먼저 hit test한다. 컨트롤 종류를 모른다.
+
+- `Open(owner, content, policy)`: 내용 노드를 층이 소유하고 연 쪽은 `OverlayId`만 든다. 내용 좌표는 Canvas 좌표(가운데 원점,
+  Y-up)다. 주인 노드가 트리에서 사라지면 다음 Canvas Update에 스스로 닫힌다.
+- `OverlayPolicy`(값): 단(`Modal` < `Popup` < `Hint`, 단 안에서는 나중 것이 위), `blocksPointerBelow`(Canvas 전체 막이 아래로
+  누르기를 안 보냄), `dismissOnOutsidePress`(바깥 누르기로 닫히고 주인이 `Dismissed`를 냄), `exclusiveInTier`(같은 단의 다른
+  내용을 `Dismissed`로 닫음), `confinesKeyboard`(가장 위의 그런 내용 안에만 키보드 포커스).
+- 키보드 라우터는 `KeyboardScope()`만 본다: 가두는 내용이 열리면 밖의 포커스를 놓고 밖의 칸에는 주지 않는다.
+- 층의 노드는 `RemoveNode`로 지울 수 없다. 창 크기가 바뀌면 막도 Canvas를 덮도록 바뀐다.
 
 ## Sprite 이미지와 인스턴싱
 

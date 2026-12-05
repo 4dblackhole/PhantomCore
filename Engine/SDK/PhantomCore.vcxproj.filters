@@ -84,6 +84,9 @@
     <Filter Include="Core\Visual2D">
       <UniqueIdentifier>{70888888-8888-4888-8888-888888888828}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Core\Visual2D\Controls">
+      <UniqueIdentifier>{70888888-8888-4888-8888-888888888830}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Core\Text">
       <UniqueIdentifier>{70888888-8888-4888-8888-888888888829}</UniqueIdentifier>
     </Filter>
@@ -122,6 +125,10 @@
     <ClInclude Include="..\Core\Text\TextEditBuffer.h"><Filter>Core\Text</Filter></ClInclude>
     <ClInclude Include="..\Core\Text\TextEditCommands.h"><Filter>Core\Text</Filter></ClInclude>
     <ClInclude Include="..\Core\Visual2D\Visual2DKeyboardRouter.h"><Filter>Core\Visual2D</Filter></ClInclude>
+    <ClInclude Include="..\Core\Visual2D\Visual2DOverlayLayer.h"><Filter>Core\Visual2D</Filter></ClInclude>
+    <ClInclude Include="..\Core\Visual2D\Controls\ControlStyle.h"><Filter>Core\Visual2D\Controls</Filter></ClInclude>
+    <ClInclude Include="..\Core\Visual2D\Controls\ScrollView.h"><Filter>Core\Visual2D\Controls</Filter></ClInclude>
+    <ClInclude Include="..\Core\Visual2D\Controls\Scrollbar.h"><Filter>Core\Visual2D\Controls</Filter></ClInclude>
     <ClInclude Include="..\Core\Visual2D\Visual2DTextField.h"><Filter>Core\Visual2D</Filter></ClInclude>
     <ClInclude Include="..\Core\Visual2D\Visual2DSurface.h"><Filter>Core\Visual2D</Filter></ClInclude>
     <ClInclude Include="..\Core\Visual2D\Visual2DWidgets.h"><Filter>Core\Visual2D</Filter></ClInclude>
@@ -193,6 +200,10 @@
     <ClCompile Include="..\Core\Text\TextEditBuffer.cpp"><Filter>Core\Text</Filter></ClCompile>
     <ClCompile Include="..\Core\Text\TextEditCommands.cpp"><Filter>Core\Text</Filter></ClCompile>
     <ClCompile Include="..\Core\Visual2D\Visual2DKeyboardRouter.cpp"><Filter>Core\Visual2D</Filter></ClCompile>
+    <ClCompile Include="..\Core\Visual2D\Visual2DOverlayLayer.cpp"><Filter>Core\Visual2D</Filter></ClCompile>
+    <ClCompile Include="..\Core\Visual2D\Controls\ControlStyle.cpp"><Filter>Core\Visual2D\Controls</Filter></ClCompile>
+    <ClCompile Include="..\Core\Visual2D\Controls\ScrollView.cpp"><Filter>Core\Visual2D\Controls</Filter></ClCompile>
+    <ClCompile Include="..\Core\Visual2D\Controls\Scrollbar.cpp"><Filter>Core\Visual2D\Controls</Filter></ClCompile>
     <ClCompile Include="..\Core\Visual2D\Visual2DTextField.cpp"><Filter>Core\Visual2D</Filter></ClCompile>
     <ClCompile Include="..\Core\Visual2D\Visual2DSurface.cpp"><Filter>Core\Visual2D</Filter></ClCompile>
     <ClCompile Include="..\Core\Visual2D\Visual2DWidgets.cpp"><Filter>Core\Visual2D</Filter></ClCompile>

@@ -261,6 +261,15 @@ Visual2DNode* Visual2DKeyboardRouter::Focusable(Visual2DCanvas& canvas, const No
     Visual2DNode* node = canvas.FindNode(id);
     if (node == nullptr || !node->IsEnabled() || !IsShown(*node))
         return nullptr;
+    // Open content that confines the keyboard keeps the focus inside it.
+    if (const std::optional<NodeId> scope = canvas.Overlays().KeyboardScope(); scope.has_value())
+    {
+        const Visual2DNode* at = node;
+        while (at != nullptr && at->Id() != *scope)
+            at = at->Parent();
+        if (at == nullptr)
+            return nullptr;
+    }
     const bool accepts = std::ranges::any_of(node->components_, [](const auto& component) {
         return component->AcceptsKeyboardFocus();
     });

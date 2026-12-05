@@ -153,10 +153,28 @@ struct TextFont
     }
 };
 
-// Picks the font for a text, for a game whose fonts cover different scripts (for example a Latin font for
-// Latin text and a CJK one once Hangul, kana or Han appear). A control style that takes one calls it again
-// whenever its text changes.
-using TextFontChoice = std::function<TextFont(std::wstring_view text)>;
+// A font for some code points: a text holding any code point in [first, last] uses font.
+struct TextFontRule
+{
+    char32_t first{};
+    char32_t last{};
+    TextFont font;
+
+    [[nodiscard]] friend bool operator==(const TextFontRule&, const TextFontRule&) = default;
+};
+
+// The fonts of a game whose faces cover different scripts, as a value: one font for a whole text, so a mixed title
+// never switches faces inside a word (for example a Latin face, and a CJK one once Hangul, kana or Han appear).
+// A control style holds one and asks it again whenever its text changes.
+struct TextFontSet
+{
+    TextFont base;
+    // Tried in order; the first rule with a code point of the text wins, else base.
+    std::vector<TextFontRule> rules;
+
+    [[nodiscard]] const TextFont& For(std::wstring_view text) const noexcept;
+    [[nodiscard]] friend bool operator==(const TextFontSet&, const TextFontSet&) = default;
+};
 
 // Immutable content/style shared by draw packets.
 struct TextContent
@@ -359,6 +377,8 @@ enum class ActionType : std::uint8_t
     TextSubmitted,
     TextCanceled,
     FocusChanged,
+    ValueCommitted,
+    Dismissed,
 };
 
 // What a behavior component reports, with the data only that kind carries.
@@ -391,8 +411,19 @@ struct Action
     {
         bool gained{};
     };
+    // A value a control changed continuously (ValueChanged while dragging) is final.
+    struct ValueCommitted
+    {
+        float value{};
+    };
+    // A popup, menu or dialog closed without a choice.
+    struct Dismissed
+    {
+    };
+    // The fixed words every control reports with; a new control picks from them instead of adding a kind. The
+    // value itself is read from the source node's control.
     using Change = std::variant<Clicked, ValueChanged, SelectionChanged, TextChanged, TextSubmitted, TextCanceled,
-                                FocusChanged>;
+                                FocusChanged, ValueCommitted, Dismissed>;
 
     NodeId source{};
     Change change;
@@ -405,6 +436,8 @@ struct Action
     // The new value of a ValueChanged action; empty for another kind.
     [[nodiscard]] std::optional<float> Value() const noexcept
     {
+        if (const auto* committed = std::get_if<ValueCommitted>(&change))
+            return committed->value;
         const auto* changed = std::get_if<ValueChanged>(&change);
         return changed != nullptr ? std::optional<float>{changed->value} : std::nullopt;
     }
@@ -421,7 +454,7 @@ struct Action
         return focus != nullptr ? std::optional<bool>{focus->gained} : std::nullopt;
     }
 };
-static_assert(std::variant_size_v<Action::Change> == static_cast<std::size_t>(ActionType::FocusChanged) + 1);
+static_assert(std::variant_size_v<Action::Change> == static_cast<std::size_t>(ActionType::Dismissed) + 1);
 
 // Where a Canvas lies in the window: maps its centered, Y-up logical points to top-left client pixels.
 struct CanvasScreenPlacement
@@ -480,6 +513,9 @@ public:
     virtual void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions);
     virtual void OnPointerRelease(const PointerEvent& event, std::vector<Action>& actions);
     virtual void OnPointerClick(const PointerEvent& event, std::vector<Action>& actions);
+    // A wheel turn over a node goes to that node, and then to the nearest node (it or an ancestor) with a component
+    // that takes it here: a scroll area that can scroll now. False unless a component overrides it.
+    [[nodiscard]] virtual bool TakesBubbledWheel() const noexcept;
     // Keyboard focus (see Visual2DKeyboardRouter). A component that accepts it makes its node focusable; the
     // router calls the others only on the focused node. Each does nothing unless a component overrides it.
     [[nodiscard]] virtual bool AcceptsKeyboardFocus() const noexcept;
@@ -623,6 +659,7 @@ private:
     friend class Visual2DCanvas;
     friend class Visual2DInputRouter;
     friend class Visual2DKeyboardRouter;
+    friend class Visual2DOverlayLayer;
 
     struct HitResult
     {

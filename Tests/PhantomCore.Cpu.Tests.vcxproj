@@ -92,6 +92,12 @@
     <ClCompile Include="..\Engine\Core\Text\TextEditBuffer.cpp" />
     <ClCompile Include="..\Engine\Core\Text\TextEditCommands.cpp" />
     <ClCompile Include="..\Engine\Core\Visual2D\Visual2DKeyboardRouter.cpp" />
+    <ClCompile Include="..\Engine\Core\Visual2D\Visual2DOverlayLayer.cpp" />
+    <ClCompile Include="..\Engine\Core\Visual2D\Controls\ControlStyle.cpp" />
+    <ClCompile Include="..\Engine\Core\Visual2D\Controls\ScrollView.cpp" />
+    <ClCompile Include="..\Engine\Core\Visual2D\Controls\Scrollbar.cpp" />
+    <ClCompile Include="Collision\Visual2DControlsTests.cpp" />
+    <ClInclude Include="Collision\Visual2DControlsTests.h" />
     <ClCompile Include="..\Engine\Core\Visual2D\Visual2DTextField.cpp" />
     <ClCompile Include="..\Engine\Platform.Win32\Input\Win32TextMessages.cpp" />
     <ClCompile Include="..\Engine\Collision\Query\Collision.cpp" />

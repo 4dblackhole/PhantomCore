@@ -1,5 +1,6 @@
 #include "Visual2D/Visual2DNode.h"
 #include "../../Math/DirectXMathBridge.h"
+#include "Text/TextBoundaries.h"
 
 #include <algorithm>
 #include <cmath>
@@ -182,6 +183,25 @@ void Visual2DComponent::OnPointerRelease(const PointerEvent&, std::vector<Action
 
 void Visual2DComponent::OnPointerClick(const PointerEvent&, std::vector<Action>&)
 {
+}
+
+bool Visual2DComponent::TakesBubbledWheel() const noexcept
+{
+    return false;
+}
+
+const TextFont& TextFontSet::For(const std::wstring_view text) const noexcept
+{
+    for (const TextFontRule& rule : rules)
+    {
+        for (std::size_t index = 0; index < text.size(); index = NextCodePointBoundary(text, index))
+        {
+            const char32_t codePoint = CodePointAt(text, index);
+            if (codePoint >= rule.first && codePoint <= rule.last)
+                return rule.font;
+        }
+    }
+    return base;
 }
 
 bool Visual2DComponent::AcceptsKeyboardFocus() const noexcept
