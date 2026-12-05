@@ -42,6 +42,15 @@ namespace
         canvas.Update(0.0);
     }
 
+    // A control the wheel changes, as a slider: it counts the turns and uses them.
+    class WheelDial final : public Visual2DComponent
+    {
+    public:
+        void OnPointerWheel(const PointerEvent& event, std::vector<Action>&) override { turns += event.WheelDelta().value_or(0.0F); }
+        [[nodiscard]] bool UsesWheel() const noexcept override { return true; }
+        float turns{};
+    };
+
     [[nodiscard]] Point CenterOf(const Visual2DNode& node)
     {
         const Rect bounds = node.BoundsInCanvas();
@@ -133,6 +142,42 @@ namespace
         canvas.Update(0.0);
         Check(beside.GetComponent<ScrollbarComponent>()->IsShown() && !beside.ClipRect(),
               "A scrollbar beside the view is not cut by the content clip");
+    }
+
+    // The wheel goes up from the node under the pointer to the first node that uses it.
+    void TestWheelBubbling()
+    {
+        Visual2DCanvas canvas;
+        Visual2DInputRouter router;
+        Visual2DNode& outerNode = CreateScrollView(canvas.Root(), {0, 0, 200, 200}, ScrollAxis::Vertical, "Outer");
+        auto& outer = *outerNode.GetComponent<ScrollViewComponent>();
+        outer.SetContentLength(600);
+        outer.SetWheelStep(10);
+        Visual2DNode& button = CreateButton(outer.Content(), {0, 160, 200, 40}, L"Button");
+        Pointer(router, canvas, CenterOf(button), false, false, false, -1.0F);
+        Check(outer.Offset() == 10.0F, "A wheel turn over a button inside a scroll view scrolls the view");
+
+        Visual2DNode& dialNode = outer.Content().CreateChild("Dial");
+        dialNode.SetBounds({0, 110, 200, 40});
+        dialNode.AddComponent<RectangleCollider2DComponent>();
+        auto& dial = dialNode.AddComponent<WheelDial>();
+        Pointer(router, canvas, CenterOf(dialNode), false, false, false, -2.0F);
+        Check(dial.turns == -2.0F && outer.Offset() == 10.0F, "A control that uses the wheel keeps it; the view stays");
+
+        // A scroll view inside another keeps the turn while it can scroll, also at its end.
+        Visual2DNode& innerNode = CreateScrollView(outer.Content(), {0, 20, 200, 80}, ScrollAxis::Vertical, "Inner");
+        auto& inner = *innerNode.GetComponent<ScrollViewComponent>();
+        inner.SetContentLength(200);
+        inner.SetWheelStep(10);
+        static_cast<void>(inner.SetOffset(inner.MaximumOffset()));
+        canvas.Update(0.0);
+        Pointer(router, canvas, CenterOf(innerNode), false, false, false, -1.0F);
+        Check(inner.Offset() == 120.0F && outer.Offset() == 10.0F, "An inner view at its end does not pass the turn out");
+        Pointer(router, canvas, CenterOf(innerNode), false, false, false, 1.0F);
+        Check(inner.Offset() == 110.0F && outer.Offset() == 10.0F, "An inner view that can scroll takes the turn");
+        inner.SetContentLength(50);
+        Pointer(router, canvas, CenterOf(innerNode), false, false, false, -1.0F);
+        Check(outer.Offset() == 20.0F, "An inner view whose content fits passes the turn to the outer view");
     }
 
     void TestScrollbar()
@@ -320,10 +365,11 @@ int TestVisual2DControls()
     failures = 0;
     TestStylesAndFonts();
     TestScrollView();
+    TestWheelBubbling();
     TestScrollbar();
     TestOverlayLayer();
     TestStress();
     if (failures == 0)
-        std::cout << "Visual2D controls: styles, scroll view, scrollbar and overlay layer passed." << std::endl;
+        std::cout << "Visual2D controls: styles, scroll view, wheel bubbling, scrollbar and overlay layer passed." << std::endl;
     return failures;
 }

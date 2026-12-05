@@ -52,8 +52,8 @@ public:
 
     void Update(double elapsedSeconds) override;
     void OnPointerWheel(const PointerEvent& event, std::vector<Action>& actions) override;
-    // The wheel over a card or a row inside reaches the view while it can scroll.
-    [[nodiscard]] bool TakesBubbledWheel() const noexcept override;
+    // Uses the wheel while it can scroll, also at its end; the turn over a card or a row inside reaches it.
+    [[nodiscard]] bool UsesWheel() const noexcept override;
 
 private:
     [[nodiscard]] Visual2DNode* FindContent() noexcept;

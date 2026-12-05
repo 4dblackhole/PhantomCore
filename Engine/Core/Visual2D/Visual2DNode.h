@@ -513,9 +513,11 @@ public:
     virtual void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions);
     virtual void OnPointerRelease(const PointerEvent& event, std::vector<Action>& actions);
     virtual void OnPointerClick(const PointerEvent& event, std::vector<Action>& actions);
-    // A wheel turn over a node goes to that node, and then to the nearest node (it or an ancestor) with a component
-    // that takes it here: a scroll area that can scroll now. False unless a component overrides it.
-    [[nodiscard]] virtual bool TakesBubbledWheel() const noexcept;
+    // A wheel turn goes to the node under the pointer and then up through its ancestors, and stops at the first node
+    // with a component that uses it: a control that the wheel changes (a slider), or a scroll area that can scroll
+    // (it keeps the turn at its end too, so an outer area does not move). A button or a row does not use it, so
+    // the turn over it scrolls the area around it. False unless a component overrides it.
+    [[nodiscard]] virtual bool UsesWheel() const noexcept;
     // Keyboard focus (see Visual2DKeyboardRouter). A component that accepts it makes its node focusable; the
     // router calls the others only on the focused node. Each does nothing unless a component overrides it.
     [[nodiscard]] virtual bool AcceptsKeyboardFocus() const noexcept;
