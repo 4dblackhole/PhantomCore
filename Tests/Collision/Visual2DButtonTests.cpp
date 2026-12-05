@@ -296,6 +296,29 @@ namespace
         Check(text->TextColor().alpha == captioned.caption.color.alpha * 0.5F, "A disabled switch dims its caption");
         rowSwitch.SetCaption(L"Click");
         Check(text->Text() == L"Click", "SetCaption shows the new caption");
+
+        // The track first and the caption after it, a gap apart; a disabled caption in a colour of its own.
+        SwitchStyle trailing = captioned;
+        trailing.captionAfterTrack = true;
+        trailing.captionGap = 12.0F;
+        trailing.disabledCaption = Color{0.25F, 0.5F, 0.75F, 1.0F};
+        Visual2DNode& after = CreateSwitch(screen.canvas.Root(), {0, -200, 200, 40}, false, trailing, "After");
+        auto& afterSwitch = *after.GetComponent<SwitchComponent>();
+        afterSwitch.SetCaption(L"Notes");
+        const Visual2DNode* afterTrack = child(after, "Switch.Track");
+        const Visual2DNode* afterCaption = child(after, "Switch.Caption");
+        Check(afterTrack != nullptr && afterCaption != nullptr, "A trailing caption has its track and caption");
+        if (afterTrack == nullptr || afterCaption == nullptr)
+            return;
+        Check(afterTrack->Bounds().x == 0.0F && afterCaption->Bounds().x == 56.0F, "The track leads, the caption follows");
+        Check(afterCaption->Bounds().width == 144.0F, "The caption takes the rest of the row past the gap");
+        const Rect afterBounds = after.BoundsInCanvas();
+        screen.Click({afterBounds.x + afterBounds.width - 10.0F, afterBounds.y + afterBounds.height * 0.5F});
+        Check(afterSwitch.IsOn(), "A click on the trailing caption turns the switch over");
+        after.SetEnabled(false);
+        screen.canvas.Update(0.0);
+        const Color shown = afterCaption->GetComponent<TextVisualComponent>()->TextColor();
+        Check(shown.red == 0.25F && shown.blue == 0.75F, "A disabled caption takes its own colour when one is given");
     }
 
     void TestTabs()

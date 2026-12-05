@@ -1,6 +1,6 @@
 #pragma once
 
-// An on/off switch: a track and a knob at its left (off) or right (on), with an optional caption before the track.
+// An on/off switch: a track and a knob at its left (off) or right (on), with an optional caption beside the track.
 
 #include "Visual2D/Controls/ControlStyle.h"
 
@@ -22,11 +22,16 @@ struct SwitchStyle
     float knobSize{18.0F};
     float inset{3.0F};
     float cornerRadius{2.0F};
-    // The track at the node's right end, centred on its height; a zero side takes the node's.
+    // The track at the node's right end (left end with captionAfterTrack), centred on its height; a zero side takes
+    // the node's.
     Size trackSize{};
-    // The caption from the node's left edge to the track, centred on its height; a disabled switch draws it at
-    // disabledAlpha.
+    // The caption in the rest of the node, centred on its height: before the track, or after it with
+    // captionAfterTrack; captionGap apart from the track.
     ControlTextStyle caption{};
+    bool captionAfterTrack{false};
+    float captionGap{0.0F};
+    // The caption's colour while the switch is disabled; none draws caption.color at disabledAlpha.
+    std::optional<Color> disabledCaption;
 };
 
 // A click anywhere on an enabled switch's node (the caption too) turns it over and reports ValueCommitted (1 on, 0 off)
