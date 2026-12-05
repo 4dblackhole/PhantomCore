@@ -79,6 +79,9 @@ public:
     [[nodiscard]] std::size_t OpenCount() const noexcept;
     // The content node the keyboard focus must stay inside: the topmost open content that confines it.
     [[nodiscard]] std::optional<NodeId> KeyboardScope() const noexcept;
+    // Whether the content that holds the keyboard (KeyboardScope) is of tier: a screen gives its own handlers
+    // key-free input while a list or menu (Popup) holds it, but keeps its keys while its dialog (Modal) does.
+    [[nodiscard]] bool KeyboardHeldBy(OverlayTier tier) const noexcept;
     // Closes the open content that holds node (node is the content or inside it), from a callback of that content;
     // the layer forgets it at once. False when node is in no open content.
     static bool CloseContaining(Visual2DNode& node) noexcept;

@@ -164,12 +164,16 @@ namespace
         Visual2DNode& slider = CreateSlider(dialog.Panel(), {300, 100, 200, 30}, {0.0F, 100.0F, 1.0F}, 10.0F, {});
         dialog.Open();
         Check(!screen.keyboard.Focus(screen.canvas, outside.Id(), nullptr), "The keyboard stays inside an open dialog");
+        const auto& overlays = screen.canvas.Overlays();
+        Check(overlays.KeyboardHeldBy(OverlayTier::Modal) && !overlays.KeyboardHeldBy(OverlayTier::Popup),
+              "A dialog holds the keyboard as a dialog, not as a list");
         screen.Click(CenterOf(field));
         Check(field.GetComponent<TextFieldComponent>()->HasKeyboardFocus(),
               "A field inside the dialog takes the focus");
         screen.Click(CenterOf(box));
         auto& dropdown = *box.GetComponent<DropdownComponent>();
         Check(dropdown.IsOpen(), "A drop-down inside the dialog opens");
+        Check(screen.canvas.Overlays().KeyboardHeldBy(OverlayTier::Popup), "An open list holds the keyboard");
         dialog.Close();
         screen.canvas.Update(0.0);
         screen.Pointer({0.0F, -300.0F}, false, false, false);
