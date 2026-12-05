@@ -42,7 +42,7 @@
 | Visual2D Core | `Engine/Core/Visual2D` | backend-neutral Node·component·Canvas·입력 라우팅·키보드 포커스·입력칸·Surface, `ScreenVisual2DManager` |
 | 글자 편집 | `Engine/Core/Text` | 순수 편집 버퍼·키 표·글자 경계·caret 위치(의존 없음) |
 | 수학 | `Engine/Math` | `Float2/3/4`, `Float4x4`, 행렬·좌표 변환; [Math](Math.md) |
-| 입력·창·시스템 | `Engine/Platform.Win32` (`Input`, `Window`, `System`) | HWND·메시지 펌프, Raw Input(Virtual-Key, QPC), 글자·IME 이벤트와 `ITextInputHost`, 텍스트 입력, 실행 경로; [WindowControl](WindowControl.md) |
+| 입력·창·시스템 | `Engine/Platform.Win32` (`Input`, `Window`, `System`) | HWND·메시지 펌프, Raw Input(Virtual-Key, QPC), 글자·IME 이벤트와 `ITextInputHost`, 실행 경로; [WindowControl](WindowControl.md) |
 | 오디오 | `Engine/Audio` (`System`, `Backend/Fmod`, `Decode`, `Processing`, `ThirdParty`) | backend-neutral `AudioSystem`, FMOD backend, PCM 디코딩, 속도 변환 |
 | 충돌 | `Engine/Collision/Query` | 렌더러와 무관한 stateless 질의 |
 | Geometry | `Engine/Geometry` (`Shape`, `Primitive`) | `Shape`, 정점, 사각형·곡면·정육면체·구 |
@@ -221,7 +221,7 @@ API별 구현은 그 backend 프로젝트에 둔다.
 | [Testing](Testing.md) | CPU 테스트, 장치 옵션, 스트레스, 스타일 검사 |
 | [EngineDiagnostics](EngineDiagnostics.md) | 엔진 기록, 장치 끊김 보고서, 치명적 오류, 멈춤 감시, 크래시 덤프 |
 | [PerformanceStatistics](PerformanceStatistics.md) | FPS/UPS·draw 수·루프 시간·그래픽 메모리 표본 |
-| [WindowControl](WindowControl.md) | 창 크기·모드·위치, Unicode 텍스트 입력 |
+| [WindowControl](WindowControl.md) | 창 크기·모드·위치, 글자·IME 입력 호스트 |
 | [AudioOutput](AudioOutput.md) | FMOD, WASAPI/ASIO, 장치, DSP buffer |
 | [AudioPlayback](AudioPlayback.md) | DSP 예약 재생, bus, voice, effect |
 | [Collision](Collision.md) | 충돌 타입과 질의 계약 |
