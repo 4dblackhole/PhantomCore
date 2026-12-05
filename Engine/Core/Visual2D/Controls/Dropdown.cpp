@@ -144,10 +144,17 @@ bool DropdownComponent::Open(Visual2DOverlayLayer& overlays)
     auto list = CreatePopupList(Owner().NodeIds(), style_.list.Scaled(listScale_), items_, selected_, Owner().Id());
     // The layer takes the node; it stays at this address.
     Visual2DNode& node = *list;
-    if (overlays.Open(Owner().Id(), std::move(list), PopupListPolicy()) == 0)
+    const OverlayId overlay = overlays.Open(Owner().Id(), std::move(list), PopupListPolicy());
+    if (overlay == 0)
         return false;
     list_ = node.Id();
     PlaceList(node, true);
+    // Typed text goes to the list's search field over the box (IME included).
+    if (const auto* component = node.GetComponent<PopupListComponent>(); component != nullptr)
+    {
+        if (const std::optional<NodeId> search = component->SearchField())
+            overlays.SetKeyboardTarget(overlay, *search);
+    }
     LayoutBox();
     ShowValue();
     return true;
@@ -258,7 +265,10 @@ void DropdownComponent::PlaceList(Visual2DNode& list, const bool always)
     const float left = std::clamp(box.x, leftmost, std::max(screen.width * 0.5F - width - style_.screenMargin, leftmost));
     const Rect bounds{left, bottom, width, height};
     if (always || !SameRect(list.Bounds(), bounds))
+    {
         component->Place(bounds, !above);
+        component->PlaceSearch(box);
+    }
 }
 
 void DropdownComponent::Update(double)
