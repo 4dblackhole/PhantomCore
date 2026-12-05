@@ -53,6 +53,7 @@
     <ClCompile Include="..\Engine\Core\Text\TextBoundaries.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Text\TextEditBuffer.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Text\TextWrap.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>
+    <ClCompile Include="..\Engine\Core\Text\SearchText.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Text\TextEditCommands.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Visual2D\Visual2DKeyboardRouter.cpp"><Filter>Engine\Core\Visual2D</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Visual2D\Visual2DOverlayLayer.cpp"><Filter>Engine\Core\Visual2D</Filter></ClCompile>

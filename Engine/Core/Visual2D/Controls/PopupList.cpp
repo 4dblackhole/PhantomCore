@@ -1,5 +1,6 @@
 #include "Visual2D/Controls/PopupList.h"
 
+#include "Text/SearchText.h"
 #include "Text/TextWrap.h"
 #include "Visual2D/Controls/ScrollView.h"
 #include "Visual2D/Visual2DComponents.h"
@@ -27,10 +28,11 @@ namespace
     constexpr char CheckLongName[] = "Check.Long";
     constexpr char LabelName[] = "Label";
     constexpr char RuleName[] = "Rule";
+    constexpr char SearchName[] = "PopupList.Search";
+    // The search field stands above the list's other parts.
+    constexpr std::int32_t SearchAbove = 3;
     // Width estimates of list items before they are measured.
     constexpr GlyphShares ItemShares{1.0F, 0.3F, 0.58F};
-    // Letters typed within this many seconds of each other make one prefix.
-    constexpr double TypeAheadSeconds = 1.0;
     // The check's strokes and place, for the 34-unit row the style's defaults use; they grow with the row.
     constexpr float BaseRowHeight = 34.0F;
     constexpr float CheckCornerX = 16.0F, CheckCornerDrop = 3.0F;
@@ -39,8 +41,6 @@ namespace
     constexpr float CheckShortOffset = 2.0F, CheckLongOffset = 3.5F;
     // A list opens with its chosen row this many rows below its top.
     constexpr float RowsAboveChosen = 3.0F;
-    // Type-ahead takes letters of the Basic Multilingual Plane, where a towlower case fold applies.
-    constexpr char32_t LastFoldedCodePoint = 0xFFFF;
     constexpr float QuarterTurn = std::numbers::pi_v<float> * 0.25F;
     // Rows the list keeps beyond those that fit in view (one partly shown at each end).
     constexpr std::size_t SpareRows = 1;
@@ -101,18 +101,6 @@ namespace
         text.SetTextColor(style.color);
     }
 
-    [[nodiscard]] bool StartsWithFolded(const std::wstring_view text, const std::wstring_view prefix) noexcept
-    {
-        if (text.size() < prefix.size())
-            return false;
-        for (std::size_t i = 0; i < prefix.size(); ++i)
-        {
-            if (std::towlower(text[i]) != std::towlower(prefix[i]))
-                return false;
-        }
-        return true;
-    }
-
     [[nodiscard]] PopupListComponent* ListOf(Visual2DNode& node) noexcept
     {
         for (Visual2DNode* at = &node; at != nullptr; at = at->Parent())
@@ -148,6 +136,18 @@ namespace
         std::size_t index_{};
     };
 
+    // Keys a searching list takes itself rather than its search field: the moves, Enter, Escape and Tab; Home and End
+    // only while the search is empty (they edit it otherwise).
+    [[nodiscard]] bool ListKey(const std::uint16_t key, const bool searchEmpty) noexcept
+    {
+        const bool moves = key == KeyUp || key == KeyDown;
+        const bool pages = key == KeyPageUp || key == KeyPageDown;
+        const bool closing = key == KeyReturn || key == KeyEscape || key == KeyTab;
+        const bool ends = (key == KeyHome || key == KeyEnd) && searchEmpty;
+        const bool steps = moves || pages;
+        return steps || closing || ends;
+    }
+
     [[nodiscard]] Visual2DNode& CreateRow(Visual2DNode& content)
     {
         Visual2DNode& row = CreatePanel(content, {}, RowName);
@@ -169,7 +169,9 @@ PopupListStyle PopupListStyle::Scaled(const float scale) const
                           &scaled.textRight, &scaled.edgeThickness, &scaled.activeBarWidth, &scaled.item.size,
                           &scaled.chosenItem.size, &scaled.empty.size, &scaled.scrollbarThickness,
                           &scaled.scrollbar.minimumThumbLength, &scaled.ruleThickness, &scaled.ruleInset,
-                          &scaled.cornerRadius, &scaled.ruleGap})
+                          &scaled.cornerRadius, &scaled.ruleGap, &scaled.search.text.size, &scaled.search.caretWidth,
+                          &scaled.search.compositionUnderlineThickness, &scaled.search.targetUnderlineThickness,
+                          &scaled.search.cornerRadius, &scaled.search.horizontalPadding})
         *length *= scale;
     return scaled;
 }
@@ -181,6 +183,8 @@ PopupListComponent::PopupListComponent(PopupListStyle style, std::vector<std::ws
     if (chosen.has_value() && *chosen < items_.size())
         chosen_ = chosen;
     active_ = chosen_;
+    widestText_ = WidestText();
+    Filter();
 }
 
 const std::vector<std::wstring>& PopupListComponent::Items() const noexcept
@@ -206,7 +210,7 @@ void PopupListComponent::SetRulesBefore(std::vector<std::size_t> rows)
 
 std::size_t PopupListComponent::RowCount() const noexcept
 {
-    return std::max<std::size_t>(items_.size(), 1);
+    return std::max<std::size_t>(shown_.size(), 1);
 }
 
 // Before it is placed, by the style's rows in view; once placed, by the room it was given.
@@ -218,16 +222,42 @@ bool PopupListComponent::Scrolls() const noexcept
     return ContentLength() > placedSize_.height - style_.padding * 2.0F;
 }
 
-std::size_t PopupListComponent::RulesThrough(const std::size_t index) const noexcept
+bool PopupListComponent::WholeScrolls() const noexcept
 {
-    return static_cast<std::size_t>(std::ranges::count_if(
-        rulesBefore_, [index](const std::size_t row) { return row > 0 && row <= index; }));
+    const float rows = static_cast<float>(std::max<std::size_t>(items_.size(), 1));
+    if (placedSize_.height <= 0.0F)
+        return rows > style_.visibleRows;
+    return WholeContentLength() > placedSize_.height - style_.padding * 2.0F;
 }
 
-float PopupListComponent::RowTop(const std::size_t index) const noexcept
+float PopupListComponent::WholeContentLength() const noexcept
 {
-    const float rules = style_.ruleGap > 0.0F ? static_cast<float>(RulesThrough(index)) : 0.0F;
-    return static_cast<float>(index) * style_.rowHeight + rules * style_.ruleGap;
+    const std::size_t rows = std::max<std::size_t>(items_.size(), 1);
+    const auto rules = std::ranges::count_if(rulesBefore_, [rows](const std::size_t row) { return row > 0 && row < rows; });
+    const float gaps = style_.ruleGap > 0.0F ? static_cast<float>(rules) * style_.ruleGap : 0.0F;
+    return static_cast<float>(rows) * style_.rowHeight + gaps;
+}
+
+std::optional<std::size_t> PopupListComponent::PositionOf(const std::size_t item) const noexcept
+{
+    const auto found = std::ranges::lower_bound(shown_, item);
+    if (found == shown_.end() || *found != item)
+        return std::nullopt;
+    return static_cast<std::size_t>(found - shown_.begin());
+}
+
+std::size_t PopupListComponent::RulesThrough(const std::size_t position) const noexcept
+{
+    return static_cast<std::size_t>(std::ranges::count_if(rulesBefore_, [this, position](const std::size_t row) {
+        const std::optional<std::size_t> at = PositionOf(row);
+        return at.has_value() && *at > 0 && *at <= position;
+    }));
+}
+
+float PopupListComponent::RowTop(const std::size_t position) const noexcept
+{
+    const float rules = style_.ruleGap > 0.0F ? static_cast<float>(RulesThrough(position)) : 0.0F;
+    return static_cast<float>(position) * style_.rowHeight + rules * style_.ruleGap;
 }
 
 float PopupListComponent::ContentLength() const noexcept
@@ -251,23 +281,28 @@ float PopupListComponent::ListWidth() const noexcept
     return Owner().NodeSize().width;
 }
 
+// Both from the whole list, so a search that hides items neither narrows nor shortens the open list.
 float PopupListComponent::PreferredWidth(const float minimum) const noexcept
 {
-    const float bar = Scrolls() ? style_.scrollbarThickness : 0.0F;
-    float widest = minimum;
-    for (const auto& item : items_)
-    {
-        const float text = EstimateTextWidth(item, style_.item.size, ItemShares);
-        widest = std::max(widest, text + style_.textLeft + style_.textRight + bar);
-    }
+    const float bar = WholeScrolls() ? style_.scrollbarThickness : 0.0F;
+    const float widest = std::max(minimum, widestText_ + style_.textLeft + style_.textRight + bar);
     return std::min(widest, std::max(style_.maximumWidth, minimum));
+}
+
+// Measured once per list and style: an open list asks for its width every frame.
+float PopupListComponent::WidestText() const noexcept
+{
+    float widest = 0.0F;
+    for (const auto& item : items_)
+        widest = std::max(widest, EstimateTextWidth(item, style_.item.size, ItemShares));
+    return widest;
 }
 
 float PopupListComponent::PreferredHeight() const noexcept
 {
     // Every row with its gaps while they fit in the rows in view, else the rows in view.
-    const bool fits = static_cast<float>(RowCount()) <= style_.visibleRows;
-    const float content = fits ? ContentLength() : style_.visibleRows * style_.rowHeight;
+    const bool fits = static_cast<float>(std::max<std::size_t>(items_.size(), 1)) <= style_.visibleRows;
+    const float content = fits ? WholeContentLength() : style_.visibleRows * style_.rowHeight;
     return content + style_.padding * 2.0F;
 }
 
@@ -315,9 +350,9 @@ void PopupListComponent::Place(const Rect bounds, const bool edgeOnTop)
     view->SetContentLength(ContentLength());
     if (Visual2DNode* bar = FindNamed(parts.view, BarName))
         bar->SetBounds({bounds.width - style_.scrollbarThickness, 0.0F, style_.scrollbarThickness, viewport});
+    // A list opens at its chosen row; rebuilt while a search filters it, at the pointed row.
     if (first)
-        static_cast<void>(
-            view->SetOffset(RowTop(chosen_.value_or(0)) - RowsAboveChosen * style_.rowHeight));
+        ShowFrom(words_.empty() ? chosen_ : active_);
     rowsDirty_ = true;
     ShowRows();
 }
@@ -343,9 +378,9 @@ void PopupListComponent::ShowRows()
         for (std::size_t slot = 0; slot < rows_.size(); ++slot)
         {
             const Visual2DNode* row = FindChild(content, rows_[slot]);
-            const std::size_t index = first + slot;
-            if (row != nullptr && row->IsHovered() && index < items_.size())
-                active_ = index;
+            const std::size_t position = first + slot;
+            if (row != nullptr && row->IsHovered() && position < shown_.size())
+                active_ = shown_[position];
         }
     }
     for (std::size_t slot = 0; slot < rows_.size(); ++slot)
@@ -353,13 +388,15 @@ void PopupListComponent::ShowRows()
         Visual2DNode* row = FindChild(content, rows_[slot]);
         if (row == nullptr)
             continue;
-        const std::size_t index = first + slot;
-        row->SetVisible(index < count);
-        if (index >= count)
+        const std::size_t position = first + slot;
+        row->SetVisible(position < count);
+        if (position >= count)
             continue;
-        row->SetBounds({0.0F, viewport - RowTop(index) - rowHeight, width, rowHeight});
-        row->GetComponent<PopupRowComponent>()->SetIndex(index);
-        const bool empty = items_.empty();
+        row->SetBounds({0.0F, viewport - RowTop(position) - rowHeight, width, rowHeight});
+        const bool empty = shown_.empty();
+        const std::size_t index = empty ? 0 : shown_[position];
+        // The empty row stands for no item: it points at none and chooses none.
+        row->GetComponent<PopupRowComponent>()->SetIndex(empty ? items_.size() : index);
         const bool active = !empty && active_ == index;
         const bool chosen = !empty && chosen_ == index;
         Fill(*row, active ? style_.activeFill : Color{0.0F, 0.0F, 0.0F, 0.0F});
@@ -375,7 +412,7 @@ void PopupListComponent::ShowRows()
         bar->SetBounds({0.0F, 0.0F, style_.activeBarWidth, rowHeight});
         Fill(*bar, style_.activeBar);
         // A rule is made only for a row that starts a group, so a list without rules (every drop-down) has none.
-        const bool starts = index > 0 && std::ranges::find(rulesBefore_, index) != rulesBefore_.end();
+        const bool starts = position > 0 && std::ranges::find(rulesBefore_, index) != rulesBefore_.end();
         Visual2DNode* rule = FindNamed(*row, RuleName);
         if (rule == nullptr && starts)
             rule = &CreatePanel(*row, {}, RuleName);
@@ -403,7 +440,7 @@ void PopupListComponent::ShowRows()
         label->SetBounds({style_.textLeft, 0.0F, std::max(width - style_.textLeft - style_.textRight, 1.0F), rowHeight});
         auto& text = *label->GetComponent<TextVisualComponent>();
         if (empty)
-            StyleText(text, style_.emptyText, style_.empty);
+            StyleText(text, items_.empty() ? style_.emptyText : style_.noMatchText, style_.empty);
         else
             StyleText(text, items_[index], chosen ? style_.chosenItem : style_.item);
     }
@@ -413,7 +450,8 @@ void PopupListComponent::ShowRows()
 
 void PopupListComponent::SetActive(const std::size_t index, const bool scrollIntoView)
 {
-    if (index >= items_.size())
+    const std::optional<std::size_t> position = index < items_.size() ? PositionOf(index) : std::nullopt;
+    if (!position.has_value())
         return;
     const bool changed = index != active_;
     active_ = index;
@@ -423,7 +461,7 @@ void PopupListComponent::SetActive(const std::size_t index, const bool scrollInt
     {
         if (auto* view = View())
         {
-            const float top = RowTop(index);
+            const float top = RowTop(*position);
             static_cast<void>(view->ScrollToShow(top, top + style_.rowHeight));
         }
     }
@@ -445,6 +483,7 @@ void PopupListComponent::SetChosen(const std::size_t index)
 void PopupListComponent::SetStyle(PopupListStyle style)
 {
     style_ = std::move(style);
+    widestText_ = WidestText();
     // The parts take the new lengths when Place builds them again.
     for (const std::optional<NodeId> part : {edge_, view_})
     {
@@ -460,6 +499,8 @@ void PopupListComponent::SetStyle(PopupListStyle style)
         panel->SetStyle(StateColors::Solid(style_.panel));
         panel->SetCornerRadius(style_.cornerRadius);
     }
+    if (auto* field = SearchComponent())
+        field->SetStyle(style_.search);
     rowsDirty_ = true;
 }
 
@@ -486,9 +527,8 @@ void PopupListComponent::Dismiss(std::vector<Action>& actions, const std::int64_
     static_cast<void>(Visual2DOverlayLayer::CloseContaining(Owner()));
 }
 
-void PopupListComponent::Update(const double elapsedSeconds)
+void PopupListComponent::Update(double)
 {
-    clock_ += elapsedSeconds;
     const auto* view = View();
     if (view == nullptr)
         return;
@@ -506,17 +546,59 @@ bool PopupListComponent::AcceptsKeyboardFocus() const noexcept
     return true;
 }
 
-void PopupListComponent::OnTextInput(const TextInputEvent& event, KeyboardContext&, std::vector<Action>& actions)
+bool PopupListComponent::ComposesText() const noexcept
 {
-    if (const auto* key = std::get_if<TextInputEvent::EditKey>(&event.kind))
-        HandleKey(key->virtualKey, actions);
-    else if (const auto* character = std::get_if<TextInputEvent::Character>(&event.kind))
+    return searchArea_.has_value();
+}
+
+// The field's own reports (text changed, focus, submit, cancel) stay inside the list: the list answers for it.
+void PopupListComponent::OnKeyboardFocusGained(KeyboardContext& context, std::vector<Action>&)
+{
+    std::vector<Action> inside;
+    if (auto* field = SearchComponent())
+        field->OnKeyboardFocusGained(context, inside);
+}
+
+void PopupListComponent::OnKeyboardFocusLost(const bool commitComposition, KeyboardContext& context, std::vector<Action>&)
+{
+    std::vector<Action> inside;
+    if (auto* field = SearchComponent())
+        field->OnKeyboardFocusLost(commitComposition, context, inside);
+}
+
+void PopupListComponent::OnKeyboardTurn(KeyboardContext& context, std::vector<Action>&)
+{
+    std::vector<Action> inside;
+    if (auto* field = SearchComponent())
+        field->OnKeyboardTurn(context, inside);
+}
+
+// The list keeps its keys; other input goes to the search field (a list without one, a menu, drops it). Escape first
+// empties a search, then closes.
+void PopupListComponent::OnTextInput(const TextInputEvent& event, KeyboardContext& context, std::vector<Action>& actions)
+{
+    const auto* key = std::get_if<TextInputEvent::EditKey>(&event.kind);
+    const bool escapeSearch = key != nullptr && key->virtualKey == KeyEscape && !search_.empty();
+    if (escapeSearch)
     {
-        if (character->codePoint <= LastFoldedCodePoint)
-            FindTyped(std::wstring(1, static_cast<wchar_t>(character->codePoint)));
+        if (auto* field = SearchComponent())
+            field->SetText({});
+        SetSearch({});
+        return;
     }
-    else if (const auto* commit = std::get_if<TextInputEvent::CompositionCommit>(&event.kind))
-        FindTyped(commit->text);
+    if (key != nullptr && ListKey(key->virtualKey, search_.empty()))
+    {
+        HandleKey(key->virtualKey, actions);
+        return;
+    }
+    TextFieldComponent* field = EnsureSearchField(context);
+    if (field == nullptr)
+        return;
+    std::vector<Action> inside;
+    field->OnTextInput(event, context, inside);
+    // The list, not the field, holds the keyboard.
+    context.releaseFocus = false;
+    SetSearch(field->ShownText());
 }
 
 void PopupListComponent::HandleKey(const std::uint16_t virtualKey, std::vector<Action>& actions)
@@ -526,19 +608,21 @@ void PopupListComponent::HandleKey(const std::uint16_t virtualKey, std::vector<A
         Dismiss(actions, 0);
         return;
     }
-    if (items_.empty())
+    if (shown_.empty())
         return;
+    // The pointed item, among the shown ones.
+    const std::optional<std::size_t> pointed = active_.has_value() ? PositionOf(*active_) : std::nullopt;
     if (virtualKey == KeyReturn)
     {
-        if (active_.has_value())
+        if (pointed.has_value())
             Choose(*active_, actions, 0);
         return;
     }
-    const std::size_t last = items_.size() - 1;
+    const std::size_t last = shown_.size() - 1;
     const auto page = static_cast<std::size_t>(std::max(1.0F, std::floor(style_.visibleRows)));
     // With no row pointed at yet, Down and Page Down start at the first row and Up and Page Up at the last.
-    const bool none = !active_.has_value();
-    const std::size_t at = active_.value_or(0);
+    const bool none = !pointed.has_value();
+    const std::size_t at = pointed.value_or(0);
     std::optional<std::size_t> target;
     if (virtualKey == KeyUp)
         target = none ? last : (at > 0 ? at - 1 : 0);
@@ -553,50 +637,121 @@ void PopupListComponent::HandleKey(const std::uint16_t virtualKey, std::vector<A
     else if (virtualKey == KeyPageDown)
         target = none ? 0 : std::min(at + page, last);
     if (target.has_value())
-        SetActive(*target, true);
+        SetActive(shown_[*target], true);
 }
 
-// Text typed within a second of the last makes one prefix (a committed composition counts whole); the same single
-// letter again moves on to the next item that starts with it. A prefix that no item has starts again from the text
-// just typed.
-void PopupListComponent::FindTyped(const std::wstring_view text)
+void PopupListComponent::PlaceSearch(const Rect area)
 {
-    if (items_.empty() || text.empty())
-        return;
-    std::wstring folded;
-    for (const wchar_t character : text)
-        folded.push_back(static_cast<wchar_t>(std::towlower(static_cast<wint_t>(character))));
-    if (clock_ - typedAt_ > TypeAheadSeconds)
-        typed_.clear();
-    typedAt_ = clock_;
-    typed_ += folded;
-    const wchar_t first = typed_.front();
-    const bool sameLetter = std::ranges::all_of(typed_, [first](const wchar_t typed) { return typed == first; });
-    // From the pointed row, or from the top when none is.
-    const std::size_t at = active_.value_or(0);
-    if (!sameLetter && FindFrom(at, typed_))
-        return;
-    if (!sameLetter)
-        typed_ = folded;
-    const bool single = typed_.size() == 1 || sameLetter;
-    const std::size_t next = active_.has_value() ? at + 1 : 0;
-    static_cast<void>(FindFrom(single ? next : at, single ? std::wstring(1, typed_.front()) : typed_));
+    // The list's node stands at its bounds in the Canvas; the field covers the box from there.
+    const Rect list = Owner().Bounds();
+    searchArea_ = Rect{area.x - list.x, area.y - list.y, area.width, area.height};
+    if (Visual2DNode* field = FindChild(Owner(), searchField_))
+        field->SetBounds(*searchArea_);
 }
 
-// Points at the first item from start on (wrapping) that starts with prefix; false when none does.
-bool PopupListComponent::FindFrom(const std::size_t start, const std::wstring_view prefix)
+// Made at the first typed text, so opening a list costs no field. It has no collider: a press there reaches the scrim
+// and closes the list like a press on the box. The list keeps the keyboard and hands the field its turns.
+TextFieldComponent* PopupListComponent::EnsureSearchField(KeyboardContext& context)
 {
-    const std::size_t count = items_.size();
-    for (std::size_t step = 0; step < count; ++step)
+    if (Visual2DNode* field = FindChild(Owner(), searchField_))
+        return field->GetComponent<TextFieldComponent>();
+    if (!searchArea_.has_value())
+        return nullptr;
+    Visual2DNode& field = CreatePanel(Owner(), *searchArea_, SearchName);
+    auto& component = field.AddComponent<TextFieldComponent>(style_.search);
+    component.SetText({});
+    field.SetZIndex(SearchAbove);
+    field.SetVisible(false);
+    searchField_ = field.Id();
+    std::vector<Action> inside;
+    component.OnKeyboardFocusGained(context, inside);
+    return &component;
+}
+
+TextFieldComponent* PopupListComponent::SearchComponent() noexcept
+{
+    Visual2DNode* field = FindChild(Owner(), searchField_);
+    return field != nullptr ? field->GetComponent<TextFieldComponent>() : nullptr;
+}
+
+std::optional<NodeId> PopupListComponent::SearchField() const noexcept
+{
+    return searchField_;
+}
+
+const std::wstring& PopupListComponent::Search() const noexcept
+{
+    return search_;
+}
+
+const std::vector<std::size_t>& PopupListComponent::ShownItems() const noexcept
+{
+    return shown_;
+}
+
+// A search points at its first match from the top; a search with no words (empty, or white space only) points at the
+// chosen item again, as at opening. A change that keeps the same items leaves the pointed row and the scroll alone.
+void PopupListComponent::SetSearch(const std::wstring_view text)
+{
+    if (text == search_)
+        return;
+    search_.assign(text);
+    std::vector<std::wstring> words = SearchWords(search_);
+    // The field shows only while there is something to search: the box's value stays in view under it otherwise.
+    if (Visual2DNode* field = FindChild(Owner(), searchField_))
+        field->SetVisible(!words.empty());
+    if (words == words_)
+        return;
+    words_ = std::move(words);
+    const std::vector<std::size_t> before = shown_;
+    Filter();
+    if (shown_ == before)
+        return;
+    pointerActive_ = false;
+    if (words_.empty())
+        active_ = chosen_;
+    else
+        active_ = shown_.empty() ? std::nullopt : std::optional<std::size_t>{shown_.front()};
+    if (auto* view = View())
+        view->SetContentLength(ContentLength());
+    ShowFrom(active_);
+    rowsDirty_ = true;
+    ShowRows();
+}
+
+// Scrolls to item: a few rows below the top unfiltered (as a list opens), at the top while a search filters.
+void PopupListComponent::ShowFrom(const std::optional<std::size_t> item)
+{
+    auto* view = View();
+    if (view == nullptr)
+        return;
+    const std::optional<std::size_t> at = item.has_value() ? PositionOf(*item) : std::nullopt;
+    const float above = words_.empty() ? RowsAboveChosen * style_.rowHeight : 0.0F;
+    static_cast<void>(view->SetOffset(RowTop(at.value_or(0)) - above));
+}
+
+void PopupListComponent::Filter()
+{
+    shown_.clear();
+    if (words_.empty())
     {
-        const std::size_t index = (start + step) % count;
-        if (StartsWithFolded(items_[index], prefix))
-        {
-            SetActive(index, true);
-            return true;
-        }
+        shown_.resize(items_.size());
+        for (std::size_t index = 0; index < shown_.size(); ++index)
+            shown_[index] = index;
+        return;
     }
-    return false;
+    if (folded_.size() != items_.size())
+    {
+        folded_.clear();
+        folded_.reserve(items_.size());
+        for (const auto& item : items_)
+            folded_.push_back(SearchFold(item));
+    }
+    for (std::size_t index = 0; index < folded_.size(); ++index)
+    {
+        if (ContainsSearchWords(folded_[index], words_))
+            shown_.push_back(index);
+    }
 }
 
 OverlayPolicy PopupListPolicy() noexcept

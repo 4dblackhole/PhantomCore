@@ -94,6 +94,7 @@
     <ClInclude Include="..\Core\Text\TextBoundaries.h" />
     <ClInclude Include="..\Core\Text\TextEditBuffer.h" />
     <ClInclude Include="..\Core\Text\TextWrap.h" />
+    <ClInclude Include="..\Core\Text\SearchText.h" />
     <ClInclude Include="..\Core\Text\TextEditCommands.h" />
     <ClInclude Include="..\Core\Visual2D\Visual2DKeyboardRouter.h" />
     <ClInclude Include="..\Core\Visual2D\Visual2DOverlayLayer.h" />
@@ -187,6 +188,7 @@
     <ClCompile Include="..\Core\Text\TextBoundaries.cpp" />
     <ClCompile Include="..\Core\Text\TextEditBuffer.cpp" />
     <ClCompile Include="..\Core\Text\TextWrap.cpp" />
+    <ClCompile Include="..\Core\Text\SearchText.cpp" />
     <ClCompile Include="..\Core\Text\TextEditCommands.cpp" />
     <ClCompile Include="..\Core\Visual2D\Visual2DKeyboardRouter.cpp" />
     <ClCompile Include="..\Core\Visual2D\Visual2DOverlayLayer.cpp" />

@@ -124,6 +124,7 @@
     <ClInclude Include="..\Core\Text\TextBoundaries.h"><Filter>Core\Text</Filter></ClInclude>
     <ClInclude Include="..\Core\Text\TextEditBuffer.h"><Filter>Core\Text</Filter></ClInclude>
     <ClInclude Include="..\Core\Text\TextWrap.h"><Filter>Core\Text</Filter></ClInclude>
+    <ClInclude Include="..\Core\Text\SearchText.h"><Filter>Core\Text</Filter></ClInclude>
     <ClInclude Include="..\Core\Text\TextEditCommands.h"><Filter>Core\Text</Filter></ClInclude>
     <ClInclude Include="..\Core\Visual2D\Visual2DKeyboardRouter.h"><Filter>Core\Visual2D</Filter></ClInclude>
     <ClInclude Include="..\Core\Visual2D\Visual2DOverlayLayer.h"><Filter>Core\Visual2D</Filter></ClInclude>
@@ -210,6 +211,7 @@
     <ClCompile Include="..\Core\Text\TextBoundaries.cpp"><Filter>Core\Text</Filter></ClCompile>
     <ClCompile Include="..\Core\Text\TextEditBuffer.cpp"><Filter>Core\Text</Filter></ClCompile>
     <ClCompile Include="..\Core\Text\TextWrap.cpp"><Filter>Core\Text</Filter></ClCompile>
+    <ClCompile Include="..\Core\Text\SearchText.cpp"><Filter>Core\Text</Filter></ClCompile>
     <ClCompile Include="..\Core\Text\TextEditCommands.cpp"><Filter>Core\Text</Filter></ClCompile>
     <ClCompile Include="..\Core\Visual2D\Visual2DKeyboardRouter.cpp"><Filter>Core\Visual2D</Filter></ClCompile>
     <ClCompile Include="..\Core\Visual2D\Visual2DOverlayLayer.cpp"><Filter>Core\Visual2D</Filter></ClCompile>
