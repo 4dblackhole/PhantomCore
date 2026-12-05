@@ -6505,9 +6505,9 @@ public:
     [[nodiscard]] ImagePreparationStatus PrepareImages(std::span<const ImageRequest> requests);
     [[nodiscard]] ImagePreparationStatus PrepareImages(std::span<const std::filesystem::path> paths);
     // Drops prepared pixels nobody took, also of a decoding still running (its result is dropped on arrival).
-    // A request drops its own step; a path drops every step of that file.
+    // A request drops its own step; ReleasePreparedFiles drops every step of each file.
     void ReleasePreparedImages(std::span<const ImageRequest> requests);
-    void ReleasePreparedImages(std::span<const std::filesystem::path> paths);
+    void ReleasePreparedFiles(std::span<const std::filesystem::path> paths);
     // An image file that is missing or does not decode is expected (user content): the Try calls return the
     // reason, the text of the first such file, and change nothing. A failing device or WIC itself still throws.
     // A fit reads the file just large enough to cover it (ImageFitExtent of its step); the default keeps its size.
@@ -6910,6 +6910,7 @@ private:
 #include <span>
 #include <string>
 #include <variant>
+#include <vector>
 
 
 namespace PhantomCore
@@ -6925,41 +6926,44 @@ public:
     Visual2DRenderSystem(const Visual2DRenderSystem&) = delete;
     Visual2DRenderSystem& operator=(const Visual2DRenderSystem&) = delete;
 
-    // Loads a PNG/WIC-supported image once and returns an opaque handle
-    // that can be assigned to a SpriteVisualComponent or widget style.
-    // The same path returns the same handle until ReleaseImage releases it.
+    // Loads a PNG/WIC-supported image once and returns an opaque handle that can be assigned to a
+    // SpriteVisualComponent or widget style, read just large enough to cover fit's screen pixels (ImageFitStep,
+    // ImageFitExtent; {} keeps the file's size); its mip levels draw it smaller. The same path and step returns the
+    // same handle until ReleaseImage releases it. A live image of the path that covers the step lends its texture
+    // instead of reading again (ImageStepCovers); the step still gets its own handle, released on its own.
     // A file that is missing or does not decode is expected (user content): the decoder's reason is returned
     // and nothing is loaded or used up. A failing device or WIC itself still throws.
+    // One virtual per operation: the path forms below are wrappers, so a backend overrides only these.
     [[nodiscard]] virtual std::variant<ImageHandle, std::string> LoadImageFile(
-        const std::filesystem::path& path) = 0;
-    // The same, read just large enough to cover fit's screen pixels (ImageFitStep, ImageFitExtent); its mip levels
-    // draw it smaller. A live image of the path that covers the step lends its texture instead of reading again
-    // (ImageStepCovers); the step still gets its own handle, released on its own. The same path and step returns
-    // the same handle, like the path form.
-    // A backend that cannot read smaller (a test fake) loads the file's size.
-    [[nodiscard]] virtual std::variant<ImageHandle, std::string> LoadImageFile(
-        const std::filesystem::path& path, ImageFit)
+        const std::filesystem::path& path, ImageFit fit) = 0;
+    // The file at its own size.
+    [[nodiscard]] std::variant<ImageHandle, std::string> LoadImageFile(const std::filesystem::path& path)
     {
-        return LoadImageFile(path);
+        return LoadImageFile(path, ImageFit{});
     }
     // Start/poll CPU decoding without waiting: pending, ready (the images can then be registered on the render
     // thread) or why one of them failed. A request is prepared at its fit's step and taken by LoadImageFile of
-    // the same path and fit; the path form prepares each file at its size.
+    // the same path and fit. A backend without a worker (a test fake) is always ready.
     [[nodiscard]] virtual ImagePreparationStatus PrepareImages(std::span<const ImageRequest>)
     {
         return ImagePreparation::Ready;
     }
-    [[nodiscard]] virtual ImagePreparationStatus PrepareImages(std::span<const std::filesystem::path>)
+    // Each file at its own size, as requests (kept between calls: a Scene polls this every frame).
+    [[nodiscard]] ImagePreparationStatus PrepareImages(const std::span<const std::filesystem::path> paths)
     {
-        return ImagePreparation::Ready;
+        pathRequests_.resize(paths.size());
+        for (std::size_t index = 0; index < paths.size(); ++index)
+            pathRequests_[index] = ImageRequest{paths[index], {}};
+        return PrepareImages(std::span<const ImageRequest>(pathRequests_));
     }
     // Drops prepared images nobody registered, for example when the Scene that asked for them ends. Each request
-    // gets its own failures, so a broken image of one Scene never reaches the next one. A request drops its own
-    // step; a path drops every step of that file.
+    // gets its own failures, so a broken image of one Scene never reaches the next one. Drops only each request's
+    // own step.
     virtual void ReleasePreparedImages(std::span<const ImageRequest>)
     {
     }
-    virtual void ReleasePreparedImages(std::span<const std::filesystem::path>)
+    // The same for every step of each file, whatever fit it was prepared at.
+    virtual void ReleasePreparedFiles(std::span<const std::filesystem::path>)
     {
     }
 
@@ -7027,6 +7031,10 @@ public:
 
 protected:
     Visual2DRenderSystem() = default;
+
+private:
+    // The path form of PrepareImages as requests at each file's size; its first paths.size() elements are a call's.
+    std::vector<ImageRequest> pathRequests_;
 };
 
 } // namespace PhantomCore

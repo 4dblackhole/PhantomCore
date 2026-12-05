@@ -96,7 +96,7 @@ context.visual2DRendering->RenderToTexture(curvedCanvas_, panelTarget_, context)
 
 - 맡는 그림이 여럿이면 가장 작은 단계를 쓰고 파일 크기(단계 0)는 마지막에 쓴다.
 - 단계는 상자의 긴 변으로 정하고 그림의 짧은 변에 적용한다. 1920×1080 상자를 덮는 16:9 그림은 짧은 변 2048(3641×2048)로 읽는다.
-- 테스트용 가짜 backend의 기본 구현은 파일 크기로 읽는다.
+- backend는 `LoadImageFile(path, fit)` 하나만 재정의한다(경로만 받는 형태는 `fit = {}`의 wrapper). 시험 가짜는 fit을 무시하고 파일 크기로 읽어도 된다.
 
 용량:
 

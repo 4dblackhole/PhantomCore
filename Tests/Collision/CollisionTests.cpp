@@ -54,7 +54,7 @@ namespace
     {
     public:
         [[nodiscard]] std::variant<ImageHandle, std::string> LoadImageFile(
-            const std::filesystem::path& path) override
+            const std::filesystem::path& path, ImageFit) override
         {
             if (path.filename() == "missing.png")
             {

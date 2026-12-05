@@ -1492,7 +1492,7 @@ void TextureManager::ReleasePreparedImages(const std::span<const ImageRequest> r
     implementation_->ReleasePreparedImages(requests);
 }
 
-void TextureManager::ReleasePreparedImages(const std::span<const std::filesystem::path> paths)
+void TextureManager::ReleasePreparedFiles(const std::span<const std::filesystem::path> paths)
 {
     implementation_->ReleasePreparedPaths(paths);
 }

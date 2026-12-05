@@ -40,7 +40,10 @@ namespace
 
     struct Pixel
     {
-        int red{}, green{}, blue{}, alpha{};
+        int red{};
+        int green{};
+        int blue{};
+        int alpha{};
     };
 
     Pixel At(const D3D12Detail::DecodedImage &image, const std::uint32_t x, const std::uint32_t y)

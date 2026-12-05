@@ -131,9 +131,9 @@ public:
     [[nodiscard]] ImagePreparationStatus PrepareImages(std::span<const ImageRequest> requests);
     [[nodiscard]] ImagePreparationStatus PrepareImages(std::span<const std::filesystem::path> paths);
     // Drops prepared pixels nobody took, also of a decoding still running (its result is dropped on arrival).
-    // A request drops its own step; a path drops every step of that file.
+    // A request drops its own step; ReleasePreparedFiles drops every step of each file.
     void ReleasePreparedImages(std::span<const ImageRequest> requests);
-    void ReleasePreparedImages(std::span<const std::filesystem::path> paths);
+    void ReleasePreparedFiles(std::span<const std::filesystem::path> paths);
     // An image file that is missing or does not decode is expected (user content): the Try calls return the
     // reason, the text of the first such file, and change nothing. A failing device or WIC itself still throws.
     // A fit reads the file just large enough to cover it (ImageFitExtent of its step); the default keeps its size.

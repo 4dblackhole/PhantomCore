@@ -918,17 +918,6 @@ struct D3D12Visual2DRenderer::Impl
         RetireSlot(resource, fileImage ? fileSlots : pixelSlots);
     }
 
-    // The path forms of preparation as requests at each file's size, in a scratch kept between calls (its first
-    // paths.size() elements).
-    [[nodiscard]] std::span<const ImageRequest> RequestsAtFileSize(const std::span<const std::filesystem::path> paths)
-    {
-        if (pathRequestsScratch.size() < paths.size())
-            pathRequestsScratch.resize(paths.size());
-        for (std::size_t index = 0; index < paths.size(); ++index)
-            pathRequestsScratch[index] = ImageRequest{paths[index], {}};
-        return std::span<const ImageRequest>(pathRequestsScratch).first(paths.size());
-    }
-
     void ForgetFileImage(const FileImageKey& key) noexcept
     {
         const auto path = imageHandlesByPath.find(key.path);
@@ -1552,8 +1541,7 @@ struct D3D12Visual2DRenderer::Impl
     // Released slots of the file pages, which a later LoadImageFile fills before it appends.
     ImageSlotPool fileSlots;
     std::uint64_t nextImageHandle{1};
-    // Reused by D3D12Visual2DRenderer::PrepareImages: the path form's requests, and the requests not yet loaded.
-    std::vector<ImageRequest> pathRequestsScratch;
+    // Reused by D3D12Visual2DRenderer::PrepareImages: the requests not yet loaded.
     std::vector<ImageRequest> missingImagesScratch;
     // Drawn with screenTextRendering.
     TextPath screenText;
@@ -1612,12 +1600,6 @@ void D3D12Visual2DRenderer::Shutdown() noexcept
 }
 
 std::variant<ImageHandle, std::string> D3D12Visual2DRenderer::LoadImageFile(
-    const std::filesystem::path& path)
-{
-    return implementation_->LoadImageFile(path, {});
-}
-
-std::variant<ImageHandle, std::string> D3D12Visual2DRenderer::LoadImageFile(
     const std::filesystem::path& path, const ImageFit fit)
 {
     return implementation_->LoadImageFile(path, fit);
@@ -1663,21 +1645,16 @@ ImagePreparationStatus D3D12Visual2DRenderer::PrepareImages(const std::span<cons
         std::span<const ImageRequest>(missing).first(missingCount));
 }
 
-ImagePreparationStatus D3D12Visual2DRenderer::PrepareImages(const std::span<const std::filesystem::path> paths)
-{
-    return PrepareImages(implementation_->RequestsAtFileSize(paths));
-}
-
 void D3D12Visual2DRenderer::ReleasePreparedImages(const std::span<const ImageRequest> requests)
 {
     if (IsInitialized())
         implementation_->meshRendering->Textures().ReleasePreparedImages(requests);
 }
 
-void D3D12Visual2DRenderer::ReleasePreparedImages(const std::span<const std::filesystem::path> paths)
+void D3D12Visual2DRenderer::ReleasePreparedFiles(const std::span<const std::filesystem::path> paths)
 {
     if (IsInitialized())
-        implementation_->meshRendering->Textures().ReleasePreparedImages(paths);
+        implementation_->meshRendering->Textures().ReleasePreparedFiles(paths);
 }
 
 void D3D12Visual2DRenderer::BeginScreenFrame(
