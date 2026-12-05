@@ -392,9 +392,10 @@ struct Action
     struct Clicked
     {
     };
+    // Values are doubles so an integer field's number arrives whole (exact up to 2^53).
     struct ValueChanged
     {
-        float value{};
+        double value{};
     };
     struct SelectionChanged
     {
@@ -419,7 +420,7 @@ struct Action
     // A value a control changed continuously (ValueChanged while dragging) is final.
     struct ValueCommitted
     {
-        float value{};
+        double value{};
     };
     // A popup, menu or dialog closed without a choice.
     struct Dismissed
@@ -439,12 +440,12 @@ struct Action
         return static_cast<ActionType>(change.index());
     }
     // The new value of a ValueChanged or ValueCommitted action; empty for another kind.
-    [[nodiscard]] std::optional<float> Value() const noexcept
+    [[nodiscard]] std::optional<double> Value() const noexcept
     {
         if (const auto* committed = std::get_if<ValueCommitted>(&change))
             return committed->value;
         const auto* changed = std::get_if<ValueChanged>(&change);
-        return changed != nullptr ? std::optional<float>{changed->value} : std::nullopt;
+        return changed != nullptr ? std::optional<double>{changed->value} : std::nullopt;
     }
     // The new index of a SelectionChanged action; empty for another kind.
     [[nodiscard]] std::optional<std::size_t> SelectedIndex() const noexcept
@@ -591,9 +592,13 @@ public:
     [[nodiscard]] std::int32_t ZIndex() const noexcept;
     void SetZIndex(std::int32_t zIndex) noexcept;
     [[nodiscard]] bool IsVisible() const noexcept;
+    // Hiding or disabling a node also ends every press (and drag) in its subtree (EndPresses).
     void SetVisible(bool visible) noexcept;
     [[nodiscard]] bool IsEnabled() const noexcept;
     void SetEnabled(bool enabled) noexcept;
+    // Ends every press in this subtree at once: drags stop, put their values back and report nothing; nothing stays
+    // hovered. For a panel that closes while the pointer may still hold one of its controls.
+    void EndPresses() noexcept;
     [[nodiscard]] const std::optional<Rect>& ClipRect() const noexcept;
     // Clips this node's complete subtree to a node-local rectangle.
     // Set {0, 0, width, height} to clip children to the node bounds.

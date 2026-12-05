@@ -55,10 +55,11 @@ float SliderComponent::Value() const noexcept
 float SliderComponent::Snap(const float value) const noexcept
 {
     const float low = std::min(range_.minimum, range_.maximum), high = std::max(range_.minimum, range_.maximum);
-    float snapped = std::clamp(value, low, high);
-    if (range_.step > 0.0F)
-        snapped = std::clamp(low + std::round((snapped - low) / range_.step) * range_.step, low, high);
-    return snapped;
+    const float clamped = std::clamp(value, low, high);
+    // The ends are always reachable, also when the range is no whole number of steps.
+    if (range_.step <= 0.0F || clamped == low || clamped == high)
+        return clamped;
+    return std::clamp(low + std::round((clamped - low) / range_.step) * range_.step, low, high);
 }
 
 void SliderComponent::SetValue(const float value)

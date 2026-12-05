@@ -393,10 +393,7 @@ void Visual2DNode::SetVisible(const bool visible) noexcept
 {
     visible_ = visible;
     if (!visible_)
-    {
-        hovered_ = false;
-        SetPressed(false);
-    }
+        EndPresses();
 }
 
 bool Visual2DNode::IsEnabled() const noexcept
@@ -408,10 +405,16 @@ void Visual2DNode::SetEnabled(const bool enabled) noexcept
 {
     enabled_ = enabled;
     if (!enabled_)
-    {
-        hovered_ = false;
-        SetPressed(false);
-    }
+        EndPresses();
+}
+
+void Visual2DNode::EndPresses() noexcept
+{
+    hovered_ = false;
+    SetPressed(false);
+    // By index: a component that hears its press end may add or remove children.
+    for (std::size_t index = 0; index < children_.size(); ++index)
+        children_[index]->EndPresses();
 }
 
 const std::optional<Rect>& Visual2DNode::ClipRect() const noexcept

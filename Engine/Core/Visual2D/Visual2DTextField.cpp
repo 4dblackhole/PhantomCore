@@ -191,8 +191,6 @@ bool TextFieldComponent::IsCaretShown() const noexcept
 void TextFieldComponent::Update(const double elapsedSeconds)
 {
     clock_ += elapsedSeconds;
-    if (const std::optional<std::int64_t> back = std::exchange(revertScrub_, std::nullopt))
-        SetText(std::to_wstring(*back));
     Layout();
 }
 
@@ -250,6 +248,12 @@ void TextFieldComponent::SetSubmitReleasesFocus(const bool releases) noexcept
     submitReleasesFocus_ = releases;
 }
 
+void TextFieldComponent::ReleaseFocus() noexcept
+{
+    if (focused_)
+        releasePending_ = true;
+}
+
 void TextFieldComponent::SetScrub(const std::optional<NumberScrub> scrub) noexcept
 {
     scrub_ = scrub;
@@ -275,7 +279,7 @@ bool TextFieldComponent::Scrub(const PointerEvent& event, std::vector<Action>& a
     if (buffer_.Text() == text)
         return true;
     SetText(text);
-    actions.push_back(Action{Owner().Id(), Action::ValueChanged{static_cast<float>(value)}, event.timestampTicks});
+    actions.push_back(Action{Owner().Id(), Action::ValueChanged{static_cast<double>(value)}, event.timestampTicks});
     return true;
 }
 
@@ -285,20 +289,24 @@ void TextFieldComponent::OnPointerRelease(const PointerEvent& event, std::vector
         return;
     scrubbing_ = false;
     scrubStart_.reset();
-    releaseAfterScrub_ = true;
+    releasePending_ = true;
     const std::optional<std::int64_t> value = ParseInteger(buffer_.Text());
-    actions.push_back(Action{Owner().Id(), Action::ValueCommitted{static_cast<float>(value.value_or(0))},
+    actions.push_back(Action{Owner().Id(), Action::ValueCommitted{static_cast<double>(value.value_or(0))},
                              event.timestampTicks});
 }
 
-// A drag cut off another way puts the number back; only the state changes here, the text at the next Update.
+// A drag cut off another way (hidden, disabled, the router reset) puts the number back at once and reports nothing.
 void TextFieldComponent::OnPressEnded() noexcept
 {
-    if (!scrubbing_)
+    CancelScrub();
+}
+
+void TextFieldComponent::CancelScrub() noexcept
+{
+    const std::optional<ScrubStart> start = std::exchange(scrubStart_, std::nullopt);
+    if (!std::exchange(scrubbing_, false) || !start.has_value())
         return;
-    scrubbing_ = false;
-    revertScrub_ = scrubStart_.has_value() ? std::optional<std::int64_t>{scrubStart_->value} : std::nullopt;
-    scrubStart_.reset();
+    SetText(std::to_wstring(start->value));
 }
 
 bool TextFieldComponent::AcceptsKeyboardFocus() const noexcept
@@ -314,6 +322,7 @@ bool TextFieldComponent::ComposesText() const noexcept
 void TextFieldComponent::OnKeyboardFocusGained(KeyboardContext& context, std::vector<Action>&)
 {
     focused_ = true;
+    releasePending_ = false;
     windowActive_ = true;
     imeArea_.reset();
     pixelScale_ = context.placement.pixelScale;
@@ -337,6 +346,9 @@ void TextFieldComponent::OnKeyboardFocusLost(const bool commitComposition, Keybo
         context.host->CancelComposition();
     focused_ = false;
     imeCancelPending_ = false;
+    releasePending_ = false;
+    // A drag the focus leaves (Escape) ends here: the number goes back and the release commits nothing.
+    CancelScrub();
     Parts parts = EnsureParts();
     ApplyStyle(parts);
     Finish(std::move(result), context.host, actions);
@@ -345,7 +357,7 @@ void TextFieldComponent::OnKeyboardFocusLost(const bool commitComposition, Keybo
 void TextFieldComponent::OnKeyboardTurn(KeyboardContext& context, std::vector<Action>&)
 {
     pixelScale_ = context.placement.pixelScale;
-    if (std::exchange(releaseAfterScrub_, false))
+    if (std::exchange(releasePending_, false))
     {
         context.releaseFocus = true;
         return;

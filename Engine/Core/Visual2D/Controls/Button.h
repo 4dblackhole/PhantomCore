@@ -11,6 +11,8 @@
 
 namespace PhantomCore
 {
+class TextVisualComponent;
+
 struct ButtonStyle
 {
     // The frame in each state (the node's Sprite, or the fill of a slanted button).
@@ -49,12 +51,16 @@ private:
     // Builds the parts a style needs (icon, slanted fill) and places them for the node's size.
     void Layout();
     void Paint(ControlState state);
+    // A slanted button draws its text in a child above the fill (a node's own text draws under its children): the
+    // node's text stays the one to set and read, and the child shows it.
+    void ShowText(const TextVisualComponent& source);
 
     ButtonStyle style_;
     std::optional<NodeId> icon_;
     std::optional<NodeId> fill_;
     std::optional<NodeId> leftEnd_;
     std::optional<NodeId> rightEnd_;
+    std::optional<NodeId> text_;
     std::optional<ControlState> painted_;
     std::wstring paintedText_;
     Size laidOut_{};

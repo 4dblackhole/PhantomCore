@@ -16,6 +16,9 @@ namespace
     constexpr char FillName[] = "Button.Fill";
     constexpr char LeftEndName[] = "Button.LeftEnd";
     constexpr char RightEndName[] = "Button.RightEnd";
+    constexpr char TextName[] = "Button.Text";
+    // The shown text sits above the slanted fill and ends.
+    constexpr std::int32_t TextAbove = 1;
     constexpr char EndFillName[] = "Fill";
     constexpr Color Clear{0.0F, 0.0F, 0.0F, 0.0F};
 
@@ -95,6 +98,9 @@ void ButtonStyleComponent::Layout()
     Visual2DNode& owner = Owner();
     const Size size = owner.NodeSize();
     laidOut_ = size;
+    // Nothing to place until the button has a size.
+    if (size.width <= 0.0F || size.height <= 0.0F)
+        return;
     float textLeft = 0.0F;
     if (style_.icon)
     {
@@ -110,10 +116,11 @@ void ButtonStyleComponent::Layout()
     }
     else
         DropPart(owner, icon_);
+    const Rect textArea{textLeft, 0.0F, std::max(size.width - textLeft, 1.0F), size.height};
     if (auto* text = owner.GetComponent<TextVisualComponent>())
     {
         text->SetHorizontalAlignment(style_.alignment);
-        text->SetContentBounds({textLeft, 0.0F, std::max(size.width - textLeft, 1.0F), size.height});
+        text->SetContentBounds(textArea);
     }
     auto* sprite = owner.GetComponent<SpriteVisualComponent>();
     if (style_.slant <= 0.0F)
@@ -121,6 +128,7 @@ void ButtonStyleComponent::Layout()
         DropPart(owner, fill_);
         DropPart(owner, leftEnd_);
         DropPart(owner, rightEnd_);
+        DropPart(owner, text_);
         if (sprite != nullptr)
         {
             sprite->SetStyle(style_.frame);
@@ -147,6 +155,31 @@ void ButtonStyleComponent::Layout()
             square = &CreatePanel(*end, {}, EndFillName);
         PlaceEnd(*end, *square, cut, size.height, end == &left);
     }
+    const bool made = !FindChild(owner, text_);
+    Visual2DNode& shown = made ? CreateLabel(owner, {}, L"", TextName) : *FindChild(owner, text_);
+    text_ = shown.Id();
+    shown.SetZIndex(TextAbove);
+    shown.SetBounds({0.0F, 0.0F, size.width, size.height});
+    if (auto* text = shown.GetComponent<TextVisualComponent>())
+    {
+        text->SetHorizontalAlignment(style_.alignment);
+        text->SetContentBounds(textArea);
+    }
+    if (const auto* source = owner.GetComponent<TextVisualComponent>())
+        ShowText(*source);
+}
+
+void ButtonStyleComponent::ShowText(const TextVisualComponent& source)
+{
+    Visual2DNode* shown = FindChild(Owner(), text_);
+    auto* text = shown != nullptr ? shown->GetComponent<TextVisualComponent>() : nullptr;
+    if (text == nullptr)
+        return;
+    if (text->Text() != source.Text())
+        text->SetText(std::wstring(source.Text()));
+    text->SetFont(source.Font());
+    text->SetFontSize(source.FontSize());
+    text->SetFontWeight(source.FontWeight());
 }
 
 void ButtonStyleComponent::Paint(const ControlState state)
@@ -169,8 +202,12 @@ void ButtonStyleComponent::Paint(const ControlState state)
         if (auto* sprite = icon->GetComponent<SpriteVisualComponent>())
             sprite->SetTint(state == ControlState::Disabled ? style_.disabledText : style_.iconTint);
     }
+    const Color textColor = state == ControlState::Disabled ? style_.disabledText : style_.text.color;
+    Visual2DNode* shown = FindChild(owner, text_);
     if (auto* text = owner.GetComponent<TextVisualComponent>())
-        text->SetTextColor(state == ControlState::Disabled ? style_.disabledText : style_.text.color);
+        text->SetTextColor(shown != nullptr ? Clear : textColor);
+    if (auto* text = shown != nullptr ? shown->GetComponent<TextVisualComponent>() : nullptr)
+        text->SetTextColor(textColor);
 }
 
 void ButtonStyleComponent::Update(double)
@@ -191,6 +228,7 @@ void ButtonStyleComponent::Update(double)
             text->SetFont(style_.text.fonts.For(shown));
             text->SetFontSize(style_.text.size);
             text->SetFontWeight(style_.text.weight);
+            ShowText(*text);
             painted_.reset();
         }
     }
