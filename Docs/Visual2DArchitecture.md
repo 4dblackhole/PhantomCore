@@ -190,8 +190,9 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
   내용을 `Dismissed`로 닫음), `confinesKeyboard`(가장 위의 그런 내용 안에만 키보드 포커스).
 - 키보드 라우터는 `KeyboardScope()`만 본다: 가두는 내용이 열리면 밖의 포커스를 놓고 밖의 칸에는 주지 않는다.
   가두는 내용의 맨 위 노드가 포커스를 받으면(열린 목록) 그 Canvas에 포커스가 없을 때 라우터가 그 노드에 준다.
-- 가두는 내용이 열린 동안(`KeyboardScope()`가 있음) 키와 휠은 그 내용의 것이다. Scene은 Update를 멈추지 않고 자기 처리기에는
-  `InputState::WithoutKeysOrWheel()`(키 눌림·뗌, 키 이벤트, 글자 이벤트, 휠을 뺀 복사본)을 준다. 라우터에는 원래 입력을 준다.
+- 목록·메뉴가 키보드를 가둔 동안(`KeyboardHeldBy(OverlayTier::Popup)`) 키와 휠은 그 내용의 것이다. Scene은 Update를 멈추지
+  않고 자기 처리기에는 `InputState::WithoutKeysOrWheel()`(키 눌림·뗌, 키 이벤트, 글자 이벤트, 휠을 뺀 복사본)을 준다. 라우터에는
+  원래 입력을 준다. 대화상자(`Modal` 단)가 가둔 동안에는 그 대화상자를 다루는 Scene 처리기가 키와 휠을 그대로 받는다.
 - 포커스를 받은 노드가 IME로 글을 조합하면(`ComposesText()`, 입력칸) 라우터는 호스트의 `Activate()`를, 아니면(열린 목록)
   `ActivateKeys()`(IME 없이 키·글자만 기록)를 부른다.
 - 컨트롤은 포인터 이벤트의 `overlays`(그 Canvas의 층, 콜백 동안 빌림)로 연다. 안의 콜백은

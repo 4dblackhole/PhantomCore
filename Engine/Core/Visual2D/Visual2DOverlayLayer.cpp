@@ -289,6 +289,15 @@ std::optional<NodeId> Visual2DOverlayLayer::KeyboardScope() const noexcept
     return top != nullptr ? std::optional<NodeId>{top->content} : std::nullopt;
 }
 
+bool Visual2DOverlayLayer::KeyboardHeldBy(const OverlayTier tier) const noexcept
+{
+    const std::optional<NodeId> scope = KeyboardScope();
+    if (!scope.has_value())
+        return false;
+    const auto holder = std::ranges::find(entries_, *scope, &Entry::content);
+    return holder != entries_.end() && holder->policy.tier == tier;
+}
+
 void Visual2DOverlayLayer::Resize(const Size logicalSize)
 {
     logicalSize_ = logicalSize;
