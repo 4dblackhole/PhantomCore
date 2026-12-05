@@ -31,6 +31,8 @@ struct PopupListStyle
     float textLeft{34.0F};
     float textRight{14.0F};
     Color panel{1.0F, 1.0F, 1.0F, 1.0F};
+    // The panel's corners; 0 for square ones.
+    float cornerRadius{0.0F};
     // The line along the list's edge next to its opener.
     Color edge{0.0F, 0.0F, 0.0F, 1.0F};
     float edgeThickness{3.0F};

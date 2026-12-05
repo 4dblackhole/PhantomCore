@@ -167,7 +167,8 @@ PopupListStyle PopupListStyle::Scaled(const float scale) const
     for (float* length : {&scaled.rowHeight, &scaled.padding, &scaled.maximumWidth, &scaled.textLeft,
                           &scaled.textRight, &scaled.edgeThickness, &scaled.activeBarWidth, &scaled.item.size,
                           &scaled.chosenItem.size, &scaled.empty.size, &scaled.scrollbarThickness,
-                          &scaled.scrollbar.minimumThumbLength, &scaled.ruleThickness, &scaled.ruleInset})
+                          &scaled.scrollbar.minimumThumbLength, &scaled.ruleThickness, &scaled.ruleInset,
+                          &scaled.cornerRadius})
         *length *= scale;
     return scaled;
 }
@@ -417,7 +418,10 @@ void PopupListComponent::SetStyle(PopupListStyle style)
     rows_.clear();
     placedSize_ = {};
     if (auto* panel = Owner().GetComponent<SpriteVisualComponent>())
+    {
         panel->SetStyle(StateColors::Solid(style_.panel));
+        panel->SetCornerRadius(style_.cornerRadius);
+    }
     rowsDirty_ = true;
 }
 
@@ -574,6 +578,7 @@ std::unique_ptr<Visual2DNode> CreatePopupList(NodeIdSource& ids, PopupListStyle 
     auto node = std::make_unique<Visual2DNode>(ids, std::move(name));
     node->AddComponent<SpriteVisualComponent>();
     Fill(*node, style.panel);
+    node->GetComponent<SpriteVisualComponent>()->SetCornerRadius(style.cornerRadius);
     node->AddComponent<RectangleCollider2DComponent>();
     node->AddComponent<PopupListComponent>(std::move(style), std::move(items), chosen, opener);
     return node;

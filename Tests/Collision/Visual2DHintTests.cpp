@@ -282,6 +282,7 @@ namespace
         auto& overlays = screen.canvas.Overlays();
         PopupMenuStyle style;
         style.list.edgeThickness = 0.0F;
+        style.list.cornerRadius = 4.0F;
         const std::vector<PopupMenuItem> items{{L"New"}, {L"Edit"}, {L"Delete", true}, {L"Open folder"}};
         Check(OpenPopupMenu(overlays, owner, {0, 0}, {}, style) == 0, "A menu without items does not open");
 
@@ -292,6 +293,8 @@ namespace
               "In a corner the menu opens to the left");
         Check(box.y >= -360.0F && box.y + box.height <= 360.0F, "In a corner the menu opens upward, on screen");
         const auto* list = content != nullptr ? content->GetComponent<PopupListComponent>() : nullptr;
+        const auto* panel = content != nullptr ? content->GetComponent<SpriteVisualComponent>() : nullptr;
+        Check(panel != nullptr && panel->CornerRadius() == 4.0F, "The menu panel takes the style's corner radius");
         Check(list != nullptr && !list->Active().has_value() && !list->Chosen().has_value(),
               "A menu has no chosen or pointed row at first");
         screen.Pointer({0, 0}, false, false, false);
