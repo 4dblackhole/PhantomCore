@@ -529,6 +529,9 @@ public:
     // Keyboard focus (see Visual2DKeyboardRouter). A component that accepts it makes its node focusable; the
     // router calls the others only on the focused node. Each does nothing unless a component overrides it.
     [[nodiscard]] virtual bool AcceptsKeyboardFocus() const noexcept;
+    // Whether the focused node composes text with the IME (a text field). Otherwise the router records its keys
+    // and characters with the IME off (ITextInputHost::ActivateKeys). False unless a component overrides it.
+    [[nodiscard]] virtual bool ComposesText() const noexcept;
     virtual void OnKeyboardFocusGained(KeyboardContext& context, std::vector<Action>& actions);
     // commitComposition: keep the composition as text (a click elsewhere, Blur), or drop it (the node was hidden).
     virtual void OnKeyboardFocusLost(bool commitComposition, KeyboardContext& context, std::vector<Action>& actions);

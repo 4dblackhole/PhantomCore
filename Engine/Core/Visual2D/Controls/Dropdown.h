@@ -77,8 +77,12 @@ private:
     [[nodiscard]] Visual2DNode& Root() noexcept;
     void LayoutBox();
     void ShowValue();
-    // Sizes and places the open list for where the box is now.
-    void PlaceList(Visual2DNode& list);
+    // Sizes and places the open list for where the box is now; always, or only when its bounds change.
+    void PlaceList(Visual2DNode& list, bool always);
+    // The box's size on screen over its own size: the list's lengths follow it.
+    [[nodiscard]] float BoxScale() const noexcept;
+    // Gives the open list the style at scale and places it again.
+    void Restyle(Visual2DNode& list, float scale);
 
     DropdownStyle style_;
     std::vector<std::wstring> items_;
@@ -89,6 +93,8 @@ private:
     // The open list's node, inside the overlay layer, found again by id; empty once it closed.
     std::optional<NodeId> list_;
     Size laidOut_{};
+    // The scale the open list's style was made at.
+    float listScale_{1.0F};
     bool shownOpen_{};
     bool shownEnabled_{true};
 };
