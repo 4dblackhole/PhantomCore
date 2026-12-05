@@ -205,6 +205,10 @@ namespace
         Check(dialog.KeyChoice(Pressed(KeyEnter), free) == ok.Id(), "The dialog below answers again");
         ok.SetEnabled(false);
         Check(!dialog.KeyChoice(Pressed(KeyEnter), free).has_value(), "A disabled button is not chosen");
+        ok.SetEnabled(true);
+        ok.SetVisible(false);
+        Check(!dialog.KeyChoice(Pressed(KeyEnter), free).has_value(), "A hidden button is not chosen");
+        ok.SetVisible(true);
         dialog.SetKeyButtons(std::nullopt, cancel.Id());
         ok.SetEnabled(true);
         Check(!dialog.KeyChoice(Pressed(KeyEnter), free).has_value(), "A key without a button chooses nothing");

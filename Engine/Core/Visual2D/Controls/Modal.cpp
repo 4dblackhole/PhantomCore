@@ -148,7 +148,7 @@ std::optional<NodeId> Modal::KeyChoice(const InputState& input, const KeyboardRe
     else if (pressed(KeyEscape))
         chosen = escape_;
     const Visual2DNode* button = chosen.has_value() ? canvas_.FindNode(*chosen) : nullptr;
-    return button != nullptr && button->IsEnabled() ? chosen : std::nullopt;
+    return button != nullptr && button->IsEnabled() && button->IsVisible() ? chosen : std::nullopt;
 }
 
 } // namespace PhantomCore

@@ -5565,7 +5565,7 @@ public:
     void SetKeyButtons(std::optional<NodeId> enter, std::optional<NodeId> escape) noexcept;
     // The button chosen by a key of this Update: Enter or Escape that no focused control took (a focused text field
     // reports its own submit and cancel), while this dialog holds the keyboard (no list, menu or later dialog above
-    // it) and the button is enabled. The game handles it as that button's click.
+    // it) and the button is shown and enabled. The game handles it as that button's click.
     [[nodiscard]] std::optional<NodeId> KeyChoice(const InputState& input, const KeyboardResult& keys) const noexcept;
 
 private:
