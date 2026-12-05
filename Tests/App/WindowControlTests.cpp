@@ -18,70 +18,6 @@ namespace
     {
         bool resized{}, rendered{}, shutdown{};
     };
-    // Counts the position requests the native edit receives while it is installed.
-    LONG_PTR previousEditProcedure{};
-    int editPositionRequests{};
-    LRESULT CALLBACK CountEditPositionRequests(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
-    {
-        if (message == WM_WINDOWPOSCHANGING)
-            ++editPositionRequests;
-        return CallWindowProcW(reinterpret_cast<WNDPROC>(previousEditProcedure), window, message, wParam, lParam);
-    }
-    // Views place their editors on every Update; only a changed position may reach the window.
-    void TestUnchangedBounds(HWND child, ITextInput &editor)
-    {
-        previousEditProcedure =
-            SetWindowLongPtrW(child, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&CountEditPositionRequests));
-        editPositionRequests = 0;
-        for (int repeat = 0; repeat < 100; ++repeat)
-            editor.SetBounds({24, 32, 320, 28});
-        const int unchanged = editPositionRequests;
-        editor.SetBounds({26, 32, 320, 28});
-        const int moved = editPositionRequests;
-        editor.SetBounds({24, 32, 320, 28});
-        const int restored = editPositionRequests;
-        SetWindowLongPtrW(child, GWLP_WNDPROC, previousEditProcedure);
-        Check(unchanged == 0, "Unchanged editor bounds do not reach the native window.");
-        Check(moved == 1 && restored == 2, "Each changed editor position moves the native window once.");
-    }
-    void TestPlaceholder(HWND child, ITextInput &editor)
-    {
-        HDC dc = CreateCompatibleDC(nullptr);
-        if (!dc) throw std::runtime_error("Create placeholder capture DC.");
-        BITMAPINFO info{};
-        info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-        info.bmiHeader.biWidth = 320;
-        info.bmiHeader.biHeight = -28;
-        info.bmiHeader.biPlanes = 1;
-        info.bmiHeader.biBitCount = 32;
-        info.bmiHeader.biCompression = BI_RGB;
-        void *data{};
-        HBITMAP bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &data, nullptr, 0);
-        if (!bitmap || !data)
-        {
-            if (bitmap) DeleteObject(bitmap);
-            DeleteDC(dc);
-            throw std::runtime_error("Create placeholder capture bitmap.");
-        }
-        auto *pixels = static_cast<std::uint32_t *>(data);
-        const auto previous = SelectObject(dc, bitmap);
-        const auto painted = [&]
-        {
-            std::fill_n(pixels, 320 * 28, 0xFFFFFFFFU);
-            SendMessageW(child, WM_PRINTCLIENT, reinterpret_cast<WPARAM>(dc), PRF_CLIENT);
-            GdiFlush();
-            return std::count_if(pixels, pixels + 320 * 28,
-                                 [](auto pixel) { return (pixel & 0xFFFFFFU) != 0xFFFFFFU; });
-        };
-        editor.SetPlaceholder(L"");
-        const auto empty = painted();
-        editor.SetPlaceholder(L"Search songs");
-        const auto hinted = painted();
-        SelectObject(dc, previous);
-        DeleteObject(bitmap);
-        DeleteDC(dc);
-        Check(hinted > empty + 10, "Placeholder paints without requiring an application theme manifest.");
-    }
     class ResizeClient final : public IGameClient
     {
       public:
@@ -98,8 +34,8 @@ namespace
         void Initialize(const EngineServices &services) override
         {
             window_ = services.windowControl;
-            Check(window_ != nullptr, "Run provides window control.");
-            TestTextInput();
+            if (window_ == nullptr)
+                throw std::runtime_error("Run provides window control.");
             const auto initial = window_->ClientSize();
             std::string error;
             Check(!window_->SetClientSize({0, 720}, error) && !error.empty() && window_->ClientSize() == initial,
@@ -138,52 +74,6 @@ namespace
         }
 
       private:
-        void TestTextInput()
-        {
-            auto editor = window_->CreateTextInput();
-            Check(editor != nullptr, "Window creates Unicode editor.");
-            editor->SetBounds({24, 32, 320, 28});
-            editor->SetFont(L"Segoe UI", 18);
-            editor->SetColors(0x243F5B, 0xFFFFFF);
-            editor->SetPlaceholder(L"Search songs");
-            editor->SetVisible(true);
-            // Locate only the control just created in this test's own window.
-            HWND parent = FindWindowW(L"PhantomCore.D3D12.Window", nullptr);
-            DWORD process{};
-            GetWindowThreadProcessId(parent, &process);
-            Check(process == GetCurrentProcessId(), "Test owns native window.");
-            HWND child = FindWindowExW(parent, nullptr, L"EDIT", nullptr);
-            if (child == nullptr)
-            {
-                throw std::runtime_error("Native edit control was not created.");
-            }
-            Check(IsWindowUnicode(child), "Native edit is Unicode.");
-            TestUnchangedBounds(child, *editor);
-            TestPlaceholder(child, *editor);
-            editor->SetText(L"Angel Dream");
-            Check(editor->TakeText() == L"Angel Dream", "Committed text notification.");
-            Check(!editor->TakeText(), "Text notifications are consumed once.");
-            SendMessageW(child, EM_SETSEL, 0, -1);
-            const wchar_t *foreign = L"천사의 꿈 天使の夢 café \U0001F3B5";
-            SendMessageW(child, EM_REPLACESEL, TRUE, reinterpret_cast<LPARAM>(foreign));
-            Check(editor->TakeText() == std::wstring(foreign), "Unicode insertion preserves foreign text and surrogate pairs.");
-            SendMessageW(child, WM_IME_STARTCOMPOSITION, 0, 0);
-            editor->SetText(L"조합");
-            Check(!editor->TakeText(), "Composition is not published as a committed query.");
-            SendMessageW(child, WM_KEYDOWN, VK_RETURN, 0);
-            SendMessageW(child, WM_KEYDOWN, VK_ESCAPE, 0);
-            Check(!editor->TakeSubmit() && !editor->TakeCancel(), "IME commands do not submit/cancel editor.");
-            SendMessageW(child, WM_IME_ENDCOMPOSITION, 0, 0);
-            Check(editor->TakeText() == L"조합", "Composition publishes when committed.");
-            SendMessageW(child, WM_KEYDOWN, VK_RETURN, 0);
-            Check(editor->TakeSubmit() && !editor->TakeSubmit(), "Enter submit is consumed once.");
-            SendMessageW(child, WM_KEYDOWN, VK_ESCAPE, 0);
-            Check(editor->TakeCancel() && !editor->TakeCancel(), "Escape cancel is consumed once.");
-            editor->SetVisible(false);
-            Check((GetWindowLongPtrW(child, GWL_STYLE) & WS_VISIBLE) == 0, "Hide native editor.");
-            editor.reset();
-            Check(!IsWindow(child), "Editor owns and releases native control.");
-        }
         // Runs on the hidden 960x540 window and leaves it Windowed at that size.
         void TestWindowModes()
         {

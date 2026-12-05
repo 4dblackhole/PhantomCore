@@ -1,5 +1,4 @@
 #include "Window/Win32Window.h"
-#include "Input/Win32TextInput.h"
 
 #include <algorithm>
 #include <array>
@@ -31,15 +30,6 @@ namespace
         const bool widthInRange = size.width > 0 && size.width <= 16384;
         const bool heightInRange = size.height > 0 && size.height <= 16384;
         return widthInRange && heightInRange;
-    }
-
-    // A native text box holds the mouse capture or lies under the cursor.
-    [[nodiscard]] bool IsTextInputUnderPointer() noexcept
-    {
-        if (IsWin32TextInput(GetCapture()))
-            return true;
-        POINT cursor{};
-        return GetCursorPos(&cursor) && IsWin32TextInput(WindowFromPoint(cursor));
     }
 
     // The backdrop never takes activation; a click on it returns to the game
@@ -663,11 +653,6 @@ ITextInputHost& Win32Window::TextInputHost() noexcept
     return textInput_;
 }
 
-std::unique_ptr<ITextInput> Win32Window::CreateTextInput()
-{
-    return CreateWin32TextInput(window_);
-}
-
 std::uint32_t Win32Window::ClientWidth() const noexcept
 {
     return clientWidth_;
@@ -746,14 +731,6 @@ LRESULT Win32Window::WindowProcedure(
     }
     switch (message)
     {
-    case WM_COMMAND:
-        if (HIWORD(wParam) == EN_CHANGE && NotifyWin32TextInputChanged(reinterpret_cast<HWND>(lParam)))
-            return 0;
-        break;
-    case WM_CTLCOLOREDIT:
-        if (const auto brush = PaintWin32TextInput(reinterpret_cast<HWND>(lParam), reinterpret_cast<HDC>(wParam)))
-            return reinterpret_cast<LRESULT>(brush);
-        break;
     case WM_INPUT:
         ProcessRawInput(reinterpret_cast<HRAWINPUT>(lParam));
         UpdateMouseCapture();
@@ -991,12 +968,6 @@ void Win32Window::ProcessRawMouse(
 
 void Win32Window::UpdateMouseCapture()
 {
-    // Native editors retain their mouse selection/context-menu behavior.
-    if (input_->IsMouseButtonDown(MouseButton::Right) && IsTextInputUnderPointer())
-    {
-        ReleaseMouseCapture();
-        return;
-    }
     // Right-button look captures the cursor to the client rectangle; Raw
     // Input still supplies relative movement while the cursor is hidden.
     const bool shouldCapture =
