@@ -75,9 +75,10 @@ public:
 // Lives on the list's node, which an overlay holds. A click on a row or Enter chooses the pointed row: the list
 // reports SelectionChanged from the opener, tells the opener's PopupListOwner and closes its overlay. Escape and
 // Tab close it with Dismissed. Keys: Up, Down, Home, End, Page Up and Page Down move the pointed row.
-// A list with a search field (PlaceSearch, a drop-down's) takes typed text there, IME composition included: it keeps
-// only the items that contain every space-separated word of it (case ignored) and points at the first. Escape first
-// empties the search, then closes; Home and End edit the search while it holds text.
+// A list with a search (PlaceSearch, a drop-down's) takes typed text, IME composition included, in a field over the
+// opener: it keeps only the items that contain every word of it (SearchWords and SearchFold: case and Hangul
+// composition ignored) and points at the first. Escape first empties the search, then closes; Home and End edit the
+// search while it holds text.
 class PopupListComponent final : public Visual2DComponent
 {
 public:
@@ -158,7 +159,10 @@ private:
     void ShowRows();
     // Keeps the items that match search_ in shown_.
     void Filter();
-    [[nodiscard]] TextFieldComponent* EnsureSearchField(KeyboardContext& context, std::vector<Action>& actions);
+    [[nodiscard]] TextFieldComponent* EnsureSearchField(KeyboardContext& context);
+    [[nodiscard]] float WidestText() const noexcept;
+    // Scrolls the view to show item (or the top).
+    void ShowFrom(std::optional<std::size_t> item);
     [[nodiscard]] TextFieldComponent* SearchComponent() noexcept;
 
     PopupListStyle style_;
@@ -179,7 +183,11 @@ private:
     // The items in order that the search keeps, and the items case-folded for it (made at the first search).
     std::vector<std::size_t> shown_;
     std::vector<std::wstring> folded_;
+    // The search as typed, and its folded words (none: no search, every item shown).
     std::wstring search_;
+    std::vector<std::wstring> words_;
+    // The widest item's estimated text width at the style's size.
+    float widestText_{};
     // Where the search field goes (the list's own coordinates) once PlaceSearch gave the list a search.
     std::optional<Rect> searchArea_;
     std::optional<NodeId> searchField_;

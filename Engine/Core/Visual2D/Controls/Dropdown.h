@@ -93,8 +93,9 @@ private:
     // The open list's node, inside the overlay layer, found again by id; empty once it closed.
     std::optional<NodeId> list_;
     Size laidOut_{};
-    // The scale the open list's style was made at.
+    // The scale the open list's style was made at, and the box's place in the Canvas when the list was placed.
     float listScale_{1.0F};
+    Rect placedBox_{};
     bool shownOpen_{};
     bool shownEnabled_{true};
 };
