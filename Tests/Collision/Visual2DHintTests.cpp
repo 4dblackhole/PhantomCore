@@ -456,6 +456,12 @@ namespace
         Check(pairsWhole && emojiWord.find(L'\n') != std::wstring::npos,
               "A long word with emoji breaks between characters");
         Check(EstimateTextWidth(L"a \uAC00", 10.0F) == 6.0F + 3.0F + 10.0F, "Widths are estimated per glyph");
+        // Lone halves count as one wide character each, like a pair; a pair after a lone high half is still one.
+        const std::wstring lone{static_cast<wchar_t>(0xD83D), L'a', static_cast<wchar_t>(0xDE00)};
+        Check(EstimateTextWidth(lone, 10.0F) == 10.0F + 6.0F + 10.0F, "Lone surrogates are one wide character each");
+        const std::wstring highThenPair{static_cast<wchar_t>(0xD83D), static_cast<wchar_t>(0xD83D),
+                                        static_cast<wchar_t>(0xDE00)};
+        Check(EstimateTextWidth(highThenPair, 10.0F) == 20.0F, "A lone high half then a pair are two characters");
     }
 
     // Short stress: a thousand hinted controls registered and removed, and many shows.
