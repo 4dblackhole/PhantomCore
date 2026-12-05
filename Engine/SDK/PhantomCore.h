@@ -2750,6 +2750,35 @@ struct GlyphShares
 } // namespace PhantomCore
 // ===== END Engine\Core\Text\TextWrap.h =====
 
+// ===== BEGIN Engine\Core\Text\SearchText.h =====
+
+// How text searches compare text: one fold for the searched text and for what is typed, so a search finds an item
+// however it is cased or how far its Hangul is composed. Lists use it; a game's own searches can too.
+
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+
+namespace PhantomCore
+{
+// Lower case by Unicode's invariant rules (accented Latin, Cyrillic, fullwidth Latin) without touching the process
+// locale, and Hangul as single compatibility letters: a syllable as its initial, vowel and final, and compound vowels
+// and finals as their two letters (U+D55C HAN as HIEUH A NIEUN, U+AD6C GWA as KIYEOK O A). Text still being composed
+// (H, HA, HAN, HAN+K, HAN+GU) then matches the finished word (HANGUK).
+[[nodiscard]] std::wstring SearchFold(std::wstring_view text);
+
+// The words of a search: its parts between white space (space, tab, line breaks, the ideographic space U+3000), each
+// folded by SearchFold. A search of white space only has no words.
+[[nodiscard]] std::vector<std::wstring> SearchWords(std::wstring_view search);
+
+// Whether folded text (SearchFold) contains every word, anywhere.
+[[nodiscard]] bool ContainsSearchWords(std::wstring_view folded, std::span<const std::wstring> words) noexcept;
+
+} // namespace PhantomCore
+// ===== END Engine\Core\Text\SearchText.h =====
+
 // ===== BEGIN Engine\Core\Text\TextEditCommands.h =====
 
 // Which edit a key does in a single-line field. A table lookup, so a new key is a new row.
@@ -4348,6 +4377,8 @@ public:
 
     // The committed text (without a composition).
     [[nodiscard]] std::wstring_view Text() const noexcept;
+    // The text as shown: the committed text with a composition in place.
+    [[nodiscard]] std::wstring_view ShownText() const noexcept;
     // Replaces the text without an action; drops a composition and puts the caret at the end.
     void SetText(std::wstring_view text);
     [[nodiscard]] std::wstring_view Placeholder() const noexcept;
@@ -4724,9 +4755,12 @@ struct PopupListStyle
     float ruleInset{12.0F};
     // Room added above a row that starts a group; the rule is drawn in its middle (0: the rule tops the row).
     float ruleGap{0.0F};
-    // The one row of a list without items.
+    // The one row of a list without items, and of a search that no item matches.
     std::wstring emptyText{L"No items"};
+    std::wstring noMatchText{L"No matches"};
     ControlTextStyle empty{};
+    // The search field over the opener's box (PlaceSearch); it shows only while it holds text.
+    TextFieldStyle search{};
     ScrollbarStyle scrollbar{};
     float scrollbarThickness{12.0F};
 
@@ -4744,8 +4778,11 @@ public:
 
 // Lives on the list's node, which an overlay holds. A click on a row or Enter chooses the pointed row: the list
 // reports SelectionChanged from the opener, tells the opener's PopupListOwner and closes its overlay. Escape and
-// Tab close it with Dismissed. Keys: Up, Down, Home, End, Page Up and Page Down move the pointed row; typed letters
-// find the next item that starts with them (letters typed within a second make one prefix).
+// Tab close it with Dismissed. Keys: Up, Down, Home, End, Page Up and Page Down move the pointed row.
+// A list with a search (PlaceSearch, a drop-down's) takes typed text, IME composition included, in a field over the
+// opener: it keeps only the items that contain every word of it (SearchWords and SearchFold: case and Hangul
+// composition ignored) and points at the first. Escape first empties the search, then closes; Home and End edit the
+// search while it holds text.
 class PopupListComponent final : public Visual2DComponent
 {
 public:
@@ -4766,6 +4803,16 @@ public:
     [[nodiscard]] float PreferredHeight() const noexcept;
     // Sizes the list at bounds (Canvas coordinates) with the edge line on top or at the bottom.
     void Place(Rect bounds, bool edgeOnTop);
+    // Gives the list a search over area (Canvas coordinates: the opener's box, short of its chevron). The list then
+    // takes typed text with the IME on; its field is made at the first text.
+    void PlaceSearch(Rect area);
+    // The search field once made; none before the first typed text.
+    [[nodiscard]] std::optional<NodeId> SearchField() const noexcept;
+    [[nodiscard]] const std::wstring& Search() const noexcept;
+    // Filters the items by text (the search field calls it as its shown text changes).
+    void SetSearch(std::wstring_view text);
+    // The items the search keeps, in order (every item without a search).
+    [[nodiscard]] const std::vector<std::size_t>& ShownItems() const noexcept;
     // Points at index; the keys also scroll it into view.
     void SetActive(std::size_t index, bool scrollIntoView);
     // A new chosen row (the opener's value changed while the list is open); it is pointed at and shown.
@@ -4774,11 +4821,18 @@ public:
     void SetStyle(PopupListStyle style);
     void Choose(std::size_t index, std::vector<Action>& actions, std::int64_t timestamp);
     void Dismiss(std::vector<Action>& actions, std::int64_t timestamp);
+    // A key that moves the pointed row among the shown items, chooses it (Enter) or closes the list (Escape, Tab).
+    void HandleKey(std::uint16_t virtualKey, std::vector<Action>& actions);
 
     void Update(double elapsedSeconds) override;
     // The list keeps a wheel turn over it even when it cannot scroll.
     [[nodiscard]] bool UsesWheel() const noexcept override;
     [[nodiscard]] bool AcceptsKeyboardFocus() const noexcept override;
+    // A list with a search composes text: the router turns the IME on for it.
+    [[nodiscard]] bool ComposesText() const noexcept override;
+    void OnKeyboardFocusGained(KeyboardContext& context, std::vector<Action>& actions) override;
+    void OnKeyboardFocusLost(bool commitComposition, KeyboardContext& context, std::vector<Action>& actions) override;
+    void OnKeyboardTurn(KeyboardContext& context, std::vector<Action>& actions) override;
     void OnTextInput(const TextInputEvent& event, KeyboardContext& context, std::vector<Action>& actions) override;
 
 private:
@@ -4790,20 +4844,30 @@ private:
 
     [[nodiscard]] Parts EnsureParts();
     [[nodiscard]] class ScrollViewComponent* View() noexcept;
+    // Rows shown: one per shown item, or the one empty row.
     [[nodiscard]] std::size_t RowCount() const noexcept;
     [[nodiscard]] float ListWidth() const noexcept;
     [[nodiscard]] bool Scrolls() const noexcept;
-    // Group rules (SetRulesBefore) up to and including row index, and where a row's top is in the content.
-    [[nodiscard]] std::size_t RulesThrough(std::size_t index) const noexcept;
-    [[nodiscard]] float RowTop(std::size_t index) const noexcept;
+    // Whether the whole list, unfiltered, scrolls: the list keeps its size and scrollbar room while a search filters.
+    [[nodiscard]] bool WholeScrolls() const noexcept;
+    [[nodiscard]] float WholeContentLength() const noexcept;
+    // Where item stands among the shown rows; none when the search hides it.
+    [[nodiscard]] std::optional<std::size_t> PositionOf(std::size_t item) const noexcept;
+    // Group rules (SetRulesBefore) of shown rows up to and including row position, and where a row's top is.
+    [[nodiscard]] std::size_t RulesThrough(std::size_t position) const noexcept;
+    [[nodiscard]] float RowTop(std::size_t position) const noexcept;
     [[nodiscard]] float ContentLength() const noexcept;
     // The first row the view shows at offset.
     [[nodiscard]] std::size_t FirstRowAt(float offset) const noexcept;
     // Gives the pooled row nodes the rows the view shows now.
     void ShowRows();
-    void HandleKey(std::uint16_t virtualKey, std::vector<Action>& actions);
-    void FindTyped(std::wstring_view text);
-    bool FindFrom(std::size_t start, std::wstring_view prefix);
+    // Keeps the items that match search_ in shown_.
+    void Filter();
+    [[nodiscard]] TextFieldComponent* EnsureSearchField(KeyboardContext& context);
+    [[nodiscard]] float WidestText() const noexcept;
+    // Scrolls the view to show item (or the top).
+    void ShowFrom(std::optional<std::size_t> item);
+    [[nodiscard]] TextFieldComponent* SearchComponent() noexcept;
 
     PopupListStyle style_;
     std::vector<std::wstring> items_;
@@ -4820,10 +4884,17 @@ private:
     bool rowsDirty_{true};
     // The pointer, not the keys, chose the pointed row last; it follows the pointer when the rows scroll under it.
     bool pointerActive_{};
-    // Type-ahead: the letters typed so far and when the last one came.
-    std::wstring typed_;
-    double clock_{};
-    double typedAt_{};
+    // The items in order that the search keeps, and the items case-folded for it (made at the first search).
+    std::vector<std::size_t> shown_;
+    std::vector<std::wstring> folded_;
+    // The search as typed, and its folded words (none: no search, every item shown).
+    std::wstring search_;
+    std::vector<std::wstring> words_;
+    // The widest item's estimated text width at the style's size.
+    float widestText_{};
+    // Where the search field goes (the list's own coordinates) once PlaceSearch gave the list a search.
+    std::optional<Rect> searchArea_;
+    std::optional<NodeId> searchField_;
 };
 
 // How an open list sits in the overlay layer: above the rest of its Canvas, a press or wheel turn outside closes it,
@@ -4875,9 +4946,9 @@ struct DropdownStyle
 // The value is the box's: SelectedIndex, SetItems and SetSelectedIndex never report anything. A click opens the
 // list under the box (above it when there is no room below, never past the Canvas's edges), at least as wide as
 // the box. Choosing an item reports SelectionChanged from the box node; Escape, Tab or a press or wheel turn
-// outside report Dismissed and keep the value. The open list takes the keyboard (see PopupListComponent), sits
-// above everything in its Canvas, closes any other open list and closes by itself when the box leaves the tree.
-// A disabled box does not open.
+// outside report Dismissed and keep the value. The open list takes the keyboard in its search field over the box:
+// typed text filters the items (see PopupListComponent). It sits above everything in its Canvas, closes any other
+// open list and closes by itself when the box leaves the tree. A disabled box does not open.
 class DropdownComponent final : public PopupListOwner
 {
 public:
@@ -4933,8 +5004,9 @@ private:
     // The open list's node, inside the overlay layer, found again by id; empty once it closed.
     std::optional<NodeId> list_;
     Size laidOut_{};
-    // The scale the open list's style was made at.
+    // The scale the open list's style was made at, and the box's place in the Canvas when the list was placed.
     float listScale_{1.0F};
+    Rect placedBox_{};
     bool shownOpen_{};
     bool shownEnabled_{true};
 };

@@ -92,6 +92,7 @@
     <ClCompile Include="..\Engine\Core\Text\TextBoundaries.cpp" />
     <ClCompile Include="..\Engine\Core\Text\TextEditBuffer.cpp" />
     <ClCompile Include="..\Engine\Core\Text\TextWrap.cpp" />
+    <ClCompile Include="..\Engine\Core\Text\SearchText.cpp" />
     <ClCompile Include="..\Engine\Core\Text\TextEditCommands.cpp" />
     <ClCompile Include="..\Engine\Core\Visual2D\Visual2DKeyboardRouter.cpp" />
     <ClCompile Include="..\Engine\Core\Visual2D\Visual2DOverlayLayer.cpp" />

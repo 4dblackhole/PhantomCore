@@ -35,9 +35,9 @@ struct DropdownStyle
 // The value is the box's: SelectedIndex, SetItems and SetSelectedIndex never report anything. A click opens the
 // list under the box (above it when there is no room below, never past the Canvas's edges), at least as wide as
 // the box. Choosing an item reports SelectionChanged from the box node; Escape, Tab or a press or wheel turn
-// outside report Dismissed and keep the value. The open list takes the keyboard (see PopupListComponent), sits
-// above everything in its Canvas, closes any other open list and closes by itself when the box leaves the tree.
-// A disabled box does not open.
+// outside report Dismissed and keep the value. The open list takes the keyboard in its search field over the box:
+// typed text filters the items (see PopupListComponent). It sits above everything in its Canvas, closes any other
+// open list and closes by itself when the box leaves the tree. A disabled box does not open.
 class DropdownComponent final : public PopupListOwner
 {
 public:
@@ -93,8 +93,9 @@ private:
     // The open list's node, inside the overlay layer, found again by id; empty once it closed.
     std::optional<NodeId> list_;
     Size laidOut_{};
-    // The scale the open list's style was made at.
+    // The scale the open list's style was made at, and the box's place in the Canvas when the list was placed.
     float listScale_{1.0F};
+    Rect placedBox_{};
     bool shownOpen_{};
     bool shownEnabled_{true};
 };

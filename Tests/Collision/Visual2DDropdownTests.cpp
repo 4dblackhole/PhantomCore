@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <optional>
 #include <iostream>
 #include <string>
@@ -25,8 +26,8 @@ namespace
     }
 
     // Win32 Virtual-Key values the list handles.
-    constexpr std::uint16_t KeyTab = 0x09, KeyReturn = 0x0D, KeyEscape = 0x1B, KeyPageUp = 0x21, KeyPageDown = 0x22,
-                            KeyEnd = 0x23, KeyHome = 0x24, KeyDown = 0x28;
+    constexpr std::uint16_t KeyBack = 0x08, KeyTab = 0x09, KeyReturn = 0x0D, KeyEscape = 0x1B, KeyPageUp = 0x21,
+                            KeyPageDown = 0x22, KeyEnd = 0x23, KeyHome = 0x24, KeyDown = 0x28;
 
     [[nodiscard]] Point CenterOf(const Visual2DNode& node)
     {
@@ -123,6 +124,40 @@ namespace
         return list != nullptr ? list->GetComponent<PopupListComponent>() : nullptr;
     }
 
+    [[nodiscard]] PopupListComponent* ListOfBox(DropdownComponent& dropdown)
+    {
+        return ListOf(dropdown);
+    }
+
+    // Types text into the focused search field, one character event each.
+    void Type(Screen& screen, const std::wstring_view text)
+    {
+        std::vector<TextInputEvent> events;
+        for (const wchar_t character : text)
+            events.push_back(TextInputEvent{TextInputEvent::Character{static_cast<char32_t>(character)}});
+        static_cast<void>(screen.Keys(events));
+    }
+
+    [[nodiscard]] std::wstring RowText(DropdownComponent& dropdown)
+    {
+        // The first shown row's label (the empty row's text when nothing is shown).
+        std::wstring text;
+        const auto visit = [&text](const auto& self, const Visual2DNode& node) -> void {
+            if (!text.empty() || !node.IsVisible())
+                return;
+            if (node.Name() == "Label")
+            {
+                if (const auto* label = node.GetComponent<TextVisualComponent>())
+                    text = label->Text();
+                return;
+            }
+            for (const auto& child : node.Children())
+                self(self, *child);
+        };
+        visit(visit, *dropdown.List());
+        return text;
+    }
+
     [[nodiscard]] float ListOffset(DropdownComponent& dropdown)
     {
         Visual2DNode* list = dropdown.List();
@@ -146,7 +181,8 @@ namespace
         Check(!dropdown.IsOpen() && dropdown.SelectedIndex() == 0, "A new drop-down is closed on its first item");
         screen.Click(CenterOf(box));
         Check(dropdown.IsOpen() && screen.canvas.Overlays().OpenCount() == 1, "A click opens the list in the overlay layer");
-        Check(screen.keyboard.FocusedNode() == dropdown.List()->Id(), "The open list takes the keyboard");
+        Check(screen.keyboard.FocusedNode() == dropdown.List()->Id() && !ListOfBox(dropdown)->SearchField().has_value(),
+              "The open list takes the keyboard; its search field waits for the first text");
         const Rect list = dropdown.List()->BoundsInCanvas();
         Check(list.y + list.height <= box.BoundsInCanvas().y + 0.01F && list.width >= 200.0F,
               "The list opens under the box, at least as wide as it");
@@ -266,7 +302,7 @@ namespace
         Check(!screen.keyboard.HasFocus(), "The removed list's focus is gone");
     }
 
-    // Keys and type-ahead.
+    // Keys.
     void TestKeys()
     {
         Screen screen;
@@ -306,19 +342,221 @@ namespace
         screen.Key(KeyPageDown);
         Check(ListOf(dropdown)->Active() == 8, "Page Down moves eight rows");
 
-        const auto typed = [&](const char32_t letter, const double seconds) {
-            static_cast<void>(screen.Keys({TextInputEvent{TextInputEvent::Character{letter}}}, seconds));
-            return ListOf(dropdown)->Active();
+    }
+
+    // Typed text filters the open list (osu!lazer's drop-down): words anywhere in an item, case ignored.
+    // The search fold shared by every search: Unicode case, white space and Hangul letters.
+    void TestSearchText()
+    {
+        const auto same = [](const std::wstring_view upper, const std::wstring_view lower) {
+            return SearchFold(upper) == SearchFold(lower);
         };
+        Check(same(L"\u00C9", L"\u00E9") && same(L"\u00C4", L"\u00E4"), "Accented capitals fold to small letters");
+        Check(same(L"\u0416\u0418", L"\u0436\u0438"), "Cyrillic folds");
+        Check(same(L"\uFF21", L"\uFF41"), "Fullwidth capitals fold");
+        Check(SearchWords(L"a\u3000b\tc").size() == 3 && SearchWords(L" \u3000 \t").empty(),
+              "Words split at every white space, the ideographic one too; white space alone is no search");
+        // Hangul in every stage of composition matches the finished word: HANGUK.
+        const std::wstring hanguk = SearchFold(L"\uD55C\uAD6D");
+        for (const std::wstring_view typed : {std::wstring_view{L"\u314E"}, std::wstring_view{L"\uD558"},
+                                              std::wstring_view{L"\uD55C"}, std::wstring_view{L"\uD55C\u3131"},
+                                              std::wstring_view{L"\uD55C\uAD6C"}})
+            Check(ContainsSearchWords(hanguk, SearchWords(typed)), "Hangul being composed matches the finished word");
+        Check(ContainsSearchWords(SearchFold(L"\uACFC"), SearchWords(L"\uACE0")),
+              "A compound vowel matches its first letter typed (GO in GWA)");
+        Check(ContainsSearchWords(SearchFold(L"\uB2ED"), SearchWords(L"\uB2EC")),
+              "A compound final matches its first letter typed (DAL in DALK)");
+        Check(!ContainsSearchWords(SearchFold(L"\uD55C\uAD6D"), SearchWords(L"\uAE00")), "Another syllable does not match");
+    }
+
+    void TestSearch()
+    {
+        Screen screen;
+        KeysHost host;
+        screen.host = &host;
+        std::vector<std::wstring> names{L"Apple", L"Banana", L"Blueberry", L"Cherry", L"blackberry", L"Date"};
+        for (std::size_t i = 0; i < 20; ++i)
+            names.push_back(L"Zebra " + std::to_wstring(i));
+        Visual2DNode& box = CreateDropdown(screen.canvas.Root(), {-100, 200, 200, 30}, names, {}, "Box");
+        auto& dropdown = *box.GetComponent<DropdownComponent>();
+        screen.Click(CenterOf(box));
+        auto* list = ListOf(dropdown);
+        Check(host.activations == 1 && host.keyActivations == 0, "A list with a search takes typed text with the IME on");
+        const float height = dropdown.List()->BoundsInCanvas().height;
+
+        Type(screen, L"an");
+        const Visual2DNode* fieldNode = screen.canvas.FindNode(list->SearchField().value_or(0));
+        const Rect boxRect = box.BoundsInCanvas();
+        const Rect fieldRect = fieldNode != nullptr ? fieldNode->BoundsInCanvas() : Rect{};
+        const float beforeChevron = boxRect.width - dropdown.Style().arrowRoom;
+        Check(fieldNode != nullptr && fieldNode->IsVisible() && std::abs(fieldRect.x - boxRect.x) < 0.01F &&
+                  std::abs(fieldRect.width - beforeChevron) < 0.01F,
+              "The first text makes the search field over the box, short of its chevron");
+        Check(screen.keyboard.FocusedNode() == dropdown.List()->Id() &&
+                  fieldNode->GetComponent<TextFieldComponent>()->HasKeyboardFocus(),
+              "The list keeps the keyboard and hands it to its field");
+        Check(list->Search() == L"an" && list->ShownItems() == std::vector<std::size_t>{1} && list->Active() == 1,
+              "Text keeps the items that contain it and points at the first");
+        Check(dropdown.List()->BoundsInCanvas().height == height, "The list keeps its size while it filters");
+        screen.Key(KeyBack);
+        screen.Key(KeyBack);
+        Type(screen, L"BERRY");
+        Check(list->ShownItems() == std::vector<std::size_t>{2, 4} && list->Active() == 2, "Case is ignored");
+        screen.Key(KeyDown);
+        Check(list->Active() == 4, "Down moves among the shown items");
+        screen.Key(KeyDown);
+        Check(list->Active() == 4, "and stops at the last one shown");
         screen.Key(KeyHome);
-        Check(typed(U'b', 2.0) == 1, "A letter finds the next item that starts with it");
-        Check(typed(U'b', 0.1) == 2, "The same letter again moves on to the next one");
-        Check(typed(U'B', 0.1) == 4, "Letters ignore case");
-        Check(typed(U'b', 0.1) == 1, "The search wraps around");
-        Check(typed(U'c', 2.0) == 3, "A pause starts a new search");
-        Check(typed(U'd', 2.0) == 5 && typed(U'a', 0.1) == 5, "Letters typed together make one prefix");
-        Check(typed(U'z', 2.0) == 6 && typed(U'e', 0.1) == 6, "A prefix keeps the item it still fits");
-        Check(typed(U'q', 2.0) == 6, "A letter no item starts with points nowhere new");
+        Check(list->Active() == 4, "Home edits the search (it holds text), not the list");
+        screen.Key(KeyReturn);
+        Check(dropdown.SelectedIndex() == 4 && !dropdown.IsOpen() &&
+                  CountType(screen.canvas.TakeActions(), ActionType::SelectionChanged) == 1,
+              "Enter chooses the pointed shown item");
+
+        screen.Click(CenterOf(box));
+        list = ListOf(dropdown);
+        Check(list->Search().empty() && list->ShownItems().size() == names.size(), "A list opens again without search");
+        Type(screen, L"zebra 1");
+        Check(list->ShownItems().size() == 11 && list->Active() == 7, "Every word must match, anywhere in the item");
+        static_cast<void>(screen.canvas.TakeActions());
+        Type(screen, L"x");
+        Check(list->ShownItems().empty() && !list->Active().has_value() && RowText(dropdown) == L"No matches",
+              "Without a match the list shows one empty row");
+        screen.Key(KeyReturn);
+        Check(dropdown.IsOpen() && CountType(screen.canvas.TakeActions(), ActionType::SelectionChanged) == 0,
+              "Enter chooses nothing without a match");
+        screen.Key(KeyEscape);
+        const Visual2DNode* emptied = screen.canvas.FindNode(list->SearchField().value_or(0));
+        Check(dropdown.IsOpen() && list->Search().empty() && list->ShownItems().size() == names.size() &&
+                  screen.keyboard.FocusedNode() == dropdown.List()->Id() && emptied != nullptr && !emptied->IsVisible(),
+              "The first Escape empties and hides the search and keeps the list and the keyboard");
+        Check(list->Active() == 4, "An emptied search points at the chosen item again");
+        Check(CountType(screen.canvas.TakeActions(), ActionType::Dismissed) == 0, "and reports nothing");
+        screen.Key(KeyEscape);
+        Check(!dropdown.IsOpen() && dropdown.SelectedIndex() == 4 &&
+                  CountType(screen.canvas.TakeActions(), ActionType::Dismissed) == 1,
+              "The second Escape closes the list and keeps the value");
+
+        // White space alone is no search; the ideographic space splits words; accents fold.
+        screen.Click(CenterOf(box));
+        list = ListOf(dropdown);
+        Type(screen, L" ");
+        const Visual2DNode* spaced = screen.canvas.FindNode(list->SearchField().value_or(0));
+        Check(spaced != nullptr && !spaced->IsVisible() && list->ShownItems().size() == names.size() &&
+                  list->Active() == dropdown.SelectedIndex(),
+              "White space alone is no search: the field stays hidden and the chosen item stays pointed");
+        screen.Key(KeyEscape);
+        Type(screen, L"zebra\u30001");
+        Check(list->ShownItems().size() == 11, "The ideographic space splits words");
+        // The field's own reports stay inside the list.
+        const auto reports = screen.canvas.TakeActions();
+        Check(std::ranges::none_of(reports, [&](const Action& action) { return action.source == spaced->Id(); }),
+              "The search field's text and focus reports stay inside the list");
+        // Rebuilt while filtered (a new scale), the list stays at the pointed row.
+        screen.Key(KeyDown);
+        screen.Key(KeyDown);
+        DropdownStyle smaller;
+        smaller.list.rowHeight = 20.0F;
+        dropdown.SetStyle(smaller);
+        Check(ListOffset(dropdown) == 40.0F && list->Active() == list->ShownItems()[2],
+              "A list rebuilt while filtered shows its pointed row, not the chosen one");
+        dropdown.SetStyle({});
+        // A press inside the list (its padding) keeps the keyboard and the IME as they are.
+        const int activations = host.activations;
+        const Rect inside = dropdown.List()->BoundsInCanvas();
+        screen.Click({inside.x + 20.0F, inside.y + 1.0F});
+        Check(dropdown.IsOpen() && screen.keyboard.FocusedNode() == dropdown.List()->Id() &&
+                  host.activations == activations && list->Search() == L"zebra\u30001",
+              "A press inside the list keeps its keyboard, IME and search");
+        dropdown.Close();
+        screen.canvas.Update(0.0);
+
+        Visual2DNode& accented = CreateDropdown(screen.canvas.Root(), {-400, -200, 200, 30},
+                                                {L"\u00C9clair", L"Apple", L"\u0416ar"}, {}, "Accented");
+        auto& accentedBox = *accented.GetComponent<DropdownComponent>();
+        screen.Click(CenterOf(accented));
+        Type(screen, L"\u00E9");
+        Check(ListOf(accentedBox)->ShownItems() == std::vector<std::size_t>{0}, "An accented letter finds its capital");
+        screen.Key(KeyEscape);
+        Type(screen, L"\u0436");
+        Check(ListOf(accentedBox)->ShownItems() == std::vector<std::size_t>{2}, "Cyrillic finds its capital");
+        accentedBox.Close();
+        screen.canvas.Update(0.0);
+
+        // Hangul composition narrows step by step and does not jump while the items stay the same.
+        Visual2DNode& words = CreateDropdown(screen.canvas.Root(), {-400, 100, 200, 30},
+                                             {L"\uD55C\uAD6D", L"\uD55C\uAE00", L"\uD558\uB298"}, {}, "Words");
+        auto& wordsBox = *words.GetComponent<DropdownComponent>();
+        screen.Click(CenterOf(words));
+        list = ListOf(wordsBox);
+        const auto compose = [&](const std::wstring& text) {
+            static_cast<void>(screen.Keys({TextInputEvent{TextInputEvent::CompositionUpdate{text, 1, 0, 1}}}));
+            return list->ShownItems().size();
+        };
+        Check(compose(L"\u314E") == 3, "HIEUH keeps every item");
+        screen.Key(KeyDown);
+        Check(compose(L"\uD558") == 3 && list->Active() == 1, "HA keeps them and the pointed row stays");
+        Check(compose(L"\uD55C") == 3 && list->Active() == 1, "HAN still keeps HANEUL (its NIEUN begins the next syllable)");
+        static_cast<void>(screen.Keys({TextInputEvent{TextInputEvent::CompositionCommit{L"\uD55C"}},
+                                       TextInputEvent{TextInputEvent::CompositionUpdate{L"\u3131", 1, 0, 1}}}));
+        Check(list->ShownItems() == std::vector<std::size_t>{0, 1}, "HAN and a KIYEOK in composition keep HANGUK and HANGEUL");
+        Check(compose(L"\uAD6C") == 1 && list->ShownItems().front() == 0, "HAN GU keeps HANGUK");
+        wordsBox.Close();
+        screen.canvas.Update(0.0);
+
+        // Hangul in an IME composition filters before it is committed.
+        Visual2DNode& korean = CreateDropdown(screen.canvas.Root(), {-400, 200, 200, 30},
+                                              {L"\uBC14\uB098\uB098", L"\uC0AC\uACFC", L"\uBC14\uB2E4"}, {}, "Korean");
+        auto& koreanBox = *korean.GetComponent<DropdownComponent>();
+        screen.Click(CenterOf(korean));
+        list = ListOf(koreanBox);
+        static_cast<void>(screen.Keys({TextInputEvent{TextInputEvent::CompositionUpdate{L"\uBC14", 1, 0, 1}}}));
+        Check(list->Search() == L"\uBC14" && list->ShownItems() == std::vector<std::size_t>{0, 2},
+              "A composition filters the list before it is committed");
+        static_cast<void>(screen.Keys({TextInputEvent{TextInputEvent::CompositionCommit{L"\uBC14"}},
+                                       TextInputEvent{TextInputEvent::CompositionUpdate{L"\uB098", 1, 0, 1}}}));
+        Check(list->ShownItems() == std::vector<std::size_t>{0}, "The next syllable in composition narrows it");
+        static_cast<void>(screen.Keys({TextInputEvent{TextInputEvent::CompositionEnd{}}}));
+        Check(list->Search() == L"\uBC14" && list->ShownItems().size() == 2, "A dropped composition widens it again");
+
+        // A press on the box area closes the list, with or without a search; the chevron stays in view.
+        Type(screen, L"x");
+        screen.Click(CenterOf(korean));
+        Check(!koreanBox.IsOpen() && CountType(screen.canvas.TakeActions(), ActionType::Dismissed) == 1,
+              "A press on the search closes the list like a press on the box");
+
+        // The box moves while its list stays pinned to the Canvas's right edge: the search follows the box.
+        const Size canvasSize = screen.canvas.LogicalSize();
+        Visual2DNode& pinned = CreateDropdown(screen.canvas.Root(), {canvasSize.width * 0.5F - 60.0F, -300, 50, 30},
+                                              Items(3), {}, "Pinned");
+        auto& pinnedBox = *pinned.GetComponent<DropdownComponent>();
+        screen.Click(CenterOf(pinned));
+        Type(screen, L"1");
+        const Rect listBefore = pinnedBox.List()->BoundsInCanvas();
+        pinned.SetPosition({canvasSize.width * 0.5F - 55.0F, -300});
+        screen.canvas.Update(0.0);
+        const Rect listAfter = pinnedBox.List()->BoundsInCanvas();
+        const Visual2DNode* pinnedField = screen.canvas.FindNode(ListOf(pinnedBox)->SearchField().value_or(0));
+        Check(listAfter.x == listBefore.x && pinnedField != nullptr &&
+                  std::abs(pinnedField->BoundsInCanvas().x - pinned.BoundsInCanvas().x) < 0.01F,
+              "A box that moves under a pinned list takes its search field along");
+        pinnedBox.Close();
+        screen.canvas.Update(0.0);
+
+        // A few items follow the same rule; new items while open close the list and its search.
+        Visual2DNode& few = CreateDropdown(screen.canvas.Root(), {-400, 0, 200, 30}, Items(3), {}, "Few");
+        auto& fewBox = *few.GetComponent<DropdownComponent>();
+        screen.Click(CenterOf(few));
+        Type(screen, L"2");
+        Check(ListOf(fewBox)->ShownItems() == std::vector<std::size_t>{2}, "A short list filters the same way");
+        fewBox.SetItems(Items(5));
+        static_cast<void>(screen.Key(KeyDown));
+        Check(!fewBox.IsOpen() && !screen.keyboard.HasFocus() && screen.canvas.Overlays().OpenCount() == 0,
+              "New items while open close the list and its search");
+        screen.Click(CenterOf(few));
+        Check(ListOf(fewBox)->Search().empty() && ListOf(fewBox)->ShownItems().size() == 5,
+              "The list opens again with the new items and no search");
+        fewBox.Close();
     }
 
     // An open list follows its box (selection, style, scale), the pointer after a scroll, typed text and the room it has.
@@ -331,7 +569,7 @@ namespace
         Visual2DNode& box = CreateDropdown(screen.canvas.Root(), {-100, 200, 200, 30}, Items(30), style, "Box");
         auto& dropdown = *box.GetComponent<DropdownComponent>();
         screen.Click(CenterOf(box));
-        Check(host.keyActivations == 1 && host.activations == 0, "An open list takes keys with the IME off");
+        Check(host.activations == 1 && host.keyActivations == 0, "An open list takes typed text with the IME on");
 
         const float rowHeight = style.list.rowHeight;
         const Rect list = dropdown.List()->BoundsInCanvas();
@@ -361,10 +599,17 @@ namespace
         box.Transform().SetScale(1.0F, 1.0F, 1.0F);
         screen.canvas.Update(0.0);
 
-        static_cast<void>(screen.Keys({TextInputEvent{TextInputEvent::CompositionCommit{L"Item 1"}}}, 2.0));
-        Check(ListOf(dropdown)->Active() == 1, "A committed text counts whole as the prefix");
-        static_cast<void>(screen.Keys({TextInputEvent{TextInputEvent::Character{U'5'}}}, 0.1));
-        Check(ListOf(dropdown)->Active() == 15, "Text typed soon after continues the prefix");
+        static_cast<void>(screen.Keys({TextInputEvent{TextInputEvent::CompositionUpdate{L"Item 1", 6, 0, 6}},
+                                       TextInputEvent{TextInputEvent::CompositionCommit{L"Item 1"}}}));
+        // Words: "Item" and "1" (Item 1, 10 to 19 and 21).
+        Check(ListOf(dropdown)->Active() == 1 && ListOf(dropdown)->ShownItems().size() == 12,
+              "Committed text filters the open list by its words");
+        box.Transform().SetScale(2.0F, 2.0F, 1.0F);
+        screen.canvas.Update(0.0);
+        Check(ListOf(dropdown)->Search() == L"Item 1" && ListOf(dropdown)->ShownItems().size() == 12,
+              "A new scale keeps the search");
+        box.Transform().SetScale(1.0F, 1.0F, 1.0F);
+        screen.canvas.Update(0.0);
         dropdown.Close();
 
         // Neither side has room for 30 rows: the list opens on the roomier side, as tall as that side, and scrolls.
@@ -421,8 +666,26 @@ namespace
             return count;
         };
         Check(rules(rules, *dropdown.List()) == 0, "A drop-down's rows make no rule nodes");
-        std::cout << "Dropdown stress: 10,000 open/close " << openMs << " ms, open of 10,000 items " << bigMs << " ms"
-                  << std::endl;
+        // One character typed into the search of 10,000 items (the first search also folds the items once), then a
+        // second one.
+        const auto searchList = [&](const std::wstring& text) {
+            const auto start = Clock::now();
+            ListOf(dropdown)->SetSearch(text);
+            screen.canvas.Update(0.0);
+            return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+        };
+        const double firstMs = searchList(L"9");
+        const double nextMs = searchList(L"99");
+        Check(ListOf(dropdown)->ShownItems().size() == 280 && CountNodes(*dropdown.List()) < 220,
+              "A search of 10,000 items keeps nodes only for the rows in view");
+        // An open list of 10,000 items does not measure its items every frame.
+        const auto framesStart = Clock::now();
+        for (int frame = 0; frame < 1000; ++frame)
+            screen.canvas.Update(0.0);
+        const double framesMs = std::chrono::duration<double, std::milli>(Clock::now() - framesStart).count();
+        std::cout << "Dropdown stress: 10,000 open/close " << openMs << " ms, open of 10,000 items " << bigMs
+                  << " ms, search of 10,000 items " << firstMs << " ms, next letter " << nextMs << " ms, 1,000 frames open "
+                  << framesMs << " ms" << std::endl;
     }
 }
 
@@ -433,10 +696,12 @@ int TestVisual2DDropdown()
     TestPlacementAndCounts();
     TestWhileOpen();
     TestKeys();
+    TestSearchText();
+    TestSearch();
     TestOpenListFollows();
     TestStress();
     if (failures == 0)
-        std::cout << "Visual2D drop-down: open, scroll, choose, placement, counts, while open, keys and stress passed."
+        std::cout << "Visual2D drop-down: open, scroll, choose, placement, counts, while open, keys, search and stress passed."
                   << std::endl;
     return failures;
 }

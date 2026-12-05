@@ -69,6 +69,8 @@ public:
 
     // The committed text (without a composition).
     [[nodiscard]] std::wstring_view Text() const noexcept;
+    // The text as shown: the committed text with a composition in place.
+    [[nodiscard]] std::wstring_view ShownText() const noexcept;
     // Replaces the text without an action; drops a composition and puts the caret at the end.
     void SetText(std::wstring_view text);
     [[nodiscard]] std::wstring_view Placeholder() const noexcept;
