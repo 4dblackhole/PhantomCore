@@ -59,10 +59,16 @@
     <ClCompile Include="..\Engine\Core\Visual2D\Controls\Scrollbar.cpp"><Filter>Engine\Core\Visual2D\Controls</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Visual2D\Controls\PopupList.cpp"><Filter>Engine\Core\Visual2D\Controls</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Visual2D\Controls\Dropdown.cpp"><Filter>Engine\Core\Visual2D\Controls</Filter></ClCompile>
+    <ClCompile Include="..\Engine\Core\Visual2D\Controls\Button.cpp"><Filter>Engine\Core\Visual2D\Controls</Filter></ClCompile>
+    <ClCompile Include="..\Engine\Core\Visual2D\Controls\Switch.cpp"><Filter>Engine\Core\Visual2D\Controls</Filter></ClCompile>
+    <ClCompile Include="..\Engine\Core\Visual2D\Controls\TabGroup.cpp"><Filter>Engine\Core\Visual2D\Controls</Filter></ClCompile>
+    <ClCompile Include="..\Engine\Core\Visual2D\Controls\Slider.cpp"><Filter>Engine\Core\Visual2D\Controls</Filter></ClCompile>
     <ClCompile Include="Collision\Visual2DControlsTests.cpp"><Filter>Collision</Filter></ClCompile>
     <ClCompile Include="Collision\Visual2DDropdownTests.cpp"><Filter>Collision</Filter></ClCompile>
+    <ClCompile Include="Collision\Visual2DButtonTests.cpp"><Filter>Collision</Filter></ClCompile>
     <ClInclude Include="Collision\Visual2DControlsTests.h"><Filter>Collision</Filter></ClInclude>
     <ClInclude Include="Collision\Visual2DDropdownTests.h"><Filter>Collision</Filter></ClInclude>
+    <ClInclude Include="Collision\Visual2DButtonTests.h"><Filter>Collision</Filter></ClInclude>
     <ClCompile Include="..\Engine\Core\Visual2D\Visual2DTextField.cpp"><Filter>Engine\Core\Visual2D</Filter></ClCompile>
     <ClCompile Include="..\Engine\Platform.Win32\Input\Win32TextMessages.cpp"><Filter>Engine\Platform.Win32\Input</Filter></ClCompile>
     <ClCompile Include="..\Engine\Collision\Query\Collision.cpp"><Filter>Engine\Collision\Query</Filter></ClCompile>

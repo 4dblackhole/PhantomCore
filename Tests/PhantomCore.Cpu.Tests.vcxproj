@@ -98,10 +98,16 @@
     <ClCompile Include="..\Engine\Core\Visual2D\Controls\Scrollbar.cpp" />
     <ClCompile Include="..\Engine\Core\Visual2D\Controls\PopupList.cpp" />
     <ClCompile Include="..\Engine\Core\Visual2D\Controls\Dropdown.cpp" />
+    <ClCompile Include="..\Engine\Core\Visual2D\Controls\Button.cpp" />
+    <ClCompile Include="..\Engine\Core\Visual2D\Controls\Switch.cpp" />
+    <ClCompile Include="..\Engine\Core\Visual2D\Controls\TabGroup.cpp" />
+    <ClCompile Include="..\Engine\Core\Visual2D\Controls\Slider.cpp" />
     <ClCompile Include="Collision\Visual2DControlsTests.cpp" />
     <ClCompile Include="Collision\Visual2DDropdownTests.cpp" />
+    <ClCompile Include="Collision\Visual2DButtonTests.cpp" />
     <ClInclude Include="Collision\Visual2DControlsTests.h" />
     <ClInclude Include="Collision\Visual2DDropdownTests.h" />
+    <ClInclude Include="Collision\Visual2DButtonTests.h" />
     <ClCompile Include="..\Engine\Core\Visual2D\Visual2DTextField.cpp" />
     <ClCompile Include="..\Engine\Platform.Win32\Input\Win32TextMessages.cpp" />
     <ClCompile Include="..\Engine\Collision\Query\Collision.cpp" />
