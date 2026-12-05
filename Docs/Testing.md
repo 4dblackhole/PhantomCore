@@ -12,7 +12,7 @@
 
 - 검사: Camera·충돌·입력·Visual2D 트리/위젯/표면·화면 관리자, 오디오 clock 추정기(모의 mixer), `RenderSchedule`,
   글자 편집(`Tests/Text`: 버퍼·키 표·경계·caret 위치), Win32 글자 메시지 변환(가짜 IMM), 입력칸·키보드 포커스(가짜 호스트),
-  컨트롤 공통·스크롤 영역·스크롤바·겹침 층과 짧은 스트레스(`Visual2DControlsTests`), 목록·드롭다운과 짧은 스트레스(`Visual2DDropdownTests`), 버튼·스위치·탭·슬라이더·숫자 끌기와 짧은 스트레스(`Visual2DButtonTests`).
+  컨트롤 공통·스크롤 영역·스크롤바·겹침 층과 짧은 스트레스(`Visual2DControlsTests`), 목록·드롭다운과 짧은 스트레스(`Visual2DDropdownTests`), 버튼·스위치·탭·슬라이더·숫자 끌기와 짧은 스트레스(`Visual2DButtonTests`), 툴팁·팝업 메뉴·흐르는 글자·줄바꿈과 힌트 1,000개 스트레스(`Visual2DHintTests`).
 - SDK 프로젝트를 참조하지 않고 엔진 CPU 소스를 직접 빌드한다. FMOD와 장치를 쓰지 않는다. 본문은 통합 테스트와 공유한다.
 - CPU CI는 Debug·Release에서 없는 `FmodRoot`로 빌드·실행하고 스타일 검사도 돌린다. 실제 GPU·오디오 검증을 대신하지 않는다.
 - CPU 소스를 더하면 이 프로젝트의 소스·필터 목록도 고친다. 장치가 필요한 검사는 통합 테스트에 둔다.
