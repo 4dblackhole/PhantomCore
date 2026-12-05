@@ -185,7 +185,7 @@ void Visual2DComponent::OnPointerClick(const PointerEvent&, std::vector<Action>&
 {
 }
 
-bool Visual2DComponent::TakesBubbledWheel() const noexcept
+bool Visual2DComponent::UsesWheel() const noexcept
 {
     return false;
 }

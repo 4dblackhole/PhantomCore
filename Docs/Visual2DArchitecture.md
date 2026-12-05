@@ -65,8 +65,12 @@ Update는 노드의 컴포넌트 목록을 먼저, 자식 목록을 나중에 �
 - 각 부모는 stacking context 하나다. 형제는 `ZIndex` 오름차순, 같은 값은 삽입 순서로 그린다. hit test는 그 역순이다.
 - Canvas 사이의 순서는 [두 단계 Z-Order](Visual2DPerformanceAndOwnership.md#두-단계-z-order)에 있다.
 - `PressedInLastProcess()`와 `LastPressedNode()`는 마지막 `Process`의 왼쪽 누르기와 그 누르기가 맞힌 노드다.
-- 휠은 맞힌 노드에 가고, 이어서 그 노드나 조상 중 `TakesBubbledWheel()`이 참인 가장 가까운 노드(지금 스크롤할 수 있는
-  스크롤 영역)에도 간다. 목록 안의 카드 위에서 굴려도 목록이 스크롤된다.
+- 휠은 포인터 아래 노드에 가고 조상으로 올라간다. 컴포넌트가 `UsesWheel()`을 참으로 돌려주는 첫 노드에서 멈춘다.
+  - 휠을 직접 쓰는 컨트롤(슬라이더 등)은 참을 돌려줘 거기서 멈춘다. 둘러싼 스크롤 영역은 움직이지 않는다.
+  - 버튼·줄·스위치처럼 휠을 쓰지 않는 컨트롤은 거짓이라, 그 위에서 굴려도 둘러싼 스크롤 영역이 스크롤된다.
+  - 스크롤 영역은 스크롤할 수 있는 동안 참이다. 끝에 닿아도 참이라 바깥 스크롤 영역으로 넘기지 않는다.
+    내용이 다 보여 스크롤할 수 없으면 거짓이라 바깥으로 올라간다.
+  - 올라가는 길의 노드는 모두 `OnPointerWheel`을 받는다(쓰지 않는 노드도 받기만 한다).
 
 ## 키보드 포커스와 입력칸
 
@@ -149,7 +153,7 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
   범위로 돌아온다.
 - `SetOffset`·`ScrollBy`·`ScrollToShow`는 움직였는지를 돌려준다. `Revision()`은 위치·내용·보는 길이가 바뀔 때마다 바뀐다
   (보이는 줄만 만드는 목록은 이것을 보고 줄을 다시 고른다).
-- 휠은 `WheelStep`(휠 1단위의 내용 단위)만큼, 앞으로 굴리면 처음 쪽으로 움직인다. 스크롤할 수 없으면 휠을 받지 않는다.
+- 휠은 `WheelStep`(휠 1단위의 내용 단위)만큼, 앞으로 굴리면 처음 쪽으로 움직인다. 스크롤할 수 없으면 휠을 쓰지 않는다.
 - `ScrollbarComponent`(`CreateScrollbar(scrollView, rail, style)`)는 그 스크롤 영역의 자식이고 위치를 읽고 끌기로 바꾼다.
   스크롤할 것이 없으면 레일과 막대를 숨기고 누르기도 받지 않는다.
 - 막대 길이 = 레일 길이 × 보는 길이 / 내용 길이(최소 `minimumThumbLength`). 막대를 누르면 잡은 자리를 지키고, 레일을 누르면

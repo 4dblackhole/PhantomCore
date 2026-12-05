@@ -170,28 +170,23 @@ void Visual2DInputRouter::DispatchWheel(const Pass& pass, const std::optional<No
     {
         return;
     }
-    Visual2DNode* const hit = Find(pass.canvas, hitId);
-    if (hit == nullptr)
+    // The turn goes up from the hit node until a node uses it (a card inside a list scrolls the list). A handler may
+    // remove its node, so each step finds the next node again by id.
+    std::optional<NodeId> current = hitId;
+    while (Visual2DNode* const node = Find(pass.canvas, current))
     {
-        return;
-    }
-    Dispatch(pass, *hit, PointerEvent::Wheel{pass.input.wheelDelta});
-    // The turn also reaches the nearest scroll area around the hit node (a card inside a list scrolls the list);
-    // the hit node's handler may have removed it, so the walk starts from a fresh lookup.
-    for (Visual2DNode* node = Find(pass.canvas, hitId); node != nullptr; node = node->Parent())
-    {
-        const bool takes = std::ranges::any_of(node->components_, [](const auto& component) {
-            return component->TakesBubbledWheel();
+        const Visual2DNode* const parent = node->Parent();
+        const std::optional<NodeId> parentId = parent != nullptr ? std::optional<NodeId>{parent->Id()} : std::nullopt;
+        Dispatch(pass, *node, PointerEvent::Wheel{pass.input.wheelDelta});
+        const Visual2DNode* const after = Find(pass.canvas, current);
+        const bool used = after != nullptr && std::ranges::any_of(after->components_, [](const auto& component) {
+            return component->UsesWheel();
         });
-        if (!takes)
+        if (used)
         {
-            continue;
+            return;
         }
-        if (node->Id() != *hitId)
-        {
-            Dispatch(pass, *node, PointerEvent::Wheel{pass.input.wheelDelta});
-        }
-        return;
+        current = parentId;
     }
 }
 

@@ -164,7 +164,7 @@ void ScrollViewComponent::OnPointerWheel(const PointerEvent& event, std::vector<
         static_cast<void>(ScrollBy(-*delta * wheelStep_));
 }
 
-bool ScrollViewComponent::TakesBubbledWheel() const noexcept
+bool ScrollViewComponent::UsesWheel() const noexcept
 {
     return IsScrollable();
 }
