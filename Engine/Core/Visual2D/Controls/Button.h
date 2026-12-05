@@ -58,7 +58,8 @@ private:
     std::optional<NodeId> underline_;
     std::optional<ControlState> painted_;
     std::wstring paintedText_;
-    Size laidOut_{};
+    // The size of the last layout; none after a new style, so even a node without a size takes it at once.
+    std::optional<Size> laidOut_;
 };
 
 // A button (CreateButton: Sprite, collider, text, a Clicked on release over it) painted with style.

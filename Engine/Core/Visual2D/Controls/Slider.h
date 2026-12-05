@@ -27,10 +27,11 @@ struct SliderStyle
     ControlFill rail{ControlFill::Solid({1.0F, 1.0F, 1.0F, 0.25F})};
     float railHeight{6.0F};
     ControlFill fill{ControlFill::Solid({1.0F, 1.0F, 1.0F, 1.0F})};
-    // The knob, drawn whole (never in slices), knobSize large; a zero size takes the knob image's own size
-    // (knob.slices.source).
+    // The knob, drawn whole (never in slices), knobSize large. A zero axis takes the knob image's own size on that
+    // axis (knob.slices.source), and DefaultKnobSize's without an image size.
+    static constexpr Size DefaultKnobSize{10.0F, 22.0F};
     ControlFill knob{ControlFill::Solid({1.0F, 1.0F, 1.0F, 1.0F})};
-    Size knobSize{10.0F, 22.0F};
+    Size knobSize{DefaultKnobSize};
     // The value after the track, written whole when the step is whole and with suffix after it; no value place
     // while valueWidth is 0.
     float valueWidth{0.0F};

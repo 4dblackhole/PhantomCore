@@ -57,7 +57,7 @@ const ButtonStyle& ButtonStyleComponent::Style() const noexcept
 void ButtonStyleComponent::SetStyle(ButtonStyle style)
 {
     style_ = std::move(style);
-    laidOut_ = {};
+    laidOut_.reset();
     painted_.reset();
     paintedText_.clear();
 }
@@ -127,7 +127,8 @@ void ButtonStyleComponent::Update(double)
 {
     Visual2DNode& owner = Owner();
     const Size size = owner.NodeSize();
-    if (size.width != laidOut_.width || size.height != laidOut_.height)
+    const bool resized = laidOut_.has_value() && (size.width != laidOut_->width || size.height != laidOut_->height);
+    if (!laidOut_.has_value() || resized)
     {
         Layout();
         painted_.reset();

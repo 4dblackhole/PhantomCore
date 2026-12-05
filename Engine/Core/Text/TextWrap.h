@@ -25,5 +25,8 @@ struct GlyphShares
 // Han also break after any character, while Hangul words stay whole like Latin ones. A word wider than a line breaks
 // inside it, between characters (never inside a surrogate pair). Breaks already in text stay.
 [[nodiscard]] std::wstring WrapText(std::wstring_view text, float size, float width, GlyphShares shares = {});
+// text when its estimate fits in width; else as many whole characters as fit with an ellipsis (U+2026) after them,
+// or the ellipsis alone.
+[[nodiscard]] std::wstring ShortenText(std::wstring_view text, float size, float width, GlyphShares shares = {});
 
 } // namespace PhantomCore

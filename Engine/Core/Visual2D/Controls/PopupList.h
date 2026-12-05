@@ -106,8 +106,9 @@ public:
     [[nodiscard]] std::optional<std::size_t> Active() const noexcept;
     // Rows that start a group: each gets a rule across its top (none above the first row).
     void SetRulesBefore(std::vector<std::size_t> rows);
-    // Marks of the items in order (missing ones have none). A disabled row is drawn with disabledItem; the pointer and
-    // the keys pass over it and it cannot be chosen.
+    // Marks of the items in order (missing ones have none). A disabled row is drawn with disabledItem; it is never the
+    // pointed row (the keys pass over it, the pointer resting on it points at nothing) and it cannot be chosen.
+    // A row's text that would run into its detail is cut with an ellipsis.
     void SetRowMarks(std::vector<PopupRowMarks> marks);
     // The width the items want (estimated from their text and the bar), at least minimum, at most the style's
     // maximum unless minimum is wider.
@@ -125,8 +126,10 @@ public:
     void SetSearch(std::wstring_view text);
     // The items the search keeps, in order (every item without a search).
     [[nodiscard]] const std::vector<std::size_t>& ShownItems() const noexcept;
-    // Points at index; the keys also scroll it into view.
+    // Points at index; the keys also scroll it into view. A disabled item is not pointed at.
     void SetActive(std::size_t index, bool scrollIntoView);
+    // The pointer rests on the row of index: it points at it, or at nothing when the item is disabled.
+    void PointAt(std::size_t index);
     // A new chosen row (the opener's value changed while the list is open); it is pointed at and shown.
     void SetChosen(std::size_t index);
     // A new look (a new style or scale): the parts are built again at the next Place.

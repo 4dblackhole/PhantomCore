@@ -2746,6 +2746,9 @@ struct GlyphShares
 // Han also break after any character, while Hangul words stay whole like Latin ones. A word wider than a line breaks
 // inside it, between characters (never inside a surrogate pair). Breaks already in text stay.
 [[nodiscard]] std::wstring WrapText(std::wstring_view text, float size, float width, GlyphShares shares = {});
+// text when its estimate fits in width; else as many whole characters as fit with an ellipsis (U+2026) after them,
+// or the ellipsis alone.
+[[nodiscard]] std::wstring ShortenText(std::wstring_view text, float size, float width, GlyphShares shares = {});
 
 } // namespace PhantomCore
 // ===== END Engine\Core\Text\TextWrap.h =====
@@ -2924,10 +2927,24 @@ struct ImageSlices
     // The image's size in pixels; the ends need it to know their share of the image.
     Size source{};
 
+    // The image keeps at least this much of its width (pixels) for the middle.
+    static constexpr float MiddlePixels = 1.0F;
+
     [[nodiscard]] bool Sliced() const noexcept
     {
         const bool ends = left > 0.0F || right > 0.0F;
         return ends && source.width > 0.0F && source.height > 0.0F;
+    }
+    // The ends as they are drawn: when together they would cover the image (or overlap), both shrink by the same
+    // ratio until MiddlePixels are left between them, so the middle never reads past an end.
+    [[nodiscard]] ImageSlices Fitted() const noexcept
+    {
+        const float room = source.width - MiddlePixels;
+        const float ends = left + right;
+        if (ends <= room || ends <= 0.0F)
+            return *this;
+        const float ratio = room > 0.0F ? room / ends : 0.0F;
+        return {left * ratio, right * ratio, source};
     }
 };
 
@@ -4856,8 +4873,9 @@ public:
     [[nodiscard]] std::optional<std::size_t> Active() const noexcept;
     // Rows that start a group: each gets a rule across its top (none above the first row).
     void SetRulesBefore(std::vector<std::size_t> rows);
-    // Marks of the items in order (missing ones have none). A disabled row is drawn with disabledItem; the pointer and
-    // the keys pass over it and it cannot be chosen.
+    // Marks of the items in order (missing ones have none). A disabled row is drawn with disabledItem; it is never the
+    // pointed row (the keys pass over it, the pointer resting on it points at nothing) and it cannot be chosen.
+    // A row's text that would run into its detail is cut with an ellipsis.
     void SetRowMarks(std::vector<PopupRowMarks> marks);
     // The width the items want (estimated from their text and the bar), at least minimum, at most the style's
     // maximum unless minimum is wider.
@@ -4875,8 +4893,10 @@ public:
     void SetSearch(std::wstring_view text);
     // The items the search keeps, in order (every item without a search).
     [[nodiscard]] const std::vector<std::size_t>& ShownItems() const noexcept;
-    // Points at index; the keys also scroll it into view.
+    // Points at index; the keys also scroll it into view. A disabled item is not pointed at.
     void SetActive(std::size_t index, bool scrollIntoView);
+    // The pointer rests on the row of index: it points at it, or at nothing when the item is disabled.
+    void PointAt(std::size_t index);
     // A new chosen row (the opener's value changed while the list is open); it is pointed at and shown.
     void SetChosen(std::size_t index);
     // A new look (a new style or scale): the parts are built again at the next Place.
@@ -5144,7 +5164,8 @@ private:
     std::optional<NodeId> underline_;
     std::optional<ControlState> painted_;
     std::wstring paintedText_;
-    Size laidOut_{};
+    // The size of the last layout; none after a new style, so even a node without a size takes it at once.
+    std::optional<Size> laidOut_;
 };
 
 // A button (CreateButton: Sprite, collider, text, a Clicked on release over it) painted with style.
@@ -5327,10 +5348,11 @@ struct SliderStyle
     ControlFill rail{ControlFill::Solid({1.0F, 1.0F, 1.0F, 0.25F})};
     float railHeight{6.0F};
     ControlFill fill{ControlFill::Solid({1.0F, 1.0F, 1.0F, 1.0F})};
-    // The knob, drawn whole (never in slices), knobSize large; a zero size takes the knob image's own size
-    // (knob.slices.source).
+    // The knob, drawn whole (never in slices), knobSize large. A zero axis takes the knob image's own size on that
+    // axis (knob.slices.source), and DefaultKnobSize's without an image size.
+    static constexpr Size DefaultKnobSize{10.0F, 22.0F};
     ControlFill knob{ControlFill::Solid({1.0F, 1.0F, 1.0F, 1.0F})};
-    Size knobSize{10.0F, 22.0F};
+    Size knobSize{DefaultKnobSize};
     // The value after the track, written whole when the step is whole and with suffix after it; no value place
     // while valueWidth is 0.
     float valueWidth{0.0F};
@@ -5570,7 +5592,7 @@ struct PopupMenuItem
     // A rule above the item starts a group (none above the first item).
     bool ruleBefore{};
     // A text at the item's right end (its key, "Ctrl+S"), a check before it (the current choice), and whether it can be
-    // chosen: a disabled item is drawn faint and the pointer and the keys pass over it.
+    // chosen: a disabled item is drawn faint and is never the pointed row. A label that would reach its detail is cut.
     std::wstring detail;
     bool checked{};
     bool enabled{true};
