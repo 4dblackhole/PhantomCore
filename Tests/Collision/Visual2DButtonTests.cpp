@@ -115,6 +115,13 @@ namespace
         unsized.SetSize({120, 36});
         screen.canvas.Update(0.0);
         Check(unsized.Children().size() == 1, "Its parts come once it has a size");
+        Visual2DNode& sizeless = CreateButton(screen.canvas.Root(), {}, L"", style, "Sizeless");
+        ButtonStyle recoloured = style;
+        recoloured.frame = ControlFill::Solid({0.0F, 0.5F, 1.0F, 1.0F});
+        sizeless.GetComponent<ButtonStyleComponent>()->SetStyle(recoloured);
+        screen.canvas.Update(0.0);
+        Check(sizeless.GetComponent<SpriteVisualComponent>()->Style().normal.green == 0.5F,
+              "A new style reaches the frame of a button without a size at the next update");
         primary.GetComponent<TextVisualComponent>()->SetText(L"적용");
         screen.canvas.Update(0.0);
         Check(primary.GetComponent<TextVisualComponent>()->Text() == L"적용", "A button takes a new text");
@@ -190,6 +197,33 @@ namespace
         Check(line != nullptr && line->GetComponent<SpriteVisualComponent>()->Style().normal.red == 1.0F,
               "The underline shows the button's state (hovered red)");
         screen.Pointer({600.0F, 300.0F}, false, false, false);
+
+        // Ends that cover the whole image (a 12-pixel rail with 6-pixel ends, a 96-pixel button with 48-pixel ends)
+        // shrink alike until one pixel of the image is left for the middle: the three slices never overlap.
+        const auto fitted = [&](const ImageSlices cut, const Rect bounds, const std::uint64_t image) {
+            ButtonStyle covered;
+            covered.frame.states = StateColors::Solid({1.0F, 1.0F, 1.0F, 1.0F});
+            covered.frame.states.normalImage = ImageHandle{image};
+            covered.frame.slices = cut;
+            static_cast<void>(CreateButton(screen.canvas.Root(), bounds, L"", covered, "Covered"));
+            screen.canvas.Update(0.0);
+            const std::vector<DrawPacket> list = screen.canvas.BuildDrawList();
+            const auto parts = ImagePackets(list, image);
+            Check(parts.size() == 3, "Covering ends still leave a middle slice");
+            if (parts.size() != 3)
+                return;
+            const auto uv = [](const DrawPacket* packet) { return std::get<ImagePacket>(packet->content); };
+            const float width = cut.source.width;
+            const float end = (width - ImageSlices::MiddlePixels) / 2.0F;
+            Check(Near(uv(parts[0]).uvScale.x, end / width) && Near(uv(parts[1]).uvOffset.x, end / width),
+                  "The ends shrink to leave the middle pixel");
+            Check(Near(uv(parts[1]).uvScale.x, 1.0F / width) && Near(uv(parts[2]).uvOffset.x, (end + 1.0F) / width),
+                  "The middle reads only its pixel and the right end starts after it");
+            Check(Near(parts[0]->bounds.width, end * bounds.height / cut.source.height), "The drawn end follows the fitted end");
+        };
+        fitted({6.0F, 6.0F, {12.0F, 12.0F}}, {0, 200, 120, 12}, 12);
+        fitted({48.0F, 48.0F, {96.0F, 128.0F}}, {0, 260, 160, 40}, 13);
+        Check(ImageSlices{6.0F, 6.0F, {1.0F, 12.0F}}.Fitted().left == 0.0F, "An image one pixel wide has no ends");
 
         ButtonStyle plain;
         plain.frame = ControlFill::Solid({0.0F, 1.0F, 0.0F, 1.0F});
@@ -377,6 +411,25 @@ namespace
               "A knob without a size takes its image's own size");
         Check(knob != nullptr && !knob->GetComponent<SpriteVisualComponent>()->Slices().Sliced(),
               "A knob is drawn whole, never in slices");
+        // Only a zero axis takes the image's size; without an image size it takes the default.
+        const auto knobOf = [&screen](const SliderStyle& look) {
+            Visual2DNode& made = CreateSlider(screen.canvas.Root(), {0, -250, 156, 40}, {0.0F, 100.0F, 0.0F}, 0.0F, look);
+            screen.canvas.Update(0.0);
+            Size size{};
+            for (const auto& child : made.Children())
+                size = child->Name() == "Slider.Knob" ? child->NodeSize() : size;
+            return size;
+        };
+        SliderStyle tall = pictured;
+        tall.rail = style.rail; // Only the drawn slider's rail uses image 21 (counted below).
+        tall.knobSize = {30.0F, 0.0F};
+        const Size half = knobOf(tall);
+        Check(half.width == 30.0F && half.height == 52.0F, "A zero height takes the image's height, the width stays");
+        SliderStyle bare = style;
+        bare.knobSize = {};
+        const Size fallback = knobOf(bare);
+        Check(fallback.width == SliderStyle::DefaultKnobSize.width && fallback.height == SliderStyle::DefaultKnobSize.height,
+              "Without a size or an image size the knob takes the default size");
         Check(fill != nullptr && !fill->IsVisible(), "At the minimum there is no fill");
         const std::vector<DrawPacket> railDrawn = screen.canvas.BuildDrawList();
         Check(ImagePackets(railDrawn, 21).size() == 3, "A rail image is drawn in slices");

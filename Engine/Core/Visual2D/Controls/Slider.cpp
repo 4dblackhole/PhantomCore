@@ -88,8 +88,14 @@ void SliderComponent::SetStyle(SliderStyle style)
 
 Size SliderComponent::KnobSize() const noexcept
 {
-    const bool sized = style_.knobSize.width > 0.0F && style_.knobSize.height > 0.0F;
-    return sized ? style_.knobSize : style_.knob.slices.source;
+    const auto axis = [](const float given, const float image, const float fallback) noexcept {
+        if (given > 0.0F)
+            return given;
+        return image > 0.0F ? image : fallback;
+    };
+    const Size image = style_.knob.slices.source;
+    return {axis(style_.knobSize.width, image.width, SliderStyle::DefaultKnobSize.width),
+            axis(style_.knobSize.height, image.height, SliderStyle::DefaultKnobSize.height)};
 }
 
 bool SliderComponent::IsDragging() const noexcept

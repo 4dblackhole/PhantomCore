@@ -123,7 +123,7 @@ namespace
         void OnPointerEnter(const PointerEvent&, std::vector<Action>&) override
         {
             if (auto* list = ListOf(Owner()))
-                list->SetActive(index_, false);
+                list->PointAt(index_);
         }
         void OnPointerClick(const PointerEvent& event, std::vector<Action>& actions) override
         {
@@ -172,7 +172,8 @@ PopupListStyle PopupListStyle::Scaled(const float scale) const
                           &scaled.scrollbar.minimumThumbLength, &scaled.ruleThickness, &scaled.ruleInset,
                           &scaled.cornerRadius, &scaled.ruleGap, &scaled.search.text.size, &scaled.search.caretWidth,
                           &scaled.search.compositionUnderlineThickness, &scaled.search.targetUnderlineThickness,
-                          &scaled.search.cornerRadius, &scaled.search.horizontalPadding})
+                          &scaled.search.cornerRadius, &scaled.search.horizontalPadding, &scaled.detail.size,
+                          &scaled.detailGap})
         *length *= scale;
     return scaled;
 }
@@ -232,14 +233,13 @@ bool PopupListComponent::Enabled(const std::size_t item) const noexcept
 
 std::optional<std::size_t> PopupListComponent::EnabledNear(const std::size_t position, const int step) const noexcept
 {
+    const auto count = static_cast<std::ptrdiff_t>(shown_.size());
     for (const int direction : {step, -step})
     {
-        for (std::size_t at = position; at < shown_.size(); at += static_cast<std::size_t>(direction))
+        for (auto at = static_cast<std::ptrdiff_t>(position); at >= 0 && at < count; at += direction)
         {
-            if (Enabled(shown_[at]))
-                return at;
-            if (at == 0 && direction < 0)
-                break;
+            if (Enabled(shown_[static_cast<std::size_t>(at)]))
+                return static_cast<std::size_t>(at);
         }
     }
     return std::nullopt;
@@ -421,8 +421,10 @@ void PopupListComponent::ShowRows()
         {
             const Visual2DNode* row = FindChild(content, rows_[slot]);
             const std::size_t position = first + slot;
-            if (row != nullptr && row->IsHovered() && position < shown_.size())
-                active_ = shown_[position];
+            if (row == nullptr || !row->IsHovered() || position >= shown_.size())
+                continue;
+            const std::size_t item = shown_[position];
+            active_ = Enabled(item) ? std::optional<std::size_t>{item} : std::nullopt;
         }
     }
     for (std::size_t slot = 0; slot < rows_.size(); ++slot)
@@ -441,8 +443,6 @@ void PopupListComponent::ShowRows()
         row->GetComponent<PopupRowComponent>()->SetIndex(empty ? items_.size() : index);
         const PopupRowMarks* marks = empty ? nullptr : MarksOf(index);
         const bool enabled = empty || Enabled(index);
-        // A disabled row takes no pointer: it is never pointed at or chosen.
-        row->SetEnabled(enabled);
         const bool active = !empty && active_ == index;
         const bool checked = marks != nullptr && marks->checked;
         const bool chosen = !empty && (chosen_ == index || checked);
@@ -484,16 +484,23 @@ void PopupListComponent::ShowRows()
                     CheckThickness * scale, -QuarterTurn);
         PlaceStroke(*checkLong, {corner.x + longOffset, corner.y + longOffset}, CheckLongLength * scale,
                     CheckThickness * scale, QuarterTurn);
-        label->SetBounds({style_.textLeft, 0.0F, std::max(width - style_.textLeft - style_.textRight, 1.0F), rowHeight});
+        // The detail is made only for a row that shows one; the text stops short of it.
+        const bool detailed = marks != nullptr && !marks->detail.empty();
+        const float textWidth = std::max(width - style_.textLeft - style_.textRight, 1.0F);
+        const float detailWidth =
+            detailed ? EstimateTextWidth(marks->detail, style_.detail.size, ItemShares) + style_.detailGap : 0.0F;
+        const float labelWidth = std::max(textWidth - detailWidth, 1.0F);
+        label->SetBounds({style_.textLeft, 0.0F, labelWidth, rowHeight});
         auto& text = *label->GetComponent<TextVisualComponent>();
         if (empty)
             StyleText(text, items_.empty() ? style_.emptyText : style_.noMatchText, style_.empty);
         else
-            StyleText(text, items_[index], chosen ? style_.chosenItem : style_.item);
+        {
+            const ControlTextStyle& look = chosen ? style_.chosenItem : style_.item;
+            StyleText(text, ShortenText(items_[index], look.size, labelWidth, ItemShares), look);
+        }
         if (!enabled)
             text.SetTextColor(style_.disabledItem);
-        // The detail is made only for a row that shows one.
-        const bool detailed = marks != nullptr && !marks->detail.empty();
         Visual2DNode* detail = FindNamed(*row, DetailName);
         if (detail == nullptr && detailed)
         {
@@ -503,7 +510,7 @@ void PopupListComponent::ShowRows()
         if (detail != nullptr)
         {
             detail->SetVisible(detailed);
-            detail->SetBounds({style_.textLeft, 0.0F, std::max(width - style_.textLeft - style_.textRight, 1.0F), rowHeight});
+            detail->SetBounds({style_.textLeft, 0.0F, textWidth, rowHeight});
             auto& detailText = *detail->GetComponent<TextVisualComponent>();
             StyleText(detailText, detailed ? marks->detail : std::wstring{}, style_.detail);
             if (!enabled)
@@ -512,6 +519,22 @@ void PopupListComponent::ShowRows()
     }
     shownRevision_ = view->Revision();
     rowsDirty_ = false;
+}
+
+void PopupListComponent::PointAt(const std::size_t index)
+{
+    if (index < items_.size() && Enabled(index))
+    {
+        SetActive(index, false);
+        return;
+    }
+    // Resting on a disabled row (or the empty one) points at nothing, so Enter there chooses nothing.
+    pointerActive_ = true;
+    if (!active_.has_value())
+        return;
+    active_.reset();
+    rowsDirty_ = true;
+    ShowRows();
 }
 
 void PopupListComponent::SetActive(const std::size_t index, const bool scrollIntoView)
@@ -787,10 +810,12 @@ void PopupListComponent::SetSearch(const std::wstring_view text)
     if (shown_ == before)
         return;
     pointerActive_ = false;
+    // The first enabled match, or the chosen item while it is enabled.
+    const std::optional<std::size_t> first = EnabledNear(0, 1);
     if (words_.empty())
-        active_ = chosen_;
+        active_ = chosen_.has_value() && Enabled(*chosen_) ? chosen_ : std::nullopt;
     else
-        active_ = shown_.empty() ? std::nullopt : std::optional<std::size_t>{shown_.front()};
+        active_ = first.has_value() ? std::optional<std::size_t>{shown_[*first]} : std::nullopt;
     if (auto* view = View())
         view->SetContentLength(ContentLength());
     ShowFrom(active_);

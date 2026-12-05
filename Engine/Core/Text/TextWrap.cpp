@@ -122,4 +122,27 @@ std::wstring WrapText(const std::wstring_view text, const float size, const floa
     return result + line;
 }
 
+std::wstring ShortenText(const std::wstring_view text, const float size, const float width, const GlyphShares shares)
+{
+    if (EstimateTextWidth(text, size, shares) <= width)
+        return std::wstring(text);
+    constexpr wchar_t Ellipsis = 0x2026;
+    const float room = width - EstimateGlyphWidth(Ellipsis, size, shares);
+    float used = 0.0F;
+    std::size_t end = 0;
+    while (end < text.size())
+    {
+        const Character character = At(text, end);
+        const float next = used + EstimateGlyphWidth(character.code, size, shares);
+        if (next > room)
+            break;
+        used = next;
+        end += character.units;
+    }
+    std::wstring shortened(text.substr(0, end));
+    TrimBack(shortened);
+    shortened.push_back(Ellipsis);
+    return shortened;
+}
+
 } // namespace PhantomCore

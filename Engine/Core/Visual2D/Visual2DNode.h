@@ -123,10 +123,24 @@ struct ImageSlices
     // The image's size in pixels; the ends need it to know their share of the image.
     Size source{};
 
+    // The image keeps at least this much of its width (pixels) for the middle.
+    static constexpr float MiddlePixels = 1.0F;
+
     [[nodiscard]] bool Sliced() const noexcept
     {
         const bool ends = left > 0.0F || right > 0.0F;
         return ends && source.width > 0.0F && source.height > 0.0F;
+    }
+    // The ends as they are drawn: when together they would cover the image (or overlap), both shrink by the same
+    // ratio until MiddlePixels are left between them, so the middle never reads past an end.
+    [[nodiscard]] ImageSlices Fitted() const noexcept
+    {
+        const float room = source.width - MiddlePixels;
+        const float ends = left + right;
+        if (ends <= room || ends <= 0.0F)
+            return *this;
+        const float ratio = room > 0.0F ? room / ends : 0.0F;
+        return {left * ratio, right * ratio, source};
     }
 };
 

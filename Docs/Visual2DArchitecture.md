@@ -275,8 +275,10 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
 
 - 점의 오른쪽 아래에 열고, 자리가 없으면 왼쪽·위로 뒤집는다. Canvas 끝(`screenMargin`)을 넘지 않는다.
   너비는 `width` 이상, 항목 글(오른쪽 글 포함)에 맞추되 목록의 최대 너비 이하다. `ruleBefore` 항목 위에 묶음 선을 긋는다.
-- 항목의 `detail`은 줄 오른쪽 끝 글(단축키), `checked`는 체크, `enabled`가 거짓이면 흐린 글이고 포인터·키가 건너뛰며 고를 수
-  없다(목록의 `SetRowMarks`). 오른쪽 글 노드는 그 글이 있는 줄에만 만든다.
+- 항목의 `detail`은 줄 오른쪽 끝 글(단축키), `checked`는 체크, `enabled`가 거짓이면 흐린 글이고 고를 수 없다(목록의
+  `SetRowMarks`). 꺼진 줄은 가리킴이 되지 않는다: 키는 건너뛰고, 포인터가 그 줄 위에 있으면(스크롤로 와도) 가리킴이 없고, 검색은
+  첫 켜진 일치를 가리킨다. 오른쪽 글 노드는 그 글이 있는 줄에만 만든다. 항목 글은 오른쪽 글 앞 `detailGap`까지이고 넘치면
+  `ShortenText`로 줄임표(…)를 붙여 자른다. `Scaled`는 `detail` 글 크기와 `detailGap`도 키운다.
 - 항목 클릭·Enter: owner 노드에서 `SelectionChanged`(번호), 메뉴가 닫힌다. Esc·Tab·바깥 누르기: owner에서 `Dismissed`.
   바깥 누르기는 아래 컨트롤에 가지 않는다. 드롭다운 목록의 정책(`PopupListPolicy`: 단마다 하나, 키보드 가둠)에
   `wheelPassesThrough`를 더해, 바깥 휠은 아래(메뉴를 연 목록)를 스크롤하고 메뉴는 남는다. 드롭다운 목록은 바깥 휠에 닫힌다.
@@ -314,7 +316,7 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
 | 버튼 | `CreateButton(parent, bounds, text, ButtonStyle)` | 위에서 눌렀다 위에서 떼면 `Clicked` | 틀(`ControlFill`, 모서리 포함), 글, 비활성 글, 아이콘(앞), 안쪽 여백, 밑줄(`ControlFill`·`underlineHeight`) |
 | 스위치 | `CreateSwitch` | 클릭이 뒤집고 `ValueCommitted`(켬 1, 끔 0) | 켬·끔 트랙, 비활성 알파, 손잡이 |
 | 탭 묶음 | `CreateTabGroup(parent, bounds, tabs, TabStyle)` | 고르지 않은 켜진 탭 클릭만 `SelectionChanged`(번호) | 글, 고른 글, 꺼진 글, 배경, 고른 탭 배경(`chosenBackground`), 고르지 않은 탭 테두리(`border`·`borderThickness`), 밑줄, 간격, 휠 한 칸 |
-| 슬라이더 | `CreateSlider(parent, bounds, SliderRange, value, SliderStyle)` | 끄는 중 바뀔 때마다 `ValueChanged`, 놓을 때 `ValueCommitted` 하나 | 레일·채움·손잡이(각각 `ControlFill`), 레일 높이, 손잡이 크기(`knobSize`, 0이면 손잡이 그림 크기), 값 자리(폭·간격·글·뒤 글자) |
+| 슬라이더 | `CreateSlider(parent, bounds, SliderRange, value, SliderStyle)` | 끄는 중 바뀔 때마다 `ValueChanged`, 놓을 때 `ValueCommitted` 하나 | 레일·채움·손잡이(각각 `ControlFill`), 레일 높이, 손잡이 크기(`knobSize`, 0인 축은 손잡이 그림 크기, 그림도 없으면 `DefaultKnobSize`), 값 자리(폭·간격·글·뒤 글자) |
 
 - 버튼: 누른 채 밖으로 나가면 눌림 모양을 지키고 밖에서 떼면 클릭이 아니다. 비활성 버튼은 누르기를 받지 않는다.
   틀은 노드의 Sprite가 노드의 상태로 그린다. 밑줄·아이콘은 자식이고 `ButtonStyleComponent`가 버튼의 상태로 칠한다. 크기가 0이면
@@ -341,6 +343,8 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
 - `SetSlices(ImageSlices{left, right, source})`: 그림을 세 조각(왼쪽 끝·가운데·오른쪽 끝)의 그림 패킷 3개로 그린다. 끝은 그려지는
   높이에 맞춰 같은 비율로 커지고(끝 폭 = `left` × 높이 ÷ `source.height`) 가운데만 가로로 늘어난다. 폭이 두 끝의 합보다 좁으면 두
   끝을 같은 비율로 줄이고 가운데는 그리지 않는다. 조각은 그림 전체를 쓰고 UV 변환·모서리는 쓰지 않는다. 색 칠은 조각하지 않는다.
+- 두 끝의 합이 그림 폭을 다 덮으면(`left + right > source.width - 1`) 두 끝을 같은 비율로 줄여 그림 가운데 1픽셀
+  (`ImageSlices::MiddlePixels`)을 남긴다(`ImageSlices::Fitted`). 그래서 가운데 조각이 끝과 겹친 곳을 읽지 않는다.
 
 ## 자식 clip rect
 
