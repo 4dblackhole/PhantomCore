@@ -109,6 +109,7 @@
     <ClInclude Include="..\Core\Visual2D\Controls\Tooltip.h" />
     <ClInclude Include="..\Core\Visual2D\Controls\PopupMenu.h" />
     <ClInclude Include="..\Core\Visual2D\Controls\MarqueeText.h" />
+    <ClInclude Include="..\Core\Visual2D\Controls\Modal.h" />
     <ClInclude Include="..\Core\Visual2D\Visual2DTextField.h" />
     <ClInclude Include="..\Core\Visual2D\Visual2DSurface.h" />
     <ClInclude Include="..\Core\Visual2D\Visual2DWidgets.h" />
@@ -201,6 +202,7 @@
     <ClCompile Include="..\Core\Visual2D\Controls\Tooltip.cpp" />
     <ClCompile Include="..\Core\Visual2D\Controls\PopupMenu.cpp" />
     <ClCompile Include="..\Core\Visual2D\Controls\MarqueeText.cpp" />
+    <ClCompile Include="..\Core\Visual2D\Controls\Modal.cpp" />
     <ClCompile Include="..\Core\Visual2D\Visual2DTextField.cpp" />
     <ClCompile Include="..\Core\Visual2D\Visual2DSurface.cpp" />
     <ClCompile Include="..\Core\Visual2D\Visual2DWidgets.cpp" />

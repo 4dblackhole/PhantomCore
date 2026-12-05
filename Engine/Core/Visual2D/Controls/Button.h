@@ -31,6 +31,9 @@ struct ButtonStyle
     // Room before the icon or the text and after the text.
     float padding{16.0F};
     TextAlignment alignment{TextAlignment::Center};
+    // A line along the bottom edge in each state (a flat dialog button's underline); none while 0 high.
+    StateColors underline{};
+    float underlineHeight{0.0F};
 };
 
 // Paints its node, a button from CreateButton, with a ButtonStyle as the node's state changes: hovered, pressed
@@ -61,6 +64,7 @@ private:
     std::optional<NodeId> leftEnd_;
     std::optional<NodeId> rightEnd_;
     std::optional<NodeId> text_;
+    std::optional<NodeId> underline_;
     std::optional<ControlState> painted_;
     std::wstring paintedText_;
     Size laidOut_{};
