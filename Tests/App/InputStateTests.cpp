@@ -1,44 +1,9 @@
 #include "InputStateTests.h"
+#include "InputStateTestAccess.h"
 #include "PhantomCore.h"
 #include <iostream>
 
-// Test-only access keeps event injection outside the consumer API.
 using namespace PhantomCore;
-
-namespace PhantomCore
-{
-struct InputStateTestAccess final
-{
-    static void Begin(InputState &input)
-    {
-        input.BeginUpdate();
-    }
-    static void Reset(InputState &input)
-    {
-        input.Reset();
-    }
-    static void Move(InputState &input, std::int64_t time)
-    {
-        input.AddMouseDelta(1, -1, time);
-    }
-    static void Wheel(InputState &input, std::int64_t time)
-    {
-        input.AddMouseWheel(1, time);
-    }
-    static void Key(InputState &input, bool down, std::int64_t time)
-    {
-        input.SetKey('F', down, time);
-    }
-    static void RecordText(InputState &input, bool recording)
-    {
-        input.SetTextRecording(recording);
-    }
-    static void Text(InputState &input, char32_t character)
-    {
-        input.PushTextEvent({TextInputEvent::Character{character}});
-    }
-};
-} // namespace PhantomCore
 
 
 int TestInputState()

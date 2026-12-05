@@ -33,6 +33,7 @@
     <CorePublicHeader Include="Engine\Core\Text\CaretGeometry.h" />
     <CorePublicHeader Include="Engine\Core\Text\TextBoundaries.h" />
     <CorePublicHeader Include="Engine\Core\Text\TextEditBuffer.h" />
+    <CorePublicHeader Include="Engine\Core\Text\TextWrap.h" />
     <CorePublicHeader Include="Engine\Core\Text\TextEditCommands.h" />
     <CorePublicHeader Include="Engine\Core\Visual2D\Visual2DNode.h" />
     <CorePublicHeader Include="Engine\Core\Visual2D\Visual2DOverlayLayer.h" />
@@ -49,6 +50,9 @@
     <CorePublicHeader Include="Engine\Core\Visual2D\Controls\Switch.h" />
     <CorePublicHeader Include="Engine\Core\Visual2D\Controls\TabGroup.h" />
     <CorePublicHeader Include="Engine\Core\Visual2D\Controls\Slider.h" />
+    <CorePublicHeader Include="Engine\Core\Visual2D\Controls\Tooltip.h" />
+    <CorePublicHeader Include="Engine\Core\Visual2D\Controls\PopupMenu.h" />
+    <CorePublicHeader Include="Engine\Core\Visual2D\Controls\MarqueeText.h" />
     <CorePublicHeader Include="Engine\Core\Visual2D\Visual2DInputRouter.h" />
     <CorePublicHeader Include="Engine\Core\Visual2D\Visual2DKeyboardRouter.h" />
     <CorePublicHeader Include="Engine\Core\Visual2D\Visual2DSurface.h" />

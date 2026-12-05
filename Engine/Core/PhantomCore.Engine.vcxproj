@@ -78,6 +78,7 @@
     <ClInclude Include="Text\CaretGeometry.h" />
     <ClInclude Include="Text\TextBoundaries.h" />
     <ClInclude Include="Text\TextEditBuffer.h" />
+    <ClInclude Include="Text\TextWrap.h" />
     <ClInclude Include="Text\TextEditCommands.h" />
     <ClInclude Include="Visual2D\Visual2DKeyboardRouter.h" />
     <ClInclude Include="Visual2D\Visual2DOverlayLayer.h" />
@@ -90,6 +91,9 @@
     <ClInclude Include="Visual2D\Controls\Switch.h" />
     <ClInclude Include="Visual2D\Controls\TabGroup.h" />
     <ClInclude Include="Visual2D\Controls\Slider.h" />
+    <ClInclude Include="Visual2D\Controls\Tooltip.h" />
+    <ClInclude Include="Visual2D\Controls\PopupMenu.h" />
+    <ClInclude Include="Visual2D\Controls\MarqueeText.h" />
     <ClInclude Include="Visual2D\Visual2DTextField.h" />
     <ClInclude Include="Visual2D\Visual2DSurface.h" />
     <ClInclude Include="Visual2D\Visual2DWidgets.h" />
@@ -112,6 +116,7 @@
     <ClCompile Include="Text\CaretGeometry.cpp" />
     <ClCompile Include="Text\TextBoundaries.cpp" />
     <ClCompile Include="Text\TextEditBuffer.cpp" />
+    <ClCompile Include="Text\TextWrap.cpp" />
     <ClCompile Include="Text\TextEditCommands.cpp" />
     <ClCompile Include="Visual2D\Visual2DKeyboardRouter.cpp" />
     <ClCompile Include="Visual2D\Visual2DOverlayLayer.cpp" />
@@ -124,6 +129,9 @@
     <ClCompile Include="Visual2D\Controls\Switch.cpp" />
     <ClCompile Include="Visual2D\Controls\TabGroup.cpp" />
     <ClCompile Include="Visual2D\Controls\Slider.cpp" />
+    <ClCompile Include="Visual2D\Controls\Tooltip.cpp" />
+    <ClCompile Include="Visual2D\Controls\PopupMenu.cpp" />
+    <ClCompile Include="Visual2D\Controls\MarqueeText.cpp" />
     <ClCompile Include="Visual2D\Visual2DTextField.cpp" />
     <ClCompile Include="Visual2D\Visual2DSurface.cpp" />
     <ClCompile Include="Visual2D\Visual2DWidgets.cpp" />

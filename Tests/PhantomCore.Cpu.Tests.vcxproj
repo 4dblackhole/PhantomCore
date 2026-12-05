@@ -69,6 +69,7 @@
     <ClInclude Include="Audio\AudioMixerClockTests.h" />
     <ClInclude Include="Collision\CollisionTests.h" />
     <ClInclude Include="App\InputStateTests.h" />
+    <ClInclude Include="App\InputStateTestAccess.h" />
     <ClInclude Include="App\RenderScheduleTests.h" />
     <ClCompile Include="..\Engine\Core\System\Camera.cpp" />
     <ClCompile Include="..\Engine\Core\System\TransformNode.cpp" />
@@ -90,6 +91,7 @@
     <ClCompile Include="..\Engine\Core\Text\CaretGeometry.cpp" />
     <ClCompile Include="..\Engine\Core\Text\TextBoundaries.cpp" />
     <ClCompile Include="..\Engine\Core\Text\TextEditBuffer.cpp" />
+    <ClCompile Include="..\Engine\Core\Text\TextWrap.cpp" />
     <ClCompile Include="..\Engine\Core\Text\TextEditCommands.cpp" />
     <ClCompile Include="..\Engine\Core\Visual2D\Visual2DKeyboardRouter.cpp" />
     <ClCompile Include="..\Engine\Core\Visual2D\Visual2DOverlayLayer.cpp" />
@@ -102,12 +104,17 @@
     <ClCompile Include="..\Engine\Core\Visual2D\Controls\Switch.cpp" />
     <ClCompile Include="..\Engine\Core\Visual2D\Controls\TabGroup.cpp" />
     <ClCompile Include="..\Engine\Core\Visual2D\Controls\Slider.cpp" />
+    <ClCompile Include="..\Engine\Core\Visual2D\Controls\Tooltip.cpp" />
+    <ClCompile Include="..\Engine\Core\Visual2D\Controls\PopupMenu.cpp" />
+    <ClCompile Include="..\Engine\Core\Visual2D\Controls\MarqueeText.cpp" />
     <ClCompile Include="Collision\Visual2DControlsTests.cpp" />
     <ClCompile Include="Collision\Visual2DDropdownTests.cpp" />
     <ClCompile Include="Collision\Visual2DButtonTests.cpp" />
+    <ClCompile Include="Collision\Visual2DHintTests.cpp" />
     <ClInclude Include="Collision\Visual2DControlsTests.h" />
     <ClInclude Include="Collision\Visual2DDropdownTests.h" />
     <ClInclude Include="Collision\Visual2DButtonTests.h" />
+    <ClInclude Include="Collision\Visual2DHintTests.h" />
     <ClCompile Include="..\Engine\Core\Visual2D\Visual2DTextField.cpp" />
     <ClCompile Include="..\Engine\Platform.Win32\Input\Win32TextMessages.cpp" />
     <ClCompile Include="..\Engine\Collision\Query\Collision.cpp" />

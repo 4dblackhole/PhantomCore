@@ -56,17 +56,6 @@ namespace
         return place && size;
     }
 
-    // An open list: above the rest of its Canvas, a press or wheel turn outside closes it, one at a time, and the
-    // keyboard stays in it.
-    [[nodiscard]] OverlayPolicy ListPolicy() noexcept
-    {
-        OverlayPolicy policy;
-        policy.tier = OverlayTier::Popup;
-        policy.outsidePress = OutsidePress::Dismisses;
-        policy.exclusiveInTier = true;
-        policy.confinesKeyboard = true;
-        return policy;
-    }
 }
 
 DropdownComponent::DropdownComponent(DropdownStyle style, std::vector<std::wstring> items)
@@ -155,7 +144,7 @@ bool DropdownComponent::Open(Visual2DOverlayLayer& overlays)
     auto list = CreatePopupList(Owner().NodeIds(), style_.list.Scaled(listScale_), items_, selected_, Owner().Id());
     // The layer takes the node; it stays at this address.
     Visual2DNode& node = *list;
-    if (overlays.Open(Owner().Id(), std::move(list), ListPolicy()) == 0)
+    if (overlays.Open(Owner().Id(), std::move(list), PopupListPolicy()) == 0)
         return false;
     list_ = node.Id();
     PlaceList(node, true);
