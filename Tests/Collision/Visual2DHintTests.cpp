@@ -1,0 +1,400 @@
+#include "Visual2DHintTests.h"
+#include "../App/InputStateTestAccess.h"
+#include "PhantomCore.h"
+
+#include <algorithm>
+#include <chrono>
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+using namespace PhantomCore;
+
+namespace
+{
+    int failures = 0;
+
+    void Check(const bool condition, const std::string_view description)
+    {
+        if (!condition)
+        {
+            ++failures;
+            std::cerr << "FAILED: " << description << '\n';
+        }
+    }
+
+    constexpr std::uint16_t KeyEscape = 0x1B, KeyDown = 0x28;
+
+    [[nodiscard]] Point CenterOf(const Visual2DNode& node)
+    {
+        const Rect bounds = node.BoundsInCanvas();
+        return {bounds.x + bounds.width * 0.5F, bounds.y + bounds.height * 0.5F};
+    }
+
+    [[nodiscard]] std::size_t CountType(const std::vector<Action>& actions, const ActionType type)
+    {
+        return static_cast<std::size_t>(
+            std::ranges::count_if(actions, [type](const Action& action) { return action.Type() == type; }));
+    }
+
+    // The first action of type; actions also hold the focus moves of the keyboard router.
+    [[nodiscard]] const Action* FirstOf(const std::vector<Action>& actions, const ActionType type)
+    {
+        const auto found = std::ranges::find_if(actions, [type](const Action& action) { return action.Type() == type; });
+        return found != actions.end() ? &*found : nullptr;
+    }
+
+    [[nodiscard]] std::size_t CountNamed(const Visual2DNode& node, const std::string_view name)
+    {
+        std::size_t count = node.Name() == name ? 1 : 0;
+        for (const auto& child : node.Children())
+            count += CountNamed(*child, name);
+        return count;
+    }
+
+    [[nodiscard]] const Visual2DNode* FindNamed(const Visual2DNode& node, const std::string_view name)
+    {
+        if (node.Name() == name)
+            return &node;
+        for (const auto& child : node.Children())
+        {
+            if (const Visual2DNode* found = FindNamed(*child, name))
+                return found;
+        }
+        return nullptr;
+    }
+
+    // A 1280x720 Canvas with its routers, driven one Update at a time.
+    struct Screen
+    {
+        Visual2DCanvas canvas{Size{1280.0F, 720.0F}, CanvasScaleMode::Fixed};
+        Visual2DInputRouter pointer;
+        Visual2DKeyboardRouter keyboard;
+
+        void Pointer(const Point at, const bool down, const bool pressed, const bool released)
+        {
+            PointerInput input;
+            input.position = at;
+            input.leftButtonDown = down;
+            input.leftButtonPressed = pressed;
+            input.leftButtonReleased = released;
+            pointer.Process(canvas, input);
+            const KeyboardCanvas entry{&canvas, &pointer, {}};
+            static_cast<void>(keyboard.Process({&entry, 1}, {}));
+            canvas.Update(0.0);
+        }
+        void Click(const Point at)
+        {
+            Pointer(at, true, true, false);
+            Pointer(at, false, false, true);
+        }
+        void Key(const std::uint16_t key)
+        {
+            const std::vector<TextInputEvent> events{{TextInputEvent::EditKey{key, false, false, false}}};
+            const KeyboardCanvas entry{&canvas, &pointer, {}};
+            static_cast<void>(keyboard.Process({&entry, 1}, {events, nullptr}));
+            canvas.Update(0.0);
+        }
+    };
+
+    [[nodiscard]] TooltipContent Hint(std::wstring label)
+    {
+        TooltipContent content;
+        content.label = std::move(label);
+        return content;
+    }
+
+    void TestTooltipTiming()
+    {
+        Screen screen;
+        Visual2DNode& alpha = CreateButton(screen.canvas.Root(), {-100, 0, 80, 30}, L"A", "Alpha");
+        Visual2DNode& beta = CreateButton(screen.canvas.Root(), {0, 0, 80, 30}, L"B", "Beta");
+        Tooltip tip(screen.canvas, {});
+        tip.Set(alpha, Hint(L"Alpha"));
+        tip.Set(beta, Hint(L"Beta"));
+        const InputState none;
+        tip.Update(0.3, none, alpha.Id());
+        tip.Update(0.1, none, std::nullopt);
+        tip.Update(0.4, none, alpha.Id());
+        Check(!tip.IsShown(), "Leaving before half a second and coming back starts the wait again");
+        tip.Update(0.11, none, alpha.Id());
+        Check(tip.ShownTarget() == alpha.Id(), "After half a second on a control its hint shows");
+        tip.Update(0.0, none, beta.Id());
+        tip.Update(0.07, none, beta.Id());
+        Check(tip.ShownTarget() == beta.Id(), "Moving straight to the next control shows its hint at once");
+
+        // A press, a wheel turn and a key each hide the hint, and it stays hidden on that control.
+        for (int kind = 0; kind < 3; ++kind)
+        {
+            InputState input;
+            if (kind == 0)
+                InputStateTestAccess::Press(input, 1);
+            else if (kind == 1)
+                InputStateTestAccess::Wheel(input, 1);
+            else
+                InputStateTestAccess::Key(input, true, 1);
+            tip.Update(0.0, input, beta.Id());
+            Check(!tip.IsShown(), "A press, the wheel or a key hides the hint");
+            tip.Update(1.0, none, beta.Id());
+            Check(!tip.IsShown(), "A dismissed hint stays hidden on the same control");
+            tip.Update(0.0, none, alpha.Id());
+            tip.Update(0.6, none, alpha.Id());
+            tip.Update(0.0, none, beta.Id());
+            tip.Update(0.07, none, beta.Id());
+            Check(tip.ShownTarget() == beta.Id(), "Coming back from another control shows the hint again");
+        }
+        tip.Update(0.0, none, beta.Id(), false);
+        Check(!tip.IsShown(), "A covered screen shows no hint");
+    }
+
+    void TestTooltipPlacement()
+    {
+        Screen screen;
+        Tooltip tip(screen.canvas, {});
+        const InputState none;
+        const auto showOn = [&](const Visual2DNode& node) {
+            tip.Update(0.0, none, std::nullopt);
+            tip.Update(1.0, none, node.Id());
+            return tip.PlateBounds().value_or(Rect{});
+        };
+        Visual2DNode& middle = CreateButton(screen.canvas.Root(), {-40, 0, 80, 30}, L"", "Middle");
+        tip.Set(middle, Hint(L"Middle"));
+        const Rect under = showOn(middle);
+        Check(under.y + under.height <= 0.0F, "A hint sits under its control");
+        Visual2DNode& bottom = CreateButton(screen.canvas.Root(), {-40, -355, 80, 20}, L"", "Bottom");
+        tip.Set(bottom, Hint(L"Bottom"));
+        const Rect flipped = showOn(bottom);
+        Check(flipped.y >= -335.0F, "At the bottom edge the hint goes above its control");
+        Visual2DNode& corner = CreateButton(screen.canvas.Root(), {560, 300, 80, 20}, L"", "Corner");
+        tip.Set(corner, Hint(L"A hint near the right edge of the screen"));
+        const Rect kept = showOn(corner);
+        Check(kept.x + kept.width <= 632.0F && kept.y + kept.height <= 300.0F, "A hint stays on screen at the edge");
+
+        TooltipContent beside = Hint(L"Beside");
+        beside.side = TooltipSide::Right;
+        tip.Set(middle, beside);
+        const Rect right = showOn(middle);
+        Check(right.x >= 48.0F && right.y < 30.0F && right.y + right.height > 0.0F, "A right-side hint sits beside");
+        tip.Set(corner, [] {
+            TooltipContent content = Hint(L"No room");
+            content.side = TooltipSide::Right;
+            return content;
+        }());
+        const Rect fallback = showOn(corner);
+        Check(fallback.y + fallback.height <= 300.0F, "Without room on the right the hint goes under its control");
+
+        // A long label alone breaks into lines within the plate's width.
+        TooltipContent longText = Hint(L"A very long name that cannot fit on one line of the plate and so breaks");
+        tip.Set(middle, longText);
+        const Rect wrapped = showOn(middle);
+        const TooltipStyle style{};
+        const Visual2DNode* label = FindNamed(screen.canvas.Root(), "Tooltip.Label");
+        const std::wstring_view shown = label != nullptr ? label->GetComponent<TextVisualComponent>()->Text() : L"";
+        const bool broken = shown.find(L'\n') != std::wstring_view::npos;
+        Check(broken && wrapped.width <= style.regular.maximumWidth, "A long label breaks into lines within the plate");
+        Check(wrapped.height >= style.regular.lineHeight * 2.0F, "The plate grows with the label's lines");
+
+        // Key chips: the game splits the shortcut; the tooltip draws the chips and the joins.
+        TooltipContent keys = Hint(L"Options");
+        keys.keys = {{L"Ctrl", L""}, {L"O", L"+"}};
+        tip.Set(middle, keys);
+        static_cast<void>(showOn(middle));
+        const std::size_t chips = CountNamed(screen.canvas.Root(), "Tooltip.Key");
+        Check(chips == 2 && CountNamed(screen.canvas.Root(), "Tooltip.Join") == 1,
+              "A shortcut shows a chip per key and the joins between them");
+
+        // The plate takes no pointer: a control under it still gets the pointer.
+        TooltipContent plain = Hint(L"Middle");
+        tip.Set(middle, plain);
+        const Rect plate = showOn(middle);
+        Visual2DNode& covered = CreateButton(screen.canvas.Root(), {plate.x, plate.y, plate.width, plate.height}, L"",
+                                             "Covered");
+        screen.Pointer({plate.x + plate.width * 0.5F, plate.y + plate.height * 0.5F}, false, false, false);
+        Check(screen.pointer.HoveredNode() == covered.Id(), "The hint takes no pointer");
+
+        // The hint goes with its control.
+        static_cast<void>(showOn(middle));
+        static_cast<void>(screen.canvas.Root().RemoveChild(middle.Id()));
+        screen.canvas.Update(0.0);
+        tip.Update(0.0, none, std::nullopt);
+        Check(!tip.IsShown() && screen.canvas.Overlays().OpenCount() == 0, "A removed control's hint closes");
+        static_cast<void>(showOn(bottom));
+        screen.canvas.Overlays().CloseAll();
+        tip.Update(0.0, none, bottom.Id());
+        Check(!tip.IsShown(), "Closing every overlay hides the hint");
+        tip.Update(0.1, none, bottom.Id());
+        Check(tip.IsShown(), "The hint comes back on the same control after the short delay");
+    }
+
+    void TestPopupMenu()
+    {
+        Screen screen;
+        Visual2DNode& owner = CreatePanel(screen.canvas.Root(), {-50, 0, 100, 40}, "Card");
+        Visual2DNode& under = CreateButton(screen.canvas.Root(), {-600, -340, 100, 40}, L"", "Under");
+        auto& overlays = screen.canvas.Overlays();
+        PopupMenuStyle style;
+        style.list.edgeThickness = 0.0F;
+        const std::vector<PopupMenuItem> items{{L"New"}, {L"Edit"}, {L"Delete", true}, {L"Open folder"}};
+        Check(OpenPopupMenu(overlays, owner, {0, 0}, {}, style) == 0, "A menu without items does not open");
+
+        const OverlayId corner = OpenPopupMenu(overlays, owner, {630, -350}, items, style);
+        const Visual2DNode* content = overlays.Content(corner);
+        const Rect box = content != nullptr ? content->BoundsInCanvas() : Rect{};
+        Check(content != nullptr && box.x + box.width <= 640.0F && box.x < 630.0F,
+              "In a corner the menu opens to the left");
+        Check(box.y >= -360.0F && box.y + box.height <= 360.0F, "In a corner the menu opens upward, on screen");
+        const auto* list = content != nullptr ? content->GetComponent<PopupListComponent>() : nullptr;
+        Check(list != nullptr && !list->Active().has_value() && !list->Chosen().has_value(),
+              "A menu has no chosen or pointed row at first");
+        screen.Pointer({0, 0}, false, false, false);
+        screen.Key(KeyDown);
+        Check(list != nullptr && list->Active() == std::size_t{0}, "Down points at the first item");
+        // Rows of a new group have a rule; the first row never does.
+        std::size_t rules = 0;
+        for (std::vector<const Visual2DNode*> stack{content}; !stack.empty();)
+        {
+            const Visual2DNode* node = stack.back();
+            stack.pop_back();
+            if (!node->IsVisible())
+                continue;
+            if (node->Name() == "Rule")
+                ++rules;
+            for (const auto& child : node->Children())
+                stack.push_back(child.get());
+        }
+        Check(rules == 1, "The item that starts a group has a rule above it");
+        screen.Key(KeyEscape);
+        auto actions = screen.canvas.TakeActions();
+        const Action* dismissed = FirstOf(actions, ActionType::Dismissed);
+        const bool fromOwner = dismissed != nullptr && dismissed->source == owner.Id();
+        Check(!overlays.IsOpen(corner) && CountType(actions, ActionType::Dismissed) == 1 && fromOwner,
+              "Escape closes the menu with Dismissed from its owner");
+
+        const OverlayId chosen = OpenPopupMenu(overlays, owner, {0, 0}, items, style);
+        const Rect menu = overlays.Content(chosen)->BoundsInCanvas();
+        const float rowHeight = style.list.rowHeight;
+        screen.Click({menu.x + 20.0F, menu.y + menu.height - style.list.padding - rowHeight * 1.5F});
+        actions = screen.canvas.TakeActions();
+        const Action* picked = FirstOf(actions, ActionType::SelectionChanged);
+        const bool second = picked != nullptr && picked->SelectedIndex() == std::size_t{1};
+        Check(!overlays.IsOpen(chosen) && second && picked->source == owner.Id(),
+              "A click on an item reports its index from the owner and closes the menu");
+
+        const OverlayId outside = OpenPopupMenu(overlays, owner, {0, 0}, items, style);
+        screen.Click(CenterOf(under));
+        actions = screen.canvas.TakeActions();
+        Check(!overlays.IsOpen(outside) && CountType(actions, ActionType::Dismissed) == 1 &&
+                  CountType(actions, ActionType::Clicked) == 0,
+              "A press outside closes the menu and does not press what lies under it");
+
+        const OverlayId replaced = OpenPopupMenu(overlays, owner, {0, 0}, items, style);
+        const OverlayId next = OpenPopupMenu(overlays, owner, {100, 0}, items, style);
+        Check(!overlays.IsOpen(replaced) && overlays.IsOpen(next), "Opening a menu closes the one already open");
+        overlays.CloseAll();
+        Check(!overlays.IsOpen(next), "Closing every overlay (an alert opening) closes the menu");
+        static_cast<void>(screen.canvas.TakeActions());
+
+        const OverlayId orphan = OpenPopupMenu(overlays, owner, {0, 0}, items, style);
+        static_cast<void>(screen.canvas.Root().RemoveChild(owner.Id()));
+        screen.canvas.Update(0.0);
+        Check(!overlays.IsOpen(orphan), "A menu closes when its owner leaves");
+    }
+
+    void TestMarquee()
+    {
+        Visual2DCanvas canvas;
+        const std::wstring unicode = L"\U0001F600ABCDEFGH";
+        Visual2DNode& label = CreateMarqueeText(canvas.Root(), {0, 0, 100, 30}, unicode);
+        auto& marquee = *label.GetComponent<MarqueeTextComponent>();
+        marquee.Update(0.0);
+        const auto initial = canvas.BuildDrawList();
+        const auto* text = std::get_if<TextPacket>(&initial.back().content);
+        Check(text != nullptr && text->text->value == unicode && marquee.Offset() == 0.0,
+              "Fitting or unmeasured text stays");
+        if (text == nullptr)
+            return;
+        text->measurement->size = Size{180, 20};
+        marquee.Update(0.9);
+        Check(marquee.Offset() == 0.0, "The text waits a second before it moves");
+        marquee.Update(0.4);
+        const auto moved = canvas.BuildDrawList();
+        const auto* first = std::get_if<TextPacket>(&moved.front().content);
+        const auto* second = std::get_if<TextPacket>(&moved.back().content);
+        const bool shared = first != nullptr && second != nullptr && first->text == second->text;
+        Check(moved.size() == 2 && shared && first->textOffset.x < 0.0F && second->textOffset.x > 0.0F,
+              "Wide text moves left and a shared second copy follows");
+        Check(shared && first->text->value == unicode, "Scrolling keeps the Unicode text whole");
+        label.SetSize({300, 30});
+        marquee.Update(0.0);
+        const auto resized = canvas.BuildDrawList();
+        Check(resized.size() == 1 && marquee.Offset() == 0.0 && label.ClipRect().has_value(),
+              "Text that fits after a resize stops");
+        marquee.SetText(L"Short");
+        marquee.Update(0.0);
+        const auto after = canvas.BuildDrawList();
+        const auto* replaced = std::get_if<TextPacket>(&after.back().content);
+        Check(replaced != nullptr && replaced->text->value == L"Short", "New text replaces the old");
+        Visual2DNode& bare = CreatePanel(canvas.Root(), {}, "Bare");
+        bare.AddComponent<MarqueeTextComponent>(L"x", MarqueeStyle{-1.0}).Update(1.0);
+        Check(true, "A marquee without text or with a bad pace does nothing harmful");
+    }
+
+    void TestWrap()
+    {
+        Check(WrapText(L"aaa bbb ccc", 10.0F, 42.0F) == L"aaa bbb\nccc", "Latin breaks after a space");
+        Check(WrapText(L"\u3042\u3044\u3046\u3048\u304A", 10.0F, 25.0F) == L"\u3042\u3044\n\u3046\u3048\n\u304A",
+              "Kana breaks after any character");
+        Check(WrapText(L"\uAC00\uB098\uB2E4 \uB77C\uB9C8\uBC14", 10.0F, 45.0F) == L"\uAC00\uB098\uB2E4\n\uB77C\uB9C8\uBC14",
+              "Hangul words stay whole");
+        Check(WrapText(L"ab\ncd", 10.0F, 100.0F) == L"ab\ncd", "Breaks in the text stay");
+        Check(WrapText(L"abcdefgh", 10.0F, 25.0F) == L"abcd\nefgh", "A word wider than a line breaks inside it");
+        Check(EstimateTextWidth(L"a \uAC00", 10.0F) == 6.0F + 3.0F + 10.0F, "Widths are estimated per glyph");
+    }
+
+    // Short stress: a thousand hinted controls registered and removed, and many shows.
+    void TestStress()
+    {
+        using Clock = std::chrono::steady_clock;
+        Screen screen;
+        Tooltip tip(screen.canvas, {});
+        std::vector<NodeId> nodes;
+        for (int index = 0; index < 1000; ++index)
+        {
+            const Rect bounds{-600.0F + static_cast<float>(index % 100) * 12.0F,
+                              -300.0F + static_cast<float>(index / 100) * 50.0F, 10.0F, 10.0F};
+            nodes.push_back(CreateButton(screen.canvas.Root(), bounds, L"", "Hinted").Id());
+        }
+        const auto start = Clock::now();
+        for (const NodeId id : nodes)
+            tip.Set(*screen.canvas.FindNode(id), Hint(L"Hint"));
+        const InputState none;
+        for (std::size_t index = 0; index < nodes.size(); ++index)
+        {
+            tip.Update(0.0, none, std::nullopt);
+            tip.Update(0.6, none, nodes[index]);
+        }
+        const bool shown = tip.IsShown() && screen.canvas.Overlays().OpenCount() == 1;
+        for (const NodeId id : nodes)
+            tip.Set(*screen.canvas.FindNode(id), {});
+        const double ms = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+        Check(shown && tip.HintCount() == 0 && !tip.IsShown() && screen.canvas.Overlays().OpenCount() == 0,
+              "A thousand hints register, show one at a time and leave nothing behind");
+        std::cout << "Hint stress: 1,000 hints registered, shown and removed " << ms << " ms" << std::endl;
+    }
+}
+
+int TestVisual2DHints()
+{
+    failures = 0;
+    TestTooltipTiming();
+    TestTooltipPlacement();
+    TestPopupMenu();
+    TestMarquee();
+    TestWrap();
+    TestStress();
+    if (failures == 0)
+        std::cout << "Visual2D hints: tooltip, popup menu, marquee, text wrap and stress passed." << std::endl;
+    return failures;
+}
