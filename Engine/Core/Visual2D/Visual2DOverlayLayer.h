@@ -43,6 +43,9 @@ struct OverlayPolicy
     bool exclusiveInTier{};
     // While it is the topmost such content, the keyboard focus stays inside it.
     bool confinesKeyboard{};
+    // The layer keeps the content for its owner, which builds it once and keeps pointers into it (a dialog): closing
+    // it any way hides it, Show brings it back above its tier, and only Remove destroys it.
+    bool kept{};
 };
 
 using OverlayId = std::uint64_t;
@@ -60,12 +63,18 @@ public:
     // content whose owner leaves the tree closes by itself, and Dismissed reports come from owner. content must
     // take its ids from the Canvas's NodeIdSource.
     OverlayId Open(NodeId owner, std::unique_ptr<Visual2DNode> content, OverlayPolicy policy);
-    // False for content already closed.
+    // Closes content (kept content hides). False for content already closed.
     bool Close(OverlayId id) noexcept;
-    // Closes every open content without Dismissed (a Scene leaving its Canvas).
+    // Shows closed kept content again, above everything of its tier. False for content that is not kept or gone.
+    bool Show(OverlayId id) noexcept;
+    // Destroys content, kept or not. False for unknown content.
+    bool Remove(OverlayId id) noexcept;
+    // Closes every open content without Dismissed (a Scene leaving its Canvas); kept content hides.
     void CloseAll() noexcept;
+    // Closes the open content of one tier without Dismissed (an alert closes the open lists and menus).
+    void CloseTier(OverlayTier tier) noexcept;
     [[nodiscard]] bool IsOpen(OverlayId id) const noexcept;
-    // The content of open id; null once it closed.
+    // The content of id: open content, or kept content also while hidden; null once it is gone.
     [[nodiscard]] Visual2DNode* Content(OverlayId id) noexcept;
     [[nodiscard]] std::size_t OpenCount() const noexcept;
     // The content node the keyboard focus must stay inside: the topmost open content that confines it.
@@ -98,6 +107,9 @@ private:
     [[nodiscard]] Visual2DNode* EntryNode(const Entry& entry) const noexcept;
     // Removes the entry's node and reports Dismissed from its owner; Forget then drops the entry.
     void Dismiss(Visual2DNode& layer, const Entry& entry);
+    // Hides kept content and removes other content (the entry is forgotten later, by Forget).
+    void Shut(Visual2DNode& layer, const Entry& entry) noexcept;
+    [[nodiscard]] std::int32_t NextZ(OverlayTier tier) noexcept;
     void Forget() noexcept;
     void PlaceScrim(Visual2DNode& scrim) const;
 

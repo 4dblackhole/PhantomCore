@@ -11,8 +11,21 @@ namespace PhantomCore
 {
 namespace
 {
+    // The node and every ancestor are visible.
+    [[nodiscard]] bool IsShown(const Visual2DNode& node) noexcept
+    {
+        for (const Visual2DNode* at = &node; at != nullptr; at = at->Parent())
+        {
+            if (!at->IsVisible())
+                return false;
+        }
+        return true;
+    }
+
     constexpr char LayerName[] = "Visual2D.OverlayLayer";
     constexpr char EntryName[] = "Overlay.Entry";
+    // A kept entry's name tells CloseContaining (which has no layer at hand) to hide it rather than remove it.
+    constexpr char KeptEntryName[] = "Overlay.KeptEntry";
     constexpr char ScrimName[] = "Overlay.Scrim";
     // Entries of one tier stack in opening order inside the tier's band of z values.
     constexpr std::int32_t TierBand = 100'000'000;
@@ -69,6 +82,11 @@ bool Visual2DOverlayLayer::CloseContaining(Visual2DNode& node) noexcept
         Visual2DNode* layer = entry != nullptr ? entry->Parent() : nullptr;
         if (layer == nullptr)
             return false;
+        if (entry->Name() == KeptEntryName && layer->Name() == LayerName)
+        {
+            entry->SetVisible(false);
+            return true;
+        }
         if (entry->Name() == EntryName && layer->Name() == LayerName)
             return layer->RemoveChild(entry->Id());
     }
@@ -131,8 +149,8 @@ OverlayId Visual2DOverlayLayer::Open(const NodeId owner, std::unique_ptr<Visual2
         }
         Forget();
     }
-    Visual2DNode& node = layer->CreateChild(EntryName);
-    node.SetZIndex(static_cast<std::int32_t>(policy.tier) * TierBand + static_cast<std::int32_t>(nextOrder_++ % TierBand));
+    Visual2DNode& node = layer->CreateChild(policy.kept ? KeptEntryName : EntryName);
+    node.SetZIndex(NextZ(policy.tier));
     if (policy.outsidePress != OutsidePress::PassesThrough)
     {
         Visual2DNode& scrim = node.CreateChild(ScrimName);
@@ -148,14 +166,54 @@ OverlayId Visual2DOverlayLayer::Open(const NodeId owner, std::unique_ptr<Visual2
     return id;
 }
 
+std::int32_t Visual2DOverlayLayer::NextZ(const OverlayTier tier) noexcept
+{
+    return static_cast<std::int32_t>(tier) * TierBand + static_cast<std::int32_t>(nextOrder_++ % TierBand);
+}
+
+void Visual2DOverlayLayer::Shut(Visual2DNode& layer, const Entry& entry) noexcept
+{
+    if (!entry.policy.kept)
+    {
+        static_cast<void>(layer.RemoveChild(entry.node));
+        return;
+    }
+    if (Visual2DNode* node = EntryNode(entry))
+        node->SetVisible(false);
+}
+
 bool Visual2DOverlayLayer::Close(const OverlayId id) noexcept
+{
+    Forget();
+    const auto found = std::ranges::find(entries_, id, &Entry::id);
+    Visual2DNode* layer = Layer();
+    if (found == entries_.end() || layer == nullptr)
+        return false;
+    const bool open = IsOpen(id);
+    Shut(*layer, *found);
+    Forget();
+    return open;
+}
+
+bool Visual2DOverlayLayer::Show(const OverlayId id) noexcept
+{
+    Forget();
+    const auto found = std::ranges::find(entries_, id, &Entry::id);
+    Visual2DNode* node = found != entries_.end() ? EntryNode(*found) : nullptr;
+    if (node == nullptr || !found->policy.kept)
+        return false;
+    node->SetZIndex(NextZ(found->policy.tier));
+    node->SetVisible(true);
+    return true;
+}
+
+bool Visual2DOverlayLayer::Remove(const OverlayId id) noexcept
 {
     Forget();
     const auto found = std::ranges::find(entries_, id, &Entry::id);
     if (found == entries_.end())
         return false;
-    Visual2DNode* layer = Layer();
-    if (layer != nullptr)
+    if (Visual2DNode* layer = Layer())
         static_cast<void>(layer->RemoveChild(found->node));
     entries_.erase(found);
     return true;
@@ -166,15 +224,29 @@ void Visual2DOverlayLayer::CloseAll() noexcept
     if (Visual2DNode* layer = Layer())
     {
         for (const Entry& entry : entries_)
-            static_cast<void>(layer->RemoveChild(entry.node));
+            Shut(*layer, entry);
     }
-    entries_.clear();
+    Forget();
+}
+
+void Visual2DOverlayLayer::CloseTier(const OverlayTier tier) noexcept
+{
+    if (Visual2DNode* layer = Layer())
+    {
+        for (const Entry& entry : entries_)
+        {
+            if (entry.policy.tier == tier)
+                Shut(*layer, entry);
+        }
+    }
+    Forget();
 }
 
 bool Visual2DOverlayLayer::IsOpen(const OverlayId id) const noexcept
 {
     const auto found = std::ranges::find(entries_, id, &Entry::id);
-    return found != entries_.end() && EntryNode(*found) != nullptr;
+    const Visual2DNode* node = found != entries_.end() ? EntryNode(*found) : nullptr;
+    return node != nullptr && node->IsVisible();
 }
 
 Visual2DNode* Visual2DOverlayLayer::Content(const OverlayId id) noexcept
@@ -193,8 +265,10 @@ Visual2DNode* Visual2DOverlayLayer::Content(const OverlayId id) noexcept
 
 std::size_t Visual2DOverlayLayer::OpenCount() const noexcept
 {
-    return static_cast<std::size_t>(
-        std::ranges::count_if(entries_, [this](const Entry& entry) { return EntryNode(entry) != nullptr; }));
+    return static_cast<std::size_t>(std::ranges::count_if(entries_, [this](const Entry& entry) {
+        const Visual2DNode* node = EntryNode(entry);
+        return node != nullptr && node->IsVisible();
+    }));
 }
 
 std::optional<NodeId> Visual2DOverlayLayer::KeyboardScope() const noexcept
@@ -204,7 +278,9 @@ std::optional<NodeId> Visual2DOverlayLayer::KeyboardScope() const noexcept
     for (const Entry& entry : entries_)
     {
         const Visual2DNode* node = entry.policy.confinesKeyboard ? EntryNode(entry) : nullptr;
-        if (node != nullptr && node->ZIndex() >= topZ)
+        if (node == nullptr || !node->IsVisible())
+            continue;
+        if (node->ZIndex() >= topZ)
         {
             top = &entry;
             topZ = node->ZIndex();
@@ -237,7 +313,15 @@ void Visual2DOverlayLayer::Update()
         return;
     for (const Entry& entry : entries_)
     {
-        if (root_->Find(entry.owner) == nullptr)
+        const Visual2DNode* owner = root_->Find(entry.owner);
+        if (owner == nullptr)
+        {
+            static_cast<void>(layer->RemoveChild(entry.node));
+            continue;
+        }
+        // Content whose owner is hidden (a list of a drop-down in a closed dialog) closes too; kept content is its
+        // own owner's business.
+        if (!entry.policy.kept && !IsShown(*owner))
             static_cast<void>(layer->RemoveChild(entry.node));
     }
     Forget();
@@ -247,7 +331,7 @@ void Visual2DOverlayLayer::Dismiss(Visual2DNode& layer, const Entry& entry)
 {
     if (actions_ != nullptr)
         actions_->push_back(Action{entry.owner, Action::Dismissed{}, 0});
-    static_cast<void>(layer.RemoveChild(entry.node));
+    Shut(layer, entry);
 }
 
 void Visual2DOverlayLayer::Forget() noexcept

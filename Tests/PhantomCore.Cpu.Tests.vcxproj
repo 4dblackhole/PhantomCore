@@ -107,14 +107,17 @@
     <ClCompile Include="..\Engine\Core\Visual2D\Controls\Tooltip.cpp" />
     <ClCompile Include="..\Engine\Core\Visual2D\Controls\PopupMenu.cpp" />
     <ClCompile Include="..\Engine\Core\Visual2D\Controls\MarqueeText.cpp" />
+    <ClCompile Include="..\Engine\Core\Visual2D\Controls\Modal.cpp" />
     <ClCompile Include="Collision\Visual2DControlsTests.cpp" />
     <ClCompile Include="Collision\Visual2DDropdownTests.cpp" />
     <ClCompile Include="Collision\Visual2DButtonTests.cpp" />
     <ClCompile Include="Collision\Visual2DHintTests.cpp" />
+    <ClCompile Include="Collision\Visual2DModalTests.cpp" />
     <ClInclude Include="Collision\Visual2DControlsTests.h" />
     <ClInclude Include="Collision\Visual2DDropdownTests.h" />
     <ClInclude Include="Collision\Visual2DButtonTests.h" />
     <ClInclude Include="Collision\Visual2DHintTests.h" />
+    <ClInclude Include="Collision\Visual2DModalTests.h" />
     <ClCompile Include="..\Engine\Core\Visual2D\Visual2DTextField.cpp" />
     <ClCompile Include="..\Engine\Platform.Win32\Input\Win32TextMessages.cpp" />
     <ClCompile Include="..\Engine\Collision\Query\Collision.cpp" />
