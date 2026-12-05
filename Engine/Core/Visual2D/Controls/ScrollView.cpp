@@ -174,13 +174,15 @@ void ScrollViewComponent::Apply()
     offset_ = std::clamp(offset_, 0.0F, MaximumOffset());
     const Size size = Owner().NodeSize();
     appliedSize_ = size;
-    Owner().SetClipRect({0.0F, 0.0F, size.width, size.height});
     Visual2DNode* content = FindContent();
     if (content == nullptr)
         return;
-    // Y-up: moving the content up shows what lies below its top.
-    const Point position = axis_ == ScrollAxis::Vertical ? Point{0.0F, offset_} : Point{-offset_, 0.0F};
+    // Y-up: moving the content up shows what lies below its top. The clip is the content's (the viewport in its
+    // own coordinates), so other children of the view, such as a scrollbar beside it, are not cut.
+    const bool vertical = axis_ == ScrollAxis::Vertical;
+    const Point position = vertical ? Point{0.0F, offset_} : Point{-offset_, 0.0F};
     content->SetBounds({position.x, position.y, size.width, size.height});
+    content->SetClipRect({-position.x, -position.y, size.width, size.height});
 }
 
 Visual2DNode& CreateScrollView(Visual2DNode& parent, const Rect bounds, const ScrollAxis axis, std::string name)

@@ -144,6 +144,7 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
 
 - `ScrollViewComponent`(`CreateScrollView`)가 스크롤 위치의 유일한 주인이다: 범위, 휠, clip. 내용 노드(`Content()`)는 영역과
   같은 크기이고 위치만큼 움직인다(세로는 위로, 가로는 왼쪽으로). 내용의 자식은 내용 노드의 Y-up 좌표에 둔다.
+  clip은 내용 노드에 걸린다(영역 크기). 영역 노드의 다른 자식(영역 옆의 스크롤바)은 잘리지 않는다.
 - 범위 = 내용 길이 - 보는 길이(기본은 노드 크기, `SetViewportLength`로 바꿈). 위치는 늘 범위 안이다. 내용이 줄면 위치가
   범위로 돌아온다.
 - `SetOffset`·`ScrollBy`·`ScrollToShow`는 움직였는지를 돌려준다. `Revision()`은 위치·내용·보는 길이가 바뀔 때마다 바뀐다
