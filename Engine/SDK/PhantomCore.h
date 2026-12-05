@@ -2721,8 +2721,8 @@ using TextEditOperation = TextEditResult (TextEditBuffer::*)(const TextEditConte
 
 // ===== BEGIN Engine\Core\Text\TextWrap.h =====
 
-// Width estimates and line breaking for text the renderer lays out on one line. Widths are estimates per glyph
-// (wide CJK and Hangul, space, the rest) for layout before the renderer has measured a string.
+// Width estimates and line breaking for text the renderer lays out on one line. Widths are estimates per character
+// (code point: a surrogate pair is one character) for layout before the renderer has measured a string.
 
 #include <string>
 #include <string_view>
@@ -2730,13 +2730,22 @@ using TextEditOperation = TextEditResult (TextEditBuffer::*)(const TextEditConte
 
 namespace PhantomCore
 {
-// The estimated width of one glyph at size.
-[[nodiscard]] float EstimateGlyphWidth(wchar_t character, float size) noexcept;
-[[nodiscard]] float EstimateTextWidth(std::wstring_view text, float size) noexcept;
+// Shares of the font size one character takes: wide ones (from the Hangul Jamo block on: CJK, Hangul, emoji), a
+// space and the rest.
+struct GlyphShares
+{
+    float wide{1.0F};
+    float space{0.3F};
+    float narrow{0.6F};
+};
+
+// The estimated width of one character (a code point) at size.
+[[nodiscard]] float EstimateGlyphWidth(char32_t character, float size, GlyphShares shares = {}) noexcept;
+[[nodiscard]] float EstimateTextWidth(std::wstring_view text, float size, GlyphShares shares = {}) noexcept;
 // text broken into lines ('\n') no wider than width by the estimates. Lines break after a space; Japanese kana and
 // Han also break after any character, while Hangul words stay whole like Latin ones. A word wider than a line breaks
-// inside it. Breaks already in text stay.
-[[nodiscard]] std::wstring WrapText(std::wstring_view text, float size, float width);
+// inside it, between characters (never inside a surrogate pair). Breaks already in text stay.
+[[nodiscard]] std::wstring WrapText(std::wstring_view text, float size, float width, GlyphShares shares = {});
 
 } // namespace PhantomCore
 // ===== END Engine\Core\Text\TextWrap.h =====
@@ -3290,6 +3299,9 @@ public:
     // (it keeps the turn at its end too, so an outer area does not move). A button or a row does not use it, so
     // the turn over it scrolls the area around it. False unless a component overrides it.
     [[nodiscard]] virtual bool UsesWheel() const noexcept;
+    // A node one of whose components passes the wheel lets a turn over it reach what lies below it instead (an
+    // overlay's scrim over a list the content belongs to). False unless a component overrides it.
+    [[nodiscard]] virtual bool PassesWheel() const noexcept;
     // Keyboard focus (see Visual2DKeyboardRouter). A component that accepts it makes its node focusable; the
     // router calls the others only on the focused node. Each does nothing unless a component overrides it.
     [[nodiscard]] virtual bool AcceptsKeyboardFocus() const noexcept;
@@ -3451,9 +3463,11 @@ private:
         Point localPosition{};
     };
 
+    // skip: a node whose subtree the test passes over (what lies below it is found).
     [[nodiscard]] HitResult HitTest(
         Point canvasPosition,
-        const std::optional<Rect>& inheritedClip = std::nullopt);
+        const std::optional<Rect>& inheritedClip = std::nullopt,
+        const Visual2DNode* skip = nullptr);
     // Empty when the transform cannot be inverted or the point does not reach the node's plane.
     [[nodiscard]] std::optional<Point> MapCanvasPointToLocal(
         Point canvasPosition) const noexcept;
@@ -3596,6 +3610,9 @@ struct OverlayPolicy
 {
     OverlayTier tier{OverlayTier::Popup};
     OutsidePress outsidePress{OutsidePress::PassesThrough};
+    // A wheel turn outside goes to what lies below and leaves the content open (a menu over the list it belongs to);
+    // otherwise the scrim takes it like a press. Only with a scrim (OutsidePress other than PassesThrough).
+    bool wheelPassesThrough{};
     // Opening it closes the other content of its tier (reporting Dismissed for each).
     bool exclusiveInTier{};
     // While it is the topmost such content, the keyboard focus stays inside it.
@@ -3744,7 +3761,8 @@ private:
     friend class Visual2DInputRouter;
     friend class Visual2DKeyboardRouter;
 
-    [[nodiscard]] Visual2DNode::HitResult HitTest(Point position);
+    // skip: a node whose subtree the test passes over.
+    [[nodiscard]] Visual2DNode::HitResult HitTest(Point position, const Visual2DNode* skip = nullptr);
     void CreateAnchors();
     void UpdateAnchorTransforms();
     [[nodiscard]] static std::size_t AnchorIndex(Anchor anchor) noexcept;
@@ -5194,11 +5212,20 @@ enum class TooltipSide : std::uint8_t
     Right,
 };
 
-// One key chip of a shortcut and the text drawn before it ("+" in a chord, "/" between alternatives).
+// What joins a key chip to the one before it: nothing (the first), a chord ("+": pressed together) or an
+// alternative ("/": either one). The style holds each join's text and width.
+enum class TooltipJoin : std::uint8_t
+{
+    None,
+    Chord,
+    Alternative,
+};
+
+// One key chip of a shortcut.
 struct TooltipKey
 {
     std::wstring text;
-    std::wstring joinBefore;
+    TooltipJoin joinBefore{TooltipJoin::None};
 };
 
 struct TooltipContent
@@ -5240,9 +5267,12 @@ struct TooltipStyle
     float keyHeight{20.0F};
     float keyMinimumWidth{20.0F};
     float keyPadding{5.0F};
-    // The text between chips and the room beside it.
+    // The text between chips, centred in a fixed width per kind of join.
     ControlTextStyle join{};
-    float joinPadding{1.0F};
+    std::wstring chordJoin{L"+"};
+    float chordJoinWidth{8.0F};
+    std::wstring alternativeJoin{L"/"};
+    float alternativeJoinWidth{14.0F};
     // Room inside the plate, between its parts, from the control, from the Canvas's edges; the arrow's size.
     float paddingX{10.0F};
     float paddingY{6.0F};
@@ -5307,10 +5337,9 @@ private:
     double clock_{};
     // When a shown hint last hid; empty until one did, so the first hint waits the full delay.
     std::optional<double> hiddenAt_;
-    // The shown content's size, side and whether its label stands alone (and so may break into lines).
+    // The shown content's size and side.
     bool shownLarge_{};
     TooltipSide shownSide_{TooltipSide::Below};
-    bool shownAlone_{};
 };
 
 } // namespace PhantomCore
@@ -5347,7 +5376,7 @@ struct PopupMenuStyle
 // Opens a menu of items for owner with its corner at point (Canvas coordinates, Y up): below and to the right of the
 // point, to the left and above it when there is no room there, and never past the Canvas's edges. A click on an item
 // or Enter reports SelectionChanged{index} from owner and closes it; Escape, Tab or a press outside closes it with
-// Dismissed from owner. It closes by itself, reporting nothing more, when owner leaves the tree. One menu or list is
+// Dismissed from owner. A wheel turn outside scrolls what lies below and leaves the menu open. It closes by itself, reporting nothing more, when owner leaves the tree. One menu or list is
 // open at a time and the keyboard stays in it. Returns its overlay id; 0 when there are no items.
 OverlayId OpenPopupMenu(Visual2DOverlayLayer& overlays, Visual2DNode& owner, Point point,
                         const std::vector<PopupMenuItem>& items, const PopupMenuStyle& style);

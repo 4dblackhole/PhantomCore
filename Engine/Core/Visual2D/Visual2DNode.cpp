@@ -194,6 +194,11 @@ bool Visual2DComponent::UsesWheel() const noexcept
     return false;
 }
 
+bool Visual2DComponent::PassesWheel() const noexcept
+{
+    return false;
+}
+
 const TextFont& TextFontSet::For(const std::wstring_view text) const noexcept
 {
     for (const TextFontRule& rule : rules)
@@ -521,9 +526,10 @@ bool Visual2DNode::RemoveChild(const NodeId id) noexcept
 
 Visual2DNode::HitResult Visual2DNode::HitTest(
     const Point canvasPosition,
-    const std::optional<Rect>& inheritedClip)
+    const std::optional<Rect>& inheritedClip,
+    const Visual2DNode* const skip)
 {
-    if (!visible_ || !enabled_)
+    if (!visible_ || !enabled_ || this == skip)
     {
         return {};
     }
@@ -548,7 +554,8 @@ Visual2DNode::HitResult Visual2DNode::HitTest(
     {
         HitResult childHit = (*iterator)->HitTest(
             canvasPosition,
-            activeClip);
+            activeClip,
+            skip);
         if (childHit.node != nullptr)
         {
             return childHit;

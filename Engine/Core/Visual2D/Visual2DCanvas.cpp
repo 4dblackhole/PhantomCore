@@ -224,9 +224,10 @@ std::vector<Action> Visual2DCanvas::TakeActions()
 }
 
 Visual2DNode::HitResult Visual2DCanvas::HitTest(
-    const Point position)
+    const Point position,
+    const Visual2DNode* const skip)
 {
-    return root_.HitTest(position);
+    return root_.HitTest(position, std::nullopt, skip);
 }
 
 void Visual2DCanvas::CreateAnchors()

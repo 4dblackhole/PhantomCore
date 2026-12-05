@@ -200,12 +200,30 @@ namespace
 
         // Key chips: the game splits the shortcut; the tooltip draws the chips and the joins.
         TooltipContent keys = Hint(L"Options");
-        keys.keys = {{L"Ctrl", L""}, {L"O", L"+"}};
+        keys.keys = {{L"Ctrl"}, {L"O", TooltipJoin::Chord}, {L"F1", TooltipJoin::Alternative}};
         tip.Set(middle, keys);
         static_cast<void>(showOn(middle));
         const std::size_t chips = CountNamed(screen.canvas.Root(), "Tooltip.Key");
-        Check(chips == 2 && CountNamed(screen.canvas.Root(), "Tooltip.Join") == 1,
+        Check(chips == 3 && CountNamed(screen.canvas.Root(), "Tooltip.Join") == 2,
               "A shortcut shows a chip per key and the joins between them");
+        std::vector<float> joinWidths;
+        if (const Visual2DNode* plateRoot = FindNamed(screen.canvas.Root(), "Tooltip"))
+            for (const auto& child : plateRoot->Children())
+                if (child->Name() == "Tooltip.Join")
+                    joinWidths.push_back(child->NodeSize().width);
+        Check(joinWidths == std::vector<float>{style.chordJoinWidth, style.alternativeJoinWidth},
+              "A chord's join and an alternative's join keep their fixed widths");
+
+        // A style whose arrow is larger than the plate keeps the arrow inside it (no inverted range).
+        TooltipStyle tight;
+        tight.arrowSize = 40.0F;
+        tight.paddingX = tight.paddingY = 0.0F;
+        Tooltip small(screen.canvas, tight);
+        small.Set(middle, Hint(L"x"));
+        small.Update(0.0, none, std::nullopt);
+        small.Update(1.0, none, middle.Id());
+        Check(small.IsShown(), "A hint whose arrow is larger than its plate still shows");
+        small.Hide();
 
         // The plate takes no pointer: a control under it still gets the pointer.
         TooltipContent plain = Hint(L"Middle");
@@ -345,6 +363,28 @@ namespace
         Check(!overlays.IsOpen(next), "Closing every overlay (an alert opening) closes the menu");
         static_cast<void>(screen.canvas.TakeActions());
 
+        // A wheel turn outside the menu scrolls the list below it and leaves the menu open.
+        Visual2DNode& below =
+            CreateScrollView(screen.canvas.Root(), {300, -300, 200, 200}, ScrollAxis::Vertical, "List");
+        auto& view = *below.GetComponent<ScrollViewComponent>();
+        view.SetContentLength(2000.0F);
+        const OverlayId wheeled = OpenPopupMenu(overlays, owner, {0, 0}, items, style);
+        PointerInput wheel;
+        wheel.position = CenterOf(below);
+        wheel.wheelDelta = -1.0F;
+        screen.pointer.Process(screen.canvas, wheel);
+        Check(overlays.IsOpen(wheeled) && view.Offset() > 0.0F, "The wheel outside a menu scrolls what lies below it");
+        overlays.CloseAll();
+        static_cast<void>(screen.canvas.TakeActions());
+
+        // List items are estimated at 0.58 of the text size per narrow character, as before the shared estimate.
+        PopupListStyle listStyle;
+        auto widthList =
+            CreatePopupList(screen.canvas.Root().NodeIds(), listStyle, {L"aaaaaaaaaa"}, std::nullopt, owner.Id());
+        const float expected = 10.0F * 0.58F * listStyle.item.size + listStyle.textLeft + listStyle.textRight;
+        Check(std::abs(widthList->GetComponent<PopupListComponent>()->PreferredWidth(0.0F) - expected) < 0.01F,
+              "A list's width estimate is unchanged");
+
         const OverlayId orphan = OpenPopupMenu(overlays, owner, {0, 0}, items, style);
         static_cast<void>(screen.canvas.Root().RemoveChild(owner.Id()));
         screen.canvas.Update(0.0);
@@ -399,6 +439,19 @@ namespace
               "Hangul words stay whole");
         Check(WrapText(L"ab\ncd", 10.0F, 100.0F) == L"ab\ncd", "Breaks in the text stay");
         Check(WrapText(L"abcdefgh", 10.0F, 25.0F) == L"abcd\nefgh", "A word wider than a line breaks inside it");
+        // A surrogate pair is one character: one width, never split by a forced break.
+        Check(EstimateTextWidth(L"\U0001F600", 10.0F) == 10.0F, "An emoji is one wide character");
+        const std::wstring emojiWord = WrapText(L"ab\U0001F600\U0001F600\U0001F600cd", 10.0F, 25.0F);
+        bool pairsWhole = true;
+        for (std::size_t index = 0; index < emojiWord.size(); ++index)
+        {
+            const bool high = emojiWord[index] >= 0xD800 && emojiWord[index] <= 0xDBFF;
+            const bool next = index + 1 < emojiWord.size();
+            const bool paired = next && emojiWord[index + 1] >= 0xDC00 && emojiWord[index + 1] <= 0xDFFF;
+            pairsWhole = pairsWhole && (!high || paired);
+        }
+        Check(pairsWhole && emojiWord.find(L'\n') != std::wstring::npos,
+              "A long word with emoji breaks between characters");
         Check(EstimateTextWidth(L"a \uAC00", 10.0F) == 6.0F + 3.0F + 10.0F, "Widths are estimated per glyph");
     }
 

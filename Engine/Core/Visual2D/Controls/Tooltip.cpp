@@ -24,6 +24,10 @@ namespace
     constexpr char KeyTextName[] = "Text";
     constexpr char JoinName[] = "Tooltip.Join";
     constexpr float QuarterTurn = std::numbers::pi_v<float> * 0.25F;
+    // Width estimates of hint text before it is measured.
+    constexpr GlyphShares HintShares{1.0F, 0.3F, 0.58F};
+    // A label edge's room around the label's measured width.
+    constexpr float LabelSlack = 2.0F;
 
     [[nodiscard]] OverlayPolicy HintPolicy() noexcept
     {
@@ -59,7 +63,7 @@ namespace
             return 0.0F;
         if (const auto measured = text->MeasuredSize())
             return measured->width;
-        return EstimateTextWidth(text->Text(), size);
+        return EstimateTextWidth(text->Text(), size, HintShares);
     }
 
     [[nodiscard]] Visual2DNode* Named(Visual2DNode& parent, const std::string_view name) noexcept
@@ -278,16 +282,20 @@ void Tooltip::Build(const TooltipContent& content)
     const float textWidth = scale.maximumWidth - style_.paddingX * 2.0F;
     if (!content.label.empty())
     {
-        const std::wstring shown = alone ? WrapText(content.label, scale.textSize, textWidth) : content.label;
+        const std::wstring shown =
+            alone ? WrapText(content.label, scale.textSize, textWidth, HintShares) : content.label;
         static_cast<void>(AddText(*root, shown, style_.label, scale.textSize, LabelName));
     }
     if (!content.note.empty())
         static_cast<void>(AddText(*root, content.note, style_.note, scale.textSize, NoteName));
     for (const TooltipKey& key : content.keys)
     {
-        if (!key.joinBefore.empty())
+        if (key.joinBefore != TooltipJoin::None)
         {
-            Visual2DNode& join = AddText(*root, key.joinBefore, style_.join, style_.join.size, JoinName);
+            const bool chord = key.joinBefore == TooltipJoin::Chord;
+            const std::wstring& text = chord ? style_.chordJoin : style_.alternativeJoin;
+            Visual2DNode& join = AddText(*root, text, style_.join, style_.join.size, JoinName);
+            join.SetSize({chord ? style_.chordJoinWidth : style_.alternativeJoinWidth, 0.0F});
             join.GetComponent<TextVisualComponent>()->SetHorizontalAlignment(TextAlignment::Center);
         }
         Visual2DNode& chip = CreatePanel(*root, {}, KeyName);
@@ -299,12 +307,13 @@ void Tooltip::Build(const TooltipContent& content)
     overlay_ = canvas_.Overlays().Open(target, std::move(root), HintPolicy());
     if (*overlay_ == 0)
     {
+        // No layer to open into: try again after the delay, not every frame.
         overlay_.reset();
+        waitSeconds_ = style_.delaySeconds;
         return;
     }
     shownLarge_ = content.large;
     shownSide_ = content.side;
-    shownAlone_ = alone;
     Layout();
 }
 
@@ -335,7 +344,7 @@ void Tooltip::Layout()
             hasKeys = true;
         }
         else if (child->Name() == JoinName)
-            keysWidth += TextWidth(*child, style_.join.size) + style_.joinPadding * 2.0F;
+            keysWidth += child->NodeSize().width;
     }
     float contentWidth = labelWidth;
     if (note != nullptr)
@@ -344,8 +353,9 @@ void Tooltip::Layout()
         contentWidth += (contentWidth > 0.0F ? style_.gap : 0.0F) + keysWidth;
     const float width = std::min(scale.maximumWidth, contentWidth + style_.paddingX * 2.0F);
     const auto* labelText = label != nullptr ? label->GetComponent<TextVisualComponent>() : nullptr;
+    // The label's lines: broken at the plate's width when alone, or its own line breaks beside a note.
     const auto lines = labelText != nullptr ? std::ranges::count(labelText->Text(), L'\n') + 1 : 1;
-    const float textHeight = shownAlone_ ? scale.lineHeight * static_cast<float>(lines) : scale.lineHeight;
+    const float textHeight = scale.lineHeight * static_cast<float>(lines);
     const float height = style_.paddingY * 2.0F + (hasKeys ? style_.keyHeight : textHeight);
 
     const Size canvas = canvas_.LogicalSize();
@@ -363,7 +373,9 @@ void Tooltip::Layout()
         left = rightLeft;
         const float highest = std::max(canvas.height * 0.5F - height - style_.margin, lowest);
         bottom = std::clamp(middle - height * 0.5F, lowest, highest);
-        arrow = {0.0F, std::clamp(middle - bottom, style_.arrowSize, height - style_.arrowSize)};
+        // A plate lower than two arrows keeps its arrow at its middle (the clamp's range is never inverted).
+        const float arrowLow = std::min(style_.arrowSize, height * 0.5F);
+        arrow = {0.0F, std::clamp(middle - bottom, arrowLow, height - arrowLow)};
     }
     else
     {
@@ -375,7 +387,8 @@ void Tooltip::Layout()
             bottom = bounds.y + bounds.height + style_.offset;
         const float rightmost = std::max(canvas.width * 0.5F - width - style_.margin, leftmost);
         left = std::clamp(centre - width * 0.5F, leftmost, rightmost);
-        arrow = {std::clamp(centre - left, style_.arrowSize, width - style_.arrowSize), above ? 0.0F : height};
+        const float arrowLeft = std::min(style_.arrowSize, width * 0.5F);
+        arrow = {std::clamp(centre - left, arrowLeft, width - arrowLeft), above ? 0.0F : height};
     }
     root->SetBounds({left, bottom, width, height});
     if (Visual2DNode* plate = Named(*root, PlateName))
@@ -386,12 +399,12 @@ void Tooltip::Layout()
     float x = style_.paddingX;
     if (label != nullptr)
     {
-        label->SetBounds({x, 0.0F, labelWidth + 2.0F, height});
+        label->SetBounds({x, 0.0F, labelWidth + LabelSlack, height});
         x += labelWidth + style_.gap;
     }
     if (note != nullptr)
     {
-        note->SetBounds({x, 0.0F, noteWidth + 2.0F, height});
+        note->SetBounds({x, 0.0F, noteWidth + LabelSlack, height});
         x += noteWidth + style_.gap;
     }
     for (const auto& child : root->Children())
@@ -410,7 +423,7 @@ void Tooltip::Layout()
         }
         else if (child->Name() == JoinName)
         {
-            const float join = TextWidth(*child, style_.join.size) + style_.joinPadding * 2.0F;
+            const float join = child->NodeSize().width;
             child->SetBounds({x, 0.0F, join, height});
             x += join;
         }

@@ -28,11 +28,20 @@ enum class TooltipSide : std::uint8_t
     Right,
 };
 
-// One key chip of a shortcut and the text drawn before it ("+" in a chord, "/" between alternatives).
+// What joins a key chip to the one before it: nothing (the first), a chord ("+": pressed together) or an
+// alternative ("/": either one). The style holds each join's text and width.
+enum class TooltipJoin : std::uint8_t
+{
+    None,
+    Chord,
+    Alternative,
+};
+
+// One key chip of a shortcut.
 struct TooltipKey
 {
     std::wstring text;
-    std::wstring joinBefore;
+    TooltipJoin joinBefore{TooltipJoin::None};
 };
 
 struct TooltipContent
@@ -74,9 +83,12 @@ struct TooltipStyle
     float keyHeight{20.0F};
     float keyMinimumWidth{20.0F};
     float keyPadding{5.0F};
-    // The text between chips and the room beside it.
+    // The text between chips, centred in a fixed width per kind of join.
     ControlTextStyle join{};
-    float joinPadding{1.0F};
+    std::wstring chordJoin{L"+"};
+    float chordJoinWidth{8.0F};
+    std::wstring alternativeJoin{L"/"};
+    float alternativeJoinWidth{14.0F};
     // Room inside the plate, between its parts, from the control, from the Canvas's edges; the arrow's size.
     float paddingX{10.0F};
     float paddingY{6.0F};
@@ -141,10 +153,9 @@ private:
     double clock_{};
     // When a shown hint last hid; empty until one did, so the first hint waits the full delay.
     std::optional<double> hiddenAt_;
-    // The shown content's size, side and whether its label stands alone (and so may break into lines).
+    // The shown content's size and side.
     bool shownLarge_{};
     TooltipSide shownSide_{TooltipSide::Below};
-    bool shownAlone_{};
 };
 
 } // namespace PhantomCore

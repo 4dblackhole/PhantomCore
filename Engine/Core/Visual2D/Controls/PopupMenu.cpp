@@ -58,7 +58,10 @@ OverlayId OpenPopupMenu(Visual2DOverlayLayer& overlays, Visual2DNode& owner, con
     const float left = Place(point.x, width, true, -halfWidth, halfWidth);
     const float bottom = Place(point.y, height, false, -halfHeight, halfHeight);
     component.Place({left, bottom, width, height}, true);
-    return overlays.Open(owner.Id(), std::move(list), PopupListPolicy());
+    // Unlike a drop-down's list, a menu stays open while the wheel scrolls the list it was opened over.
+    OverlayPolicy policy = PopupListPolicy();
+    policy.wheelPassesThrough = true;
+    return overlays.Open(owner.Id(), std::move(list), policy);
 }
 
 } // namespace PhantomCore
