@@ -44,6 +44,7 @@ Visual2DCanvas::Visual2DCanvas(
     root_.SetSize(referenceSize_);
     CreateAnchors();
     UpdateAnchorTransforms();
+    overlays_.Attach(root_, actions_, logicalSize_);
 }
 
 Size Visual2DCanvas::ReferenceSize() const noexcept
@@ -93,6 +94,7 @@ void Visual2DCanvas::SetViewportSize(const Size viewportSize)
     }
     root_.SetSize(logicalSize_);
     UpdateAnchorTransforms();
+    overlays_.Resize(logicalSize_);
 }
 
 void Visual2DCanvas::SetFixedLogicalSize(const Size logicalSize)
@@ -109,6 +111,17 @@ void Visual2DCanvas::SetFixedLogicalSize(const Size logicalSize)
     pixelScale_ = 1.0F;
     root_.SetSize(logicalSize_);
     UpdateAnchorTransforms();
+    overlays_.Resize(logicalSize_);
+}
+
+Visual2DOverlayLayer& Visual2DCanvas::Overlays() noexcept
+{
+    return overlays_;
+}
+
+const Visual2DOverlayLayer& Visual2DCanvas::Overlays() const noexcept
+{
+    return overlays_;
 }
 
 CanvasScreenPlacement Visual2DCanvas::ScreenPlacement(const Point screenOrigin) const noexcept
@@ -171,9 +184,8 @@ const Visual2DNode* Visual2DCanvas::FindNode(const NodeId id) const noexcept
 
 bool Visual2DCanvas::RemoveNode(const NodeId id) noexcept
 {
-    if (id == root_.Id() ||
-        std::find(anchorIds_.begin(), anchorIds_.end(), id) !=
-            anchorIds_.end())
+    const bool anchor = std::find(anchorIds_.begin(), anchorIds_.end(), id) != anchorIds_.end();
+    if (id == root_.Id() || anchor || overlays_.LayerId() == id)
     {
         return false;
     }
@@ -188,6 +200,7 @@ bool Visual2DCanvas::RemoveNode(const NodeId id) noexcept
 void Visual2DCanvas::Update(const double elapsedSeconds)
 {
     root_.UpdateRecursive(elapsedSeconds);
+    overlays_.Update();
 }
 
 void Visual2DCanvas::CollectDrawList(std::vector<DrawPacket>& packets) const

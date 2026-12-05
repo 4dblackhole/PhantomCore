@@ -434,14 +434,24 @@ bool CustomCollider2DComponent::HitTest(
     return handler_ && handler_(Owner(), localPosition);
 }
 
-PointerReceiverComponent::PointerReceiverComponent(PointerHandler handler)
-    : handler_(std::move(handler))
+PointerReceiverComponent::PointerReceiverComponent(PointerHandler handler, PointerHandler wheelHandler)
+    : handler_(std::move(handler)), wheelHandler_(std::move(wheelHandler))
 {
 }
 
 void PointerReceiverComponent::SetHandler(PointerHandler handler)
 {
     handler_ = std::move(handler);
+}
+
+void PointerReceiverComponent::SetWheelHandler(PointerHandler wheelHandler)
+{
+    wheelHandler_ = std::move(wheelHandler);
+}
+
+bool PointerReceiverComponent::UsesWheel() const noexcept
+{
+    return static_cast<bool>(wheelHandler_);
 }
 
 void PointerReceiverComponent::OnPointerEnter(const PointerEvent& event, std::vector<Action>& actions)
@@ -461,7 +471,10 @@ void PointerReceiverComponent::OnPointerMove(const PointerEvent& event, std::vec
 
 void PointerReceiverComponent::OnPointerWheel(const PointerEvent& event, std::vector<Action>& actions)
 {
-    Forward(event, actions);
+    if (wheelHandler_)
+        wheelHandler_(Owner(), event, actions);
+    else
+        Forward(event, actions);
 }
 
 void PointerReceiverComponent::OnPointerPress(const PointerEvent& event, std::vector<Action>& actions)

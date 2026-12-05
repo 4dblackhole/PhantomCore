@@ -1,5 +1,6 @@
 #include "Visual2D/Visual2DNode.h"
 #include "../../Math/DirectXMathBridge.h"
+#include "Text/TextBoundaries.h"
 
 #include <algorithm>
 #include <cmath>
@@ -184,6 +185,29 @@ void Visual2DComponent::OnPointerClick(const PointerEvent&, std::vector<Action>&
 {
 }
 
+void Visual2DComponent::OnPressEnded() noexcept
+{
+}
+
+bool Visual2DComponent::UsesWheel() const noexcept
+{
+    return false;
+}
+
+const TextFont& TextFontSet::For(const std::wstring_view text) const noexcept
+{
+    for (const TextFontRule& rule : rules)
+    {
+        for (std::size_t index = 0; index < text.size(); index = NextCodePointBoundary(text, index))
+        {
+            const char32_t codePoint = CodePointAt(text, index);
+            if (codePoint >= rule.first && codePoint <= rule.last)
+                return rule.font;
+        }
+    }
+    return base;
+}
+
 bool Visual2DComponent::AcceptsKeyboardFocus() const noexcept
 {
     return false;
@@ -366,7 +390,7 @@ void Visual2DNode::SetVisible(const bool visible) noexcept
     if (!visible_)
     {
         hovered_ = false;
-        pressed_ = false;
+        SetPressed(false);
     }
 }
 
@@ -381,7 +405,7 @@ void Visual2DNode::SetEnabled(const bool enabled) noexcept
     if (!enabled_)
     {
         hovered_ = false;
-        pressed_ = false;
+        SetPressed(false);
     }
 }
 
@@ -809,9 +833,15 @@ void Visual2DNode::SetHovered(const bool hovered) noexcept
     hovered_ = hovered;
 }
 
+// The one place a press ends, so every component that holds a drag hears it the same way.
 void Visual2DNode::SetPressed(const bool pressed) noexcept
 {
+    const bool ended = pressed_ && !pressed;
     pressed_ = pressed;
+    if (!ended)
+        return;
+    for (const auto& component : components_)
+        component->OnPressEnded();
 }
 
 void Visual2DNode::UpdateTransformLayout() noexcept

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Visual2D/Visual2DNode.h"
+#include "Visual2D/Visual2DOverlayLayer.h"
 
 #include <array>
 #include <optional>
@@ -47,6 +48,9 @@ public:
     // A Canvas point in top-left client pixels: the inverse of MapScreenPointer.
     [[nodiscard]] Point MapToScreen(Point canvasPosition, Point screenOrigin = {}) const noexcept;
 
+    // Popups, dialogs and hints above the tree (see Visual2DOverlayLayer).
+    [[nodiscard]] Visual2DOverlayLayer& Overlays() noexcept;
+    [[nodiscard]] const Visual2DOverlayLayer& Overlays() const noexcept;
     [[nodiscard]] Visual2DNode& Root() noexcept;
     [[nodiscard]] const Visual2DNode& Root() const noexcept;
     [[nodiscard]] Visual2DNode& AnchorNode(Anchor anchor) noexcept;
@@ -87,6 +91,8 @@ private:
     Visual2DNode root_;
     std::array<NodeId, 9> anchorIds_{};
     std::vector<Action> actions_;
+    // Declared after root_ and actions_, which it borrows.
+    Visual2DOverlayLayer overlays_;
 };
 
 // Converts an absolute top-left-origin screen pixel to centered, Y-up
