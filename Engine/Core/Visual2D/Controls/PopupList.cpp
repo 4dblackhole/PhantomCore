@@ -170,7 +170,7 @@ PopupListStyle PopupListStyle::Scaled(const float scale) const
                           &scaled.textRight, &scaled.edgeThickness, &scaled.activeBarWidth, &scaled.item.size,
                           &scaled.chosenItem.size, &scaled.empty.size, &scaled.scrollbarThickness,
                           &scaled.scrollbar.minimumThumbLength, &scaled.ruleThickness, &scaled.ruleInset,
-                          &scaled.cornerRadius})
+                          &scaled.cornerRadius, &scaled.ruleGap})
         *length *= scale;
     return scaled;
 }
@@ -216,7 +216,35 @@ bool PopupListComponent::Scrolls() const noexcept
     const float rows = static_cast<float>(RowCount());
     if (placedSize_.height <= 0.0F)
         return rows > style_.visibleRows;
-    return rows * style_.rowHeight > placedSize_.height - style_.padding * 2.0F;
+    return ContentLength() > placedSize_.height - style_.padding * 2.0F;
+}
+
+std::size_t PopupListComponent::RulesThrough(const std::size_t index) const noexcept
+{
+    return static_cast<std::size_t>(std::ranges::count_if(
+        rulesBefore_, [index](const std::size_t row) { return row > 0 && row <= index; }));
+}
+
+float PopupListComponent::RowTop(const std::size_t index) const noexcept
+{
+    const float rules = style_.ruleGap > 0.0F ? static_cast<float>(RulesThrough(index)) : 0.0F;
+    return static_cast<float>(index) * style_.rowHeight + rules * style_.ruleGap;
+}
+
+float PopupListComponent::ContentLength() const noexcept
+{
+    return RowTop(RowCount() - 1) + style_.rowHeight;
+}
+
+std::size_t PopupListComponent::FirstRowAt(const float offset) const noexcept
+{
+    // Without gaps every row is as high as the next; with them (a short menu) the rows are walked.
+    if (style_.ruleGap <= 0.0F || rulesBefore_.empty())
+        return static_cast<std::size_t>(std::max(std::floor(offset / style_.rowHeight), 0.0F));
+    std::size_t first = 0;
+    while (first + 1 < RowCount() && RowTop(first) + style_.rowHeight <= offset)
+        ++first;
+    return first;
 }
 
 float PopupListComponent::ListWidth() const noexcept
@@ -238,8 +266,10 @@ float PopupListComponent::PreferredWidth(const float minimum) const noexcept
 
 float PopupListComponent::PreferredHeight() const noexcept
 {
-    const float rows = std::min(static_cast<float>(RowCount()), style_.visibleRows);
-    return rows * style_.rowHeight + style_.padding * 2.0F;
+    // Every row with its gaps while they fit in the rows in view, else the rows in view.
+    const bool fits = static_cast<float>(RowCount()) <= style_.visibleRows;
+    const float content = fits ? ContentLength() : style_.visibleRows * style_.rowHeight;
+    return content + style_.padding * 2.0F;
 }
 
 PopupListComponent::Parts PopupListComponent::EnsureParts()
@@ -283,12 +313,12 @@ void PopupListComponent::Place(const Rect bounds, const bool edgeOnTop)
     const float viewport = std::max(bounds.height - style_.padding * 2.0F, 0.0F);
     parts.view.SetBounds({0.0F, style_.padding, bounds.width, viewport});
     auto* view = parts.view.GetComponent<ScrollViewComponent>();
-    view->SetContentLength(static_cast<float>(RowCount()) * style_.rowHeight);
+    view->SetContentLength(ContentLength());
     if (Visual2DNode* bar = FindNamed(parts.view, BarName))
         bar->SetBounds({bounds.width - style_.scrollbarThickness, 0.0F, style_.scrollbarThickness, viewport});
     if (first)
         static_cast<void>(
-            view->SetOffset((static_cast<float>(chosen_.value_or(0)) - RowsAboveChosen) * style_.rowHeight));
+            view->SetOffset(RowTop(chosen_.value_or(0)) - RowsAboveChosen * style_.rowHeight));
     rowsDirty_ = true;
     ShowRows();
 }
@@ -305,7 +335,7 @@ void PopupListComponent::ShowRows()
     while (rows_.size() < pool)
         rows_.push_back(CreateRow(content).Id());
     const std::size_t count = RowCount();
-    const auto first = static_cast<std::size_t>(std::floor(view->Offset() / rowHeight));
+    const std::size_t first = FirstRowAt(view->Offset());
     const float width = std::max(ListWidth() - (Scrolls() ? style_.scrollbarThickness : 0.0F), 1.0F);
     const float scale = rowHeight / BaseRowHeight;
     // After a scroll the row under a resting pointer shows another item; that item is the pointed one now.
@@ -328,7 +358,7 @@ void PopupListComponent::ShowRows()
         row->SetVisible(index < count);
         if (index >= count)
             continue;
-        row->SetBounds({0.0F, viewport - static_cast<float>(index + 1) * rowHeight, width, rowHeight});
+        row->SetBounds({0.0F, viewport - RowTop(index) - rowHeight, width, rowHeight});
         row->GetComponent<PopupRowComponent>()->SetIndex(index);
         const bool empty = items_.empty();
         const bool active = !empty && active_ == index;
@@ -349,8 +379,11 @@ void PopupListComponent::ShowRows()
         {
             const bool starts = index > 0 && std::ranges::find(rulesBefore_, index) != rulesBefore_.end();
             rule->SetVisible(starts);
-            rule->SetBounds({style_.ruleInset, rowHeight - style_.ruleThickness,
-                             std::max(width - style_.ruleInset * 2.0F, 0.0F), style_.ruleThickness});
+            // In the middle of the gap above the row, or along the row's top without a gap.
+            const float ruleBottom = style_.ruleGap > 0.0F ? rowHeight + (style_.ruleGap - style_.ruleThickness) * 0.5F
+                                                           : rowHeight - style_.ruleThickness;
+            rule->SetBounds({style_.ruleInset, ruleBottom, std::max(width - style_.ruleInset * 2.0F, 0.0F),
+                             style_.ruleThickness});
             Fill(*rule, style_.rule);
         }
         // A check: a short stroke down to the corner, then a long one up to the right.
@@ -387,7 +420,7 @@ void PopupListComponent::SetActive(const std::size_t index, const bool scrollInt
     {
         if (auto* view = View())
         {
-            const float top = static_cast<float>(index) * style_.rowHeight;
+            const float top = RowTop(index);
             static_cast<void>(view->ScrollToShow(top, top + style_.rowHeight));
         }
     }

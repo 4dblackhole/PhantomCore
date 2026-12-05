@@ -48,6 +48,8 @@ struct PopupListStyle
     Color rule{0.0F, 0.0F, 0.0F, 0.2F};
     float ruleThickness{1.0F};
     float ruleInset{12.0F};
+    // Room added above a row that starts a group; the rule is drawn in its middle (0: the rule tops the row).
+    float ruleGap{0.0F};
     // The one row of a list without items.
     std::wstring emptyText{L"No items"};
     ControlTextStyle empty{};
@@ -117,6 +119,12 @@ private:
     [[nodiscard]] std::size_t RowCount() const noexcept;
     [[nodiscard]] float ListWidth() const noexcept;
     [[nodiscard]] bool Scrolls() const noexcept;
+    // Group rules (SetRulesBefore) up to and including row index, and where a row's top is in the content.
+    [[nodiscard]] std::size_t RulesThrough(std::size_t index) const noexcept;
+    [[nodiscard]] float RowTop(std::size_t index) const noexcept;
+    [[nodiscard]] float ContentLength() const noexcept;
+    // The first row the view shows at offset.
+    [[nodiscard]] std::size_t FirstRowAt(float offset) const noexcept;
     // Gives the pooled row nodes the rows the view shows now.
     void ShowRows();
     void HandleKey(std::uint16_t virtualKey, std::vector<Action>& actions);

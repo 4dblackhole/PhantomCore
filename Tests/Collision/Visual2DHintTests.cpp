@@ -301,6 +301,7 @@ namespace
         PopupMenuStyle style;
         style.list.edgeThickness = 0.0F;
         style.list.cornerRadius = 4.0F;
+        style.list.ruleGap = 9.0F;
         const std::vector<PopupMenuItem> items{{L"New"}, {L"Edit"}, {L"Delete", true}, {L"Open folder"}};
         Check(OpenPopupMenu(overlays, owner, {0, 0}, {}, style) == 0, "A menu without items does not open");
 
@@ -313,6 +314,8 @@ namespace
         const auto* list = content != nullptr ? content->GetComponent<PopupListComponent>() : nullptr;
         const auto* panel = content != nullptr ? content->GetComponent<SpriteVisualComponent>() : nullptr;
         Check(panel != nullptr && panel->CornerRadius() == 4.0F, "The menu panel takes the style's corner radius");
+        const float tall = 4.0F * style.list.rowHeight + style.list.ruleGap + style.list.padding * 2.0F;
+        Check(std::abs(box.height - tall) < 0.01F, "A group adds its gap above the row that starts it");
         Check(list != nullptr && !list->Active().has_value() && !list->Chosen().has_value(),
               "A menu has no chosen or pointed row at first");
         screen.Pointer({0, 0}, false, false, false);
