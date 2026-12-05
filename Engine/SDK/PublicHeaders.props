@@ -43,6 +43,8 @@
     <CorePublicHeader Include="Engine\Core\Visual2D\Visual2DTextField.h" />
     <CorePublicHeader Include="Engine\Core\Visual2D\Controls\ScrollView.h" />
     <CorePublicHeader Include="Engine\Core\Visual2D\Controls\Scrollbar.h" />
+    <CorePublicHeader Include="Engine\Core\Visual2D\Controls\PopupList.h" />
+    <CorePublicHeader Include="Engine\Core\Visual2D\Controls\Dropdown.h" />
     <CorePublicHeader Include="Engine\Core\Visual2D\Visual2DInputRouter.h" />
     <CorePublicHeader Include="Engine\Core\Visual2D\Visual2DKeyboardRouter.h" />
     <CorePublicHeader Include="Engine\Core\Visual2D\Visual2DSurface.h" />

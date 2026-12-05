@@ -108,7 +108,22 @@ int TestInputState()
     InputStateTestAccess::Begin(input);
     if (!input.TextEvents().empty())
         return 1;
+
+    // The screen behind content that holds the keyboard sees the pointer and held keys, no key edges or wheel.
+    InputStateTestAccess::Begin(input);
+    InputStateTestAccess::RecordText(input, true);
+    InputStateTestAccess::Key(input, true, 1);
+    InputStateTestAccess::Text(input, U'f');
+    InputStateTestAccess::Move(input, 2);
+    InputStateTestAccess::Wheel(input, 3);
+    const InputState rest = input.WithoutKeysOrWheel();
+    const bool keysGone = !rest.WasKeyPressed('F') && rest.TextEvents().empty() && rest.MouseWheelDelta() == 0.0F;
+    const bool pointerKept = rest.IsKeyDown('F') && rest.Events().size() == 1 && rest.MouseDeltaX() == 1;
+    if (!keysGone || !pointerKept)
+        return 1;
+    if (!input.WasKeyPressed('F'))
+        return 1;
     std::cout << "Timestamped input: 4096 mixed events, ordered key edges, "
-                 "snapshot, capacity reuse and a separate text stream passed.\n";
+                 "snapshot, capacity reuse, a separate text stream and the key-free copy passed.\n";
     return 0;
 }

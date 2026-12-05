@@ -9,7 +9,7 @@ GPU 자원·배치는 [Visual2DPerformanceAndOwnership.md](Visual2DPerformanceAn
 - `Engine/Core/Visual2D`: 노드, 컴포넌트, Canvas, 입력, Surface, 위젯 팩토리, `ScreenVisual2DManager`(backend-neutral).
 - `Engine/Graphics.D3D12/Visual2D`: 공개 계약 `Visual2DRenderSystem`과 내부 D3D12 구현.
 - 위젯 상속 계층은 없다. `Visual2DNode`는 컴포넌트 컨테이너이고, 팩토리(`CreateSprite`, `CreateButton`,
-  `CreateComboBox` 등)는 자주 쓰는 조합을 만든다. 예: Button = Sprite + Collider + PointerReceiver + Text + ButtonBehavior.
+  `CreateDropdown` 등)는 자주 쓰는 조합을 만든다. 예: Button = Sprite + Collider + PointerReceiver + Text + ButtonBehavior.
 - 컴포넌트는 `AddComponent<T>`, `GetComponent<T>`, `RemoveComponent<T>`로 실행 중 바꾼다.
 
 ## Update 중 트리 변경과 콜백 오류
@@ -174,10 +174,38 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
 - `Open(owner, content, policy)`: 내용 노드를 층이 소유하고 연 쪽은 `OverlayId`만 든다. 내용 좌표는 Canvas 좌표(가운데 원점,
   Y-up)다. 주인 노드가 트리에서 사라지면 다음 Canvas Update에 스스로 닫힌다.
 - `OverlayPolicy`(값): 단(`Modal` < `Popup` < `Hint`, 단 안에서는 나중 것이 위), 바깥 누르기 `OutsidePress`(`PassesThrough`
-  아래로 감, `Blocked` Canvas 전체 막이 받음, `Dismisses` 막이 받고 닫히며 주인이 `Dismissed`를 냄), `exclusiveInTier`(같은 단의 다른
+  아래로 감, `Blocked` Canvas 전체 막이 받음, `Dismisses` 막이 누르기·휠을 받고 닫히며 주인이 `Dismissed`를 냄), `exclusiveInTier`(같은 단의 다른
   내용을 `Dismissed`로 닫음), `confinesKeyboard`(가장 위의 그런 내용 안에만 키보드 포커스).
 - 키보드 라우터는 `KeyboardScope()`만 본다: 가두는 내용이 열리면 밖의 포커스를 놓고 밖의 칸에는 주지 않는다.
+  가두는 내용의 맨 위 노드가 포커스를 받으면(열린 목록) 그 Canvas에 포커스가 없을 때 라우터가 그 노드에 준다.
+- 가두는 내용이 열린 동안(`KeyboardScope()`가 있음) 키와 휠은 그 내용의 것이다. Scene은 Update를 멈추지 않고 자기 처리기에는
+  `InputState::WithoutKeysOrWheel()`(키 눌림·뗌, 키 이벤트, 글자 이벤트, 휠을 뺀 복사본)을 준다. 라우터에는 원래 입력을 준다.
+- 포커스를 받은 노드가 IME로 글을 조합하면(`ComposesText()`, 입력칸) 라우터는 호스트의 `Activate()`를, 아니면(열린 목록)
+  `ActivateKeys()`(IME 없이 키·글자만 기록)를 부른다.
+- 컨트롤은 포인터 이벤트의 `overlays`(그 Canvas의 층, 콜백 동안 빌림)로 연다. 안의 콜백은
+  `Visual2DOverlayLayer::CloseContaining(node)`로 자기 내용을 닫는다. `CloseAll()`은 `Dismissed` 없이 모두 닫는다(Scene이 떠날 때).
 - 층의 노드는 `RemoveNode`로 지울 수 없다. 창 크기가 바뀌면 막도 Canvas를 덮도록 바뀐다.
+
+### 목록과 드롭다운
+
+`PopupListComponent`(`CreatePopupList`)는 줄 목록이고 `DropdownComponent`(`CreateDropdown`)는 값 칸이다. 목록은
+`ScrollView`·`Scrollbar`를 조합하고, 드롭다운은 목록을 겹침 층에 연다(`Popup` 단, `Dismisses`, 단마다 하나, 키보드 가둠).
+
+- 값은 칸의 것이다. `SetItems`·`SetSelectedIndex`는 액션을 내지 않는다. `SetItems`는 열린 목록을 닫고, 맞지 않는 선택은 첫 항목이 된다.
+  항목 밖의 `SetSelectedIndex`는 거짓을 돌려주고 바꾸지 않는다.
+- 칸을 누르면 목록이 칸 아래에 열린다. 아래 자리가 없으면 위로, 둘 다 없으면 더 넓은 쪽에 그 공간만큼 짧게 열고 나머지는 스크롤한다.
+  Canvas 끝을 넘지 않는다. 너비는 칸 이상, 항목 글 길이에 맞추되 스타일의 최대 너비 이하다. 길이는 칸의 화면 크기 비율을 따른다.
+  고른 줄이 위에서 세 번째 줄에 보이게 연다.
+- 열린 목록은 칸을 따른다: `SetSelectedIndex`는 그 줄을 고르고 가리키고 보이게 한다. `SetStyle`과 칸의 화면 크기 변화는 목록을 다시 만든다.
+- 비활성 칸은 열리지 않는다. 항목이 없으면 칸과 목록에 `No items`(흐린 글)를 보이고 아무것도 고를 수 없다.
+- 줄을 누르거나 Enter: 칸 노드에서 `SelectionChanged`(고른 번호), 목록이 닫히고 칸이 값을 바꾼다(`PopupListOwner`).
+  Esc·Tab·바깥 누르기·바깥 휠: 칸 노드에서 `Dismissed`, 값은 그대로.
+- 키: ↑↓ 한 줄, Home·End 처음·끝, PgUp·PgDn 보이는 줄 수(내림) 만큼. 글자: 1초 안에 친 글은 접두어 하나로 이어 붙는다
+  (확정된 조합 글은 통째로). 같은 글자 하나를 거듭 치면 그 글자로 시작하는 다음 항목, 대소문자 무시, 끝에서 처음으로 돈다.
+  맞는 항목이 없으면 그대로다. 목록은 IME를 켜지 않으므로 한글 같은 조합 글자는 칠 수 없다(IME 확정 글이 오면 위 규칙으로 쓴다).
+- 포인터가 줄 위에 머문 채 목록이 스크롤되면 포인터 아래의 새 항목을 가리킨다. 키로 옮긴 뒤에는 포인터를 따르지 않는다.
+- 목록은 보이는 줄과 앞뒤 한 줄만 노드로 둔다(항목 1만 개도 같다). 목록 위 휠은 목록이 쓴다(스크롤할 수 없어도).
+- 칸이 트리에서 사라지면 목록은 다음 Canvas Update에 닫힌다. 닫힌 목록의 포커스는 다음 키보드 Process에서 사라진다.
 
 ## Sprite 이미지와 인스턴싱
 
@@ -193,7 +221,6 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
 - `Visual2DNode::SetClipRect`는 node-local 사각형으로 그 노드의 subtree 전체를 자른다. `ClearClipRect`로 푼다.
 - 중첩 clip은 교집합이다. hit test도 같은 clip을 쓴다(스크롤 viewport 밖의 버튼은 입력을 받지 않는다).
 - clip은 축에 정렬된 사각형이다. 회전한 노드의 clip은 Canvas AABB로 바뀐다.
-- ComboBox 색은 `SetTextColor`, `SetSelectedTextColor`, `SetPopupBackgroundColor`로 정한다.
 
 ## 화면과 곡면
 

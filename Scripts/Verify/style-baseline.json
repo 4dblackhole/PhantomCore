@@ -128,7 +128,7 @@
   "throw": 3
  },
  "Engine/Core/Visual2D/Visual2DComponents.cpp": {
-  "throw": 15
+  "throw": 12
  },
  "Engine/Core/Visual2D/Visual2DNode.cpp": {
   "const-cast": 1,
@@ -233,9 +233,6 @@
  },
  "Engine/Platform.Win32/Input/Input.cpp": {
   "catch": 2
- },
- "Engine/Platform.Win32/Input/Win32TextInput.cpp": {
-  "throw": 9
  },
  "Engine/Platform.Win32/System/BackgroundWork.cpp": {
   "global-mutable": 3,

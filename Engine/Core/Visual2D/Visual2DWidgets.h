@@ -39,16 +39,6 @@ namespace PhantomCore
     Rect bounds,
     float value = 0.0F,
     std::string name = "Slider");
-[[nodiscard]] Visual2DNode& CreateCycleSelector(
-    Visual2DNode& parent,
-    Rect bounds,
-    std::vector<std::wstring> items,
-    std::string name = "CycleSelector");
-[[nodiscard]] Visual2DNode& CreateComboBox(
-    Visual2DNode& parent,
-    Rect bounds,
-    std::vector<std::wstring> items,
-    std::string name = "ComboBox");
 // A frame (Sprite), a rectangle collider and a TextFieldComponent; give the focus with Visual2DKeyboardRouter.
 [[nodiscard]] Visual2DNode& CreateTextField(
     Visual2DNode& parent,

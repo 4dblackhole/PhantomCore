@@ -195,6 +195,11 @@ public:
     // This Update's text-editing messages in arrival order; always empty while no text input host is active.
     [[nodiscard]] std::span<const TextInputEvent> TextEvents() const noexcept;
     [[nodiscard]] std::int64_t PerformanceCounterFrequency() const noexcept;
+    // This Update without its key presses and releases, key events, text events and wheel turns; held keys and
+    // the pointer stay. What a Scene's own handlers see while open overlay content holds the keyboard
+    // (Visual2DOverlayLayer::KeyboardScope): the input routers give those to the content, the screen behind keeps
+    // updating without them.
+    [[nodiscard]] InputState WithoutKeysOrWheel() const;
 
 private:
     friend class Win32Window;

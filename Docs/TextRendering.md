@@ -78,7 +78,7 @@ renderContext.textRendering->Submit(layout, command);                          /
 Visual2D:
 
 - `TextPacket::text`는 문자열·글꼴·크기·정렬을 담은 불변 `TextContentHandle`이다. 게시한 뒤 바꾸지 않는다.
-- `TextVisualComponent`와 ComboBox는 내용·스타일이 바뀔 때만 payload를 바꾼다.
+- `TextVisualComponent`는 내용·스타일이 바뀔 때만 payload를 바꾼다.
   색·위치·clip·`SetTextOffset`·`SetRepeatOffset` 변경은 배치를 다시 만들지 않는다.
 - repeat는 같은 배치를 두 번 제출할 뿐이다. 애니메이션은 Client가 한다.
 - renderer는 payload를 약한 참조로 추적한다. 원본이 사라지면 배치를 회수한다.

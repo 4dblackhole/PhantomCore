@@ -99,6 +99,8 @@
     <ClInclude Include="..\Core\Visual2D\Controls\ControlStyle.h" />
     <ClInclude Include="..\Core\Visual2D\Controls\ScrollView.h" />
     <ClInclude Include="..\Core\Visual2D\Controls\Scrollbar.h" />
+    <ClInclude Include="..\Core\Visual2D\Controls\PopupList.h" />
+    <ClInclude Include="..\Core\Visual2D\Controls\Dropdown.h" />
     <ClInclude Include="..\Core\Visual2D\Visual2DTextField.h" />
     <ClInclude Include="..\Core\Visual2D\Visual2DSurface.h" />
     <ClInclude Include="..\Core\Visual2D\Visual2DWidgets.h" />
@@ -181,6 +183,8 @@
     <ClCompile Include="..\Core\Visual2D\Controls\ControlStyle.cpp" />
     <ClCompile Include="..\Core\Visual2D\Controls\ScrollView.cpp" />
     <ClCompile Include="..\Core\Visual2D\Controls\Scrollbar.cpp" />
+    <ClCompile Include="..\Core\Visual2D\Controls\PopupList.cpp" />
+    <ClCompile Include="..\Core\Visual2D\Controls\Dropdown.cpp" />
     <ClCompile Include="..\Core\Visual2D\Visual2DTextField.cpp" />
     <ClCompile Include="..\Core\Visual2D\Visual2DSurface.cpp" />
     <ClCompile Include="..\Core\Visual2D\Visual2DWidgets.cpp" />

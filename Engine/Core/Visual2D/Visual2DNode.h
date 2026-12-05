@@ -309,6 +309,8 @@ enum class PointerButton : std::uint8_t
 };
 
 // One pointer event for a node, with the data only that kind carries.
+class Visual2DOverlayLayer;
+
 struct PointerEvent
 {
     struct Enter
@@ -342,6 +344,9 @@ struct PointerEvent
     Point canvasPosition{};
     Point localPosition{};
     std::int64_t timestampTicks{};
+    // The overlay layer of the event's Canvas, borrowed for the call: a control opens its popup there. Null for an
+    // event made outside the input router.
+    Visual2DOverlayLayer* overlays{};
 
     [[nodiscard]] PointerEventType Type() const noexcept
     {
@@ -524,6 +529,9 @@ public:
     // Keyboard focus (see Visual2DKeyboardRouter). A component that accepts it makes its node focusable; the
     // router calls the others only on the focused node. Each does nothing unless a component overrides it.
     [[nodiscard]] virtual bool AcceptsKeyboardFocus() const noexcept;
+    // Whether the focused node composes text with the IME (a text field). Otherwise the router records its keys
+    // and characters with the IME off (ITextInputHost::ActivateKeys). False unless a component overrides it.
+    [[nodiscard]] virtual bool ComposesText() const noexcept;
     virtual void OnKeyboardFocusGained(KeyboardContext& context, std::vector<Action>& actions);
     // commitComposition: keep the composition as text (a click elsewhere, Blur), or drop it (the node was hidden).
     virtual void OnKeyboardFocusLost(bool commitComposition, KeyboardContext& context, std::vector<Action>& actions);
@@ -598,6 +606,9 @@ public:
     [[nodiscard]] const Visual2DNode* Parent() const noexcept;
     [[nodiscard]] const std::vector<std::unique_ptr<Visual2DNode>>&
         Children() const noexcept;
+    // The node of this subtree (this one included) with id; null when there is none.
+    [[nodiscard]] Visual2DNode* Find(NodeId id) noexcept;
+    [[nodiscard]] const Visual2DNode* Find(NodeId id) const noexcept;
     // The child must be unattached and take its id from this node's NodeIds().
     Visual2DNode& AddChild(std::unique_ptr<Visual2DNode> child);
     [[nodiscard]] Visual2DNode& CreateChild(std::string name = {});
@@ -678,8 +689,6 @@ private:
     // Empty when the transform cannot be inverted or the point does not reach the node's plane.
     [[nodiscard]] std::optional<Point> MapCanvasPointToLocal(
         Point canvasPosition) const noexcept;
-    [[nodiscard]] Visual2DNode* Find(NodeId id) noexcept;
-    [[nodiscard]] const Visual2DNode* Find(NodeId id) const noexcept;
 
     // Defers removals under one tree root while an Update or an input-router Process runs on it. A removed node
     // or component leaves the tree at once, but this context destroys it when it ends, so a callback may remove

@@ -79,6 +79,7 @@ public:
     void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions) override;
     void OnPointerMove(const PointerEvent& event, std::vector<Action>& actions) override;
     [[nodiscard]] bool AcceptsKeyboardFocus() const noexcept override;
+    [[nodiscard]] bool ComposesText() const noexcept override;
     void OnKeyboardFocusGained(KeyboardContext& context, std::vector<Action>& actions) override;
     void OnKeyboardFocusLost(bool commitComposition, KeyboardContext& context, std::vector<Action>& actions) override;
     void OnKeyboardTurn(KeyboardContext& context, std::vector<Action>& actions) override;
