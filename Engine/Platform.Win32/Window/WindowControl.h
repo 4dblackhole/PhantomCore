@@ -1,5 +1,4 @@
 #pragma once
-#include "Input/TextInput.h"
 
 #include <cstdint>
 #include <memory>
@@ -74,8 +73,6 @@ class IWindowControl
     {
         return std::nullopt;
     }
-    // Optional for offscreen/test implementations. The caller owns the editor.
-    [[nodiscard]] virtual std::unique_ptr<ITextInput> CreateTextInput() { return {}; }
 };
 
 } // namespace PhantomCore

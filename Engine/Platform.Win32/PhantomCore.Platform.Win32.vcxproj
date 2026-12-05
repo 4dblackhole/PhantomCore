@@ -69,9 +69,6 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Input\Input.cpp" />
-    <ClCompile Include="Input\Win32TextInput.cpp" />
-    <ClInclude Include="Input\TextInput.h" />
-    <ClInclude Include="Input\Win32TextInput.h" />
     <ClInclude Include="Input\TextInputHost.h" />
     <ClCompile Include="Input\Win32TextMessages.cpp" />
     <ClInclude Include="Input\Win32TextMessages.h" />

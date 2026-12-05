@@ -37,26 +37,13 @@
 - 크기 변경은 다음 `Run` 루프에서 `renderer.Resize` → `Client.OnResize` 순으로 전달된다. 옵션 콜백 안에서 Scene에 재진입하거나
   GPU 자원을 바꾸지 않는다.
 
-## Unicode 텍스트 입력
+## 글자 입력
 
-엔진이 직접 그리는 입력칸은 [키보드 포커스와 입력칸](Visual2DArchitecture.md#키보드-포커스와-입력칸)이다. 아래 네이티브 EDIT는
-그 입력칸으로 옮기는 동안 남겨 둔다.
-
-`CreateTextInput()`은 호출자가 `unique_ptr<ITextInput>`(`Engine/Platform.Win32/Input/TextInput.h`)으로 소유하는 단일 행 Unicode
-편집기를 만든다. Win32 창은 네이티브 EDIT를 주고, 지원하지 않는 context는 nullptr을 준다. 부모 창보다 먼저, 창 스레드에서 해제한다.
-
-- `SetBounds`는 client 영역 왼쪽 위 원점의 픽셀 좌표, `SetFont` 높이도 픽셀, `SetColors`는 0xRRGGBB다.
-- `SetBounds`·`SetFont`·`SetColors`·`SetVisible`·`SetText`는 값이 바뀌지 않았으면 네이티브 창에 요청을 보내지 않는다.
-  View가 Update마다 같은 값으로 불러도 된다.
-- `TakeText()`는 바뀐 확정 문자열만 준다(바뀌지 않았으면 빈 `std::optional`).
-- 조합 밖의 Enter/Escape는 `TakeSubmit`/`TakeCancel`에서 한 번 소비한다. 조합 중의 Enter/Escape는 알리지 않는다.
-- 안내 문구는 빈 편집기에 포커스가 없을 때 보인다. common-controls v6 manifest가 없는 실행 파일에서도 그린다.
-- 숨기면 포커스와 대기 명령을 놓는다.
-- IME 조합·후보창, 커서·선택, 삭제, 클립보드는 OS가 처리한다. 앱 전체의 native 테마를 바꾸지 않는다.
-- 편집 중 게임 단축키를 막는 것은 Client 책임이다. Raw Input 이벤트·판정 시각 경로는 그대로다.
+글자 입력칸은 엔진이 그린다([키보드 포커스와 입력칸](Visual2DArchitecture.md#키보드-포커스와-입력칸)). 창은 글자·IME 메시지를
+`InputState::TextEvents()`로 넘기고, `ITextInputHost`로 IME를 붙이고 떼며 후보창 위치와 클립보드를 맡는다
+([입력](EngineOverview.md#5-시간입력렌더-스케줄)). 네이티브 편집 컨트롤은 없다.
 
 ## 검증
 
 `PhantomCore.Collision.Tests.exe --window-control`(숨김 D3D12/NoSound 실행): 크기 변경과 거부, 모드별 테두리·위치, 화면 채움과
-composition pin, 위치 지정·되돌림·잊기·끌어 옮김, 지원 크기 중복 제거, 지연된 `OnResize`, 텍스트 입력(Unicode/서로게이트,
-조합 중 보류, 명령 1회 소비, 안내 문구 픽셀, 숨김, handle 해제). 실제 IME 후보 선택과 클립보드 조작은 사람이 확인한다.
+composition pin, 위치 지정·되돌림·잊기·끌어 옮김, 지원 크기 중복 제거, 지연된 `OnResize`.
