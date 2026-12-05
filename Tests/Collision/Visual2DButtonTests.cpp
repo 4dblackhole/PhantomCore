@@ -261,7 +261,11 @@ namespace
         screen.Pointer({innerTrack.x + 23.0F, innerTrack.y + 15.0F}, true, true, false);
         screen.Pointer({innerTrack.x + 86.0F, innerTrack.y + 15.0F}, true, false, false);
         panel.SetVisible(false);
-        const bool back = innerSlider.Value() == 20.0F && !innerSlider.IsDragging();
+        Visual2DNode* innerValue = nullptr;
+        for (const auto& child : inner.Children())
+            innerValue = child->Name() == "Slider.Value" ? child.get() : innerValue;
+        const bool shownBack = innerValue != nullptr && innerValue->GetComponent<TextVisualComponent>()->Text() == L"20%";
+        const bool back = innerSlider.Value() == 20.0F && !innerSlider.IsDragging() && shownBack;
         screen.Pointer({innerTrack.x + 86.0F, innerTrack.y + 15.0F}, false, false, true);
         Check(back && CountType(screen.canvas.TakeActions(), ActionType::ValueCommitted) == 0,
               "Hiding a parent puts a dragged value back at once and nothing is committed");

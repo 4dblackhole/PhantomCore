@@ -205,6 +205,8 @@ void SliderComponent::OnPressEnded() noexcept
         return;
     dragging_ = false;
     value_ = pressValue_;
+    // Shown at once, so a screen that reads or saves right after sees the value put back.
+    Layout();
 }
 
 Visual2DNode& CreateSlider(Visual2DNode& parent, const Rect bounds, const SliderRange range, const float value,
