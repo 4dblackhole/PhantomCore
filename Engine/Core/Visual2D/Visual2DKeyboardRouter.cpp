@@ -1,0 +1,235 @@
+#include "Visual2D/Visual2DKeyboardRouter.h"
+
+#include <algorithm>
+
+
+namespace PhantomCore
+{
+namespace
+{
+    // Shown: the node and every ancestor are visible.
+    [[nodiscard]] bool IsShown(const Visual2DNode& node) noexcept
+    {
+        for (const Visual2DNode* at = &node; at != nullptr; at = at->Parent())
+        {
+            if (!at->IsVisible())
+                return false;
+        }
+        return true;
+    }
+}
+
+Visual2DKeyboardRouter::~Visual2DKeyboardRouter()
+{
+    if (focus_.has_value() && host_ != nullptr)
+        host_->Deactivate();
+}
+
+KeyboardResult Visual2DKeyboardRouter::Process(const std::span<const KeyboardCanvas> canvases,
+                                               const KeyboardInput& input)
+{
+    CheckFocusedNode();
+    const bool focusedAtStart = focus_.has_value();
+    for (const KeyboardCanvas& entry : canvases)
+    {
+        if (focus_.has_value() && entry.canvas == focus_->canvas)
+            focus_->screenOrigin = entry.screenOrigin;
+    }
+    HandlePress(canvases, input.host);
+    const KeyboardResult result{focusedAtStart || focus_.has_value()};
+    Deliver(input.events);
+    return result;
+}
+
+bool Visual2DKeyboardRouter::Focus(Visual2DCanvas& canvas, const NodeId node, ITextInputHost* host,
+                                   const Point screenOrigin)
+{
+    if (Focusable(canvas, node) == nullptr)
+        return false;
+    MoveFocus({&canvas, node, screenOrigin}, host);
+    return true;
+}
+
+void Visual2DKeyboardRouter::Blur()
+{
+    Release(true);
+}
+
+void Visual2DKeyboardRouter::Reset()
+{
+    Release(false);
+}
+
+bool Visual2DKeyboardRouter::HasFocus() const noexcept
+{
+    return focus_.has_value();
+}
+
+std::optional<NodeId> Visual2DKeyboardRouter::FocusedNode() const noexcept
+{
+    return focus_.has_value() ? std::optional<NodeId>{focus_->node} : std::nullopt;
+}
+
+const Visual2DCanvas* Visual2DKeyboardRouter::FocusedCanvas() const noexcept
+{
+    return focus_.has_value() ? focus_->canvas : nullptr;
+}
+
+// The first Canvas whose press hit a focusable node (or one inside it) gets the focus. A press that hit none
+// blurs; the pointer router has already given that press to the control under it.
+void Visual2DKeyboardRouter::HandlePress(const std::span<const KeyboardCanvas> canvases, ITextInputHost* host)
+{
+    bool pressed = false;
+    for (const KeyboardCanvas& entry : canvases)
+    {
+        if (entry.canvas == nullptr || entry.pointer == nullptr || !entry.pointer->PressedInLastProcess())
+            continue;
+        pressed = true;
+        const std::optional<NodeId> hit = entry.pointer->LastPressedNode();
+        for (const Visual2DNode* node = hit.has_value() ? entry.canvas->FindNode(*hit) : nullptr; node != nullptr;
+             node = node->Parent())
+        {
+            if (Focusable(*entry.canvas, node->Id()) == nullptr)
+                continue;
+            const bool same = focus_.has_value() && focus_->canvas == entry.canvas && focus_->node == node->Id();
+            if (!same)
+                MoveFocus({entry.canvas, node->Id(), entry.screenOrigin}, host);
+            return;
+        }
+    }
+    if (pressed)
+        Release(true);
+}
+
+void Visual2DKeyboardRouter::CheckFocusedNode()
+{
+    if (!focus_.has_value())
+        return;
+    const Visual2DNode* node = focus_->canvas->FindNode(focus_->node);
+    if (node == nullptr)
+    {
+        // Nothing is left to tell; the composition goes with the node.
+        const Focused lost = *focus_;
+        focus_.reset();
+        if (host_ != nullptr)
+            host_->Deactivate();
+        Announce(lost, false);
+        return;
+    }
+    if (Focusable(*focus_->canvas, focus_->node) == nullptr)
+        Release(false);
+}
+
+void Visual2DKeyboardRouter::Deliver(const std::span<const TextInputEvent> events)
+{
+    if (!focus_.has_value())
+        return;
+    Visual2DCanvas& canvas = *focus_->canvas;
+    const NodeId id = focus_->node;
+    // A component may change the tree; removals wait until this scope ends.
+    const Visual2DNode::RemovalScope removals(canvas.root_, false);
+    KeyboardContext context = MakeContext();
+    if (!VisitComponents(canvas, id, [&](Visual2DComponent& component) {
+            component.OnKeyboardTurn(context, canvas.actions_);
+        }))
+        return;
+    for (const TextInputEvent& event : events)
+    {
+        const bool delivered = VisitComponents(canvas, id, [&](Visual2DComponent& component) {
+            component.OnTextInput(event, context, canvas.actions_);
+        });
+        if (!delivered)
+            return;
+        if (context.releaseFocus)
+        {
+            Release(true);
+            return;
+        }
+    }
+}
+
+void Visual2DKeyboardRouter::MoveFocus(const Focused& next, ITextInputHost* host)
+{
+    // The field that leaves keeps its composition as text. The host stays active when the focus moves on.
+    if (focus_.has_value())
+    {
+        const Focused previous = *focus_;
+        KeyboardContext context = MakeContext();
+        VisitComponents(*previous.canvas, previous.node, [&](Visual2DComponent& component) {
+            component.OnKeyboardFocusLost(true, context, previous.canvas->actions_);
+        });
+        Announce(previous, false);
+    }
+    if (host != host_)
+    {
+        if (host_ != nullptr && focus_.has_value())
+            host_->Deactivate();
+        if (host != nullptr)
+            host->Activate();
+    }
+    else if (host != nullptr && !focus_.has_value())
+        host->Activate();
+    host_ = host;
+    focus_ = next;
+    KeyboardContext context = MakeContext();
+    VisitComponents(*next.canvas, next.node, [&](Visual2DComponent& component) {
+        component.OnKeyboardFocusGained(context, next.canvas->actions_);
+    });
+    Announce(next, true);
+}
+
+void Visual2DKeyboardRouter::Release(const bool commitComposition)
+{
+    if (!focus_.has_value())
+        return;
+    const Focused lost = *focus_;
+    KeyboardContext context = MakeContext();
+    VisitComponents(*lost.canvas, lost.node, [&](Visual2DComponent& component) {
+        component.OnKeyboardFocusLost(commitComposition, context, lost.canvas->actions_);
+    });
+    focus_.reset();
+    if (host_ != nullptr)
+        host_->Deactivate();
+    Announce(lost, false);
+}
+
+KeyboardContext Visual2DKeyboardRouter::MakeContext() const noexcept
+{
+    KeyboardContext context{};
+    context.host = host_;
+    if (focus_.has_value())
+        context.placement = focus_->canvas->ScreenPlacement(focus_->screenOrigin);
+    return context;
+}
+
+void Visual2DKeyboardRouter::Announce(const Focused& focused, const bool gained)
+{
+    focused.canvas->actions_.push_back(Action{focused.node, Action::FocusChanged{gained}, 0});
+}
+
+bool Visual2DKeyboardRouter::VisitComponents(Visual2DCanvas& canvas, const NodeId id,
+                                             const std::function<void(Visual2DComponent&)>& call)
+{
+    for (std::size_t index = 0;; ++index)
+    {
+        Visual2DNode* node = canvas.FindNode(id);
+        if (node == nullptr)
+            return false;
+        if (index >= node->components_.size())
+            return true;
+        call(*node->components_[index]);
+    }
+}
+
+Visual2DNode* Visual2DKeyboardRouter::Focusable(Visual2DCanvas& canvas, const NodeId id) noexcept
+{
+    Visual2DNode* node = canvas.FindNode(id);
+    if (node == nullptr || !node->IsEnabled() || !IsShown(*node))
+        return nullptr;
+    const bool accepts = std::ranges::any_of(node->components_, [](const auto& component) {
+        return component->AcceptsKeyboardFocus();
+    });
+    return accepts ? node : nullptr;
+}
+
+} // namespace PhantomCore

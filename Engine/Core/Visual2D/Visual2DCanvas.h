@@ -42,6 +42,10 @@ public:
     [[nodiscard]] CanvasScaleMode ScaleMode() const noexcept;
     void SetViewportSize(Size viewportSize);
     void SetFixedLogicalSize(Size logicalSize);
+    // Where this Canvas lies in the window when its top-left is at screenOrigin client pixels.
+    [[nodiscard]] CanvasScreenPlacement ScreenPlacement(Point screenOrigin = {}) const noexcept;
+    // A Canvas point in top-left client pixels: the inverse of MapScreenPointer.
+    [[nodiscard]] Point MapToScreen(Point canvasPosition, Point screenOrigin = {}) const noexcept;
 
     [[nodiscard]] Visual2DNode& Root() noexcept;
     [[nodiscard]] const Visual2DNode& Root() const noexcept;
@@ -64,6 +68,7 @@ public:
 
 private:
     friend class Visual2DInputRouter;
+    friend class Visual2DKeyboardRouter;
 
     [[nodiscard]] Visual2DNode::HitResult HitTest(Point position);
     void CreateAnchors();

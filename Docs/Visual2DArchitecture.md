@@ -64,6 +64,66 @@ Update는 노드의 컴포넌트 목록을 먼저, 자식 목록을 나중에 �
   크기를 바꿨으면 `InvalidateHitTest()`를 부른다.
 - 각 부모는 stacking context 하나다. 형제는 `ZIndex` 오름차순, 같은 값은 삽입 순서로 그린다. hit test는 그 역순이다.
 - Canvas 사이의 순서는 [두 단계 Z-Order](Visual2DPerformanceAndOwnership.md#두-단계-z-order)에 있다.
+- `PressedInLastProcess()`와 `LastPressedNode()`는 마지막 `Process`의 왼쪽 누르기와 그 누르기가 맞힌 노드다.
+
+## 키보드 포커스와 입력칸
+
+`Visual2DKeyboardRouter`가 Scene의 키보드 포커스를 소유한다. 포커스는 노드 하나다(Canvas 포인터 + `NodeId`).
+Scene이 값 멤버로 하나 두고, Update마다 포인터 router의 `Process` 뒤에 한 번 부른다. 플레이 Scene은 두지 않는다.
+
+```cpp
+pointer.Process(canvas, pointerInput);
+const KeyboardCanvas canvases[]{{&canvas, &pointer, screenOrigin}};
+const KeyboardResult keys = keyboard.Process(canvases, {input.TextEvents(), services.textInput});
+if (!keys.captured) HandleSceneShortcuts();   // Raw WasKeyPressed
+for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmitted, TextCanceled, FocusChanged
+```
+
+| 상황 | 동작 |
+| --- | --- |
+| 포커스를 받는 노드(또는 그 안) 누르기 | 그 노드 포커스. 앞 노드는 조합을 확정하고 잃는다 |
+| 그 밖 누르기 | 확정하고 포커스 해제. 그 누르기는 아래 컨트롤에도 간다 |
+| 노드 삭제 | 포커스 해제, 조합은 노드와 함께 사라짐 |
+| 노드·조상 숨김, 비활성 | 포커스 해제, 조합 버림 |
+| 창 비활성 | 입력칸이 조합을 확정하고 커서를 숨김. 포커스는 유지 |
+| Tab | 아무 일도 하지 않는다 |
+
+- 포커스를 받으면 호스트를 `Activate`, 마지막 포커스를 잃으면 `Deactivate`한다. 노드 사이 이동은 호스트를 켠 채 둔다.
+  router 소멸자도 포커스가 있으면 `Deactivate`한다(Canvas는 만지지 않는다).
+- `captured`는 Process 시작 때 포커스가 있었거나 이번에 생겼으면 참이다. 한 번의 Escape가 "입력칸 나가기"와
+  "패널 닫기"로 두 번 쓰이지 않는다.
+- 포커스 노드의 Canvas는 포커스 동안 살아 있어야 한다. Canvas를 지우기 전에 `Reset()`(조합 버림)한다.
+  `Focus(canvas, node, host)`·`Blur()`(확정)는 Client가 직접 포커스를 옮길 때 쓴다.
+- 컴포넌트 콜백: `AcceptsKeyboardFocus`, `OnKeyboardFocusGained`, `OnKeyboardFocusLost(commitComposition)`,
+  `OnKeyboardTurn`(Process마다 이벤트 전에 한 번), `OnTextInput`. `KeyboardContext`(호스트, Canvas의 창 배치,
+  `releaseFocus`)는 Process 스택에만 산다.
+- 액션: `TextChanged`(확정 글이 바뀜), `TextSubmitted`(Enter, 포커스 유지), `TextCanceled`(조합 없는 Escape, 포커스 해제),
+  `FocusChanged{gained}`(router가 낸다).
+
+입력칸은 `CreateTextField(parent, bounds, TextFieldStyle, TextFieldRules)`다. Sprite 틀 + 사각 collider + `TextFieldComponent`.
+컴포넌트는 clip한 자식 하나에 선택 면·글·안내 글·조합 밑줄(전체는 얇게, 변환 대상은 굵게)·커서를 노드로 둔다.
+
+- 편집 상태와 규칙은 `Engine/Core/Text`의 순수 `TextEditBuffer`다(확정 글, caret·anchor, IME 조합, `TextFieldRules`).
+  키 → 명령은 `FindTextEditOperation` 표다. 클립보드는 호스트로 읽고 결과 값으로 쓴다.
+- 키: ←→(Shift 확장, Ctrl 단어), Home/End, Backspace/Delete(Ctrl 단어), Ctrl+A/C/X/V, Shift+Delete, Ctrl·Shift+Insert, Enter, Escape.
+  우클릭 메뉴는 없다.
+- 단어 경계는 글자·숫자(한글·가나·한자 포함) / 공백 / 문장부호가 바뀌는 곳이다. Ctrl+←→는 공백을 먼저 건너뛴다.
+- 커서는 렌더러가 게시한 caret stop(클러스터 경계)으로만 움직인다. stop이 없으면 코드 포인트 경계다.
+  서로게이트 쌍은 쪼개지 않는다.
+- 붙여넣기는 줄바꿈·탭·제어 문자를 지우고(공백으로 바꾸지 않음), 허용 글자(`allowedCharacters`)에 없는 글자가 있으면
+  통째로 거부하고, `maxLength`까지 자른다. 조합 확정이 `maxLength`를 넘으면 넘는 부분을 버린다.
+  `maxLength`는 `MaximumDrawnTextUnits`(1,000 UTF-16) 이하다.
+- 조합 중 포커스 잃음·클릭·창 비활성은 조합을 확정하고 IME 쪽 조합은 취소한다. 노드 숨김은 버린다.
+- 마우스: 누르기 = 커서 놓기, 끌기 = 선택(칸 밖이면 그쪽 끝까지, 커서를 따라 스크롤), 더블클릭 = 단어 선택.
+  Shift+클릭 확장은 없다(포인터 이벤트에 modifier가 없다).
+- 글을 바꾼 직후 그 글의 stop이 게시될 때까지(보통 한 프레임) 커서·선택·밑줄을 숨긴다.
+- 커서 깜빡임과 더블클릭 시간·거리는 호스트의 사용자 설정, 없으면 `DefaultCaretBlinkSeconds`(0.53초)다.
+- 안내 글은 비었고 포커스가 없을 때만 보인다.
+- `TextFieldStyle::fontChoice`(`TextFontChoice`: 글 → `TextFont`)가 있으면 보이는 글(조합 포함)과 안내 글의
+  글꼴을 그 글에 따라 고른다. 없으면 `font`다.
+- IME 후보창 위치는 커서 사각형을 `Visual2DCanvas::MapToScreen`(`MapScreenPointer`의 역)으로 창 픽셀로 바꿔
+  `SetCompositionArea`로 알린다. 바뀔 때만 보낸다.
+- 오른쪽에서 왼쪽 글, 여러 줄, 되돌리기, 화면 낭독기는 지원하지 않는다.
 
 ## Sprite 이미지와 인스턴싱
 

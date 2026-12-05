@@ -3,18 +3,23 @@
 // Backend-neutral 2D visual tree. A Visual2DNode is a concrete component host;
 // sprites and widgets are component combinations rather than subclasses.
 
+#include "Input/Input.h"
+#include "Input/TextInputHost.h"
 #include "System/TransformNode.h"
+#include "Text/CaretGeometry.h"
 
 #include "../../Math/Math.h"
 
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -148,6 +153,11 @@ struct TextFont
     }
 };
 
+// Picks the font for a text, for a game whose fonts cover different scripts (for example a Latin font for
+// Latin text and a CJK one once Hangul, kana or Han appear). A control style that takes one calls it again
+// whenever its text changes.
+using TextFontChoice = std::function<TextFont(std::wstring_view text)>;
+
 // Immutable content/style shared by draw packets.
 struct TextContent
 {
@@ -165,6 +175,10 @@ using TextContentHandle = std::shared_ptr<const TextContent>;
 struct TextMeasurement
 {
     std::optional<Size> size;
+    // Set by the asker before the first draw: the renderer then also publishes where the caret may stand, in
+    // logical units from the start of the laid-out line (see TextVisualComponent::SetCaretStopsRequested).
+    bool caretStopsRequested{};
+    std::vector<CaretStop> caretStops;
 };
 using TextMeasurementHandle = std::shared_ptr<TextMeasurement>;
 
@@ -341,6 +355,10 @@ enum class ActionType : std::uint8_t
     Clicked,
     ValueChanged,
     SelectionChanged,
+    TextChanged,
+    TextSubmitted,
+    TextCanceled,
+    FocusChanged,
 };
 
 // What a behavior component reports, with the data only that kind carries.
@@ -357,7 +375,24 @@ struct Action
     {
         std::size_t index{};
     };
-    using Change = std::variant<Clicked, ValueChanged, SelectionChanged>;
+    // The committed text of a text field changed (typing, a commit, a paste, a cut).
+    struct TextChanged
+    {
+    };
+    // Enter in a text field; the field keeps the keyboard focus.
+    struct TextSubmitted
+    {
+    };
+    // Escape in a text field that had no composition; the field then lost the keyboard focus.
+    struct TextCanceled
+    {
+    };
+    struct FocusChanged
+    {
+        bool gained{};
+    };
+    using Change = std::variant<Clicked, ValueChanged, SelectionChanged, TextChanged, TextSubmitted, TextCanceled,
+                                FocusChanged>;
 
     NodeId source{};
     Change change;
@@ -379,12 +414,45 @@ struct Action
         const auto* selected = std::get_if<SelectionChanged>(&change);
         return selected != nullptr ? std::optional<std::size_t>{selected->index} : std::nullopt;
     }
+    // Whether a FocusChanged action gained the focus; empty for another kind.
+    [[nodiscard]] std::optional<bool> FocusGained() const noexcept
+    {
+        const auto* focus = std::get_if<FocusChanged>(&change);
+        return focus != nullptr ? std::optional<bool>{focus->gained} : std::nullopt;
+    }
 };
-static_assert(std::variant_size_v<Action::Change> == static_cast<std::size_t>(ActionType::SelectionChanged) + 1);
+static_assert(std::variant_size_v<Action::Change> == static_cast<std::size_t>(ActionType::FocusChanged) + 1);
+
+// Where a Canvas lies in the window: maps its centered, Y-up logical points to top-left client pixels.
+struct CanvasScreenPlacement
+{
+    Size logicalSize{};
+    float pixelScale{1.0F};
+    Point screenOrigin{};
+
+    [[nodiscard]] Point ToScreen(const Point canvasPoint) const noexcept
+    {
+        return {screenOrigin.x + (canvasPoint.x + logicalSize.width * 0.5F) * pixelScale,
+                screenOrigin.y + (logicalSize.height * 0.5F - canvasPoint.y) * pixelScale};
+    }
+};
+
+// What the focused component may use during one Visual2DKeyboardRouter::Process. It lives on the stack of that
+// call; a component never keeps it or the host.
+struct KeyboardContext
+{
+    // The window's text input host; null without a window (offscreen runs and tests).
+    ITextInputHost* host{};
+    // The placement of the focused node's Canvas.
+    CanvasScreenPlacement placement{};
+    // Set by the component to give up the focus after the event it handles (Escape).
+    bool releaseFocus{};
+};
 
 class Visual2DNode;
 class Visual2DCanvas;
 class Visual2DInputRouter;
+class Visual2DKeyboardRouter;
 
 class Visual2DComponent
 {
@@ -409,6 +477,15 @@ public:
     virtual void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions);
     virtual void OnPointerRelease(const PointerEvent& event, std::vector<Action>& actions);
     virtual void OnPointerClick(const PointerEvent& event, std::vector<Action>& actions);
+    // Keyboard focus (see Visual2DKeyboardRouter). A component that accepts it makes its node focusable; the
+    // router calls the others only on the focused node. Each does nothing unless a component overrides it.
+    [[nodiscard]] virtual bool AcceptsKeyboardFocus() const noexcept;
+    virtual void OnKeyboardFocusGained(KeyboardContext& context, std::vector<Action>& actions);
+    // commitComposition: keep the composition as text (a click elsewhere, Blur), or drop it (the node was hidden).
+    virtual void OnKeyboardFocusLost(bool commitComposition, KeyboardContext& context, std::vector<Action>& actions);
+    // Once in each Process while focused, before this Update's text events.
+    virtual void OnKeyboardTurn(KeyboardContext& context, std::vector<Action>& actions);
+    virtual void OnTextInput(const TextInputEvent& event, KeyboardContext& context, std::vector<Action>& actions);
 
 protected:
     Visual2DComponent() = default;
@@ -456,6 +533,8 @@ public:
     [[nodiscard]] Rect Bounds() const noexcept;
     void SetBounds(Rect bounds);
     [[nodiscard]] Rect BoundsInCanvas() const;
+    // A node-local rectangle in Canvas coordinates (its bounding box when the node is rotated).
+    [[nodiscard]] Rect MapLocalRectToCanvas(Rect localRect) const;
 
     [[nodiscard]] std::int32_t ZIndex() const noexcept;
     void SetZIndex(std::int32_t zIndex) noexcept;
@@ -540,6 +619,7 @@ public:
 private:
     friend class Visual2DCanvas;
     friend class Visual2DInputRouter;
+    friend class Visual2DKeyboardRouter;
 
     struct HitResult
     {

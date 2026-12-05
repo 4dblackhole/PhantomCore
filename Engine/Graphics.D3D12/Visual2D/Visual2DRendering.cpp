@@ -15,6 +15,7 @@
 #include "Primitive/RectangleShape.h"
 #include "Shader/ShaderCompiler.h"
 #include "Text/TextRendering.h"
+#include "Text/TextBoundaries.h"
 
 #include <d3dcompiler.h>
 
@@ -51,9 +52,8 @@ namespace
         static_cast<float>(MaximumScreenCanvasZOrder + 1);
     // A screen Canvas lays out and rasterizes its text for a window this many pixels high, whatever the window.
     constexpr float ScreenTextWindowHeight = 1080.0F;
-    // UTF-16 units of one label that are drawn. Text from files can be any length, and laying it out takes time
-    // and memory in proportion to it.
-    constexpr std::size_t MaximumLabelUnits = 1000;
+    // UTF-16 units of one label that are drawn.
+    constexpr std::size_t MaximumLabelUnits = MaximumDrawnTextUnits;
 
     // Target pixels a logical unit of a screen Canvas's text is made at. Resizing the window changes only the
     // transform, so the same glyph images serve every size. A Canvas without a window scale keeps one to one.
@@ -504,6 +504,7 @@ struct D3D12Visual2DRenderer::Impl
     {
         float fontSize{};
         Float2 area{};
+        bool caretStops{};
         std::uint64_t lastUsed{};
         TextLayoutHandle layout;
     };
@@ -534,6 +535,11 @@ struct D3D12Visual2DRenderer::Impl
         std::erase_if(textureText.cache, expired);
     }
 
+    [[nodiscard]] static bool SameArea(const Float2 left, const Float2 right) noexcept
+    {
+        return left.x == right.x && left.y == right.y;
+    }
+
     static TextLayoutHandle ResolveLayout(TextRenderSystem &rendering, TextPath &path,
                                           const TextContentHandle &source, TextDrawCommand &command,
                                           std::uint64_t renderIndex)
@@ -557,8 +563,8 @@ struct D3D12Visual2DRenderer::Impl
         command.horizontalAlignment = ToTextAlignment(source->alignment);
         command.style.fontWeight = source->fontWeight;
         for (auto &variant : retained.variants)
-            if (variant.fontSize == command.style.fontSizePixels && variant.area.x == command.layoutSizePixels.x &&
-                variant.area.y == command.layoutSizePixels.y)
+            if (variant.fontSize == command.style.fontSizePixels && SameArea(variant.area, command.layoutSizePixels) &&
+                variant.caretStops == command.measureCaretStops)
             {
                 variant.lastUsed = renderIndex;
                 return variant.layout;
@@ -568,7 +574,8 @@ struct D3D12Visual2DRenderer::Impl
         std::erase_if(retained.variants,
                       [renderIndex](const auto &variant) { return variant.lastUsed != renderIndex; });
         auto layout = rendering.CreateLayout(DrawnText(source->value), command);
-        retained.variants.push_back({command.style.fontSizePixels, command.layoutSizePixels, renderIndex, layout});
+        retained.variants.push_back(
+            {command.style.fontSizePixels, command.layoutSizePixels, command.measureCaretStops, renderIndex, layout});
         return layout;
     }
 
@@ -1341,6 +1348,7 @@ struct D3D12Visual2DRenderer::Impl
         draw.style.fontSizePixels = text.text->fontSize * std::min(scaleX, scaleY);
         draw.style.color = ToFloat4(packet.color);
         draw.clipRectPixels = placed.clip;
+        draw.measureCaretStops = text.measurement && text.measurement->caretStopsRequested;
         auto layout = (this->*target.policy.resolveText)(text.text, draw, target.renderIndex);
         if (!layout)
             return;
@@ -1348,8 +1356,20 @@ struct D3D12Visual2DRenderer::Impl
         {
             const Float2 size = layout->SizePixels();
             text.measurement->size = Size{size.x / scaleX, size.y / scaleY};
+            PublishCaretStops(*layout, scaleX, *text.measurement);
         }
         pendingBatch.text.push_back({std::move(layout), std::move(draw)});
+    }
+
+    // Once for each measurement: a content change makes a new one, and a Canvas keeps one text scale.
+    static void PublishCaretStops(const TextLayout& layout, const float scaleX, TextMeasurement& measurement)
+    {
+        if (!measurement.caretStopsRequested || !measurement.caretStops.empty())
+            return;
+        const std::span<const TextCaretStop> stops = layout.CaretStopsPixels();
+        measurement.caretStops.reserve(stops.size());
+        for (const TextCaretStop& stop : stops)
+            measurement.caretStops.push_back({stop.index, stop.x / scaleX});
     }
 
     void StartRectangleBatch(const CanvasTarget& target)

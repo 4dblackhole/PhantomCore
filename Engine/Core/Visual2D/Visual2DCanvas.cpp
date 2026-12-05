@@ -111,6 +111,16 @@ void Visual2DCanvas::SetFixedLogicalSize(const Size logicalSize)
     UpdateAnchorTransforms();
 }
 
+CanvasScreenPlacement Visual2DCanvas::ScreenPlacement(const Point screenOrigin) const noexcept
+{
+    return {logicalSize_, pixelScale_, screenOrigin};
+}
+
+Point Visual2DCanvas::MapToScreen(const Point canvasPosition, const Point screenOrigin) const noexcept
+{
+    return ScreenPlacement(screenOrigin).ToScreen(canvasPosition);
+}
+
 Visual2DNode& Visual2DCanvas::Root() noexcept
 {
     return root_;

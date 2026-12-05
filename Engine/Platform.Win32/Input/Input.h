@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <variant>
 #include <vector>
 
@@ -93,6 +94,73 @@ struct InputEvent
 };
 static_assert(std::variant_size_v<InputEvent::Kind> == static_cast<std::size_t>(InputEventType::MouseWheel) + 1);
 
+// Names the kinds of TextInputEvent, in the order of TextInputEvent::Kind.
+enum class TextInputEventType : std::uint8_t
+{
+    EditKey,
+    Character,
+    CompositionUpdate,
+    CompositionCommit,
+    CompositionEnd,
+    WindowDeactivated,
+    WindowActivated,
+};
+
+// One text-editing message of the window, kept apart from the Raw Input stream: it has no QPC time and is never
+// a timing source. Recorded only while a text input host is active (see ITextInputHost).
+struct TextInputEvent
+{
+    // A key-down of the window (repeats included) that the IME did not take. The modifiers are the key state
+    // when the message arrived; alt marks a system key (Alt held).
+    struct EditKey
+    {
+        std::uint16_t virtualKey{};
+        bool control{};
+        bool shift{};
+        bool alt{};
+    };
+    // A typed character, a surrogate pair already joined; control characters never come here.
+    struct Character
+    {
+        char32_t codePoint{};
+    };
+    // The IME's composition string now. cursor is a UTF-16 index into text; the target is the part being
+    // converted (empty when targetBegin == targetEnd). Empty text means no composition is shown.
+    struct CompositionUpdate
+    {
+        std::wstring text;
+        std::size_t cursor{};
+        std::size_t targetBegin{};
+        std::size_t targetEnd{};
+    };
+    // Text the IME finished composing.
+    struct CompositionCommit
+    {
+        std::wstring text;
+    };
+    struct CompositionEnd
+    {
+    };
+    // Another program's window came to the front, and then this one again.
+    struct WindowDeactivated
+    {
+    };
+    struct WindowActivated
+    {
+    };
+    using Kind = std::variant<EditKey, Character, CompositionUpdate, CompositionCommit, CompositionEnd,
+                              WindowDeactivated, WindowActivated>;
+
+    Kind kind;
+
+    [[nodiscard]] TextInputEventType Type() const noexcept
+    {
+        return static_cast<TextInputEventType>(kind.index());
+    }
+};
+static_assert(std::variant_size_v<TextInputEvent::Kind> ==
+              static_cast<std::size_t>(TextInputEventType::WindowActivated) + 1);
+
 // Public snapshot and timestamped event stream populated by Win32 Raw Input.
 // PumpMessages begins a fresh update turn before dispatching messages:
 // pressed/released, mouse deltas, wheel, and Events() are therefore only
@@ -124,10 +192,13 @@ public:
     [[nodiscard]] bool IsMouseInsideWindow() const noexcept;
     [[nodiscard]] float MouseWheelDelta() const noexcept;
     [[nodiscard]] std::span<const InputEvent> Events() const noexcept;
+    // This Update's text-editing messages in arrival order; always empty while no text input host is active.
+    [[nodiscard]] std::span<const TextInputEvent> TextEvents() const noexcept;
     [[nodiscard]] std::int64_t PerformanceCounterFrequency() const noexcept;
 
 private:
     friend class Win32Window;
+    friend class Win32TextInputHost;
     friend struct InputStateTestAccess;
 
     static constexpr std::size_t KeyCount = 256;
@@ -155,6 +226,9 @@ private:
         bool insideWindow) noexcept;
     void AddMouseWheel(float delta, std::int64_t timestamp) noexcept;
     void PushEvent(const InputEvent& event) noexcept;
+    // Starts or stops keeping text events from the next one on.
+    void SetTextRecording(bool recording) noexcept;
+    void PushTextEvent(TextInputEvent event) noexcept;
 
     std::array<bool, KeyCount> keysDown_{};
     std::array<bool, KeyCount> keysPressed_{};
@@ -169,6 +243,9 @@ private:
     bool mouseInsideWindow_{};
     float mouseWheelDelta_{};
     std::vector<InputEvent> events_;
+    // Reserved when recording starts, so a focused text field reuses its capacity.
+    std::vector<TextInputEvent> textEvents_;
+    bool textRecording_{};
     bool eventStorageFailed_{};
     std::int64_t performanceCounterFrequency_{};
 };

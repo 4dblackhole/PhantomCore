@@ -85,6 +85,16 @@ Visual2D:
 - `TextVisualComponent::MeasuredSize()`는 마지막 렌더에서 계산한 논리 크기다. 첫 렌더 전에는 비어 있다.
   여러 영역에 같은 payload를 그리면 마지막 pass의 값이다. 엔진 Update/Render 스레드에서 읽는다.
 
+caret stop(입력칸의 커서·클릭 위치):
+
+- `TextDrawCommand::measureCaretStops`로 만든 배치만 `TextLayout::CaretStopsPixels()`를 갖는다. 그리는 바로 그
+  `IDWriteTextLayout`의 첫 위치(정렬 반영)에 클러스터 폭을 누적한 값이다(0과 끝 포함, 왼쪽에서 오른쪽). 이 플래그는 배치
+  캐시 키에 들어간다. 다른 배치는 비용이 없다.
+- Visual2D는 `TextVisualComponent::SetCaretStopsRequested(true)`인 글만 요청한다. renderer가 그릴 때 크기와 같은 배율로
+  나눈 논리 단위 stop을 `TextMeasurement::caretStops`에 한 번 게시하고, `CaretStops()`로 읽는다. 내용이 바뀌면 측정이
+  새로 만들어지므로 다음 그리기 전까지 비어 있다.
+- 단일 행·왼쪽에서 오른쪽 글만 다룬다. `MaximumDrawnTextUnits`(1,000 UTF-16)를 넘는 글은 잘린 글의 stop이다.
+
 ## 글리프 캐시와 GPU 처리
 
 - 아틀라스 페이지는 1024×1024 한 채널 회색조다(ClearType이 아니다). 기본 예산은 16페이지(16 MiB), 최대 64페이지다.

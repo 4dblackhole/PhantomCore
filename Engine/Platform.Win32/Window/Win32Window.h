@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Input/Input.h"
+#include "Input/Win32TextInputHost.h"
 #include "Window/WindowControl.h"
 
 #include <Windows.h>
@@ -53,6 +54,8 @@ public:
     [[nodiscard]] std::optional<WindowPosition> TakeUserMove() noexcept override;
     [[nodiscard]] std::unique_ptr<ITextInput> CreateTextInput() override;
 
+    // The text input host of this window, lent to the Client through EngineServices::textInput.
+    [[nodiscard]] ITextInputHost& TextInputHost() noexcept;
     [[nodiscard]] HWND Handle() const noexcept;
     [[nodiscard]] std::uint32_t ClientWidth() const noexcept;
     [[nodiscard]] std::uint32_t ClientHeight() const noexcept;
@@ -105,6 +108,7 @@ private:
     bool userMoved_{};
     // Run's InputState. Run declares it before the window, so it is destroyed after the window.
     InputState* input_{};
+    Win32TextInputHost textInput_;
     std::uint32_t clientWidth_{};
     std::uint32_t clientHeight_{};
     // Last non-empty client size Run has not taken yet.

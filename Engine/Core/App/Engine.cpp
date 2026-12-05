@@ -664,7 +664,8 @@ namespace
                               window.ClientWidth(),
                               window.ClientHeight(),
                               &window,
-                              &renderRate};
+                              &renderRate,
+                              &window.TextInputHost()};
     }
 
     // Called from the handler of a failed run while the services still exist;
