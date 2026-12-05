@@ -14,7 +14,7 @@ Visual Studio 2022, C++20, DirectX 12 기반 Windows 게임 엔진. 게임 전�
 | Visual2D: Sprite·위젯·Canvas(정중앙 원점, Y-up), 화면·월드·곡면 표면, 비동기 이미지 준비, IME 입력칸·키보드 포커스 | [Visual2DArchitecture](Docs/Visual2DArchitecture.md), [Visual2DRendererLifecycle](Docs/Visual2DRendererLifecycle.md), [Visual2DPerformanceAndOwnership](Docs/Visual2DPerformanceAndOwnership.md) |
 | 텍스트: DirectWrite 배치, glyph atlas, 글꼴 선택(`TextFont`), 굵기 | [TextRendering](Docs/TextRendering.md) |
 | 오디오: 출력 API·장치, 비동기 로딩, DSP 예약 재생, bus·effect, 공통 PCM 디코딩, 속도 변환 | [AudioOutput](Docs/AudioOutput.md), [AudioPlayback](Docs/AudioPlayback.md) |
-| 창 크기·모드·위치, Unicode 텍스트 입력(IME) | [WindowControl](Docs/WindowControl.md) |
+| 창 크기·모드·위치, 글자·IME 입력 호스트 | [WindowControl](Docs/WindowControl.md) |
 | 충돌 질의, 수학 값 | [Collision](Docs/Collision.md), [Math](Docs/Math.md) |
 | 완료된 화면 프레임 읽기(`RenderContext::ReadImage`) | [ImageReadback](Docs/ImageReadback.md) |
 | FPS/UPS·draw 수·루프 시간·그래픽 메모리 표본(`UpdateContext::performance`) | [PerformanceStatistics](Docs/PerformanceStatistics.md) |

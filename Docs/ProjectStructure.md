@@ -5,7 +5,7 @@
 ```text
 PhantomCore/
 ├─ Engine/
-│  ├─ Platform.Win32/      창, Raw Input, 텍스트 입력, 실행 경로, 크래시 덤프
+│  ├─ Platform.Win32/      창, Raw Input, 글자·IME 입력, 실행 경로, 크래시 덤프
 │  ├─ Audio/               backend-neutral API, FMOD backend, PCM 디코딩, 속도 변환
 │  ├─ Collision/           충돌 질의
 │  ├─ Geometry/            정점 형식, Shape, primitive

@@ -44,7 +44,7 @@ msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=Debug
 | `--heap-binds` | 이미지·글자를 번갈아 그려도 프레임당 `SetDescriptorHeaps` 한 번 |
 | `--render-rate` | 실행 중 렌더 속도 모드 전환(1배·2배·무제한) |
 | `--scene-manager` | 지연 전환, 보존 정책, 종료 순서 |
-| `--window-control` | 창 크기·모드·위치, 해상도 조회, 텍스트 입력 |
+| `--window-control` | 창 크기·모드·위치, 해상도 조회 |
 | `--audio-clock` | 기본 출력의 clock 스냅샷 흔들림 |
 | `--headless-error` | 숨김 실행에서 Update 예외 뒤의 정리와 비차단 종료 |
 | `--device-loss` | 시작 기록, 일부러 제거한 장치의 보고서와 순서(보고서 → Client `Shutdown` → 치명적 오류), DRED 켬·끔, Aftermath 없음 기록 |

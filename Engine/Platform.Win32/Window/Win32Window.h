@@ -52,7 +52,6 @@ public:
     [[nodiscard]] WindowPosition Position() const noexcept override;
     [[nodiscard]] bool SetPosition(std::optional<WindowPosition> position, std::string &error) override;
     [[nodiscard]] std::optional<WindowPosition> TakeUserMove() noexcept override;
-    [[nodiscard]] std::unique_ptr<ITextInput> CreateTextInput() override;
 
     // The text input host of this window, lent to the Client through EngineServices::textInput.
     [[nodiscard]] ITextInputHost& TextInputHost() noexcept;
