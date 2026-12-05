@@ -413,6 +413,14 @@ namespace
         const double bigMs = std::chrono::duration<double, std::milli>(Clock::now() - bigStart).count();
         Check(dropdown.IsOpen() && ListOf(dropdown)->Active() == 9000 && CountNodes(*dropdown.List()) < 200,
               "A list of 10,000 items keeps nodes only for the rows in view");
+        // Rows of a list without group rules (every drop-down) carry no rule node.
+        const auto rules = [](const auto& self, const Visual2DNode& node) -> std::size_t {
+            std::size_t count = node.Name() == "Rule" ? 1 : 0;
+            for (const auto& child : node.Children())
+                count += self(self, *child);
+            return count;
+        };
+        Check(rules(rules, *dropdown.List()) == 0, "A drop-down's rows make no rule nodes");
         std::cout << "Dropdown stress: 10,000 open/close " << openMs << " ms, open of 10,000 items " << bigMs << " ms"
                   << std::endl;
     }
