@@ -254,6 +254,18 @@ namespace
         screen.canvas.Update(0.0);
         Check(field.Text() == L"50" && CountType(screen.canvas.TakeActions(), ActionType::ValueCommitted) == 0,
               "A drag cut off puts the number back and commits nothing");
+
+        // Enter keeps the focus by default; a form's number box gives it up after its TextSubmitted.
+        constexpr std::uint16_t KeyReturn = 0x0D;
+        const TextInputEvent enter{TextInputEvent::EditKey{KeyReturn, false, false, false}};
+        screen.Click(start);
+        screen.Keys({enter});
+        Check(field.HasKeyboardFocus() && CountType(screen.canvas.TakeActions(), ActionType::TextSubmitted) == 1,
+              "Enter submits and keeps typing by default");
+        field.SetSubmitReleasesFocus(true);
+        screen.Keys({enter});
+        Check(!field.HasKeyboardFocus() && CountType(screen.canvas.TakeActions(), ActionType::TextSubmitted) == 1,
+              "A field told so gives up the focus after Enter's TextSubmitted");
     }
 
     // Short stress: many drags and many tab rebuilds stay quick and leave nothing behind.
