@@ -2883,10 +2883,28 @@ struct TextFont
     }
 };
 
-// Picks the font for a text, for a game whose fonts cover different scripts (for example a Latin font for
-// Latin text and a CJK one once Hangul, kana or Han appear). A control style that takes one calls it again
-// whenever its text changes.
-using TextFontChoice = std::function<TextFont(std::wstring_view text)>;
+// A font for some code points: a text holding any code point in [first, last] uses font.
+struct TextFontRule
+{
+    char32_t first{};
+    char32_t last{};
+    TextFont font;
+
+    [[nodiscard]] friend bool operator==(const TextFontRule&, const TextFontRule&) = default;
+};
+
+// The fonts of a game whose faces cover different scripts, as a value: one font for a whole text, so a mixed title
+// never switches faces inside a word (for example a Latin face, and a CJK one once Hangul, kana or Han appear).
+// A control style holds one and asks it again whenever its text changes.
+struct TextFontSet
+{
+    TextFont base;
+    // Tried in order; the first rule with a code point of the text wins, else base.
+    std::vector<TextFontRule> rules;
+
+    [[nodiscard]] const TextFont& For(std::wstring_view text) const noexcept;
+    [[nodiscard]] friend bool operator==(const TextFontSet&, const TextFontSet&) = default;
+};
 
 // Immutable content/style shared by draw packets.
 struct TextContent
@@ -3089,6 +3107,8 @@ enum class ActionType : std::uint8_t
     TextSubmitted,
     TextCanceled,
     FocusChanged,
+    ValueCommitted,
+    Dismissed,
 };
 
 // What a behavior component reports, with the data only that kind carries.
@@ -3121,8 +3141,19 @@ struct Action
     {
         bool gained{};
     };
+    // A value a control changed continuously (ValueChanged while dragging) is final.
+    struct ValueCommitted
+    {
+        float value{};
+    };
+    // A popup, menu or dialog closed without a choice.
+    struct Dismissed
+    {
+    };
+    // The fixed words every control reports with; a new control picks from them instead of adding a kind. The
+    // value itself is read from the source node's control.
     using Change = std::variant<Clicked, ValueChanged, SelectionChanged, TextChanged, TextSubmitted, TextCanceled,
-                                FocusChanged>;
+                                FocusChanged, ValueCommitted, Dismissed>;
 
     NodeId source{};
     Change change;
@@ -3135,6 +3166,8 @@ struct Action
     // The new value of a ValueChanged action; empty for another kind.
     [[nodiscard]] std::optional<float> Value() const noexcept
     {
+        if (const auto* committed = std::get_if<ValueCommitted>(&change))
+            return committed->value;
         const auto* changed = std::get_if<ValueChanged>(&change);
         return changed != nullptr ? std::optional<float>{changed->value} : std::nullopt;
     }
@@ -3151,7 +3184,7 @@ struct Action
         return focus != nullptr ? std::optional<bool>{focus->gained} : std::nullopt;
     }
 };
-static_assert(std::variant_size_v<Action::Change> == static_cast<std::size_t>(ActionType::FocusChanged) + 1);
+static_assert(std::variant_size_v<Action::Change> == static_cast<std::size_t>(ActionType::Dismissed) + 1);
 
 // Where a Canvas lies in the window: maps its centered, Y-up logical points to top-left client pixels.
 struct CanvasScreenPlacement
@@ -3210,6 +3243,9 @@ public:
     virtual void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions);
     virtual void OnPointerRelease(const PointerEvent& event, std::vector<Action>& actions);
     virtual void OnPointerClick(const PointerEvent& event, std::vector<Action>& actions);
+    // A wheel turn over a node goes to that node, and then to the nearest node (it or an ancestor) with a component
+    // that takes it here: a scroll area that can scroll now. False unless a component overrides it.
+    [[nodiscard]] virtual bool TakesBubbledWheel() const noexcept;
     // Keyboard focus (see Visual2DKeyboardRouter). A component that accepts it makes its node focusable; the
     // router calls the others only on the focused node. Each does nothing unless a component overrides it.
     [[nodiscard]] virtual bool AcceptsKeyboardFocus() const noexcept;
@@ -3353,6 +3389,7 @@ private:
     friend class Visual2DCanvas;
     friend class Visual2DInputRouter;
     friend class Visual2DKeyboardRouter;
+    friend class Visual2DOverlayLayer;
 
     struct HitResult
     {
@@ -3470,6 +3507,103 @@ private:
 } // namespace PhantomCore
 // ===== END Engine\Core\Visual2D\Visual2DNode.h =====
 
+// ===== BEGIN Engine\Core\Visual2D\Visual2DOverlayLayer.h =====
+
+// Content drawn above a Canvas's tree: popups, dialogs and hints. The layer knows no kind of control; whoever
+// opens content picks its behavior as an OverlayPolicy value.
+
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <vector>
+
+
+namespace PhantomCore
+{
+// Only the order of the tiers: Hint above Popup above Modal. Within a tier, later content is above.
+enum class OverlayTier : std::uint8_t
+{
+    Modal,
+    Popup,
+    Hint,
+};
+
+struct OverlayPolicy
+{
+    OverlayTier tier{OverlayTier::Popup};
+    // Presses outside the content never reach what lies below (a full-Canvas scrim takes them).
+    bool blocksPointerBelow{};
+    // A press outside the content closes it and reports Dismissed from its owner. Needs blocksPointerBelow.
+    bool dismissOnOutsidePress{};
+    // Opening it closes the other content of its tier (reporting Dismissed for each).
+    bool exclusiveInTier{};
+    // While it is the topmost such content, the keyboard focus stays inside it.
+    bool confinesKeyboard{};
+};
+
+using OverlayId = std::uint64_t;
+
+// Owned by its Visual2DCanvas, as one child of the Canvas root drawn after (and hit-tested before) the rest of the
+// tree. It owns the content it was given; whoever opened it keeps only the OverlayId.
+class Visual2DOverlayLayer final
+{
+public:
+    Visual2DOverlayLayer() = default;
+    Visual2DOverlayLayer(const Visual2DOverlayLayer&) = delete;
+    Visual2DOverlayLayer& operator=(const Visual2DOverlayLayer&) = delete;
+
+    // Opens content, whose bounds are Canvas coordinates (centered, Y-up). owner names the control that opened it:
+    // content whose owner leaves the tree closes by itself, and Dismissed reports come from owner. content must
+    // take its ids from the Canvas's NodeIdSource.
+    OverlayId Open(NodeId owner, std::unique_ptr<Visual2DNode> content, OverlayPolicy policy);
+    // False for content already closed.
+    bool Close(OverlayId id) noexcept;
+    [[nodiscard]] bool IsOpen(OverlayId id) const noexcept;
+    // The content of open id; null once it closed.
+    [[nodiscard]] Visual2DNode* Content(OverlayId id) noexcept;
+    [[nodiscard]] std::size_t OpenCount() const noexcept;
+    // The content node the keyboard focus must stay inside: the topmost open content that confines it.
+    [[nodiscard]] std::optional<NodeId> KeyboardScope() const noexcept;
+
+private:
+    friend class Visual2DCanvas;
+
+    struct Entry
+    {
+        OverlayId id{};
+        NodeId owner{};
+        // The entry node (a child of the layer node) holding the scrim and the content.
+        NodeId node{};
+        NodeId content{};
+        OverlayPolicy policy{};
+    };
+
+    // Called by the Canvas: makes the layer node under root and keeps the Canvas's actions for Dismissed reports.
+    // Both belong to the Canvas, which owns this layer and outlives every call.
+    void Attach(Visual2DNode& root, std::vector<Action>& actions, Size logicalSize);
+    void Resize(Size logicalSize);
+    // Closes content whose owner left the tree, and forgets entries removed from outside (a scrim press).
+    void Update();
+    [[nodiscard]] Visual2DNode* Layer() const noexcept;
+    [[nodiscard]] std::optional<NodeId> LayerId() const noexcept { return layer_; }
+    [[nodiscard]] Visual2DNode* EntryNode(const Entry& entry) const noexcept;
+    void Dismiss(const Entry& entry);
+    void Forget() noexcept;
+    void PlaceScrim(Visual2DNode& scrim) const;
+
+    Visual2DNode* root_{};
+    std::vector<Action>* actions_{};
+    std::optional<NodeId> layer_;
+    std::vector<Entry> entries_;
+    OverlayId nextId_{1};
+    std::uint32_t nextOrder_{};
+    Size logicalSize_{};
+};
+
+} // namespace PhantomCore
+// ===== END Engine\Core\Visual2D\Visual2DOverlayLayer.h =====
+
 // ===== BEGIN Engine\Core\Visual2D\Visual2DCanvas.h =====
 
 
@@ -3518,6 +3652,9 @@ public:
     // A Canvas point in top-left client pixels: the inverse of MapScreenPointer.
     [[nodiscard]] Point MapToScreen(Point canvasPosition, Point screenOrigin = {}) const noexcept;
 
+    // Popups, dialogs and hints above the tree (see Visual2DOverlayLayer).
+    [[nodiscard]] Visual2DOverlayLayer& Overlays() noexcept;
+    [[nodiscard]] const Visual2DOverlayLayer& Overlays() const noexcept;
     [[nodiscard]] Visual2DNode& Root() noexcept;
     [[nodiscard]] const Visual2DNode& Root() const noexcept;
     [[nodiscard]] Visual2DNode& AnchorNode(Anchor anchor) noexcept;
@@ -3558,6 +3695,8 @@ private:
     Visual2DNode root_;
     std::array<NodeId, 9> anchorIds_{};
     std::vector<Action> actions_;
+    // Declared after root_ and actions_, which it borrows.
+    Visual2DOverlayLayer overlays_;
 };
 
 // Converts an absolute top-left-origin screen pixel to centered, Y-up
@@ -4046,6 +4185,58 @@ private:
 } // namespace PhantomCore
 // ===== END Engine\Core\Visual2D\Visual2DComponents.h =====
 
+// ===== BEGIN Engine\Core\Visual2D\Controls\ControlStyle.h =====
+
+// What every engine control shares: its state, the colours and images of each state, and how its text looks.
+
+
+#include <cstdint>
+#include <optional>
+
+
+namespace PhantomCore
+{
+// The look a control has now. One wins when several hold: Disabled, then Pressed, then Focused, then Hovered.
+enum class ControlState : std::uint8_t
+{
+    Normal,
+    Hovered,
+    Pressed,
+    Focused,
+    Disabled,
+};
+
+// The state of node (its enabled, pressed and hovered marks), focused when the control has the keyboard.
+[[nodiscard]] ControlState ControlStateOf(const Visual2DNode& node, bool focused = false) noexcept;
+
+// The colour and image of each state. A Sprite takes it as its VisualStyle (it has no focus of its own); a control
+// that knows its focus paints focused, which is normal when empty.
+struct StateColors : VisualStyle
+{
+    std::optional<Color> focused;
+    ImageHandle focusedImage{};
+
+    [[nodiscard]] Color ColorFor(ControlState state) const noexcept;
+    [[nodiscard]] ImageHandle ImageFor(ControlState state) const noexcept;
+    // Every Sprite state showing state's colour and image, for a part a control paints by state itself.
+    [[nodiscard]] VisualStyle Fixed(ControlState state) const noexcept;
+    // One colour in every state.
+    [[nodiscard]] static StateColors Solid(Color color) noexcept;
+};
+
+// How a control's text looks; fonts picks the face for each text.
+struct ControlTextStyle
+{
+    TextFontSet fonts;
+    float size{18.0F};
+    // OpenType weight, 1..999.
+    std::uint16_t weight{400};
+    Color color{1.0F, 1.0F, 1.0F, 1.0F};
+};
+
+} // namespace PhantomCore
+// ===== END Engine\Core\Visual2D\Controls\ControlStyle.h =====
+
 // ===== BEGIN Engine\Core\Visual2D\Visual2DTextField.h =====
 
 // A single-line text field drawn by the engine: the Windows IME composes into it, and it takes the keyboard focus
@@ -4059,15 +4250,19 @@ private:
 
 namespace PhantomCore
 {
+// The default frame: the Sprite's default colours, a darker blue while focused.
+[[nodiscard]] inline StateColors FocusedFrame() noexcept
+{
+    StateColors frame;
+    frame.focused = Color{0.24F, 0.28F, 0.36F, 1.0F};
+    return frame;
+}
+
 // How a text field looks. The engine gives defaults only; a game fills it from its skin.
 struct TextFieldStyle
 {
-    TextFont font{};
-    // When set, picks the font of the shown text (composition included) and of the placeholder instead of font.
-    TextFontChoice fontChoice;
-    float fontSize{18.0F};
-    std::uint16_t fontWeight{400};
-    Color textColor{1.0F, 1.0F, 1.0F, 1.0F};
+    // The shown text (composition included) and the placeholder each take the face text.fonts picks for them.
+    ControlTextStyle text{};
     Color placeholderColor{1.0F, 1.0F, 1.0F, 0.45F};
     Color caretColor{1.0F, 1.0F, 1.0F, 1.0F};
     float caretWidth{2.0F};
@@ -4076,9 +4271,8 @@ struct TextFieldStyle
     // The whole composition gets the thin line, the part being converted the thick one.
     float compositionUnderlineThickness{1.0F};
     float targetUnderlineThickness{2.0F};
-    // The frame while not focused (normal, hovered, disabled); focusedColor while focused.
-    VisualStyle frame{};
-    Color focusedColor{0.24F, 0.28F, 0.36F, 1.0F};
+    // The frame in each state; focused (normal when empty) while the field has the keyboard.
+    StateColors frame{FocusedFrame()};
     float cornerRadius{6.0F};
     // Room between the frame and the text on the left and the right.
     float horizontalPadding{10.0F};
@@ -4211,6 +4405,173 @@ private:
 
 } // namespace PhantomCore
 // ===== END Engine\Core\Visual2D\Visual2DTextField.h =====
+
+// ===== BEGIN Engine\Core\Visual2D\Controls\ScrollView.h =====
+
+// A clipped area whose content scrolls along one axis. The scroll view is the one owner of the scroll position:
+// its range, the wheel and the clip. A Scrollbar, a list that makes only its visible rows, or keyboard movement
+// read and change the position through it.
+
+
+#include <cstdint>
+#include <optional>
+#include <string>
+
+
+namespace PhantomCore
+{
+enum class ScrollAxis : std::uint8_t
+{
+    Vertical,
+    Horizontal,
+};
+
+class ScrollViewComponent final : public Visual2DComponent
+{
+public:
+    explicit ScrollViewComponent(ScrollAxis axis = ScrollAxis::Vertical) noexcept;
+
+    [[nodiscard]] ScrollAxis Axis() const noexcept;
+    // The node that moves, a child of this one with its size. Its children use its own Y-up coordinates; the view
+    // shows it from its top (or left) edge, so a vertical list places a row that starts `top` below the start at
+    // y = height - top - rowHeight, below zero past the first screen.
+    [[nodiscard]] Visual2DNode& Content();
+    [[nodiscard]] float ContentLength() const noexcept;
+    void SetContentLength(float length);
+    // The length the content is seen through; empty (the default) uses the node's size along the axis.
+    [[nodiscard]] float ViewportLength() const noexcept;
+    void SetViewportLength(std::optional<float> length);
+
+    // 0 shows the content's start; the position never passes MaximumOffset.
+    [[nodiscard]] float Offset() const noexcept;
+    [[nodiscard]] float MaximumOffset() const noexcept;
+    [[nodiscard]] bool IsScrollable() const noexcept;
+    // Each returns whether the position moved.
+    bool SetOffset(float offset);
+    bool ScrollBy(float delta);
+    // Scrolls as little as possible to show [begin, end) of the content (its start when it does not fit).
+    bool ScrollToShow(float begin, float end);
+    // Content units one wheel unit scrolls; a positive turn (away from the user) scrolls back.
+    [[nodiscard]] float WheelStep() const noexcept;
+    void SetWheelStep(float step);
+    // Changes whenever the position, the content or the viewport length changes, for what follows the view.
+    [[nodiscard]] std::uint64_t Revision() const noexcept;
+
+    void Update(double elapsedSeconds) override;
+    void OnPointerWheel(const PointerEvent& event, std::vector<Action>& actions) override;
+    // The wheel over a card or a row inside reaches the view while it can scroll.
+    [[nodiscard]] bool TakesBubbledWheel() const noexcept override;
+
+private:
+    [[nodiscard]] Visual2DNode* FindContent() noexcept;
+    // Clamps the position, sizes and moves the content and sets the clip.
+    void Apply();
+
+    ScrollAxis axis_{ScrollAxis::Vertical};
+    // The content node, a child of the owner, found again by id.
+    std::optional<NodeId> content_;
+    float contentLength_{};
+    std::optional<float> viewportLength_;
+    float offset_{};
+    float wheelStep_{40.0F};
+    Size appliedSize_{};
+    std::uint64_t revision_{};
+};
+
+// A scroll view at bounds under parent: a node with the view and its content child.
+[[nodiscard]] Visual2DNode& CreateScrollView(Visual2DNode& parent, Rect bounds, ScrollAxis axis = ScrollAxis::Vertical,
+                                             std::string name = "ScrollView");
+
+} // namespace PhantomCore
+// ===== END Engine\Core\Visual2D\Controls\ScrollView.h =====
+
+// ===== BEGIN Engine\Core\Visual2D\Controls\Scrollbar.h =====
+
+// The bar of a ScrollView: a grab strip with a rail and a thumb that shows the view's position and moves it.
+
+
+#include <optional>
+#include <string>
+
+
+namespace PhantomCore
+{
+struct ScrollbarStyle
+{
+    Color rail{0.0F, 0.0F, 0.0F, 0.08F};
+    // The thumb at rest, under the pointer and while held.
+    StateColors thumb{StateColors::Solid({0.0F, 0.0F, 0.0F, 0.4F})};
+    // The drawn rail and thumb are this share of the strip's thickness, centred in it.
+    float barRatio{0.5F};
+    // The thumb is never shorter than this (or the strip).
+    float minimumThumbLength{32.0F};
+};
+
+// Follows the ScrollViewComponent of its parent node: hidden while the view cannot scroll, the thumb's length is
+// the share of the content in view. Pressing the thumb keeps the grab point; pressing the rail brings the thumb's
+// centre under the pointer; either drag follows the pointer, also outside the strip, until release.
+class ScrollbarComponent final : public Visual2DComponent
+{
+public:
+    explicit ScrollbarComponent(ScrollbarStyle style = {}) noexcept;
+
+    [[nodiscard]] const ScrollbarStyle& Style() const noexcept;
+    void SetStyle(ScrollbarStyle style);
+    [[nodiscard]] bool IsDragging() const noexcept;
+    [[nodiscard]] bool IsShown() const noexcept;
+
+    void Update(double elapsedSeconds) override;
+    // The strip takes the pointer only while shown (a hidden node would no longer update and show again).
+    [[nodiscard]] bool HitTest(Point localPosition) const noexcept override;
+    void OnPointerEnter(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPointerLeave(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPointerMove(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPointerRelease(const PointerEvent& event, std::vector<Action>& actions) override;
+
+private:
+    struct Parts
+    {
+        Visual2DNode& rail;
+        Visual2DNode& thumb;
+    };
+    // The view of the parent node; null when the bar is not under a scroll view.
+    [[nodiscard]] const class ScrollViewComponent* View() const noexcept;
+    [[nodiscard]] class ScrollViewComponent* View() noexcept;
+    [[nodiscard]] Parts EnsureParts();
+    // Places the rail and thumb from the view; hides the strip when it cannot scroll.
+    void Layout();
+    void Paint();
+    [[nodiscard]] bool Vertical() const noexcept;
+    [[nodiscard]] float Length() const noexcept;
+    [[nodiscard]] float ThumbLength() const noexcept;
+    [[nodiscard]] float ThumbStart() const noexcept;
+    [[nodiscard]] float Travel() const noexcept;
+    // The pointer's distance from the strip's leading end, in the strip's own units.
+    [[nodiscard]] float AlongStrip(Point canvasPosition) const;
+    [[nodiscard]] bool OnThumb(Point canvasPosition) const;
+    void DragTo(Point canvasPosition);
+
+    ScrollbarStyle style_;
+    std::optional<NodeId> rail_;
+    std::optional<NodeId> thumb_;
+    // Distance from the thumb's leading end to the pointer while dragging.
+    float grab_{};
+    bool dragging_{};
+    bool pointed_{};
+    bool shown_{};
+    std::uint64_t followedRevision_{};
+    Size laidOutSize_{};
+    std::optional<ControlState> painted_;
+};
+
+// A scrollbar for scrollView (a node holding a ScrollViewComponent) whose strip is rail in that node's coordinates.
+// It is a child of scrollView, above the content.
+[[nodiscard]] Visual2DNode& CreateScrollbar(Visual2DNode& scrollView, Rect rail, ScrollbarStyle style = {},
+                                            std::string name = "Scrollbar");
+
+} // namespace PhantomCore
+// ===== END Engine\Core\Visual2D\Controls\Scrollbar.h =====
 
 // ===== BEGIN Engine\Core\Visual2D\Visual2DInputRouter.h =====
 

@@ -1,5 +1,6 @@
 #include "Visual2D/Visual2DInputRouter.h"
 
+#include <algorithm>
 #include <array>
 
 
@@ -169,9 +170,28 @@ void Visual2DInputRouter::DispatchWheel(const Pass& pass, const std::optional<No
     {
         return;
     }
-    if (Visual2DNode* hit = Find(pass.canvas, hitId))
+    Visual2DNode* const hit = Find(pass.canvas, hitId);
+    if (hit == nullptr)
     {
-        Dispatch(pass, *hit, PointerEvent::Wheel{pass.input.wheelDelta});
+        return;
+    }
+    Dispatch(pass, *hit, PointerEvent::Wheel{pass.input.wheelDelta});
+    // The turn also reaches the nearest scroll area around the hit node (a card inside a list scrolls the list);
+    // the hit node's handler may have removed it, so the walk starts from a fresh lookup.
+    for (Visual2DNode* node = Find(pass.canvas, hitId); node != nullptr; node = node->Parent())
+    {
+        const bool takes = std::ranges::any_of(node->components_, [](const auto& component) {
+            return component->TakesBubbledWheel();
+        });
+        if (!takes)
+        {
+            continue;
+        }
+        if (node->Id() != *hitId)
+        {
+            Dispatch(pass, *node, PointerEvent::Wheel{pass.input.wheelDelta});
+        }
+        return;
     }
 }
 

@@ -430,10 +430,8 @@ namespace
         TextFieldRules digits;
         digits.allowedCharacters = U"0123456789";
         TextFieldStyle style;
-        style.fontChoice = [](const std::wstring_view text) {
-            const bool hangul = std::ranges::any_of(text, [](const wchar_t unit) { return unit >= 0xAC00; });
-            return TextFont{TextFontSource::System, hangul ? L"Korean" : L"Latin", {}};
-        };
+        style.text.fonts = {TextFont{TextFontSource::System, L"Latin", {}},
+                            {{0xAC00, 0xD7A3, TextFont{TextFontSource::System, L"Korean", {}}}}};
         Visual2DNode& node = CreateTextField(screen.canvas.Root(), {100, 300, 300, 40}, style, digits);
         TextFieldComponent& field = FieldOf(node);
         field.SetText(L"12");
