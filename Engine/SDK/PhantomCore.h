@@ -3909,6 +3909,9 @@ private:
 
 // ===== BEGIN Engine\Core\Visual2D\Visual2DComponents.h =====
 
+// The basic Visual2D components. SliderBehaviorComponent is the chart editor's old slider: it is removed when the
+// editor is rewritten (new code uses Controls/Slider.h).
+
 
 #include <array>
 #include <functional>
@@ -4110,7 +4113,7 @@ private:
     bool checked_{};
 };
 
-// The chart editor's slider until the editor is rewritten; new code uses SliderComponent (Controls/Slider.h).
+// The chart editor's slider, removed when the editor is rewritten; new code uses SliderComponent (Controls/Slider.h).
 class SliderBehaviorComponent final : public Visual2DComponent
 {
 public:
