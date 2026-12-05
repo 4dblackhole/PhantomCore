@@ -106,7 +106,7 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
 - 컴포넌트 콜백: `AcceptsKeyboardFocus`, `OnKeyboardFocusGained`, `OnKeyboardFocusLost(commitComposition)`,
   `OnKeyboardTurn`(Process마다 이벤트 전에 한 번), `OnTextInput`. `KeyboardContext`(호스트, Canvas의 창 배치,
   `releaseFocus`)는 Process 스택에만 산다.
-- 액션: `TextChanged`(확정 글이 바뀜), `TextSubmitted`(Enter, 포커스 유지), `TextCanceled`(조합 없는 Escape, 포커스 해제),
+- 액션: `TextChanged`(확정 글이 바뀜), `TextSubmitted`(Enter, 포커스 유지; `SetSubmitReleasesFocus(true)`면 포커스 해제), `TextCanceled`(조합 없는 Escape, 포커스 해제),
   `FocusChanged{gained}`(router가 낸다).
 
 입력칸은 `CreateTextField(parent, bounds, TextFieldStyle, TextFieldRules)`다. Sprite 틀 + 사각 collider + `TextFieldComponent`.
