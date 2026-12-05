@@ -14,6 +14,7 @@
     <Filter Include="Engine\Core\System" />
     <Filter Include="Engine\Core\Text" />
     <Filter Include="Engine\Core\Visual2D" />
+    <Filter Include="Engine\Core\Visual2D\Controls" />
     <Filter Include="Engine\Geometry" />
     <Filter Include="Engine\Geometry\Primitive" />
     <Filter Include="Engine\Geometry\Shape" />
@@ -52,6 +53,12 @@
     <ClCompile Include="..\Engine\Core\Text\TextEditBuffer.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Text\TextEditCommands.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Visual2D\Visual2DKeyboardRouter.cpp"><Filter>Engine\Core\Visual2D</Filter></ClCompile>
+    <ClCompile Include="..\Engine\Core\Visual2D\Visual2DOverlayLayer.cpp"><Filter>Engine\Core\Visual2D</Filter></ClCompile>
+    <ClCompile Include="..\Engine\Core\Visual2D\Controls\ControlStyle.cpp"><Filter>Engine\Core\Visual2D\Controls</Filter></ClCompile>
+    <ClCompile Include="..\Engine\Core\Visual2D\Controls\ScrollView.cpp"><Filter>Engine\Core\Visual2D\Controls</Filter></ClCompile>
+    <ClCompile Include="..\Engine\Core\Visual2D\Controls\Scrollbar.cpp"><Filter>Engine\Core\Visual2D\Controls</Filter></ClCompile>
+    <ClCompile Include="Collision\Visual2DControlsTests.cpp"><Filter>Collision</Filter></ClCompile>
+    <ClInclude Include="Collision\Visual2DControlsTests.h"><Filter>Collision</Filter></ClInclude>
     <ClCompile Include="..\Engine\Core\Visual2D\Visual2DTextField.cpp"><Filter>Engine\Core\Visual2D</Filter></ClCompile>
     <ClCompile Include="..\Engine\Platform.Win32\Input\Win32TextMessages.cpp"><Filter>Engine\Platform.Win32\Input</Filter></ClCompile>
     <ClCompile Include="..\Engine\Collision\Query\Collision.cpp"><Filter>Engine\Collision\Query</Filter></ClCompile>

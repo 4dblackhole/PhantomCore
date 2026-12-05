@@ -4,6 +4,7 @@
 // from Visual2DKeyboardRouter.
 
 #include "Text/TextEditBuffer.h"
+#include "Visual2D/Controls/ControlStyle.h"
 #include "Visual2D/Visual2DComponents.h"
 
 #include <optional>
@@ -13,15 +14,19 @@
 
 namespace PhantomCore
 {
+// The default frame: the Sprite's default colours, a darker blue while focused.
+[[nodiscard]] inline StateColors FocusedFrame() noexcept
+{
+    StateColors frame;
+    frame.focused = Color{0.24F, 0.28F, 0.36F, 1.0F};
+    return frame;
+}
+
 // How a text field looks. The engine gives defaults only; a game fills it from its skin.
 struct TextFieldStyle
 {
-    TextFont font{};
-    // When set, picks the font of the shown text (composition included) and of the placeholder instead of font.
-    TextFontChoice fontChoice;
-    float fontSize{18.0F};
-    std::uint16_t fontWeight{400};
-    Color textColor{1.0F, 1.0F, 1.0F, 1.0F};
+    // The shown text (composition included) and the placeholder each take the face text.fonts picks for them.
+    ControlTextStyle text{};
     Color placeholderColor{1.0F, 1.0F, 1.0F, 0.45F};
     Color caretColor{1.0F, 1.0F, 1.0F, 1.0F};
     float caretWidth{2.0F};
@@ -30,9 +35,8 @@ struct TextFieldStyle
     // The whole composition gets the thin line, the part being converted the thick one.
     float compositionUnderlineThickness{1.0F};
     float targetUnderlineThickness{2.0F};
-    // The frame while not focused (normal, hovered, disabled); focusedColor while focused.
-    VisualStyle frame{};
-    Color focusedColor{0.24F, 0.28F, 0.36F, 1.0F};
+    // The frame in each state; the focused colour and image (normal when empty) while the field has the keyboard.
+    StateColors frame{FocusedFrame()};
     float cornerRadius{6.0F};
     // Room between the frame and the text on the left and the right.
     float horizontalPadding{10.0F};

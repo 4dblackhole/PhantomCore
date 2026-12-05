@@ -323,7 +323,7 @@ void TextFieldComponent::HandleEditKey(const TextInputEvent::EditKey& key, Keybo
 
 TextFont TextFieldComponent::FontFor(const std::wstring_view text) const
 {
-    return style_.fontChoice ? style_.fontChoice(text) : style_.font;
+    return style_.text.fonts.For(text);
 }
 
 TextEditResult TextFieldComponent::CommitOwnComposition(KeyboardContext& context)
@@ -399,7 +399,12 @@ void TextFieldComponent::ApplyStyle(Parts& parts)
     {
         VisualStyle look = style_.frame;
         if (focused_)
-            look.normal = look.hovered = look.pressed = style_.focusedColor;
+        {
+            const Color focus = style_.frame.ColorFor(ControlState::Focused);
+            const ImageHandle image = style_.frame.ImageFor(ControlState::Focused);
+            look.normal = look.hovered = look.pressed = focus;
+            look.normalImage = look.hoveredImage = look.pressedImage = image;
+        }
         frame->SetStyle(look);
         frame->SetCornerRadius(style_.cornerRadius);
     }
@@ -407,10 +412,10 @@ void TextFieldComponent::ApplyStyle(Parts& parts)
     parts.placeholder.SetFont(FontFor(placeholder_));
     for (TextVisualComponent* text : {&parts.text, &parts.placeholder})
     {
-        text->SetFontSize(style_.fontSize);
-        text->SetFontWeight(style_.fontWeight);
+        text->SetFontSize(style_.text.size);
+        text->SetFontWeight(style_.text.weight);
     }
-    parts.text.SetTextColor(style_.textColor);
+    parts.text.SetTextColor(style_.text.color);
     parts.placeholder.SetTextColor(style_.placeholderColor);
     SetPartColor(parts.selection, style_.selectionColor);
     SetPartColor(parts.compositionLine, style_.compositionUnderlineColor);
@@ -520,7 +525,7 @@ float TextFieldComponent::StopX(const std::span<const CaretStop> stops, const st
 
 float TextFieldComponent::CaretHeight(const Visual2DNode& content) const noexcept
 {
-    return std::min(content.NodeSize().height, style_.fontSize * CaretHeightScale);
+    return std::min(content.NodeSize().height, style_.text.size * CaretHeightScale);
 }
 
 std::optional<std::size_t> TextFieldComponent::IndexAt(const Point localPosition)

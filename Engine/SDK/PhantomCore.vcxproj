@@ -95,6 +95,10 @@
     <ClInclude Include="..\Core\Text\TextEditBuffer.h" />
     <ClInclude Include="..\Core\Text\TextEditCommands.h" />
     <ClInclude Include="..\Core\Visual2D\Visual2DKeyboardRouter.h" />
+    <ClInclude Include="..\Core\Visual2D\Visual2DOverlayLayer.h" />
+    <ClInclude Include="..\Core\Visual2D\Controls\ControlStyle.h" />
+    <ClInclude Include="..\Core\Visual2D\Controls\ScrollView.h" />
+    <ClInclude Include="..\Core\Visual2D\Controls\Scrollbar.h" />
     <ClInclude Include="..\Core\Visual2D\Visual2DTextField.h" />
     <ClInclude Include="..\Core\Visual2D\Visual2DSurface.h" />
     <ClInclude Include="..\Core\Visual2D\Visual2DWidgets.h" />
@@ -173,6 +177,10 @@
     <ClCompile Include="..\Core\Text\TextEditBuffer.cpp" />
     <ClCompile Include="..\Core\Text\TextEditCommands.cpp" />
     <ClCompile Include="..\Core\Visual2D\Visual2DKeyboardRouter.cpp" />
+    <ClCompile Include="..\Core\Visual2D\Visual2DOverlayLayer.cpp" />
+    <ClCompile Include="..\Core\Visual2D\Controls\ControlStyle.cpp" />
+    <ClCompile Include="..\Core\Visual2D\Controls\ScrollView.cpp" />
+    <ClCompile Include="..\Core\Visual2D\Controls\Scrollbar.cpp" />
     <ClCompile Include="..\Core\Visual2D\Visual2DTextField.cpp" />
     <ClCompile Include="..\Core\Visual2D\Visual2DSurface.cpp" />
     <ClCompile Include="..\Core\Visual2D\Visual2DWidgets.cpp" />
