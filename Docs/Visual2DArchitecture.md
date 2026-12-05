@@ -329,8 +329,6 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
 - 탭 묶음은 가로 `ScrollView`다. 탭 너비는 주는 값이고 넘치면 휠로 스크롤한다. 새 탭 목록은 고른 번호가 남아 있으면 지킨다.
 - 슬라이더: 값은 범위 안에서 `step`에 맞춘다. 트랙(값 자리 제외)만 누르기를 받는다. 끌기는 트랙 밖에서도 따라가고 값은 끝에서
   멈춘다. 놓지 않고 끝난 끌기(라우터 `Reset`, 숨김·비활성)는 누를 때 값으로 되돌리고 알리지 않는다.
-- 옛 `SliderBehaviorComponent`(`Visual2DWidgets`의 `CreateSlider(parent, bounds, value)`)는 에디터를 다시 쓸 때까지 에디터만 쓴다.
-  새 코드는 `Controls/Slider`를 쓴다.
 
 ## Sprite 이미지와 인스턴싱
 

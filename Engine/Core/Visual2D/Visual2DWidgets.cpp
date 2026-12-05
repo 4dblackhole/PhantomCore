@@ -92,18 +92,6 @@ Visual2DNode& CreateToggle(
     return node;
 }
 
-Visual2DNode& CreateSlider(
-    Visual2DNode& parent,
-    const Rect bounds,
-    const float value,
-    std::string name)
-{
-    Visual2DNode& node = CreatePanel(parent, bounds, std::move(name));
-    AddPointerComponents(node);
-    node.AddComponent<SliderBehaviorComponent>(value);
-    return node;
-}
-
 Visual2DNode& CreateTextField(
     Visual2DNode& parent,
     const Rect bounds,
