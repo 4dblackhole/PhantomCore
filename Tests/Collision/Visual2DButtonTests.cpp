@@ -253,6 +253,49 @@ namespace
         node.SetEnabled(false);
         screen.Click(CenterOf(node));
         Check(toggle.IsOn() && screen.canvas.TakeActions().empty(), "A disabled switch takes no click");
+        const auto child = [](const Visual2DNode& parent, const std::string_view name) -> const Visual2DNode* {
+            for (const auto& part : parent.Children())
+            {
+                if (part->Name() == name)
+                    return part.get();
+            }
+            return nullptr;
+        };
+        const Visual2DNode* plainTrack = child(node, "Switch.Track");
+        const bool filled = plainTrack != nullptr && plainTrack->Bounds().width == 40.0F;
+        Check(filled && plainTrack->Bounds().height == 24.0F, "Without a caption the track fills the switch");
+        Check(child(node, "Switch.Caption") == nullptr, "A switch without a caption makes no caption node");
+
+        // A caption before the track: the whole row is the switch, so a click on the caption turns it over too.
+        SwitchStyle captioned;
+        captioned.trackSize = {44.0F, 24.0F};
+        captioned.disabledAlpha = 0.5F;
+        Visual2DNode& row = CreateSwitch(screen.canvas.Root(), {0, -100, 200, 40}, false, captioned, "Row");
+        auto& rowSwitch = *row.GetComponent<SwitchComponent>();
+        rowSwitch.SetCaption(L"Metronome");
+        const Visual2DNode* track = child(row, "Switch.Track");
+        const Visual2DNode* caption = child(row, "Switch.Caption");
+        Check(track != nullptr && caption != nullptr, "A captioned switch has its track and caption");
+        if (track == nullptr || caption == nullptr)
+            return;
+        const Rect trackBounds = track->Bounds();
+        Check(trackBounds.x == 156.0F && trackBounds.y == 8.0F, "The track lies at the row's right end, centred");
+        Check(trackBounds.width == 44.0F && trackBounds.height == 24.0F, "The track keeps its size");
+        const auto* text = caption->GetComponent<TextVisualComponent>();
+        Check(caption->Bounds().width == 156.0F && text->Text() == L"Metronome" && rowSwitch.Caption() == L"Metronome",
+              "The caption fills the row before the track");
+        const Rect rowBounds = row.BoundsInCanvas();
+        screen.Click({rowBounds.x + 20.0F, rowBounds.y + rowBounds.height * 0.5F});
+        actions = screen.canvas.TakeActions();
+        Check(rowSwitch.IsOn() && actions.size() == 1 && actions.front().source == row.Id(),
+              "A click on the caption turns the switch over and reports it from the switch");
+        screen.Click(CenterOf(*track));
+        Check(!rowSwitch.IsOn() && screen.canvas.TakeActions().size() == 1, "A click on the track still turns it over");
+        row.SetEnabled(false);
+        screen.canvas.Update(0.0);
+        Check(text->TextColor().alpha == captioned.caption.color.alpha * 0.5F, "A disabled switch dims its caption");
+        rowSwitch.SetCaption(L"Click");
+        Check(text->Text() == L"Click", "SetCaption shows the new caption");
     }
 
     void TestTabs()

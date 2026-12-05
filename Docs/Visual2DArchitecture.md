@@ -314,7 +314,7 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
 | 컨트롤 | 만들기 | 알림 | 스타일 |
 | --- | --- | --- | --- |
 | 버튼 | `CreateButton(parent, bounds, text, ButtonStyle)` | 위에서 눌렀다 위에서 떼면 `Clicked` | 틀(`ControlFill`, 모서리 포함), 글, 비활성 글, 아이콘(앞), 안쪽 여백, 밑줄(`ControlFill`·`underlineHeight`) |
-| 스위치 | `CreateSwitch` | 클릭이 뒤집고 `ValueCommitted`(켬 1, 끔 0) | 켬·끔 트랙, 비활성 알파, 손잡이 |
+| 스위치 | `CreateSwitch`, `SetCaption` | 노드 어디든(캡션 포함) 클릭이 뒤집고 `ValueCommitted`(켬 1, 끔 0) | 켬·끔 트랙, 비활성 알파, 손잡이, 트랙 크기(오른쪽 끝, 0이면 노드 크기), 캡션 글 |
 | 탭 묶음 | `CreateTabGroup(parent, bounds, tabs, TabStyle)` | 고르지 않은 켜진 탭 클릭만 `SelectionChanged`(번호) | 글, 고른 글, 꺼진 글, 배경, 고른 탭 배경(`chosenBackground`), 고르지 않은 탭 테두리(`border`·`borderThickness`), 밑줄, 간격, 휠 한 칸 |
 | 슬라이더 | `CreateSlider(parent, bounds, SliderRange, value, SliderStyle)` | 끄는 중 바뀔 때마다 `ValueChanged`, 놓을 때 `ValueCommitted` 하나 | 레일·채움·손잡이(각각 `ControlFill`), 레일 높이, 손잡이 크기(`knobSize`, 0인 축은 손잡이 그림 크기, 그림도 없으면 `DefaultKnobSize`), 값 자리(폭·간격·글·뒤 글자) |
 
@@ -326,6 +326,7 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
 - 슬라이더의 레일·채움은 그림 조각 규칙으로 그린다(채움이 두 끝보다 짧으면 끝을 같은 비율로 줄인다). 손잡이는 조각 없이 통째다.
   세 부분은 슬라이더 하나의 상태(끄는 중은 눌림)로 칠한다. 양 끝값은 범위가 단계의 배수가 아니어도 닿는다.
 - 스위치·탭·슬라이더의 `SetOn`·`SetChosen`·`SetTabs`·`SetValue`는 알리지 않는다. 비활성이면 누르기를 받지 않는다.
+- 캡션이 있는 스위치는 줄 전체가 스위치다: 캡션은 노드 왼쪽에서 트랙까지, 트랙은 오른쪽 끝에 높이 가운데로 놓인다. 비활성이면 캡션도 비활성 알파로 그린다.
 - 탭 묶음은 가로 `ScrollView`다. 탭 너비는 주는 값이고 넘치면 휠로 스크롤한다. 새 탭 목록은 고른 번호가 남아 있으면 지킨다.
 - 슬라이더: 값은 범위 안에서 `step`에 맞춘다. 트랙(값 자리 제외)만 누르기를 받는다. 끌기는 트랙 밖에서도 따라가고 값은 끝에서
   멈춘다. 놓지 않고 끝난 끌기(라우터 `Reset`, 숨김·비활성)는 누를 때 값으로 되돌리고 알리지 않는다.
