@@ -25,6 +25,9 @@ struct TextureInfo final
 {
     std::uint32_t width{};
     std::uint32_t height{};
+    // A texture decoded from a file keeps its smaller levels down to 1x1 (ImageMipChain); pixel textures and render
+    // targets have one.
+    std::uint16_t mipLevels{1};
 };
 
 struct UvTransform final
