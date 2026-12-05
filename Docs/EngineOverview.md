@@ -161,6 +161,9 @@ FPS/UPS·draw 수 통계는 [PerformanceStatistics](PerformanceStatistics.md).
   인스턴스마다 texture index와 UV transform을 바꾼다. `MakeCoverUvTransform`은 비율이 다른 표면을 빈 곳 없이 중앙 crop한다.
 - 이미지는 `LoadImageFile`(파일)이나 `CreatePixelImage`(CPU RGBA8)로 만들고 `ReleaseImage`로 놓는다
   ([이미지 캐시](Visual2DRendererLifecycle.md#이미지-캐시), [픽셀 이미지](Visual2DRendererLifecycle.md#픽셀-이미지)).
+- 파일 그림은 1×1까지 밉 단계를 갖는다(`TextureInfo::mipLevels`). 단계 크기·사슬 채우기는 공개 헤더
+  `Rendering/ImageMipChain.h`(`MipLevelsOf`, `MipChainBytes`, `FillMipChain`)다
+  ([밉맵](Visual2DPerformanceAndOwnership.md)).
 - 공개 수학 값은 [Math](Math.md), 완료된 화면 프레임 읽기는 [ImageReadback](ImageReadback.md).
 
 ## 8. Visual2D·Sprite·위젯·곡면

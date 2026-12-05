@@ -15,11 +15,11 @@ int main()
 {
     const int cpuResult = TestCollisionAndVisual2D();
     const int audioClockResult = TestAudioMixerClockEstimator();
-    const int renderScheduleResult = TestRenderSchedule() + TestImageMipChain();
+    const int renderingResult = TestRenderSchedule() + TestImageMipChain();
     const int textResult = TestCaretGeometry() + TestTextEditBoundaries() + TestTextEditBuffer() + TestTextMessages() +
                            TestVisual2DTextField() + TestVisual2DControls() + TestVisual2DDropdown() +
                            TestVisual2DButtons() +
                            TestVisual2DHints() + TestVisual2DModal();
     const bool engineFailed = cpuResult != 0 || audioClockResult != 0;
-    return engineFailed || renderScheduleResult != 0 || textResult != 0 ? 1 : 0;
+    return engineFailed || renderingResult != 0 || textResult != 0 ? 1 : 0;
 }
