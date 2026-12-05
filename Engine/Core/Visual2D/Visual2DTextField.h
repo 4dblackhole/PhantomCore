@@ -7,6 +7,7 @@
 #include "Visual2D/Controls/ControlStyle.h"
 #include "Visual2D/Visual2DComponents.h"
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -42,6 +43,19 @@ struct TextFieldStyle
     float horizontalPadding{10.0F};
 };
 
+// A number field whose number a horizontal drag changes: from the number at the press, unitsPerPixel per Canvas unit
+// moved, kept within [minimum, maximum]. A press that does not move threshold units stays a click (the caret, then
+// typing). The drag reports ValueChanged as the number changes and ValueCommitted at the release, then gives up the
+// focus; a drag that ends without a release (hidden, disabled, the focus lost) puts the number back at once and
+// reports nothing. The actions carry the number as a double, exact for every int32 and up to 2^53.
+struct NumberScrub
+{
+    double unitsPerPixel{1.0};
+    std::int64_t minimum{};
+    std::int64_t maximum{};
+    float threshold{4.0F};
+};
+
 // Edits the text of its node. CreateTextField assembles the node: a Sprite frame, a rectangle collider and this
 // component, which keeps its parts (text, placeholder, selection, underlines, caret) in one clipped child.
 // Reports TextChanged, TextSubmitted (Enter) and TextCanceled (Escape, which also gives up the focus) actions.
@@ -65,6 +79,14 @@ public:
     [[nodiscard]] const TextFieldRules& Rules() const noexcept;
     void SetRules(TextFieldRules rules);
     void SelectAll();
+    // Empty (the default): a drag selects text. Given: the drag changes the number (NumberScrub).
+    void SetScrub(std::optional<NumberScrub> scrub) noexcept;
+    [[nodiscard]] bool IsScrubbing() const noexcept;
+    // Whether Enter also gives up the focus after its TextSubmitted, as a form's number box does; off by default.
+    void SetSubmitReleasesFocus(bool releases) noexcept;
+    // Gives the focus up in the next keyboard turn, as after a drag: for a screen that starts another keyboard edit
+    // of its own. Nothing while the field has no focus.
+    void ReleaseFocus() noexcept;
 
     [[nodiscard]] bool HasKeyboardFocus() const noexcept;
     [[nodiscard]] bool IsComposing() const noexcept;
@@ -78,6 +100,8 @@ public:
     void Update(double elapsedSeconds) override;
     void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions) override;
     void OnPointerMove(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPointerRelease(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPressEnded() noexcept override;
     [[nodiscard]] bool AcceptsKeyboardFocus() const noexcept override;
     [[nodiscard]] bool ComposesText() const noexcept override;
     void OnKeyboardFocusGained(KeyboardContext& context, std::vector<Action>& actions) override;
@@ -142,6 +166,9 @@ private:
     // Moves a caret or anchor that stands inside a cluster (placed by code point before the stops were known) to
     // the cluster's start.
     void SnapToStops(std::span<const CaretStop> stops);
+    bool Scrub(const PointerEvent& event, std::vector<Action>& actions);
+    // Ends a drag without its commit and puts the number at the press back.
+    void CancelScrub() noexcept;
 
     TextEditBuffer buffer_;
     TextFieldStyle style_;
@@ -166,6 +193,18 @@ private:
     // A click committed the composition; the IME's own copy is cancelled in the next keyboard turn.
     bool imeCancelPending_{};
     bool caretShown_{};
+    std::optional<NumberScrub> scrub_;
+    // Where a press on a number field started and the number then; empty when the text was no number.
+    struct ScrubStart
+    {
+        float x{};
+        std::int64_t value{};
+    };
+    std::optional<ScrubStart> scrubStart_;
+    bool scrubbing_{};
+    // A finished drag or ReleaseFocus gives the focus up in the next keyboard turn.
+    bool releasePending_{};
+    bool submitReleasesFocus_{};
 };
 
 } // namespace PhantomCore

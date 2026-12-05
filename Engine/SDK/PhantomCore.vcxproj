@@ -101,6 +101,10 @@
     <ClInclude Include="..\Core\Visual2D\Controls\Scrollbar.h" />
     <ClInclude Include="..\Core\Visual2D\Controls\PopupList.h" />
     <ClInclude Include="..\Core\Visual2D\Controls\Dropdown.h" />
+    <ClInclude Include="..\Core\Visual2D\Controls\Button.h" />
+    <ClInclude Include="..\Core\Visual2D\Controls\Switch.h" />
+    <ClInclude Include="..\Core\Visual2D\Controls\TabGroup.h" />
+    <ClInclude Include="..\Core\Visual2D\Controls\Slider.h" />
     <ClInclude Include="..\Core\Visual2D\Visual2DTextField.h" />
     <ClInclude Include="..\Core\Visual2D\Visual2DSurface.h" />
     <ClInclude Include="..\Core\Visual2D\Visual2DWidgets.h" />
@@ -185,6 +189,10 @@
     <ClCompile Include="..\Core\Visual2D\Controls\Scrollbar.cpp" />
     <ClCompile Include="..\Core\Visual2D\Controls\PopupList.cpp" />
     <ClCompile Include="..\Core\Visual2D\Controls\Dropdown.cpp" />
+    <ClCompile Include="..\Core\Visual2D\Controls\Button.cpp" />
+    <ClCompile Include="..\Core\Visual2D\Controls\Switch.cpp" />
+    <ClCompile Include="..\Core\Visual2D\Controls\TabGroup.cpp" />
+    <ClCompile Include="..\Core\Visual2D\Controls\Slider.cpp" />
     <ClCompile Include="..\Core\Visual2D\Visual2DTextField.cpp" />
     <ClCompile Include="..\Core\Visual2D\Visual2DSurface.cpp" />
     <ClCompile Include="..\Core\Visual2D\Visual2DWidgets.cpp" />

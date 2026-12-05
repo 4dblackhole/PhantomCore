@@ -178,6 +178,12 @@ void Visual2DKeyboardRouter::Deliver(const std::span<const TextInputEvent> event
     NoteOwnCommit(context);
     if (!turned)
         return;
+    // A component may give up the focus in its turn too (a number field after a drag set its value).
+    if (context.releaseFocus)
+    {
+        Release(true);
+        return;
+    }
     for (const TextInputEvent& event : events)
     {
         if (IsLateCommit(event))
