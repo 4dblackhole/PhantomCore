@@ -198,24 +198,48 @@ void Win32TextInputHost::OnActivateApp(const bool active) noexcept
 void Win32TextInputHost::Detach() noexcept
 {
     // Give the window its context back, so the system releases it with the window.
-    if (window_ != nullptr && !active_)
+    if (window_ != nullptr && !composing_)
         ImmAssociateContext(window_, defaultContext_);
     window_ = nullptr;
     defaultContext_ = nullptr;
     active_ = false;
+    composing_ = false;
     if (input_ != nullptr)
         input_->SetTextRecording(false);
 }
 
 void Win32TextInputHost::Activate() noexcept
 {
-    if (active_ || window_ == nullptr)
+    if (composing_ || window_ == nullptr)
         return;
     const Quiet quiet(*this);
     ImmAssociateContext(window_, defaultContext_);
-    translator_.Reset();
-    input_->SetTextRecording(true);
+    if (!active_)
+    {
+        translator_.Reset();
+        input_->SetTextRecording(true);
+    }
     active_ = true;
+    composing_ = true;
+}
+
+void Win32TextInputHost::ActivateKeys() noexcept
+{
+    if (window_ == nullptr)
+        return;
+    if (active_ && !composing_)
+        return;
+    if (composing_)
+        CancelImeComposition();
+    const Quiet quiet(*this);
+    ImmAssociateContext(window_, nullptr);
+    if (!active_)
+    {
+        translator_.Reset();
+        input_->SetTextRecording(true);
+    }
+    active_ = true;
+    composing_ = false;
 }
 
 void Win32TextInputHost::Deactivate() noexcept
@@ -227,6 +251,7 @@ void Win32TextInputHost::Deactivate() noexcept
     ImmAssociateContext(window_, nullptr);
     input_->SetTextRecording(false);
     active_ = false;
+    composing_ = false;
 }
 
 void Win32TextInputHost::CancelComposition() noexcept

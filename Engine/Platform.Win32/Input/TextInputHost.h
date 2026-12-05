@@ -43,6 +43,12 @@ public:
 
     // Attaches the IME and starts recording text events from the next message on.
     virtual void Activate() noexcept = 0;
+    // Starts recording keys and characters with the IME detached (a list's type-ahead: no composition to show).
+    // A host without such a mode records with the IME on.
+    virtual void ActivateKeys() noexcept
+    {
+        Activate();
+    }
     // Cancels any IME composition, detaches the IME and stops recording. The field keeps or drops its own copy
     // of the composition; the host never commits it.
     virtual void Deactivate() noexcept = 0;

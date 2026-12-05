@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <optional>
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -57,12 +58,31 @@ namespace
         return count;
     }
 
+    // Counts how the keyboard router turns text input on.
+    class KeysHost final : public ITextInputHost
+    {
+    public:
+        int activations{};
+        int keyActivations{};
+        void Activate() noexcept override { ++activations; }
+        void ActivateKeys() noexcept override { ++keyActivations; }
+        void Deactivate() noexcept override {}
+        void CancelComposition() noexcept override {}
+        void SetCompositionArea(TextInputArea) noexcept override {}
+        [[nodiscard]] std::optional<std::wstring> ReadClipboardText() override { return std::nullopt; }
+        bool WriteClipboardText(std::wstring_view) noexcept override { return true; }
+        [[nodiscard]] std::optional<double> CaretBlinkSeconds() const noexcept override { return std::nullopt; }
+        [[nodiscard]] DoubleClickSettings DoubleClick() const noexcept override { return {}; }
+    };
+
     // A Canvas with its routers, driven one Update at a time.
     struct Screen
     {
         Visual2DCanvas canvas;
         Visual2DInputRouter pointer;
         Visual2DKeyboardRouter keyboard;
+        // Borrowed for the screen's life; null runs without text input.
+        ITextInputHost* host{};
 
         void Pointer(const Point at, const bool down, const bool pressed, const bool released, const float wheel = 0.0F)
         {
@@ -74,7 +94,7 @@ namespace
             input.wheelDelta = wheel;
             pointer.Process(canvas, input);
             const KeyboardCanvas entry{&canvas, &pointer, {}};
-            static_cast<void>(keyboard.Process({&entry, 1}, {}));
+            static_cast<void>(keyboard.Process({&entry, 1}, {{}, host}));
             canvas.Update(0.0);
         }
         void Click(const Point at)
@@ -87,7 +107,7 @@ namespace
         {
             canvas.Update(secondsBefore);
             const KeyboardCanvas entry{&canvas, &pointer, {}};
-            const KeyboardResult result = keyboard.Process({&entry, 1}, {events, nullptr});
+            const KeyboardResult result = keyboard.Process({&entry, 1}, {events, host});
             canvas.Update(0.0);
             return result;
         }
@@ -301,6 +321,70 @@ namespace
         Check(typed(U'q', 2.0) == 6, "A letter no item starts with points nowhere new");
     }
 
+    // An open list follows its box (selection, style, scale), the pointer after a scroll, typed text and the room it has.
+    void TestOpenListFollows()
+    {
+        Screen screen;
+        KeysHost host;
+        screen.host = &host;
+        DropdownStyle style;
+        Visual2DNode& box = CreateDropdown(screen.canvas.Root(), {-100, 200, 200, 30}, Items(30), style, "Box");
+        auto& dropdown = *box.GetComponent<DropdownComponent>();
+        screen.Click(CenterOf(box));
+        Check(host.keyActivations == 1 && host.activations == 0, "An open list takes keys with the IME off");
+
+        const float rowHeight = style.list.rowHeight;
+        const Rect list = dropdown.List()->BoundsInCanvas();
+        const Point onThird{list.x + 40.0F, list.y + list.height - style.list.padding - rowHeight * 2.5F};
+        screen.Pointer(onThird, false, false, false);
+        Check(ListOf(dropdown)->Active() == 2, "The pointer points at the row under it");
+        screen.Pointer(onThird, false, false, false, -2.0F);
+        Check(ListOf(dropdown)->Active() == 4, "After a scroll the pointed row is the one now under the pointer");
+        screen.Key(KeyDown);
+        Check(ListOf(dropdown)->Active() == 5, "The keys move on from there");
+        screen.Key(0x0D);
+        Check(dropdown.SelectedIndex() == 5, "Enter chooses the row the keys point at");
+
+        screen.Click(CenterOf(box));
+        Check(dropdown.SetSelectedIndex(20) && ListOf(dropdown)->Chosen() == 20 && ListOf(dropdown)->Active() == 20 &&
+                  ListOffset(dropdown) <= rowHeight * 20.0F && ListOffset(dropdown) + rowHeight * 8.0F >= rowHeight * 20.0F,
+              "A new value while open is chosen, pointed at and shown in the list");
+        DropdownStyle smaller = style;
+        smaller.list.rowHeight = 20.0F;
+        dropdown.SetStyle(smaller);
+        Check(dropdown.IsOpen() && dropdown.List()->BoundsInCanvas().height == 20.0F * 8.5F + smaller.list.padding * 2.0F,
+              "A new style while open rebuilds the list");
+        box.Transform().SetScale(2.0F, 2.0F, 1.0F);
+        screen.canvas.Update(0.0);
+        Check(dropdown.List()->BoundsInCanvas().height == (20.0F * 8.5F + smaller.list.padding * 2.0F) * 2.0F,
+              "A box that grows on screen grows its open list");
+        box.Transform().SetScale(1.0F, 1.0F, 1.0F);
+        screen.canvas.Update(0.0);
+
+        static_cast<void>(screen.Keys({TextInputEvent{TextInputEvent::CompositionCommit{L"Item 1"}}}, 2.0));
+        Check(ListOf(dropdown)->Active() == 1, "A committed text counts whole as the prefix");
+        static_cast<void>(screen.Keys({TextInputEvent{TextInputEvent::Character{U'5'}}}, 0.1));
+        Check(ListOf(dropdown)->Active() == 15, "Text typed soon after continues the prefix");
+        dropdown.Close();
+
+        // Neither side has room for 30 rows: the list opens on the roomier side, as tall as that side, and scrolls.
+        DropdownStyle tall = style;
+        tall.list.visibleRows = 30.0F;
+        const Size canvas = screen.canvas.LogicalSize();
+        Visual2DNode& middle = CreateDropdown(screen.canvas.Root(), {-500, 40, 150, 30}, Items(30), tall, "Middle");
+        auto& cramped = *middle.GetComponent<DropdownComponent>();
+        screen.Click(CenterOf(middle));
+        const Rect fitted = cramped.List()->BoundsInCanvas();
+        Check(fitted.y >= -canvas.height * 0.5F + tall.screenMargin - 0.01F &&
+                  fitted.y + fitted.height <= canvas.height * 0.5F - tall.screenMargin + 0.01F,
+              "A list with room on neither side stays inside the Canvas");
+        Check(fitted.y + fitted.height <= 40.0F + 0.01F && fitted.height < 30.0F * rowHeight,
+              "It opens on the roomier side (below here), shorter");
+        screen.Pointer({fitted.x + 40.0F, fitted.y + fitted.height * 0.5F}, false, false, false, -3.0F);
+        Check(ListOffset(cramped) == rowHeight * 3.0F, "The rest of a shortened list scrolls");
+        cramped.Close();
+    }
+
     // Short stress: many opens and closes leave nothing behind; a list of 10,000 items opens quickly.
     void TestStress()
     {
@@ -341,6 +425,7 @@ int TestVisual2DDropdown()
     TestPlacementAndCounts();
     TestWhileOpen();
     TestKeys();
+    TestOpenListFollows();
     TestStress();
     if (failures == 0)
         std::cout << "Visual2D drop-down: open, scroll, choose, placement, counts, while open, keys and stress passed."

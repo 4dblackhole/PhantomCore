@@ -12,6 +12,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 
@@ -80,6 +81,10 @@ public:
     void Place(Rect bounds, bool edgeOnTop);
     // Points at index; the keys also scroll it into view.
     void SetActive(std::size_t index, bool scrollIntoView);
+    // A new chosen row (the opener's value changed while the list is open); it is pointed at and shown.
+    void SetChosen(std::size_t index);
+    // A new look (a new style or scale): the parts are built again at the next Place.
+    void SetStyle(PopupListStyle style);
     void Choose(std::size_t index, std::vector<Action>& actions, std::int64_t timestamp);
     void Dismiss(std::vector<Action>& actions, std::int64_t timestamp);
 
@@ -104,7 +109,7 @@ private:
     // Gives the pooled row nodes the rows the view shows now.
     void ShowRows();
     void HandleKey(std::uint16_t virtualKey, std::vector<Action>& actions);
-    void FindTyped(char32_t codePoint);
+    void FindTyped(std::wstring_view text);
     bool FindFrom(std::size_t start, std::wstring_view prefix);
 
     PopupListStyle style_;
@@ -119,6 +124,8 @@ private:
     Size placedSize_{};
     std::uint64_t shownRevision_{};
     bool rowsDirty_{true};
+    // The pointer, not the keys, chose the pointed row last; it follows the pointer when the rows scroll under it.
+    bool pointerActive_{};
     // Type-ahead: the letters typed so far and when the last one came.
     std::wstring typed_;
     double clock_{};

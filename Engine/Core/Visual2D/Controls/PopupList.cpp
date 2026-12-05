@@ -31,6 +31,12 @@ namespace
     constexpr float BaseRowHeight = 34.0F;
     constexpr float CheckCornerX = 16.0F, CheckCornerDrop = 3.0F;
     constexpr float CheckShortLength = 6.0F, CheckLongLength = 11.0F, CheckThickness = 2.0F;
+    // The strokes' centres from the corner: the short one up and left of it, the long one up and right.
+    constexpr float CheckShortOffset = 2.0F, CheckLongOffset = 3.5F;
+    // A list opens with its chosen row this many rows below its top.
+    constexpr float RowsAboveChosen = 3.0F;
+    // Type-ahead takes letters of the Basic Multilingual Plane, where a towlower case fold applies.
+    constexpr char32_t LastFoldedCodePoint = 0xFFFF;
     constexpr float QuarterTurn = std::numbers::pi_v<float> * 0.25F;
     // Rows the list keeps beyond those that fit in view (one partly shown at each end).
     constexpr std::size_t SpareRows = 1;
@@ -205,9 +211,13 @@ std::size_t PopupListComponent::RowCount() const noexcept
     return std::max<std::size_t>(items_.size(), 1);
 }
 
+// Before it is placed, by the style's rows in view; once placed, by the room it was given.
 bool PopupListComponent::Scrolls() const noexcept
 {
-    return static_cast<float>(RowCount()) > style_.visibleRows;
+    const float rows = static_cast<float>(RowCount());
+    if (placedSize_.height <= 0.0F)
+        return rows > style_.visibleRows;
+    return rows * style_.rowHeight > placedSize_.height - style_.padding * 2.0F;
 }
 
 float PopupListComponent::ListWidth() const noexcept
@@ -274,9 +284,8 @@ void PopupListComponent::Place(const Rect bounds, const bool edgeOnTop)
     view->SetContentLength(static_cast<float>(RowCount()) * style_.rowHeight);
     if (Visual2DNode* bar = FindNamed(parts.view, BarName))
         bar->SetBounds({bounds.width - style_.scrollbarThickness, 0.0F, style_.scrollbarThickness, viewport});
-    // A list opens with its chosen row three rows below the top.
     if (first)
-        static_cast<void>(view->SetOffset(static_cast<float>(chosen_) * style_.rowHeight - style_.rowHeight * 3.0F));
+        static_cast<void>(view->SetOffset((static_cast<float>(chosen_) - RowsAboveChosen) * style_.rowHeight));
     rowsDirty_ = true;
     ShowRows();
 }
@@ -296,6 +305,17 @@ void PopupListComponent::ShowRows()
     const auto first = static_cast<std::size_t>(std::floor(view->Offset() / rowHeight));
     const float width = std::max(ListWidth() - (Scrolls() ? style_.scrollbarThickness : 0.0F), 1.0F);
     const float scale = rowHeight / BaseRowHeight;
+    // After a scroll the row under a resting pointer shows another item; that item is the pointed one now.
+    if (pointerActive_)
+    {
+        for (std::size_t slot = 0; slot < rows_.size(); ++slot)
+        {
+            const Visual2DNode* row = FindChild(content, rows_[slot]);
+            const std::size_t index = first + slot;
+            if (row != nullptr && row->IsHovered() && index < items_.size())
+                active_ = index;
+        }
+    }
     for (std::size_t slot = 0; slot < rows_.size(); ++slot)
     {
         Visual2DNode* row = FindChild(content, rows_[slot]);
@@ -328,9 +348,10 @@ void PopupListComponent::ShowRows()
         checkLong->SetVisible(chosen);
         Fill(*checkShort, style_.check);
         Fill(*checkLong, style_.check);
-        PlaceStroke(*checkShort, {corner.x - 2.0F * scale, corner.y + 2.0F * scale}, CheckShortLength * scale,
+        const float shortOffset = CheckShortOffset * scale, longOffset = CheckLongOffset * scale;
+        PlaceStroke(*checkShort, {corner.x - shortOffset, corner.y + shortOffset}, CheckShortLength * scale,
                     CheckThickness * scale, -QuarterTurn);
-        PlaceStroke(*checkLong, {corner.x + 3.5F * scale, corner.y + 3.5F * scale}, CheckLongLength * scale,
+        PlaceStroke(*checkLong, {corner.x + longOffset, corner.y + longOffset}, CheckLongLength * scale,
                     CheckThickness * scale, QuarterTurn);
         label->SetBounds({style_.textLeft, 0.0F, std::max(width - style_.textLeft - style_.textRight, 1.0F), rowHeight});
         auto& text = *label->GetComponent<TextVisualComponent>();
@@ -349,6 +370,8 @@ void PopupListComponent::SetActive(const std::size_t index, const bool scrollInt
         return;
     const bool changed = index != active_;
     active_ = index;
+    // The pointer points by resting on a row; the keys point by moving, and the list then stops following the pointer.
+    pointerActive_ = !scrollIntoView;
     if (scrollIntoView)
     {
         if (auto* view = View())
@@ -360,6 +383,34 @@ void PopupListComponent::SetActive(const std::size_t index, const bool scrollInt
     if (changed)
         rowsDirty_ = true;
     ShowRows();
+}
+
+void PopupListComponent::SetChosen(const std::size_t index)
+{
+    if (index >= items_.size())
+        return;
+    chosen_ = index;
+    SetActive(index, true);
+    rowsDirty_ = true;
+    ShowRows();
+}
+
+void PopupListComponent::SetStyle(PopupListStyle style)
+{
+    style_ = std::move(style);
+    // The parts take the new lengths when Place builds them again.
+    for (const std::optional<NodeId> part : {edge_, view_})
+    {
+        if (part.has_value())
+            static_cast<void>(Owner().RemoveChild(*part));
+    }
+    edge_.reset();
+    view_.reset();
+    rows_.clear();
+    placedSize_ = {};
+    if (auto* panel = Owner().GetComponent<SpriteVisualComponent>())
+        panel->SetStyle(StateColors::Solid(style_.panel));
+    rowsDirty_ = true;
 }
 
 void PopupListComponent::Choose(const std::size_t index, std::vector<Action>& actions, const std::int64_t timestamp)
@@ -410,12 +461,12 @@ void PopupListComponent::OnTextInput(const TextInputEvent& event, KeyboardContex
     if (const auto* key = std::get_if<TextInputEvent::EditKey>(&event.kind))
         HandleKey(key->virtualKey, actions);
     else if (const auto* character = std::get_if<TextInputEvent::Character>(&event.kind))
-        FindTyped(character->codePoint);
-    else if (const auto* commit = std::get_if<TextInputEvent::CompositionCommit>(&event.kind))
     {
-        if (!commit->text.empty())
-            FindTyped(static_cast<char32_t>(commit->text.front()));
+        if (character->codePoint <= LastFoldedCodePoint)
+            FindTyped(std::wstring(1, static_cast<wchar_t>(character->codePoint)));
     }
+    else if (const auto* commit = std::get_if<TextInputEvent::CompositionCommit>(&event.kind))
+        FindTyped(commit->text);
 }
 
 void PopupListComponent::HandleKey(const std::uint16_t virtualKey, std::vector<Action>& actions)
@@ -451,23 +502,28 @@ void PopupListComponent::HandleKey(const std::uint16_t virtualKey, std::vector<A
         SetActive(*target, true);
 }
 
-// Letters typed within a second make one prefix; the same letter again moves on to the next item that starts with
-// it. A prefix that no item has starts again from the last letter.
-void PopupListComponent::FindTyped(const char32_t codePoint)
+// Text typed within a second of the last makes one prefix (a committed composition counts whole); the same single
+// letter again moves on to the next item that starts with it. A prefix that no item has starts again from the text
+// just typed.
+void PopupListComponent::FindTyped(const std::wstring_view text)
 {
-    if (items_.empty() || codePoint > 0xFFFF)
+    if (items_.empty() || text.empty())
         return;
-    const auto letter = static_cast<wchar_t>(std::towlower(static_cast<wint_t>(codePoint)));
+    std::wstring folded;
+    for (const wchar_t character : text)
+        folded.push_back(static_cast<wchar_t>(std::towlower(static_cast<wint_t>(character))));
     if (clock_ - typedAt_ > TypeAheadSeconds)
         typed_.clear();
     typedAt_ = clock_;
-    typed_.push_back(letter);
-    const bool sameLetter = std::ranges::all_of(typed_, [letter](const wchar_t typed) { return typed == letter; });
+    typed_ += folded;
+    const wchar_t first = typed_.front();
+    const bool sameLetter = std::ranges::all_of(typed_, [first](const wchar_t typed) { return typed == first; });
     if (!sameLetter && FindFrom(active_, typed_))
         return;
     if (!sameLetter)
-        typed_.assign(1, letter);
-    static_cast<void>(FindFrom(active_ + 1, std::wstring(1, letter)));
+        typed_ = folded;
+    const bool single = typed_.size() == 1 || sameLetter;
+    static_cast<void>(FindFrom(single ? active_ + 1 : active_, single ? std::wstring(1, typed_.front()) : typed_));
 }
 
 // Points at the first item from start on (wrapping) that starts with prefix; false when none does.

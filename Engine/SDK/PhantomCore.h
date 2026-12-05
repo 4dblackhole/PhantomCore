@@ -1567,6 +1567,11 @@ public:
     // This Update's text-editing messages in arrival order; always empty while no text input host is active.
     [[nodiscard]] std::span<const TextInputEvent> TextEvents() const noexcept;
     [[nodiscard]] std::int64_t PerformanceCounterFrequency() const noexcept;
+    // This Update without its key presses and releases, key events, text events and wheel turns; held keys and
+    // the pointer stay. What a Scene's own handlers see while open overlay content holds the keyboard
+    // (Visual2DOverlayLayer::KeyboardScope): the input routers give those to the content, the screen behind keeps
+    // updating without them.
+    [[nodiscard]] InputState WithoutKeysOrWheel() const;
 
 private:
     friend class Win32Window;
@@ -1670,6 +1675,12 @@ public:
 
     // Attaches the IME and starts recording text events from the next message on.
     virtual void Activate() noexcept = 0;
+    // Starts recording keys and characters with the IME detached (a list's type-ahead: no composition to show).
+    // A host without such a mode records with the IME on.
+    virtual void ActivateKeys() noexcept
+    {
+        Activate();
+    }
     // Cancels any IME composition, detaches the IME and stops recording. The field keeps or drops its own copy
     // of the composition; the host never commits it.
     virtual void Deactivate() noexcept = 0;
@@ -3259,6 +3270,9 @@ public:
     // Keyboard focus (see Visual2DKeyboardRouter). A component that accepts it makes its node focusable; the
     // router calls the others only on the focused node. Each does nothing unless a component overrides it.
     [[nodiscard]] virtual bool AcceptsKeyboardFocus() const noexcept;
+    // Whether the focused node composes text with the IME (a text field). Otherwise the router records its keys
+    // and characters with the IME off (ITextInputHost::ActivateKeys). False unless a component overrides it.
+    [[nodiscard]] virtual bool ComposesText() const noexcept;
     virtual void OnKeyboardFocusGained(KeyboardContext& context, std::vector<Action>& actions);
     // commitComposition: keep the composition as text (a click elsewhere, Blur), or drop it (the node was hidden).
     virtual void OnKeyboardFocusLost(bool commitComposition, KeyboardContext& context, std::vector<Action>& actions);
@@ -4248,6 +4262,7 @@ public:
     void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions) override;
     void OnPointerMove(const PointerEvent& event, std::vector<Action>& actions) override;
     [[nodiscard]] bool AcceptsKeyboardFocus() const noexcept override;
+    [[nodiscard]] bool ComposesText() const noexcept override;
     void OnKeyboardFocusGained(KeyboardContext& context, std::vector<Action>& actions) override;
     void OnKeyboardFocusLost(bool commitComposition, KeyboardContext& context, std::vector<Action>& actions) override;
     void OnKeyboardTurn(KeyboardContext& context, std::vector<Action>& actions) override;
@@ -4537,6 +4552,7 @@ private:
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 
@@ -4605,6 +4621,10 @@ public:
     void Place(Rect bounds, bool edgeOnTop);
     // Points at index; the keys also scroll it into view.
     void SetActive(std::size_t index, bool scrollIntoView);
+    // A new chosen row (the opener's value changed while the list is open); it is pointed at and shown.
+    void SetChosen(std::size_t index);
+    // A new look (a new style or scale): the parts are built again at the next Place.
+    void SetStyle(PopupListStyle style);
     void Choose(std::size_t index, std::vector<Action>& actions, std::int64_t timestamp);
     void Dismiss(std::vector<Action>& actions, std::int64_t timestamp);
 
@@ -4629,7 +4649,7 @@ private:
     // Gives the pooled row nodes the rows the view shows now.
     void ShowRows();
     void HandleKey(std::uint16_t virtualKey, std::vector<Action>& actions);
-    void FindTyped(char32_t codePoint);
+    void FindTyped(std::wstring_view text);
     bool FindFrom(std::size_t start, std::wstring_view prefix);
 
     PopupListStyle style_;
@@ -4644,6 +4664,8 @@ private:
     Size placedSize_{};
     std::uint64_t shownRevision_{};
     bool rowsDirty_{true};
+    // The pointer, not the keys, chose the pointed row last; it follows the pointer when the rows scroll under it.
+    bool pointerActive_{};
     // Type-ahead: the letters typed so far and when the last one came.
     std::wstring typed_;
     double clock_{};
@@ -4736,8 +4758,12 @@ private:
     [[nodiscard]] Visual2DNode& Root() noexcept;
     void LayoutBox();
     void ShowValue();
-    // Sizes and places the open list for where the box is now.
-    void PlaceList(Visual2DNode& list);
+    // Sizes and places the open list for where the box is now; always, or only when its bounds change.
+    void PlaceList(Visual2DNode& list, bool always);
+    // The box's size on screen over its own size: the list's lengths follow it.
+    [[nodiscard]] float BoxScale() const noexcept;
+    // Gives the open list the style at scale and places it again.
+    void Restyle(Visual2DNode& list, float scale);
 
     DropdownStyle style_;
     std::vector<std::wstring> items_;
@@ -4748,6 +4774,8 @@ private:
     // The open list's node, inside the overlay layer, found again by id; empty once it closed.
     std::optional<NodeId> list_;
     Size laidOut_{};
+    // The scale the open list's style was made at.
+    float listScale_{1.0F};
     bool shownOpen_{};
     bool shownEnabled_{true};
 };
@@ -4918,6 +4946,8 @@ private:
     // Open content that confines the keyboard and whose own node accepts the focus (an open list) takes it when
     // nothing in its Canvas has it.
     void FocusConfinedContent(std::span<const KeyboardCanvas> canvases, ITextInputHost* host);
+    // Whether the focused node composes text with the IME (Visual2DComponent::ComposesText).
+    [[nodiscard]] static bool Composes(const Focused& focused) noexcept;
     // Drops the focus of a node that was removed, hidden or disabled since the last Process.
     void CheckFocusedNode();
     void Deliver(std::span<const TextInputEvent> events);

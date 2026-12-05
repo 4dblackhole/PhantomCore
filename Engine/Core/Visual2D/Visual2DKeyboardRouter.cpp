@@ -117,6 +117,14 @@ void Visual2DKeyboardRouter::HandlePress(const std::span<const KeyboardCanvas> c
         Release(true);
 }
 
+bool Visual2DKeyboardRouter::Composes(const Focused& focused) noexcept
+{
+    const Visual2DNode* node = focused.canvas != nullptr ? focused.canvas->FindNode(focused.node) : nullptr;
+    if (node == nullptr)
+        return false;
+    return std::ranges::any_of(node->components_, [](const auto& component) { return component->ComposesText(); });
+}
+
 void Visual2DKeyboardRouter::FocusConfinedContent(const std::span<const KeyboardCanvas> canvases,
                                                   ITextInputHost* host)
 {
@@ -201,15 +209,23 @@ void Visual2DKeyboardRouter::MoveFocus(const Focused& next, ITextInputHost* host
         NoteOwnCommit(context);
         Announce(previous, false);
     }
+    // A text field takes the IME; another focused node (an open list) gets its keys with the IME off.
+    const bool composes = Composes(next);
+    const auto activate = [composes](ITextInputHost& target) {
+        if (composes)
+            target.Activate();
+        else
+            target.ActivateKeys();
+    };
     if (host != host_)
     {
         if (host_ != nullptr && focus_.has_value())
             host_->Deactivate();
         if (host != nullptr)
-            host->Activate();
+            activate(*host);
     }
-    else if (host != nullptr && !focus_.has_value())
-        host->Activate();
+    else if (host != nullptr && (!focus_.has_value() || composes != Composes(*focus_)))
+        activate(*host);
     host_ = host;
     focus_ = next;
     KeyboardContext context = MakeContext();

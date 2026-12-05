@@ -34,6 +34,7 @@ public:
     void Detach() noexcept;
 
     void Activate() noexcept override;
+    void ActivateKeys() noexcept override;
     void Deactivate() noexcept override;
     void CancelComposition() noexcept override;
     void SetCompositionArea(TextInputArea caret) noexcept override;
@@ -72,6 +73,8 @@ private:
     // Scratch for one message's events, reused.
     std::vector<TextInputEvent> translated_;
     bool active_{};
+    // Active with the IME attached (a text field), not keys only (a list).
+    bool composing_{};
     bool quiet_{};
 };
 

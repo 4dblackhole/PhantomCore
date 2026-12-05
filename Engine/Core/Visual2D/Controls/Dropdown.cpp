@@ -5,6 +5,7 @@
 #include "Visual2D/Visual2DWidgets.h"
 
 #include <algorithm>
+#include <cmath>
 #include <numbers>
 #include <utility>
 
@@ -20,6 +21,8 @@ namespace
     constexpr float ArrowCentreFromRight = 17.0F;
     constexpr float ArrowSpread = 2.5F, ArrowRise = 0.5F, ArrowLength = 7.5F, ArrowThickness = 2.0F;
     constexpr float QuarterTurn = std::numbers::pi_v<float> * 0.25F;
+    // A box scale this close to the open list's is the same (transform rounding), so the list is not rebuilt.
+    constexpr float ScaleTolerance = 0.001F;
 
     [[nodiscard]] Visual2DNode* FindChild(Visual2DNode& parent, const std::optional<NodeId> id) noexcept
     {
@@ -81,6 +84,8 @@ void DropdownComponent::SetStyle(DropdownStyle style)
     style_ = std::move(style);
     laidOut_ = {};
     ShowValue();
+    if (Visual2DNode* list = List())
+        Restyle(*list, BoxScale());
 }
 
 const std::vector<std::wstring>& DropdownComponent::Items() const noexcept
@@ -108,6 +113,11 @@ bool DropdownComponent::SetSelectedIndex(const std::size_t index)
         return false;
     selected_ = index;
     ShowValue();
+    if (Visual2DNode* list = List())
+    {
+        if (auto* component = list->GetComponent<PopupListComponent>())
+            component->SetChosen(index);
+    }
     return true;
 }
 
@@ -141,16 +151,14 @@ bool DropdownComponent::Open(Visual2DOverlayLayer& overlays)
 {
     if (IsOpen() || !Owner().IsEnabled())
         return false;
-    const Rect box = Owner().BoundsInCanvas();
-    const float height = Owner().NodeSize().height;
-    const float scale = height > 0.0F ? box.height / height : 1.0F;
-    auto list = CreatePopupList(Owner().NodeIds(), style_.list.Scaled(scale), items_, selected_, Owner().Id());
+    listScale_ = BoxScale();
+    auto list = CreatePopupList(Owner().NodeIds(), style_.list.Scaled(listScale_), items_, selected_, Owner().Id());
     // The layer takes the node; it stays at this address.
     Visual2DNode& node = *list;
     if (overlays.Open(Owner().Id(), std::move(list), ListPolicy()) == 0)
         return false;
     list_ = node.Id();
-    PlaceList(node);
+    PlaceList(node, true);
     LayoutBox();
     ShowValue();
     return true;
@@ -226,25 +234,41 @@ void DropdownComponent::ShowValue()
     Fill(parts.arrowRight, arrow);
 }
 
-void DropdownComponent::PlaceList(Visual2DNode& list)
+float DropdownComponent::BoxScale() const noexcept
+{
+    const float height = Owner().NodeSize().height;
+    return height > 0.0F ? Owner().BoundsInCanvas().height / height : 1.0F;
+}
+
+void DropdownComponent::Restyle(Visual2DNode& list, const float scale)
+{
+    if (auto* component = list.GetComponent<PopupListComponent>())
+        component->SetStyle(style_.list.Scaled(scale));
+    listScale_ = scale;
+    PlaceList(list, true);
+}
+
+// Under the box when it fits there, else above it; when neither side has room, on the roomier side, shorter (the
+// rest scrolls). Never past the Canvas's edges.
+void DropdownComponent::PlaceList(Visual2DNode& list, const bool always)
 {
     auto* component = list.GetComponent<PopupListComponent>();
     if (component == nullptr)
         return;
     const Rect box = Owner().BoundsInCanvas();
     const Size screen = Root().NodeSize();
-    const float height = component->PreferredHeight();
     const float width = component->PreferredWidth(box.width);
-    const float floor = -screen.height * 0.5F + style_.screenMargin;
-    float bottom = box.y - height;
-    // Under the box unless that leaves the Canvas; then above it with the edge line at the bottom.
-    const bool above = bottom < floor;
-    if (above)
-        bottom = box.y + box.height;
+    const float wanted = component->PreferredHeight();
+    const float below = box.y - (-screen.height * 0.5F + style_.screenMargin);
+    const float over = screen.height * 0.5F - style_.screenMargin - (box.y + box.height);
+    const bool fitsBelow = wanted <= below;
+    const bool above = !fitsBelow && (wanted <= over || over > below);
+    const float height = std::max(std::min(wanted, above ? over : below), 0.0F);
+    const float bottom = above ? box.y + box.height : box.y - height;
     const float leftmost = -screen.width * 0.5F + style_.screenMargin;
     const float left = std::clamp(box.x, leftmost, std::max(screen.width * 0.5F - width - style_.screenMargin, leftmost));
     const Rect bounds{left, bottom, width, height};
-    if (!SameRect(list.Bounds(), bounds))
+    if (always || !SameRect(list.Bounds(), bounds))
         component->Place(bounds, !above);
 }
 
@@ -263,8 +287,13 @@ void DropdownComponent::Update(double)
     }
     else if (Owner().IsEnabled() != shownEnabled_)
         ShowValue();
-    if (list != nullptr)
-        PlaceList(*list);
+    if (list == nullptr)
+        return;
+    // The box grew or shrank on screen (a panel scaled): the list follows its size.
+    if (const float scale = BoxScale(); std::abs(scale - listScale_) > ScaleTolerance)
+        Restyle(*list, scale);
+    else
+        PlaceList(*list, false);
 }
 
 void DropdownComponent::OnPointerClick(const PointerEvent& event, std::vector<Action>&)
