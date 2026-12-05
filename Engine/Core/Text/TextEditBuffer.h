@@ -87,7 +87,8 @@ public:
 
     // A typed character replaces the selection; it is refused when it is not allowed or the field is full.
     TextEditResult InsertCharacter(char32_t codePoint);
-    // Starting a composition deletes the selection first. Empty text ends the composition.
+    // Starting a composition deletes the selection first. Empty text ends the composition. What passes maxLength
+    // with the committed text is not shown (a full field shows no composition).
     TextEditResult UpdateComposition(TextComposition composition);
     // The IME's result replaces the composition; what passes maxLength is dropped, a disallowed result entirely.
     TextEditResult CommitComposition(std::wstring_view text);

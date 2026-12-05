@@ -1,6 +1,8 @@
 #include "Visual2D/Visual2DKeyboardRouter.h"
 
 #include <algorithm>
+#include <utility>
+#include <variant>
 
 
 namespace PhantomCore
@@ -17,6 +19,19 @@ namespace
         }
         return true;
     }
+}
+
+namespace
+{
+    // Win32 VK_F1..VK_F24.
+    constexpr std::uint16_t FirstFunctionKey = 0x70;
+    constexpr std::uint16_t LastFunctionKey = 0x87;
+}
+
+bool KeyboardResult::Captures(const std::uint16_t virtualKey) const noexcept
+{
+    const bool functionKey = virtualKey >= FirstFunctionKey && virtualKey <= LastFunctionKey;
+    return captured && !functionKey;
 }
 
 Visual2DKeyboardRouter::~Visual2DKeyboardRouter()
@@ -129,15 +144,20 @@ void Visual2DKeyboardRouter::Deliver(const std::span<const TextInputEvent> event
     // A component may change the tree; removals wait until this scope ends.
     const Visual2DNode::RemovalScope removals(canvas.root_, false);
     KeyboardContext context = MakeContext();
-    if (!VisitComponents(canvas, id, [&](Visual2DComponent& component) {
-            component.OnKeyboardTurn(context, canvas.actions_);
-        }))
+    const bool turned = VisitComponents(canvas, id, [&](Visual2DComponent& component) {
+        component.OnKeyboardTurn(context, canvas.actions_);
+    });
+    NoteOwnCommit(context);
+    if (!turned)
         return;
     for (const TextInputEvent& event : events)
     {
+        if (IsLateCommit(event))
+            continue;
         const bool delivered = VisitComponents(canvas, id, [&](Visual2DComponent& component) {
             component.OnTextInput(event, context, canvas.actions_);
         });
+        NoteOwnCommit(context);
         if (!delivered)
             return;
         if (context.releaseFocus)
@@ -158,6 +178,7 @@ void Visual2DKeyboardRouter::MoveFocus(const Focused& next, ITextInputHost* host
         VisitComponents(*previous.canvas, previous.node, [&](Visual2DComponent& component) {
             component.OnKeyboardFocusLost(true, context, previous.canvas->actions_);
         });
+        NoteOwnCommit(context);
         Announce(previous, false);
     }
     if (host != host_)
@@ -187,10 +208,24 @@ void Visual2DKeyboardRouter::Release(const bool commitComposition)
     VisitComponents(*lost.canvas, lost.node, [&](Visual2DComponent& component) {
         component.OnKeyboardFocusLost(commitComposition, context, lost.canvas->actions_);
     });
+    NoteOwnCommit(context);
     focus_.reset();
     if (host_ != nullptr)
         host_->Deactivate();
     Announce(lost, false);
+}
+
+void Visual2DKeyboardRouter::NoteOwnCommit(KeyboardContext& context) noexcept
+{
+    if (std::exchange(context.committedComposition, false))
+        dropLateCommit_ = true;
+}
+
+bool Visual2DKeyboardRouter::IsLateCommit(const TextInputEvent& event) noexcept
+{
+    if (const auto* update = std::get_if<TextInputEvent::CompositionUpdate>(&event.kind); update && !update->text.empty())
+        dropLateCommit_ = false;
+    return dropLateCommit_ && event.Type() == TextInputEventType::CompositionCommit;
 }
 
 KeyboardContext Visual2DKeyboardRouter::MakeContext() const noexcept

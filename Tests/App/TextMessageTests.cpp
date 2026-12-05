@@ -33,6 +33,7 @@ namespace
         std::vector<std::uint8_t> attributes;
         bool control{};
         bool shift{};
+        bool alt{};
 
         std::optional<std::wstring> CompositionString(const std::uint32_t kind) override
         {
@@ -49,6 +50,8 @@ namespace
         }
         bool IsKeyDown(const std::uint16_t virtualKey) const noexcept override
         {
+            if (virtualKey == VK_MENU)
+                return alt;
             return (virtualKey == VK_CONTROL && control) || (virtualKey == VK_SHIFT && shift);
         }
     };
@@ -86,6 +89,12 @@ int TestTextMessages()
     const auto* edit = key.size() == 1 ? std::get_if<TextInputEvent::EditKey>(&key[0].kind) : nullptr;
     Check(edit != nullptr && edit->virtualKey == VK_BACK && edit->control && !edit->shift && !edit->alt,
           "A key-down carries its virtual key and modifiers");
+    source.alt = true;
+    const auto altGr = Translate(translator, source, WM_KEYDOWN, 'A', 0);
+    const auto* altGrKey = altGr.size() == 1 ? std::get_if<TextInputEvent::EditKey>(&altGr[0].kind) : nullptr;
+    Check(altGrKey != nullptr && !altGrKey->control && altGrKey->alt,
+          "AltGr (Ctrl+Alt) is not a Ctrl editing key");
+    source.alt = false;
     source.control = false;
     const auto system = Translate(translator, source, WM_SYSKEYDOWN, VK_LEFT, 0);
     Check(system.size() == 1 && std::get<TextInputEvent::EditKey>(system[0].kind).alt, "A system key is marked alt");

@@ -1483,7 +1483,7 @@ enum class TextInputEventType : std::uint8_t
 struct TextInputEvent
 {
     // A key-down of the window (repeats included) that the IME did not take. The modifiers are the key state
-    // when the message arrived; alt marks a system key (Alt held).
+    // when the message arrived; alt marks Alt held (AltGr is Ctrl+Alt: control is then false).
     struct EditKey
     {
         std::uint16_t virtualKey{};
@@ -2692,7 +2692,8 @@ public:
 
     // A typed character replaces the selection; it is refused when it is not allowed or the field is full.
     TextEditResult InsertCharacter(char32_t codePoint);
-    // Starting a composition deletes the selection first. Empty text ends the composition.
+    // Starting a composition deletes the selection first. Empty text ends the composition. What passes maxLength
+    // with the committed text is not shown (a full field shows no composition).
     TextEditResult UpdateComposition(TextComposition composition);
     // The IME's result replaces the composition; what passes maxLength is dropped, a disallowed result entirely.
     TextEditResult CommitComposition(std::wstring_view text);
@@ -3219,6 +3220,9 @@ struct KeyboardContext
     CanvasScreenPlacement placement{};
     // Set by the component to give up the focus after the event it handles (Escape).
     bool releaseFocus{};
+    // Set by the component when it commits its own copy of a composition and cancels the IME's; the router then
+    // drops a result the IME still sends for it.
+    bool committedComposition{};
 };
 
 class Visual2DNode;
@@ -4216,6 +4220,12 @@ private:
     // The caret in window pixels for the IME; empty while it is not placed.
     [[nodiscard]] std::optional<TextInputArea> CaretArea(const KeyboardContext& context);
     void HandleEditKey(const TextInputEvent::EditKey& key, KeyboardContext& context, std::vector<Action>& actions);
+    // Commits this field's own copy of the composition and cancels the IME's, telling the router (whose late-result
+    // guard keeps the text from going in twice). Nothing without a composition.
+    [[nodiscard]] TextEditResult CommitOwnComposition(KeyboardContext& context);
+    // Moves a caret or anchor that stands inside a cluster (placed by code point before the stops were known) to
+    // the cluster's start.
+    void SnapToStops(std::span<const CaretStop> stops);
 
     TextEditBuffer buffer_;
     TextFieldStyle style_;
@@ -4339,8 +4349,8 @@ namespace PhantomCore
 // pointer input) and where its top-left lies in the window, for MapScreenPointer and IME placement.
 struct KeyboardCanvas
 {
-    Visual2DCanvas* canvas{};
-    const Visual2DInputRouter* pointer{};
+    Visual2DCanvas* canvas{}; // Borrowed for the Process call.
+    const Visual2DInputRouter* pointer{}; // Borrowed for the Process call; null when none.
     Point screenOrigin{};
 };
 
@@ -4357,6 +4367,11 @@ struct KeyboardResult
     // A text field had the keyboard focus during this Update (at its start or from a press in it). The Scene
     // then skips its own keyboard shortcuts, so one Escape is not both "leave the field" and "close the panel".
     bool captured{};
+
+    // Whether the text field took key this Update. A field edits with characters and editing keys, never with
+    // the function keys F1-F24, which stay the Scene's even while a field has the focus. The one rule every
+    // Scene asks instead of reading captured.
+    [[nodiscard]] bool Captures(std::uint16_t virtualKey) const noexcept;
 };
 
 // Owns the keyboard focus of a Scene: one node, in one of its canvases, whose components accept it (a text
@@ -4410,7 +4425,15 @@ private:
     // The node with id when it is shown and enabled and a component of it accepts the focus; else null.
     [[nodiscard]] static Visual2DNode* Focusable(Visual2DCanvas& canvas, NodeId id) noexcept;
 
+    // Records a field committing its own copy of a composition (KeyboardContext::committedComposition).
+    void NoteOwnCommit(KeyboardContext& context) noexcept;
+    // Whether event is a result the IME sent late for a composition a field already committed itself.
+    [[nodiscard]] bool IsLateCommit(const TextInputEvent& event) noexcept;
+
     std::optional<Focused> focus_;
+    // A field committed its own composition and asked the IME to cancel; a result that still comes before the
+    // next composition starts is that same text and is dropped, so it never goes in twice.
+    bool dropLateCommit_{};
     // The host the focus activated. EngineServices lends it for longer than any Scene lives.
     ITextInputHost* host_{};
 };

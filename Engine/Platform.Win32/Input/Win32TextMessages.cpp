@@ -76,8 +76,11 @@ void Win32TextMessageTranslator::TranslateKey(const std::uint32_t message, const
 {
     if (wParam == VK_PROCESSKEY)
         return;
-    events.push_back({TextInputEvent::EditKey{static_cast<std::uint16_t>(wParam), source.IsKeyDown(VK_CONTROL),
-                                              source.IsKeyDown(VK_SHIFT), message == WM_SYSKEYDOWN}});
+    // AltGr arrives as Ctrl+Alt: with Alt down, Ctrl is not an editing modifier.
+    const bool alt = message == WM_SYSKEYDOWN || source.IsKeyDown(VK_MENU);
+    const bool control = source.IsKeyDown(VK_CONTROL) && !alt;
+    events.push_back({TextInputEvent::EditKey{static_cast<std::uint16_t>(wParam), control, source.IsKeyDown(VK_SHIFT),
+                                              alt}});
 }
 
 // Enter, Escape, Tab and Backspace come as edit keys; their control characters are dropped here.

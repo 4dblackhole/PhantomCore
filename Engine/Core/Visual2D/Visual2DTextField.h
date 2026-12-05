@@ -131,6 +131,12 @@ private:
     // The caret in window pixels for the IME; empty while it is not placed.
     [[nodiscard]] std::optional<TextInputArea> CaretArea(const KeyboardContext& context);
     void HandleEditKey(const TextInputEvent::EditKey& key, KeyboardContext& context, std::vector<Action>& actions);
+    // Commits this field's own copy of the composition and cancels the IME's, telling the router (whose late-result
+    // guard keeps the text from going in twice). Nothing without a composition.
+    [[nodiscard]] TextEditResult CommitOwnComposition(KeyboardContext& context);
+    // Moves a caret or anchor that stands inside a cluster (placed by code point before the stops were known) to
+    // the cluster's start.
+    void SnapToStops(std::span<const CaretStop> stops);
 
     TextEditBuffer buffer_;
     TextFieldStyle style_;
