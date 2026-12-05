@@ -5501,7 +5501,8 @@ public:
     Modal& operator=(const Modal&) = delete;
     ~Modal();
 
-    // The scrim over the Canvas and the panel the game fills (its own coordinates, origin at its bottom left).
+    // The scrim over the Canvas (visible exactly while the dialog is open) and the panel the game fills (its own
+    // coordinates, origin at its bottom left).
     [[nodiscard]] Visual2DNode& Scrim();
     [[nodiscard]] Visual2DNode& Panel();
     // The panel's unscaled size; the panel is centred and scaled at once.

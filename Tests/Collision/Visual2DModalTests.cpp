@@ -85,11 +85,12 @@ namespace
               "A dialog starts closed with its scrim and panel");
         dialog.Open();
         const Rect panel = dialog.Panel().BoundsInCanvas();
-        Check(dialog.IsOpen() && std::abs(panel.x + 200.0F) < 0.01F && std::abs(panel.y + 100.0F) < 0.01F,
+        Check(dialog.Scrim().IsVisible() && std::abs(panel.x + 200.0F) < 0.01F && std::abs(panel.y + 100.0F) < 0.01F,
               "An open dialog's panel is centred on the Canvas");
         screen.Click(CenterOf(behind));
         Check(screen.canvas.TakeActions().empty(), "A press on the scrim does nothing and reaches nothing behind it");
         dialog.Close();
+        Check(!dialog.Scrim().IsVisible(), "A closed dialog's scrim is hidden");
         screen.Click(CenterOf(behind));
         Check(std::ranges::count_if(screen.canvas.TakeActions(), [](const Action& action) {
                   return action.Type() == ActionType::Clicked;
