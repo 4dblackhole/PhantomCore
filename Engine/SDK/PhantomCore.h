@@ -3617,6 +3617,9 @@ struct OverlayPolicy
     bool exclusiveInTier{};
     // While it is the topmost such content, the keyboard focus stays inside it.
     bool confinesKeyboard{};
+    // The layer keeps the content for its owner, which builds it once and keeps pointers into it (a dialog): closing
+    // it any way hides it, Show brings it back above its tier, and only Remove destroys it.
+    bool kept{};
 };
 
 using OverlayId = std::uint64_t;
@@ -3634,12 +3637,18 @@ public:
     // content whose owner leaves the tree closes by itself, and Dismissed reports come from owner. content must
     // take its ids from the Canvas's NodeIdSource.
     OverlayId Open(NodeId owner, std::unique_ptr<Visual2DNode> content, OverlayPolicy policy);
-    // False for content already closed.
+    // Closes content (kept content hides). False for content already closed.
     bool Close(OverlayId id) noexcept;
-    // Closes every open content without Dismissed (a Scene leaving its Canvas).
+    // Shows closed kept content again, above everything of its tier. False for content that is not kept or gone.
+    bool Show(OverlayId id) noexcept;
+    // Destroys content, kept or not. False for unknown content.
+    bool Remove(OverlayId id) noexcept;
+    // Closes every open content without Dismissed (a Scene leaving its Canvas); kept content hides.
     void CloseAll() noexcept;
+    // Closes the open content of one tier without Dismissed (an alert closes the open lists and menus).
+    void CloseTier(OverlayTier tier) noexcept;
     [[nodiscard]] bool IsOpen(OverlayId id) const noexcept;
-    // The content of open id; null once it closed.
+    // The content of id: open content, or kept content also while hidden; null once it is gone.
     [[nodiscard]] Visual2DNode* Content(OverlayId id) noexcept;
     [[nodiscard]] std::size_t OpenCount() const noexcept;
     // The content node the keyboard focus must stay inside: the topmost open content that confines it.
@@ -3672,6 +3681,9 @@ private:
     [[nodiscard]] Visual2DNode* EntryNode(const Entry& entry) const noexcept;
     // Removes the entry's node and reports Dismissed from its owner; Forget then drops the entry.
     void Dismiss(Visual2DNode& layer, const Entry& entry);
+    // Hides kept content and removes other content (the entry is forgotten later, by Forget).
+    void Shut(Visual2DNode& layer, const Entry& entry) noexcept;
+    [[nodiscard]] std::int32_t NextZ(OverlayTier tier) noexcept;
     void Forget() noexcept;
     void PlaceScrim(Visual2DNode& scrim) const;
 
@@ -5450,6 +5462,68 @@ private:
 
 } // namespace PhantomCore
 // ===== END Engine\Core\Visual2D\Controls\MarqueeText.h =====
+
+// ===== BEGIN Engine\Core\Visual2D\Controls\Modal.h =====
+
+// A dialog's frame: a scrim over the whole Canvas that takes every press behind the dialog, and a panel centred on
+// the Canvas, scaled down on a Canvas narrower than the panel's reference width. It sits in the overlay layer's
+// Modal tier, so lists and menus opened from it and hints show above it, and a dialog opened later sits above an
+// earlier one. While open the keyboard focus stays inside it. The game builds the panel's content once and keeps
+// it: closing hides the dialog (ending every press in it), it is not destroyed until the Modal is.
+
+
+#include <optional>
+#include <string>
+
+
+namespace PhantomCore
+{
+class Visual2DCanvas;
+
+struct ModalStyle
+{
+    Color scrim{0.0F, 0.0F, 0.0F, 0.45F};
+    // A Canvas narrower than this scales the panel by its width over this (never above 1).
+    float referenceWidth{1280.0F};
+    float minimumScale{0.1F};
+};
+
+// Owned by the screen that shows the dialog; the Canvas is borrowed and must outlive it.
+class Modal final
+{
+public:
+    // Builds "<name>.Overlay" (the scrim) holding "<name>.Panel", closed.
+    Modal(Visual2DCanvas& canvas, ModalStyle style, const std::string& name);
+    Modal(const Modal&) = delete;
+    Modal& operator=(const Modal&) = delete;
+    ~Modal();
+
+    // The scrim over the Canvas and the panel the game fills (its own coordinates, origin at its bottom left).
+    [[nodiscard]] Visual2DNode& Scrim();
+    [[nodiscard]] Visual2DNode& Panel();
+    // The panel's unscaled size; the panel is centred and scaled at once.
+    void SetPanelSize(Size size);
+    // Centres and scales the panel for the Canvas's size now (after a resize).
+    void Layout();
+    // Opens the dialog above every other dialog; an open one comes to the top.
+    void Open();
+    // Hides the dialog: its presses end, a list or menu opened from it closes, its focus goes at the next keyboard
+    // Process.
+    void Close() noexcept;
+    [[nodiscard]] bool IsOpen() const noexcept;
+    // The panel's scale on this Canvas.
+    [[nodiscard]] float Scale() const noexcept;
+
+private:
+    Visual2DCanvas& canvas_;
+    ModalStyle style_;
+    std::optional<OverlayId> overlay_;
+    Size panelSize_{};
+    float scale_{1.0F};
+};
+
+} // namespace PhantomCore
+// ===== END Engine\Core\Visual2D\Controls\Modal.h =====
 
 // ===== BEGIN Engine\Core\Visual2D\Visual2DInputRouter.h =====
 

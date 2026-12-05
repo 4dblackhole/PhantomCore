@@ -139,6 +139,7 @@
     <ClInclude Include="..\Core\Visual2D\Controls\Tooltip.h"><Filter>Core\Visual2D\Controls</Filter></ClInclude>
     <ClInclude Include="..\Core\Visual2D\Controls\PopupMenu.h"><Filter>Core\Visual2D\Controls</Filter></ClInclude>
     <ClInclude Include="..\Core\Visual2D\Controls\MarqueeText.h"><Filter>Core\Visual2D\Controls</Filter></ClInclude>
+    <ClInclude Include="..\Core\Visual2D\Controls\Modal.h"><Filter>Core\Visual2D\Controls</Filter></ClInclude>
     <ClInclude Include="..\Core\Visual2D\Visual2DTextField.h"><Filter>Core\Visual2D</Filter></ClInclude>
     <ClInclude Include="..\Core\Visual2D\Visual2DSurface.h"><Filter>Core\Visual2D</Filter></ClInclude>
     <ClInclude Include="..\Core\Visual2D\Visual2DWidgets.h"><Filter>Core\Visual2D</Filter></ClInclude>
@@ -224,6 +225,7 @@
     <ClCompile Include="..\Core\Visual2D\Controls\Tooltip.cpp"><Filter>Core\Visual2D\Controls</Filter></ClCompile>
     <ClCompile Include="..\Core\Visual2D\Controls\PopupMenu.cpp"><Filter>Core\Visual2D\Controls</Filter></ClCompile>
     <ClCompile Include="..\Core\Visual2D\Controls\MarqueeText.cpp"><Filter>Core\Visual2D\Controls</Filter></ClCompile>
+    <ClCompile Include="..\Core\Visual2D\Controls\Modal.cpp"><Filter>Core\Visual2D\Controls</Filter></ClCompile>
     <ClCompile Include="..\Core\Visual2D\Visual2DTextField.cpp"><Filter>Core\Visual2D</Filter></ClCompile>
     <ClCompile Include="..\Core\Visual2D\Visual2DSurface.cpp"><Filter>Core\Visual2D</Filter></ClCompile>
     <ClCompile Include="..\Core\Visual2D\Visual2DWidgets.cpp"><Filter>Core\Visual2D</Filter></ClCompile>

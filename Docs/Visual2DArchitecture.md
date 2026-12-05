@@ -179,9 +179,12 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
 `Visual2DOverlayLayer`(`canvas.Overlays()`)는 Canvas가 소유하고 트리보다 위에 그리며 먼저 hit test한다. 컨트롤 종류를 모른다.
 
 - `Open(owner, content, policy)`: 내용 노드를 층이 소유하고 연 쪽은 `OverlayId`만 든다. 내용 좌표는 Canvas 좌표(가운데 원점,
-  Y-up)다. 주인 노드가 트리에서 사라지면 다음 Canvas Update에 스스로 닫힌다.
+  Y-up)다. 주인 노드가 트리에서 사라지거나 숨으면(조상 포함) 다음 Canvas Update에 스스로 닫힌다.
 - `wheelPassesThrough`: 막이 휠을 받지 않고 막 아래에서 다시 찾은 노드로 보낸다(`PassesWheel()`, 라우터가 그 막을 건너
   hit test). 내용은 남는다.
+- `kept` 내용(대화상자)은 층이 계속 가진다: `Close`·`CloseAll`·`CloseTier`·바깥 누르기는 숨기기만 하고(눌림이 끝남),
+  `Show`가 그 단의 맨 위로 다시 보이며, `Remove`만 없앤다. 연 쪽은 그 안의 노드 포인터를 계속 쓸 수 있다.
+- `CloseTier(tier)`: 한 단의 열린 내용을 닫는다(경고가 뜰 때 목록·메뉴).
 - `OverlayPolicy`(값): 단(`Modal` < `Popup` < `Hint`, 단 안에서는 나중 것이 위), 바깥 누르기 `OutsidePress`(`PassesThrough`
   아래로 감, `Blocked` Canvas 전체 막이 받음, `Dismisses` 막이 누르기·휠을 받고 닫히며 주인이 `Dismissed`를 냄), `exclusiveInTier`(같은 단의 다른
   내용을 `Dismissed`로 닫음), `confinesKeyboard`(가장 위의 그런 내용 안에만 키보드 포커스).
@@ -194,6 +197,19 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
 - 컨트롤은 포인터 이벤트의 `overlays`(그 Canvas의 층, 콜백 동안 빌림)로 연다. 안의 콜백은
   `Visual2DOverlayLayer::CloseContaining(node)`로 자기 내용을 닫는다. `CloseAll()`은 `Dismissed` 없이 모두 닫는다(Scene이 떠날 때).
 - 층의 노드는 `RemoveNode`로 지울 수 없다. 창 크기가 바뀌면 막도 Canvas를 덮도록 바뀐다.
+
+### 대화상자 틀(`Modal`)
+
+화면이 가진 `Modal(canvas, ModalStyle, name)`이 `<name>.Overlay`(막)와 `<name>.Panel`(판)을 한 번 만들고 `kept` 내용으로
+겹침 층 `Modal` 단에 둔다. 제목·버튼 줄 같은 판 안의 모양은 게임이 만든다.
+
+- 막은 Canvas 전체를 덮고 판 밖의 누르기·휠을 받아 아무것도 하지 않는다(뒤로 가지 않음).
+- 판은 Canvas 가운데에 둔다. Canvas 폭이 `referenceWidth`보다 좁으면 폭 비율로 줄인다(`minimumScale` 이상, 1 이하).
+  크기가 바뀌면 `Layout()`을 다시 부른다.
+- `Open`: 다른 대화상자 위로(이미 열려 있으면 맨 위로). 목록·메뉴(`Popup`)와 힌트(`Hint`)는 늘 그 위다.
+  열린 동안 키보드 포커스는 그 안에만 있다.
+- `Close`: 숨긴다. 안의 눌림·끌기가 끝나 값이 돌아가고, 안의 드롭다운 목록은 다음 Canvas Update에, 안의 포커스는 다음 키보드
+  Process에 사라진다(입력칸은 확정하지 않음). 내용은 남아 다시 열 수 있다.
 
 ### 목록과 드롭다운
 
