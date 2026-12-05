@@ -81,6 +81,8 @@ public:
     // Empty (the default): a drag selects text. Given: the drag changes the number (NumberScrub).
     void SetScrub(std::optional<NumberScrub> scrub) noexcept;
     [[nodiscard]] bool IsScrubbing() const noexcept;
+    // Whether Enter also gives up the focus after its TextSubmitted, as a form's number box does; off by default.
+    void SetSubmitReleasesFocus(bool releases) noexcept;
 
     [[nodiscard]] bool HasKeyboardFocus() const noexcept;
     [[nodiscard]] bool IsComposing() const noexcept;
@@ -198,6 +200,7 @@ private:
     std::optional<std::int64_t> revertScrub_;
     // A finished drag gives the focus up in the next keyboard turn.
     bool releaseAfterScrub_{};
+    bool submitReleasesFocus_{};
 };
 
 } // namespace PhantomCore

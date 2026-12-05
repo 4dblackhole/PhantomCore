@@ -245,6 +245,11 @@ void TextFieldComponent::OnPointerMove(const PointerEvent& event, std::vector<Ac
         Finish(std::move(result), nullptr, actions);
 }
 
+void TextFieldComponent::SetSubmitReleasesFocus(const bool releases) noexcept
+{
+    submitReleasesFocus_ = releases;
+}
+
 void TextFieldComponent::SetScrub(const std::optional<NumberScrub> scrub) noexcept
 {
     scrub_ = scrub;
@@ -410,7 +415,7 @@ void TextFieldComponent::HandleEditKey(const TextInputEvent::EditKey& key, Keybo
                                    return host != nullptr ? host->ReadClipboardText() : std::nullopt;
                                }};
     result.Merge((buffer_.*(*operation))(edit));
-    if (result.canceled)
+    if (result.canceled || (result.submitted && submitReleasesFocus_))
         context.releaseFocus = true;
     Finish(std::move(result), host, actions);
 }
