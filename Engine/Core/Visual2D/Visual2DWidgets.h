@@ -34,11 +34,6 @@ namespace PhantomCore
     std::wstring text,
     bool checked = false,
     std::string name = "Toggle");
-[[nodiscard]] Visual2DNode& CreateSlider(
-    Visual2DNode& parent,
-    Rect bounds,
-    float value = 0.0F,
-    std::string name = "Slider");
 // A frame (Sprite), a rectangle collider and a TextFieldComponent; give the focus with Visual2DKeyboardRouter.
 [[nodiscard]] Visual2DNode& CreateTextField(
     Visual2DNode& parent,
