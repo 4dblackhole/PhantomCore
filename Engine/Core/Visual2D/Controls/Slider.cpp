@@ -18,12 +18,6 @@ namespace
     constexpr char KnobName[] = "Slider.Knob";
     constexpr char ValueName[] = "Slider.Value";
 
-    void Fill(Visual2DNode& node, const Color color)
-    {
-        if (auto* sprite = node.GetComponent<SpriteVisualComponent>())
-            sprite->SetStyle(StateColors::Solid(color));
-    }
-
     [[nodiscard]] Visual2DNode& Part(Visual2DNode& owner, const char* name)
     {
         for (const auto& child : owner.Children())
@@ -88,7 +82,20 @@ const SliderStyle& SliderComponent::Style() const noexcept
 void SliderComponent::SetStyle(SliderStyle style)
 {
     style_ = std::move(style);
+    painted_.reset();
     Layout();
+}
+
+Size SliderComponent::KnobSize() const noexcept
+{
+    const auto axis = [](const float given, const float image, const float fallback) noexcept {
+        if (given > 0.0F)
+            return given;
+        return image > 0.0F ? image : fallback;
+    };
+    const Size image = style_.knob.slices.source;
+    return {axis(style_.knobSize.width, image.width, SliderStyle::DefaultKnobSize.width),
+            axis(style_.knobSize.height, image.height, SliderStyle::DefaultKnobSize.height)};
 }
 
 bool SliderComponent::IsDragging() const noexcept
@@ -99,7 +106,7 @@ bool SliderComponent::IsDragging() const noexcept
 float SliderComponent::TrackWidth() const noexcept
 {
     const float room = style_.valueWidth > 0.0F ? style_.valueGap + style_.valueWidth : 0.0F;
-    return std::max(Owner().NodeSize().width - room, style_.knobWidth);
+    return std::max(Owner().NodeSize().width - room, KnobSize().width);
 }
 
 void SliderComponent::Layout()
@@ -109,20 +116,17 @@ void SliderComponent::Layout()
     laidOut_ = size;
     shownValue_ = value_;
     const float track = TrackWidth();
+    const Size knobSize = KnobSize();
     const float span = range_.maximum - range_.minimum;
     const float ratio = span != 0.0F ? std::clamp((value_ - range_.minimum) / span, 0.0F, 1.0F) : 0.0F;
-    const float knobLeft = (track - style_.knobWidth) * ratio;
+    const float knobLeft = (track - knobSize.width) * ratio;
     const float railBottom = (size.height - style_.railHeight) * 0.5F;
-    Visual2DNode& rail = Part(owner, RailName);
-    rail.SetBounds({0.0F, railBottom, track, style_.railHeight});
-    Fill(rail, style_.rail);
+    Part(owner, RailName).SetBounds({0.0F, railBottom, track, style_.railHeight});
     Visual2DNode& fill = Part(owner, FillName);
-    fill.SetBounds({0.0F, railBottom, knobLeft + style_.knobWidth * 0.5F, style_.railHeight});
+    fill.SetBounds({0.0F, railBottom, knobLeft + knobSize.width * 0.5F, style_.railHeight});
     fill.SetVisible(ratio > 0.0F);
-    Fill(fill, style_.fill);
-    Visual2DNode& knob = Part(owner, KnobName);
-    knob.SetBounds({knobLeft, (size.height - style_.knobHeight) * 0.5F, style_.knobWidth, style_.knobHeight});
-    Fill(knob, style_.knob);
+    Part(owner, KnobName).SetBounds({knobLeft, (size.height - knobSize.height) * 0.5F, knobSize.width, knobSize.height});
+    Paint(ControlStateOf(owner));
     if (style_.valueWidth <= 0.0F)
         return;
     Visual2DNode* value = nullptr;
@@ -145,12 +149,26 @@ void SliderComponent::Layout()
     text.SetHorizontalAlignment(TextAlignment::Trailing);
 }
 
+void SliderComponent::Paint(const ControlState state)
+{
+    painted_ = state;
+    Visual2DNode& owner = Owner();
+    PaintFill(Part(owner, RailName), style_.rail, state);
+    PaintFill(Part(owner, FillName), style_.fill, state);
+    // The knob is drawn whole: its image's size names the knob, its ends are not slices.
+    ControlFill knob = style_.knob;
+    knob.slices = {};
+    PaintFill(Part(owner, KnobName), knob, state);
+}
+
 void SliderComponent::Update(double)
 {
     const Size size = Owner().NodeSize();
     const bool resized = size.width != laidOut_.width || size.height != laidOut_.height;
     if (resized || shownValue_ != value_)
         Layout();
+    if (const ControlState state = ControlStateOf(Owner()); painted_ != state)
+        Paint(state);
 }
 
 bool SliderComponent::HitTest(const Point localPosition) const noexcept
@@ -163,9 +181,10 @@ bool SliderComponent::HitTest(const Point localPosition) const noexcept
 
 void SliderComponent::MoveTo(const PointerEvent& event, std::vector<Action>& actions)
 {
-    const float travel = TrackWidth() - style_.knobWidth;
+    const float knobWidth = KnobSize().width;
+    const float travel = TrackWidth() - knobWidth;
     const float ratio = travel > 0.0F
-                            ? std::clamp((event.localPosition.x - style_.knobWidth * 0.5F) / travel, 0.0F, 1.0F)
+                            ? std::clamp((event.localPosition.x - knobWidth * 0.5F) / travel, 0.0F, 1.0F)
                             : 0.0F;
     const float next = Snap(range_.minimum + ratio * (range_.maximum - range_.minimum));
     if (next == value_)

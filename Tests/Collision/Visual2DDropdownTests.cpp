@@ -27,7 +27,7 @@ namespace
 
     // Win32 Virtual-Key values the list handles.
     constexpr std::uint16_t KeyBack = 0x08, KeyTab = 0x09, KeyReturn = 0x0D, KeyEscape = 0x1B, KeyPageUp = 0x21,
-                            KeyPageDown = 0x22, KeyEnd = 0x23, KeyHome = 0x24, KeyDown = 0x28;
+                            KeyPageDown = 0x22, KeyEnd = 0x23, KeyHome = 0x24, KeyUp = 0x26, KeyDown = 0x28;
 
     [[nodiscard]] Point CenterOf(const Visual2DNode& node)
     {
@@ -559,6 +559,48 @@ namespace
         fewBox.Close();
     }
 
+    // A disabled row is never the pointed one: not under a resting pointer after a scroll, not under the pointer, not
+    // as a search's first match. Enter then chooses nothing.
+    void TestDisabledRows()
+    {
+        Screen screen;
+        KeysHost host;
+        screen.host = &host;
+        DropdownStyle style;
+        Visual2DNode& box = CreateDropdown(screen.canvas.Root(), {-100, 200, 200, 30}, Items(30), style, "Box");
+        auto& dropdown = *box.GetComponent<DropdownComponent>();
+        screen.Click(CenterOf(box));
+        PopupListComponent* list = ListOf(dropdown);
+        std::vector<PopupRowMarks> marks(30);
+        for (const std::size_t off : {std::size_t{1}, std::size_t{4}, std::size_t{6}})
+            marks[off].enabled = false;
+        list->SetRowMarks(marks);
+        const float rowHeight = style.list.rowHeight;
+        const Rect bounds = dropdown.List()->BoundsInCanvas();
+        const auto rowAt = [&](const float row) {
+            return Point{bounds.x + 40.0F, bounds.y + bounds.height - style.list.padding - rowHeight * (row + 0.5F)};
+        };
+        screen.Pointer(rowAt(2.0F), false, false, false);
+        Check(list->Active() == 2, "The pointer points at an enabled row");
+        screen.Pointer(rowAt(2.0F), false, false, false, -2.0F);
+        Check(!list->Active().has_value(), "A scroll that brings a disabled row under the pointer points at nothing");
+        screen.Key(0x0D);
+        Check(dropdown.SelectedIndex() == 0 && dropdown.IsOpen(), "Enter with nothing pointed at chooses nothing");
+        screen.Pointer(rowAt(3.0F), false, false, false);
+        Check(list->Active() == 5, "The next enabled row under the pointer is pointed at");
+        screen.Pointer(rowAt(4.0F), false, false, false);
+        Check(!list->Active().has_value(), "Moving onto a disabled row leaves no pointed row behind");
+        screen.Click(rowAt(4.0F));
+        Check(dropdown.SelectedIndex() == 0 && dropdown.IsOpen(), "A click on a disabled row chooses nothing");
+        Type(screen, L"1");
+        Check(list->Active() == 10, "A search whose first match is disabled points at the first enabled match");
+        screen.Key(KeyUp);
+        Check(list->Active() == 10, "The keys do not reach the disabled match above it");
+        screen.Key(0x1B);
+        screen.Key(0x1B);
+        Check(!dropdown.IsOpen(), "Escape twice closes");
+    }
+
     // An open list follows its box (selection, style, scale), the pointer after a scroll, typed text and the room it has.
     void TestOpenListFollows()
     {
@@ -699,6 +741,7 @@ int TestVisual2DDropdown()
     TestSearchText();
     TestSearch();
     TestOpenListFollows();
+    TestDisabledRows();
     TestStress();
     if (failures == 0)
         std::cout << "Visual2D drop-down: open, scroll, choose, placement, counts, while open, keys, search and stress passed."

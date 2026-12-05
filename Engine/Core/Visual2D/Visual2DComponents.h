@@ -30,6 +30,10 @@ public:
     void SetUvTransform(
         Float2 scale,
         Float2 offset) noexcept;
+    [[nodiscard]] const ImageSlices& Slices() const noexcept;
+    // A sliced image is drawn as three image packets (left end, middle, right end) over the whole image, without the
+    // UV transform and the corner radius; a colour fill is not sliced.
+    void SetSlices(ImageSlices slices) noexcept;
 
     void AppendDrawPackets(
         std::vector<DrawPacket>& packets) const override;
@@ -37,11 +41,13 @@ public:
 private:
     [[nodiscard]] Color CurrentColor() const noexcept;
     [[nodiscard]] ImageHandle CurrentImage() const noexcept;
+    void AppendSlices(std::vector<DrawPacket>& packets, Rect bounds, ImageHandle image, Color color) const;
 
     VisualStyle style_{};
     Float2 uvScale_{1.0F, 1.0F};
     Float2 uvOffset_{};
     float cornerRadius_{};
+    ImageSlices slices_{};
 };
 
 class TextVisualComponent final : public Visual2DComponent

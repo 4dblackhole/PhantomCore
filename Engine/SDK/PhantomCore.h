@@ -2746,6 +2746,9 @@ struct GlyphShares
 // Han also break after any character, while Hangul words stay whole like Latin ones. A word wider than a line breaks
 // inside it, between characters (never inside a surrogate pair). Breaks already in text stay.
 [[nodiscard]] std::wstring WrapText(std::wstring_view text, float size, float width, GlyphShares shares = {});
+// text when its estimate fits in width; else as many whole characters as fit with an ellipsis (U+2026) after them,
+// or the ellipsis alone.
+[[nodiscard]] std::wstring ShortenText(std::wstring_view text, float size, float width, GlyphShares shares = {});
 
 } // namespace PhantomCore
 // ===== END Engine\Core\Text\TextWrap.h =====
@@ -2913,6 +2916,36 @@ struct VisualStyle
     ImageHandle hoveredImage{};
     ImageHandle pressedImage{};
     ImageHandle disabledImage{};
+};
+
+// An image drawn in three slices: its left and right ends (source pixels wide) keep their shape and scale with the
+// drawn height, and only the middle stretches across. Without ends (both 0) the image stretches whole.
+struct ImageSlices
+{
+    float left{};
+    float right{};
+    // The image's size in pixels; the ends need it to know their share of the image.
+    Size source{};
+
+    // The image keeps at least this much of its width (pixels) for the middle.
+    static constexpr float MiddlePixels = 1.0F;
+
+    [[nodiscard]] bool Sliced() const noexcept
+    {
+        const bool ends = left > 0.0F || right > 0.0F;
+        return ends && source.width > 0.0F && source.height > 0.0F;
+    }
+    // The ends as they are drawn: when together they would cover the image (or overlap), both shrink by the same
+    // ratio until MiddlePixels are left between them, so the middle never reads past an end.
+    [[nodiscard]] ImageSlices Fitted() const noexcept
+    {
+        const float room = source.width - MiddlePixels;
+        const float ends = left + right;
+        if (ends <= room || ends <= 0.0F)
+            return *this;
+        const float ratio = room > 0.0F ? room / ends : 0.0F;
+        return {left * ratio, right * ratio, source};
+    }
 };
 
 enum class Anchor : std::uint8_t
@@ -4059,6 +4092,10 @@ public:
     void SetUvTransform(
         Float2 scale,
         Float2 offset) noexcept;
+    [[nodiscard]] const ImageSlices& Slices() const noexcept;
+    // A sliced image is drawn as three image packets (left end, middle, right end) over the whole image, without the
+    // UV transform and the corner radius; a colour fill is not sliced.
+    void SetSlices(ImageSlices slices) noexcept;
 
     void AppendDrawPackets(
         std::vector<DrawPacket>& packets) const override;
@@ -4066,11 +4103,13 @@ public:
 private:
     [[nodiscard]] Color CurrentColor() const noexcept;
     [[nodiscard]] ImageHandle CurrentImage() const noexcept;
+    void AppendSlices(std::vector<DrawPacket>& packets, Rect bounds, ImageHandle image, Color color) const;
 
     VisualStyle style_{};
     Float2 uvScale_{1.0F, 1.0F};
     Float2 uvOffset_{};
     float cornerRadius_{};
+    ImageSlices slices_{};
 };
 
 class TextVisualComponent final : public Visual2DComponent
@@ -4295,6 +4334,30 @@ struct StateColors : VisualStyle
     // One colour in every state.
     [[nodiscard]] static StateColors Solid(Color color) noexcept;
 };
+
+// What fills one part of a control: a colour or an image in each state, the image maybe drawn in slices (a button's
+// slanted ends, a slider's rounded bar). An image is drawn multiplied by its state's colour (white shows it as it is);
+// a state without an image is filled with its colour. A state without an image of its own uses the normal image.
+struct ControlFill
+{
+    StateColors states{};
+    ImageSlices slices{};
+    // The corners of a colour fill or an image not drawn in slices.
+    float cornerRadius{};
+
+    [[nodiscard]] ImageHandle ImageFor(ControlState state) const noexcept;
+    // Every Sprite state with its colour and image (the missing images filled in).
+    [[nodiscard]] VisualStyle SpriteStyle() const noexcept;
+    // Every Sprite state showing state's colour and image, for a part a control paints by its own state.
+    [[nodiscard]] VisualStyle Fixed(ControlState state) const noexcept;
+    // One colour in every state.
+    [[nodiscard]] static ControlFill Solid(Color color) noexcept;
+};
+
+// Gives node's Sprite the fill; the Sprite then shows the node's own state.
+void PaintFill(Visual2DNode& node, const ControlFill& fill);
+// Gives node's Sprite the fill as it looks in state (a part of a control whose state is the control's).
+void PaintFill(Visual2DNode& node, const ControlFill& fill, ControlState state);
 
 // How a control's text looks; fonts picks the face for each text.
 struct ControlTextStyle
@@ -4755,6 +4818,11 @@ struct PopupListStyle
     float ruleInset{12.0F};
     // Room added above a row that starts a group; the rule is drawn in its middle (0: the rule tops the row).
     float ruleGap{0.0F};
+    // A row's text at its right end (a menu item's key) and the room kept before it; the text of a row that cannot be
+    // chosen.
+    ControlTextStyle detail{{}, 18.0F, 400, {0.0F, 0.0F, 0.0F, 0.55F}};
+    float detailGap{24.0F};
+    Color disabledItem{0.0F, 0.0F, 0.0F, 0.35F};
     // The one row of a list without items, and of a search that no item matches.
     std::wstring emptyText{L"No items"};
     std::wstring noMatchText{L"No matches"};
@@ -4766,6 +4834,14 @@ struct PopupListStyle
 
     // Every length times scale, for a list that follows its opener's size on screen.
     [[nodiscard]] PopupListStyle Scaled(float scale) const;
+};
+
+// What a row shows beside its text: a text at its right end, a check, and whether it can be chosen at all.
+struct PopupRowMarks
+{
+    std::wstring detail;
+    bool checked{};
+    bool enabled{true};
 };
 
 // The component that opened a list hears its choice here. It sits on the opener node, which the list finds again by
@@ -4797,6 +4873,10 @@ public:
     [[nodiscard]] std::optional<std::size_t> Active() const noexcept;
     // Rows that start a group: each gets a rule across its top (none above the first row).
     void SetRulesBefore(std::vector<std::size_t> rows);
+    // Marks of the items in order (missing ones have none). A disabled row is drawn with disabledItem; it is never the
+    // pointed row (the keys pass over it, the pointer resting on it points at nothing) and it cannot be chosen.
+    // A row's text that would run into its detail is cut with an ellipsis.
+    void SetRowMarks(std::vector<PopupRowMarks> marks);
     // The width the items want (estimated from their text and the bar), at least minimum, at most the style's
     // maximum unless minimum is wider.
     [[nodiscard]] float PreferredWidth(float minimum) const noexcept;
@@ -4813,8 +4893,10 @@ public:
     void SetSearch(std::wstring_view text);
     // The items the search keeps, in order (every item without a search).
     [[nodiscard]] const std::vector<std::size_t>& ShownItems() const noexcept;
-    // Points at index; the keys also scroll it into view.
+    // Points at index; the keys also scroll it into view. A disabled item is not pointed at.
     void SetActive(std::size_t index, bool scrollIntoView);
+    // The pointer rests on the row of index: it points at it, or at nothing when the item is disabled.
+    void PointAt(std::size_t index);
     // A new chosen row (the opener's value changed while the list is open); it is pointed at and shown.
     void SetChosen(std::size_t index);
     // A new look (a new style or scale): the parts are built again at the next Place.
@@ -4864,6 +4946,10 @@ private:
     // Keeps the items that match search_ in shown_.
     void Filter();
     [[nodiscard]] TextFieldComponent* EnsureSearchField(KeyboardContext& context);
+    [[nodiscard]] const PopupRowMarks* MarksOf(std::size_t item) const noexcept;
+    [[nodiscard]] bool Enabled(std::size_t item) const noexcept;
+    // The nearest shown row from position whose item is enabled: toward step first (+1 down, -1 up), then back.
+    [[nodiscard]] std::optional<std::size_t> EnabledNear(std::size_t position, int step) const noexcept;
     [[nodiscard]] float WidestText() const noexcept;
     // Scrolls the view to show item (or the top).
     void ShowFrom(std::optional<std::size_t> item);
@@ -4874,6 +4960,7 @@ private:
     std::optional<std::size_t> chosen_;
     std::optional<std::size_t> active_;
     std::vector<std::size_t> rulesBefore_;
+    std::vector<PopupRowMarks> marks_;
     NodeId opener_{};
     std::optional<NodeId> edge_;
     std::optional<NodeId> view_;
@@ -5020,8 +5107,9 @@ private:
 
 // ===== BEGIN Engine\Core\Visual2D\Controls\Button.h =====
 
-// How a button looks: its frame and text in each state, an icon before the text and slanted ends. The button
-// itself (a click on release over it reports Clicked) is CreateButton's; this paints it.
+// How a button looks: its frame and text in each state and an icon before the text. A shaped frame (slanted ends) is
+// an image in slices, not code; the press area is always the node's rectangle. The button itself (a click on release
+// over it reports Clicked) is CreateButton's; this paints it.
 
 
 #include <optional>
@@ -5034,24 +5122,21 @@ class TextVisualComponent;
 
 struct ButtonStyle
 {
-    // The frame in each state (the node's Sprite, or the fill of a slanted button).
-    StateColors frame{};
+    // The frame in each state: the node's Sprite.
+    ControlFill frame{StateColors{}, {}, 2.0F};
     ControlTextStyle text{};
     // The text of a disabled button.
     Color disabledText{1.0F, 1.0F, 1.0F, 0.45F};
-    float cornerRadius{2.0F};
-    // Each end is cut this wide, slanting up to the right (a parallelogram); 0 for a box.
-    float slant{0.0F};
     // An icon before the text, tinted; none while the image is empty. The text then starts after it.
     ImageHandle icon{};
     float iconSize{18.0F};
     float iconGap{8.0F};
     Color iconTint{1.0F, 1.0F, 1.0F, 1.0F};
-    // Room before the icon or the text and after the text.
+    // Room before the icon or the text and after the text (a frame with slanted ends gives the text room past them).
     float padding{16.0F};
     TextAlignment alignment{TextAlignment::Center};
     // A line along the bottom edge in each state (a flat dialog button's underline); none while 0 high.
-    StateColors underline{};
+    ControlFill underline{};
     float underlineHeight{0.0F};
 };
 
@@ -5070,23 +5155,17 @@ public:
     void Update(double elapsedSeconds) override;
 
 private:
-    // Builds the parts a style needs (icon, slanted fill) and places them for the node's size.
+    // Gives the frame its fill and places the parts a style needs (icon, underline) for the node's size.
     void Layout();
     void Paint(ControlState state);
-    // A slanted button draws its text in a child above the fill (a node's own text draws under its children): the
-    // node's text stays the one to set and read, and the child shows it.
-    void ShowText(const TextVisualComponent& source);
 
     ButtonStyle style_;
     std::optional<NodeId> icon_;
-    std::optional<NodeId> fill_;
-    std::optional<NodeId> leftEnd_;
-    std::optional<NodeId> rightEnd_;
-    std::optional<NodeId> text_;
     std::optional<NodeId> underline_;
     std::optional<ControlState> painted_;
     std::wstring paintedText_;
-    Size laidOut_{};
+    // The size of the last layout; none after a new style, so even a node without a size takes it at once.
+    std::optional<Size> laidOut_;
 };
 
 // A button (CreateButton: Sprite, collider, text, a Clicked on release over it) painted with style.
@@ -5156,7 +5235,8 @@ private:
 
 // ===== BEGIN Engine\Core\Visual2D\Controls\TabGroup.h =====
 
-// A row of underline tabs, one of which may be chosen. Tabs past the group's width scroll (the wheel over them).
+// A row of tabs, one of which may be chosen: underline tabs, or a segmented row whose chosen tab is filled and the
+// others framed. Tabs past the group's width scroll (the wheel over them).
 
 
 #include <cstddef>
@@ -5171,8 +5251,15 @@ struct TabStyle
 {
     ControlTextStyle text{};
     Color chosenText{1.0F, 1.0F, 1.0F, 1.0F};
+    // The text of a tab that cannot be chosen (Tab::enabled).
+    Color disabledText{1.0F, 1.0F, 1.0F, 0.45F};
     // The tab's own background in each state (clear by default).
     StateColors background{StateColors::Solid({0.0F, 0.0F, 0.0F, 0.0F})};
+    // The chosen tab's background in place of background (a segmented row's filled tab); background without it.
+    std::optional<StateColors> chosenBackground;
+    // A line this thick around each tab that is not chosen (a segmented row); none while 0.
+    Color border{0.0F, 0.0F, 0.0F, 0.0F};
+    float borderThickness{0.0F};
     // The line under the chosen tab.
     Color underline{1.0F, 1.0F, 1.0F, 1.0F};
     float underlineThickness{3.0F};
@@ -5186,6 +5273,8 @@ struct Tab
 {
     std::wstring label;
     float width{};
+    // A tab that cannot be chosen: drawn with disabledText, it takes no press.
+    bool enabled{true};
 };
 
 // Lives on the group's node, a horizontal scroll view whose content holds the tabs side by side. A click on a tab
@@ -5234,7 +5323,8 @@ private:
 // ===== BEGIN Engine\Core\Visual2D\Controls\Slider.h =====
 
 // A value in a range, set by pressing or dragging along a track: a rail, a fill up to the knob, the knob and an
-// optional place for the value written after the track.
+// optional place for the value written after the track. The rail, the fill and the knob are each a colour or an image
+// (ControlFill) in the slider's state; the press area is the whole track whatever they look like.
 
 
 #include <optional>
@@ -5253,12 +5343,16 @@ struct SliderRange
 
 struct SliderStyle
 {
-    Color rail{1.0F, 1.0F, 1.0F, 0.25F};
+    // The rail along the whole track and the fill from its start to the knob's middle, both railHeight high and drawn
+    // in slices when their images have them (the ends keep their shape; a fill shorter than both ends shrinks them).
+    ControlFill rail{ControlFill::Solid({1.0F, 1.0F, 1.0F, 0.25F})};
     float railHeight{6.0F};
-    Color fill{1.0F, 1.0F, 1.0F, 1.0F};
-    Color knob{1.0F, 1.0F, 1.0F, 1.0F};
-    float knobWidth{10.0F};
-    float knobHeight{22.0F};
+    ControlFill fill{ControlFill::Solid({1.0F, 1.0F, 1.0F, 1.0F})};
+    // The knob, drawn whole (never in slices), knobSize large. A zero axis takes the knob image's own size on that
+    // axis (knob.slices.source), and DefaultKnobSize's without an image size.
+    static constexpr Size DefaultKnobSize{10.0F, 22.0F};
+    ControlFill knob{ControlFill::Solid({1.0F, 1.0F, 1.0F, 1.0F})};
+    Size knobSize{DefaultKnobSize};
     // The value after the track, written whole when the step is whole and with suffix after it; no value place
     // while valueWidth is 0.
     float valueWidth{0.0F};
@@ -5296,8 +5390,11 @@ public:
 private:
     [[nodiscard]] float Snap(float value) const noexcept;
     [[nodiscard]] float TrackWidth() const noexcept;
+    [[nodiscard]] Size KnobSize() const noexcept;
     void MoveTo(const PointerEvent& event, std::vector<Action>& actions);
     void Layout();
+    // Shows the rail, the fill and the knob in state, the slider's (dragging is pressed).
+    void Paint(ControlState state);
 
     SliderRange range_;
     SliderStyle style_;
@@ -5306,6 +5403,7 @@ private:
     float pressValue_{};
     bool dragging_{};
     std::optional<float> shownValue_;
+    std::optional<ControlState> painted_;
     Size laidOut_{};
 };
 
@@ -5493,6 +5591,11 @@ struct PopupMenuItem
     std::wstring label;
     // A rule above the item starts a group (none above the first item).
     bool ruleBefore{};
+    // A text at the item's right end (its key, "Ctrl+S"), a check before it (the current choice), and whether it can be
+    // chosen: a disabled item is drawn faint and is never the pointed row. A label that would reach its detail is cut.
+    std::wstring detail;
+    bool checked{};
+    bool enabled{true};
 };
 
 struct PopupMenuStyle

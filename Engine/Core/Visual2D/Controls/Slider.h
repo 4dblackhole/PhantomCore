@@ -1,7 +1,8 @@
 #pragma once
 
 // A value in a range, set by pressing or dragging along a track: a rail, a fill up to the knob, the knob and an
-// optional place for the value written after the track.
+// optional place for the value written after the track. The rail, the fill and the knob are each a colour or an image
+// (ControlFill) in the slider's state; the press area is the whole track whatever they look like.
 
 #include "Visual2D/Controls/ControlStyle.h"
 
@@ -21,12 +22,16 @@ struct SliderRange
 
 struct SliderStyle
 {
-    Color rail{1.0F, 1.0F, 1.0F, 0.25F};
+    // The rail along the whole track and the fill from its start to the knob's middle, both railHeight high and drawn
+    // in slices when their images have them (the ends keep their shape; a fill shorter than both ends shrinks them).
+    ControlFill rail{ControlFill::Solid({1.0F, 1.0F, 1.0F, 0.25F})};
     float railHeight{6.0F};
-    Color fill{1.0F, 1.0F, 1.0F, 1.0F};
-    Color knob{1.0F, 1.0F, 1.0F, 1.0F};
-    float knobWidth{10.0F};
-    float knobHeight{22.0F};
+    ControlFill fill{ControlFill::Solid({1.0F, 1.0F, 1.0F, 1.0F})};
+    // The knob, drawn whole (never in slices), knobSize large. A zero axis takes the knob image's own size on that
+    // axis (knob.slices.source), and DefaultKnobSize's without an image size.
+    static constexpr Size DefaultKnobSize{10.0F, 22.0F};
+    ControlFill knob{ControlFill::Solid({1.0F, 1.0F, 1.0F, 1.0F})};
+    Size knobSize{DefaultKnobSize};
     // The value after the track, written whole when the step is whole and with suffix after it; no value place
     // while valueWidth is 0.
     float valueWidth{0.0F};
@@ -64,8 +69,11 @@ public:
 private:
     [[nodiscard]] float Snap(float value) const noexcept;
     [[nodiscard]] float TrackWidth() const noexcept;
+    [[nodiscard]] Size KnobSize() const noexcept;
     void MoveTo(const PointerEvent& event, std::vector<Action>& actions);
     void Layout();
+    // Shows the rail, the fill and the knob in state, the slider's (dragging is pressed).
+    void Paint(ControlState state);
 
     SliderRange range_;
     SliderStyle style_;
@@ -74,6 +82,7 @@ private:
     float pressValue_{};
     bool dragging_{};
     std::optional<float> shownValue_;
+    std::optional<ControlState> painted_;
     Size laidOut_{};
 };
 

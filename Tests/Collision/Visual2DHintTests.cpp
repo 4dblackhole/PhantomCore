@@ -26,7 +26,7 @@ namespace
         }
     }
 
-    constexpr std::uint16_t KeyEscape = 0x1B, KeyDown = 0x28;
+    constexpr std::uint16_t KeyEscape = 0x1B, KeyEnd = 0x23, KeyHome = 0x24, KeyUp = 0x26, KeyDown = 0x28;
 
     [[nodiscard]] Point CenterOf(const Visual2DNode& node)
     {
@@ -388,6 +388,102 @@ namespace
         Check(std::abs(widthList->GetComponent<PopupListComponent>()->PreferredWidth(0.0F) - expected) < 0.01F,
               "A list's width estimate is unchanged");
 
+        // Items with a key at their right end, a check and a disabled one (an editor's File menu).
+        std::vector<PopupMenuItem> marked{{L"Save", false, L"Ctrl+S"}, {L"Undo", false, L"Ctrl+Z", false, false},
+                                          {L"Realtime", true, L"", true}, {L"Score"}};
+        const OverlayId keyed = OpenPopupMenu(overlays, owner, {0, 0}, marked, style);
+        const Visual2DNode* keyedContent = overlays.Content(keyed);
+        auto* keyedList = keyedContent != nullptr ? keyedContent->GetComponent<PopupListComponent>() : nullptr;
+        std::size_t details = 0, checks = 0;
+        for (std::vector<const Visual2DNode*> stack{keyedContent}; !stack.empty() && stack.back() != nullptr;)
+        {
+            const Visual2DNode* node = stack.back();
+            stack.pop_back();
+            if (!node->IsVisible())
+                continue;
+            if (node->Name() == "Detail")
+                ++details;
+            checks += node->Name() == "Check.Long" ? 1 : 0;
+            for (const auto& child : node->Children())
+                stack.push_back(child.get());
+        }
+        Check(details == 2 && checks == 1, "Items show their keys and the checked one its check");
+        const float plainWidth = CreatePopupList(screen.canvas.Root().NodeIds(), style.list, {L"Save", L"Undo", L"Realtime", L"Score"},
+                                                 std::nullopt, owner.Id())
+                                     ->GetComponent<PopupListComponent>()
+                                     ->PreferredWidth(0.0F);
+        Check(keyedList != nullptr && keyedList->PreferredWidth(0.0F) > plainWidth, "Keys make a menu wider");
+        const PopupListStyle doubled = style.list.Scaled(2.0F);
+        Check(doubled.detail.size == style.list.detail.size * 2.0F && doubled.detailGap == style.list.detailGap * 2.0F,
+              "A scaled list scales its keys and their gap");
+        screen.Pointer({0, 0}, false, false, false);
+        screen.Key(KeyDown);
+        screen.Key(KeyDown);
+        Check(keyedList != nullptr && keyedList->Active() == std::size_t{2}, "The keys pass over a disabled item");
+        screen.Key(KeyUp);
+        Check(keyedList != nullptr && keyedList->Active() == std::size_t{0}, "both ways");
+        const Rect keyedBox = keyedContent != nullptr ? keyedContent->BoundsInCanvas() : Rect{};
+        screen.Click({keyedBox.x + 20.0F, keyedBox.y + keyedBox.height - style.list.padding - style.list.rowHeight * 1.5F});
+        Check(overlays.IsOpen(keyed) && CountType(screen.canvas.TakeActions(), ActionType::SelectionChanged) == 0,
+              "A click on a disabled item chooses nothing and leaves the menu open");
+        overlays.CloseAll();
+        static_cast<void>(screen.canvas.TakeActions());
+
+        // Home and End stop at the nearest enabled item when the ends are disabled.
+        std::vector<PopupMenuItem> ends{{L"Undo", false, L"", false, false}, {L"Save"}, {L"Load"},
+                                        {L"Redo", false, L"", false, false}};
+        const OverlayId fenced = OpenPopupMenu(overlays, owner, {0, 0}, ends, style);
+        const Visual2DNode* fencedContent = overlays.Content(fenced);
+        auto* fencedList = fencedContent != nullptr ? fencedContent->GetComponent<PopupListComponent>() : nullptr;
+        screen.Key(KeyHome);
+        Check(fencedList != nullptr && fencedList->Active() == std::size_t{1}, "Home stops at the first enabled item");
+        screen.Key(KeyEnd);
+        Check(fencedList != nullptr && fencedList->Active() == std::size_t{2}, "End stops at the last enabled item");
+        overlays.CloseAll();
+
+        // A menu at its widest cuts a long item before its key.
+        PopupMenuStyle narrow = style;
+        narrow.list.maximumWidth = 160.0F;
+        std::vector<PopupMenuItem> longer{{L"Open the folder of the pattern file", false, L"Ctrl+O"}};
+        const OverlayId cutMenu = OpenPopupMenu(overlays, owner, {0, 0}, longer, narrow);
+        screen.canvas.Update(0.0);
+        const Visual2DNode* label = nullptr;
+        const Visual2DNode* key = nullptr;
+        for (std::vector<const Visual2DNode*> stack{overlays.Content(cutMenu)}; !stack.empty() && stack.back() != nullptr;)
+        {
+            const Visual2DNode* node = stack.back();
+            stack.pop_back();
+            label = node->Name() == "Label" && node->IsVisible() ? node : label;
+            key = node->Name() == "Detail" && node->IsVisible() ? node : key;
+            for (const auto& child : node->Children())
+                stack.push_back(child.get());
+        }
+        const auto* labelText = label != nullptr ? label->GetComponent<TextVisualComponent>() : nullptr;
+        Check(labelText != nullptr && labelText->Text().ends_with(L"\u2026"), "A long item is cut with an ellipsis");
+        if (labelText != nullptr && key != nullptr)
+        {
+            const float keyWidth = EstimateTextWidth(L"Ctrl+O", narrow.list.detail.size, {1.0F, 0.3F, 0.58F});
+            const float keyLeft = key->Bounds().x + key->Bounds().width - keyWidth;
+            const float textRight = label->Bounds().x + label->Bounds().width;
+            Check(textRight <= keyLeft - narrow.list.detailGap + 0.01F, "The item's room ends a gap before its key");
+            Check(EstimateTextWidth(labelText->Text(), labelText->FontSize(), {1.0F, 0.3F, 0.58F}) <= label->Bounds().width + 0.01F,
+                  "The cut text fits its room");
+        }
+        overlays.CloseAll();
+        static_cast<void>(screen.canvas.TakeActions());
+
+        // Short stress: a hundred opens and closes of a marked menu leave nothing behind.
+        const std::size_t before = overlays.OpenCount();
+        for (int round = 0; round < 100; ++round)
+        {
+            static_cast<void>(OpenPopupMenu(overlays, owner, {0, 0}, marked, style));
+            screen.canvas.Update(0.0);
+            overlays.CloseAll();
+        }
+        screen.canvas.Update(0.0);
+        Check(overlays.OpenCount() == before, "A hundred menus opened and closed leave none open");
+        static_cast<void>(screen.canvas.TakeActions());
+
         const OverlayId orphan = OpenPopupMenu(overlays, owner, {0, 0}, items, style);
         static_cast<void>(screen.canvas.Root().RemoveChild(owner.Id()));
         screen.canvas.Update(0.0);
@@ -462,6 +558,12 @@ namespace
         const std::wstring highThenPair{static_cast<wchar_t>(0xD83D), static_cast<wchar_t>(0xD83D),
                                         static_cast<wchar_t>(0xDE00)};
         Check(EstimateTextWidth(highThenPair, 10.0F) == 20.0F, "A lone high half then a pair are two characters");
+        // Shortening: whole when it fits, else whole characters and an ellipsis within the width.
+        Check(ShortenText(L"abc", 10.0F, 18.0F) == L"abc", "Text that fits stays whole");
+        const std::wstring cut = ShortenText(L"abcdefgh", 10.0F, 34.0F);
+        Check(cut == L"abcd\u2026" && EstimateTextWidth(cut, 10.0F) <= 34.0F, "Long text keeps what fits and an ellipsis");
+        Check(ShortenText(L"ab cdef", 10.0F, 25.0F) == L"ab\u2026", "A space before the ellipsis goes");
+        Check(ShortenText(L"\U0001F600\U0001F600", 10.0F, 15.0F) == L"\u2026", "A pair is never cut in half");
     }
 
     // Short stress: a thousand hinted controls registered and removed, and many shows.

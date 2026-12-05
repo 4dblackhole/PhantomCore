@@ -1,6 +1,7 @@
 #pragma once
 
-// A row of underline tabs, one of which may be chosen. Tabs past the group's width scroll (the wheel over them).
+// A row of tabs, one of which may be chosen: underline tabs, or a segmented row whose chosen tab is filled and the
+// others framed. Tabs past the group's width scroll (the wheel over them).
 
 #include "Visual2D/Controls/ControlStyle.h"
 
@@ -16,8 +17,15 @@ struct TabStyle
 {
     ControlTextStyle text{};
     Color chosenText{1.0F, 1.0F, 1.0F, 1.0F};
+    // The text of a tab that cannot be chosen (Tab::enabled).
+    Color disabledText{1.0F, 1.0F, 1.0F, 0.45F};
     // The tab's own background in each state (clear by default).
     StateColors background{StateColors::Solid({0.0F, 0.0F, 0.0F, 0.0F})};
+    // The chosen tab's background in place of background (a segmented row's filled tab); background without it.
+    std::optional<StateColors> chosenBackground;
+    // A line this thick around each tab that is not chosen (a segmented row); none while 0.
+    Color border{0.0F, 0.0F, 0.0F, 0.0F};
+    float borderThickness{0.0F};
     // The line under the chosen tab.
     Color underline{1.0F, 1.0F, 1.0F, 1.0F};
     float underlineThickness{3.0F};
@@ -31,6 +39,8 @@ struct Tab
 {
     std::wstring label;
     float width{};
+    // A tab that cannot be chosen: drawn with disabledText, it takes no press.
+    bool enabled{true};
 };
 
 // Lives on the group's node, a horizontal scroll view whose content holds the tabs side by side. A click on a tab
