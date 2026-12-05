@@ -138,7 +138,7 @@ void Visual2DInputRouter::Dispatch(
     const Point local = node.MapCanvasPointToLocal(input.position).value_or(Point{});
     node.DispatchPointerEvent(
         callbacks[kind.index()],
-        PointerEvent{kind, input.position, local, input.timestampTicks},
+        PointerEvent{kind, input.position, local, input.timestampTicks, &pass.canvas.Overlays()},
         pass.canvas.actions_,
         pass.removals);
 }

@@ -59,12 +59,17 @@ public:
     OverlayId Open(NodeId owner, std::unique_ptr<Visual2DNode> content, OverlayPolicy policy);
     // False for content already closed.
     bool Close(OverlayId id) noexcept;
+    // Closes every open content without Dismissed (a Scene leaving its Canvas).
+    void CloseAll() noexcept;
     [[nodiscard]] bool IsOpen(OverlayId id) const noexcept;
     // The content of open id; null once it closed.
     [[nodiscard]] Visual2DNode* Content(OverlayId id) noexcept;
     [[nodiscard]] std::size_t OpenCount() const noexcept;
     // The content node the keyboard focus must stay inside: the topmost open content that confines it.
     [[nodiscard]] std::optional<NodeId> KeyboardScope() const noexcept;
+    // Closes the open content that holds node (node is the content or inside it), from a callback of that content;
+    // the layer forgets it at once. False when node is in no open content.
+    static bool CloseContaining(Visual2DNode& node) noexcept;
 
 private:
     friend class Visual2DCanvas;

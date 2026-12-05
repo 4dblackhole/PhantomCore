@@ -76,6 +76,9 @@ private:
     };
 
     void HandlePress(std::span<const KeyboardCanvas> canvases, ITextInputHost* host);
+    // Open content that confines the keyboard and whose own node accepts the focus (an open list) takes it when
+    // nothing in its Canvas has it.
+    void FocusConfinedContent(std::span<const KeyboardCanvas> canvases, ITextInputHost* host);
     // Drops the focus of a node that was removed, hidden or disabled since the last Process.
     void CheckFocusedNode();
     void Deliver(std::span<const TextInputEvent> events);
