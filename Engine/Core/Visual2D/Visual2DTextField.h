@@ -46,7 +46,8 @@ struct TextFieldStyle
 // A number field whose number a horizontal drag changes: from the number at the press, unitsPerPixel per Canvas unit
 // moved, kept within [minimum, maximum]. A press that does not move threshold units stays a click (the caret, then
 // typing). The drag reports ValueChanged as the number changes and ValueCommitted at the release, then gives up the
-// focus; a drag that ends without a release puts the number back and reports nothing.
+// focus; a drag that ends without a release (hidden, disabled, the focus lost) puts the number back at once and
+// reports nothing. The actions carry the number as a double, exact for every int32 and up to 2^53.
 struct NumberScrub
 {
     double unitsPerPixel{1.0};
@@ -83,6 +84,9 @@ public:
     [[nodiscard]] bool IsScrubbing() const noexcept;
     // Whether Enter also gives up the focus after its TextSubmitted, as a form's number box does; off by default.
     void SetSubmitReleasesFocus(bool releases) noexcept;
+    // Gives the focus up in the next keyboard turn, as after a drag: for a screen that starts another keyboard edit
+    // of its own. Nothing while the field has no focus.
+    void ReleaseFocus() noexcept;
 
     [[nodiscard]] bool HasKeyboardFocus() const noexcept;
     [[nodiscard]] bool IsComposing() const noexcept;
@@ -163,6 +167,8 @@ private:
     // the cluster's start.
     void SnapToStops(std::span<const CaretStop> stops);
     bool Scrub(const PointerEvent& event, std::vector<Action>& actions);
+    // Ends a drag without its commit and puts the number at the press back.
+    void CancelScrub() noexcept;
 
     TextEditBuffer buffer_;
     TextFieldStyle style_;
@@ -196,10 +202,8 @@ private:
     };
     std::optional<ScrubStart> scrubStart_;
     bool scrubbing_{};
-    // The number a drag cut off without a release puts back at the next Update.
-    std::optional<std::int64_t> revertScrub_;
-    // A finished drag gives the focus up in the next keyboard turn.
-    bool releaseAfterScrub_{};
+    // A finished drag or ReleaseFocus gives the focus up in the next keyboard turn.
+    bool releasePending_{};
     bool submitReleasesFocus_{};
 };
 

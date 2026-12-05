@@ -3133,9 +3133,10 @@ struct Action
     struct Clicked
     {
     };
+    // Values are doubles so an integer field's number arrives whole (exact up to 2^53).
     struct ValueChanged
     {
-        float value{};
+        double value{};
     };
     struct SelectionChanged
     {
@@ -3160,7 +3161,7 @@ struct Action
     // A value a control changed continuously (ValueChanged while dragging) is final.
     struct ValueCommitted
     {
-        float value{};
+        double value{};
     };
     // A popup, menu or dialog closed without a choice.
     struct Dismissed
@@ -3180,12 +3181,12 @@ struct Action
         return static_cast<ActionType>(change.index());
     }
     // The new value of a ValueChanged or ValueCommitted action; empty for another kind.
-    [[nodiscard]] std::optional<float> Value() const noexcept
+    [[nodiscard]] std::optional<double> Value() const noexcept
     {
         if (const auto* committed = std::get_if<ValueCommitted>(&change))
             return committed->value;
         const auto* changed = std::get_if<ValueChanged>(&change);
-        return changed != nullptr ? std::optional<float>{changed->value} : std::nullopt;
+        return changed != nullptr ? std::optional<double>{changed->value} : std::nullopt;
     }
     // The new index of a SelectionChanged action; empty for another kind.
     [[nodiscard]] std::optional<std::size_t> SelectedIndex() const noexcept
@@ -3332,9 +3333,13 @@ public:
     [[nodiscard]] std::int32_t ZIndex() const noexcept;
     void SetZIndex(std::int32_t zIndex) noexcept;
     [[nodiscard]] bool IsVisible() const noexcept;
+    // Hiding or disabling a node also ends every press (and drag) in its subtree (EndPresses).
     void SetVisible(bool visible) noexcept;
     [[nodiscard]] bool IsEnabled() const noexcept;
     void SetEnabled(bool enabled) noexcept;
+    // Ends every press in this subtree at once: drags stop, put their values back and report nothing; nothing stays
+    // hovered. For a panel that closes while the pointer may still hold one of its controls.
+    void EndPresses() noexcept;
     [[nodiscard]] const std::optional<Rect>& ClipRect() const noexcept;
     // Clips this node's complete subtree to a node-local rectangle.
     // Set {0, 0, width, height} to clip children to the node bounds.
@@ -4233,7 +4238,8 @@ struct TextFieldStyle
 // A number field whose number a horizontal drag changes: from the number at the press, unitsPerPixel per Canvas unit
 // moved, kept within [minimum, maximum]. A press that does not move threshold units stays a click (the caret, then
 // typing). The drag reports ValueChanged as the number changes and ValueCommitted at the release, then gives up the
-// focus; a drag that ends without a release puts the number back and reports nothing.
+// focus; a drag that ends without a release (hidden, disabled, the focus lost) puts the number back at once and
+// reports nothing. The actions carry the number as a double, exact for every int32 and up to 2^53.
 struct NumberScrub
 {
     double unitsPerPixel{1.0};
@@ -4270,6 +4276,9 @@ public:
     [[nodiscard]] bool IsScrubbing() const noexcept;
     // Whether Enter also gives up the focus after its TextSubmitted, as a form's number box does; off by default.
     void SetSubmitReleasesFocus(bool releases) noexcept;
+    // Gives the focus up in the next keyboard turn, as after a drag: for a screen that starts another keyboard edit
+    // of its own. Nothing while the field has no focus.
+    void ReleaseFocus() noexcept;
 
     [[nodiscard]] bool HasKeyboardFocus() const noexcept;
     [[nodiscard]] bool IsComposing() const noexcept;
@@ -4350,6 +4359,8 @@ private:
     // the cluster's start.
     void SnapToStops(std::span<const CaretStop> stops);
     bool Scrub(const PointerEvent& event, std::vector<Action>& actions);
+    // Ends a drag without its commit and puts the number at the press back.
+    void CancelScrub() noexcept;
 
     TextEditBuffer buffer_;
     TextFieldStyle style_;
@@ -4383,10 +4394,8 @@ private:
     };
     std::optional<ScrubStart> scrubStart_;
     bool scrubbing_{};
-    // The number a drag cut off without a release puts back at the next Update.
-    std::optional<std::int64_t> revertScrub_;
-    // A finished drag gives the focus up in the next keyboard turn.
-    bool releaseAfterScrub_{};
+    // A finished drag or ReleaseFocus gives the focus up in the next keyboard turn.
+    bool releasePending_{};
     bool submitReleasesFocus_{};
 };
 
@@ -4838,6 +4847,8 @@ private:
 
 namespace PhantomCore
 {
+class TextVisualComponent;
+
 struct ButtonStyle
 {
     // The frame in each state (the node's Sprite, or the fill of a slanted button).
@@ -4876,12 +4887,16 @@ private:
     // Builds the parts a style needs (icon, slanted fill) and places them for the node's size.
     void Layout();
     void Paint(ControlState state);
+    // A slanted button draws its text in a child above the fill (a node's own text draws under its children): the
+    // node's text stays the one to set and read, and the child shows it.
+    void ShowText(const TextVisualComponent& source);
 
     ButtonStyle style_;
     std::optional<NodeId> icon_;
     std::optional<NodeId> fill_;
     std::optional<NodeId> leftEnd_;
     std::optional<NodeId> rightEnd_;
+    std::optional<NodeId> text_;
     std::optional<ControlState> painted_;
     std::wstring paintedText_;
     Size laidOut_{};

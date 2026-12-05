@@ -6,6 +6,7 @@
 #include <iostream>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 using namespace PhantomCore;
@@ -107,7 +108,34 @@ namespace
         std::size_t parts = 0;
         for (const auto& child : primary.Children())
             parts += child->Name().starts_with("Button.") ? 1 : 0;
-        Check(parts == 4, "A slanted button with an icon has a fill, two ends and the icon");
+        Check(parts == 5, "A slanted button with an icon has a fill, two ends, the icon and its shown text");
+        // The text draws above the slanted fill: the node's own text draws under its children, so a child shows it.
+        screen.canvas.Update(0.0);
+        const auto packets = screen.canvas.BuildDrawList();
+        std::size_t lastFill = 0, shownText = 0;
+        bool hiddenOwnText = false;
+        for (std::size_t index = 0; index < packets.size(); ++index)
+        {
+            const DrawPacket& packet = packets[index];
+            const auto* text = std::get_if<TextPacket>(&packet.content);
+            if (text == nullptr)
+            {
+                lastFill = packet.color.alpha > 0.0F ? index : lastFill;
+                continue;
+            }
+            if (text->text->value != L"Apply")
+                continue;
+            if (packet.color.alpha > 0.0F)
+                shownText = index;
+            else
+                hiddenOwnText = true;
+        }
+        Check(shownText > lastFill && hiddenOwnText, "A slanted button's text draws after (above) its fill and ends");
+        Visual2DNode& unsized = CreateButton(screen.canvas.Root(), {}, L"Later", slanted, "Unsized");
+        Check(unsized.Children().empty(), "A button without a size builds no parts yet");
+        unsized.SetSize({120, 36});
+        screen.canvas.Update(0.0);
+        Check(unsized.Children().size() == 5, "Its parts come once it has a size");
         primary.GetComponent<TextVisualComponent>()->SetText(L"적용");
         screen.canvas.Update(0.0);
         Check(primary.GetComponent<TextVisualComponent>()->Text() == L"적용", "A button takes a new text");
@@ -215,6 +243,35 @@ namespace
               "A drag cut off (the window lost the pointer) puts the value back and commits nothing");
         slider.SetValue(33.0F);
         Check(slider.Value() == 30.0F && screen.canvas.TakeActions().empty(), "SetValue rounds to the step silently");
+
+        // A range that is no whole number of steps still reaches its end.
+        slider.SetRange({0.0F, 10.0F, 3.0F});
+        slider.SetValue(10.0F);
+        const bool end = slider.Value() == 10.0F;
+        slider.SetValue(8.0F);
+        Check(end && slider.Value() == 9.0F, "The ends are reachable; inside, values round to the step");
+        slider.SetRange({0.0F, 100.0F, 10.0F});
+
+        // Hiding a parent ends the drag of a slider inside it at once.
+        Visual2DNode& panel = CreatePanel(screen.canvas.Root(), {0, 100, 200, 40}, "Panel");
+        Visual2DNode& inner = CreateSlider(panel, {0, 0, 156, 30}, {0.0F, 100.0F, 10.0F}, 20.0F, style);
+        auto& innerSlider = *inner.GetComponent<SliderComponent>();
+        const Rect innerTrack = inner.BoundsInCanvas();
+        static_cast<void>(screen.canvas.TakeActions());
+        screen.Pointer({innerTrack.x + 23.0F, innerTrack.y + 15.0F}, true, true, false);
+        screen.Pointer({innerTrack.x + 86.0F, innerTrack.y + 15.0F}, true, false, false);
+        panel.SetVisible(false);
+        const bool back = innerSlider.Value() == 20.0F && !innerSlider.IsDragging();
+        screen.Pointer({innerTrack.x + 86.0F, innerTrack.y + 15.0F}, false, false, true);
+        Check(back && CountType(screen.canvas.TakeActions(), ActionType::ValueCommitted) == 0,
+              "Hiding a parent puts a dragged value back at once and nothing is committed");
+        panel.SetVisible(true);
+        screen.Pointer({innerTrack.x + 23.0F, innerTrack.y + 15.0F}, true, true, false);
+        screen.Pointer({innerTrack.x + 86.0F, innerTrack.y + 15.0F}, true, false, false);
+        screen.canvas.Root().EndPresses();
+        Check(innerSlider.Value() == 20.0F && !innerSlider.IsDragging(), "EndPresses ends every drag below it");
+        screen.Pointer({innerTrack.x + 86.0F, innerTrack.y + 15.0F}, false, false, true);
+        static_cast<void>(screen.canvas.TakeActions());
     }
 
     // A number field that a drag changes: below the threshold a press is a click; past it the number follows.
@@ -254,6 +311,57 @@ namespace
         screen.canvas.Update(0.0);
         Check(field.Text() == L"50" && CountType(screen.canvas.TakeActions(), ActionType::ValueCommitted) == 0,
               "A drag cut off puts the number back and commits nothing");
+
+        // Escape in a drag: the number goes back, the focus goes, the release commits nothing, and the next focus
+        // stays.
+        constexpr std::uint16_t KeyEscape = 0x1B;
+        screen.Pointer(start, true, true, false);
+        screen.Pointer({start.x - 20.0F, start.y}, true, false, false);
+        screen.Keys({TextInputEvent{TextInputEvent::EditKey{KeyEscape, false, false, false}}});
+        const bool reverted = field.Text() == L"50" && !field.IsScrubbing() && !field.HasKeyboardFocus();
+        screen.Pointer({start.x - 20.0F, start.y}, false, false, true);
+        auto canceled = screen.canvas.TakeActions();
+        Check(reverted && CountType(canceled, ActionType::ValueCommitted) == 0,
+              "Escape in a drag puts the number back and the release commits nothing");
+        screen.Click(start);
+        screen.Keys({});
+        Check(field.HasKeyboardFocus(), "The next click keeps the focus");
+
+        // Hiding a parent in a drag puts the number back at once, before any Update.
+        Visual2DNode& box = CreatePanel(screen.canvas.Root(), {0, 100, 200, 40}, "Box");
+        Visual2DNode& inner = CreateTextField(box, {0, 0, 120, 30}, {}, {}, "Inner");
+        auto& innerField = *inner.GetComponent<TextFieldComponent>();
+        innerField.SetScrub(NumberScrub{1.0, -50, 50, 4.0F});
+        innerField.SetText(L"5");
+        const Point innerStart = CenterOf(inner);
+        screen.Pointer(innerStart, true, true, false);
+        screen.Pointer({innerStart.x + 20.0F, innerStart.y}, true, false, false);
+        box.SetVisible(false);
+        Check(innerField.Text() == L"5" && !innerField.IsScrubbing(), "Hiding a parent puts the number back at once");
+        box.SetVisible(true);
+        screen.Pointer({innerStart.x + 20.0F, innerStart.y}, false, false, true);
+        Check(CountType(screen.canvas.TakeActions(), ActionType::ValueCommitted) == 0, "and nothing is committed");
+
+        // An integer far past float precision arrives whole.
+        innerField.SetScrub(NumberScrub{1000000.0, 0, 4000000000, 4.0F});
+        innerField.SetText(L"1");
+        screen.Pointer(innerStart, true, true, false);
+        screen.Pointer({innerStart.x + 30.0F, innerStart.y}, true, false, false);
+        screen.Pointer({innerStart.x + 30.0F, innerStart.y}, false, false, true);
+        const auto big = screen.canvas.TakeActions();
+        const auto committed = std::ranges::find_if(big, [](const Action& action) {
+            return action.Type() == ActionType::ValueCommitted;
+        });
+        Check(committed != big.end() && committed->Value() == 30000001.0,
+              "A number field's value arrives as an exact integer");
+
+        // ReleaseFocus: the field gives the focus up in the next keyboard turn.
+        screen.Click(innerStart);
+        screen.Keys({});
+        const bool focused = innerField.HasKeyboardFocus();
+        innerField.ReleaseFocus();
+        screen.Keys({});
+        Check(focused && !innerField.HasKeyboardFocus(), "ReleaseFocus gives the focus up in the next turn");
 
         // Enter keeps the focus by default; a form's number box gives it up after its TextSubmitted.
         constexpr std::uint16_t KeyReturn = 0x0D;
