@@ -17,8 +17,8 @@ namespace
     // Entries of one tier stack in opening order inside the tier's band of z values.
     constexpr std::int32_t TierBand = 100'000'000;
 
-    // Takes every press outside the content; with OutsidePress::Dismisses the press closes the entry it belongs to
-    // (removing the entry node, which the layer then forgets) and reports Dismissed from the owner.
+    // Takes every press and wheel turn outside the content; with OutsidePress::Dismisses either closes the entry it
+    // belongs to (removing the entry node, which the layer then forgets) and reports Dismissed from the owner.
     class OverlayScrimComponent final : public Visual2DComponent
     {
     public:
@@ -26,20 +26,44 @@ namespace
 
         void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions) override
         {
-            if (!dismiss_)
-                return;
-            Visual2DNode* entry = Owner().Parent();
-            Visual2DNode* layer = entry != nullptr ? entry->Parent() : nullptr;
-            if (layer == nullptr)
-                return;
-            actions.push_back(Action{opener_, Action::Dismissed{}, event.timestampTicks});
-            static_cast<void>(layer->RemoveChild(entry->Id()));
+            Dismiss(event, actions);
+        }
+        void OnPointerWheel(const PointerEvent& event, std::vector<Action>& actions) override
+        {
+            Dismiss(event, actions);
+        }
+        // Nothing below scrolls under the scrim.
+        [[nodiscard]] bool UsesWheel() const noexcept override
+        {
+            return true;
         }
 
     private:
+        void Dismiss(const PointerEvent& event, std::vector<Action>& actions)
+        {
+            if (!dismiss_)
+                return;
+            actions.push_back(Action{opener_, Action::Dismissed{}, event.timestampTicks});
+            static_cast<void>(Visual2DOverlayLayer::CloseContaining(Owner()));
+        }
+
         NodeId opener_{};
         bool dismiss_{};
     };
+}
+
+bool Visual2DOverlayLayer::CloseContaining(Visual2DNode& node) noexcept
+{
+    for (Visual2DNode* at = &node; at != nullptr; at = at->Parent())
+    {
+        Visual2DNode* entry = at->Parent();
+        Visual2DNode* layer = entry != nullptr ? entry->Parent() : nullptr;
+        if (layer == nullptr)
+            return false;
+        if (entry->Name() == EntryName && layer->Name() == LayerName)
+            return layer->RemoveChild(entry->Id());
+    }
+    return false;
 }
 
 void Visual2DOverlayLayer::Attach(Visual2DNode& root, std::vector<Action>& actions, const Size logicalSize)
@@ -125,6 +149,16 @@ bool Visual2DOverlayLayer::Close(const OverlayId id) noexcept
         static_cast<void>(layer->RemoveChild(found->node));
     entries_.erase(found);
     return true;
+}
+
+void Visual2DOverlayLayer::CloseAll() noexcept
+{
+    if (Visual2DNode* layer = Layer())
+    {
+        for (const Entry& entry : entries_)
+            static_cast<void>(layer->RemoveChild(entry.node));
+    }
+    entries_.clear();
 }
 
 bool Visual2DOverlayLayer::IsOpen(const OverlayId id) const noexcept

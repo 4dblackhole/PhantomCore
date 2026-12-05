@@ -1,0 +1,349 @@
+#include "Visual2DDropdownTests.h"
+#include "PhantomCore.h"
+
+#include <algorithm>
+#include <chrono>
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+using namespace PhantomCore;
+
+namespace
+{
+    int failures = 0;
+
+    void Check(const bool condition, const std::string_view description)
+    {
+        if (!condition)
+        {
+            ++failures;
+            std::cerr << "FAILED: " << description << '\n';
+        }
+    }
+
+    // Win32 Virtual-Key values the list handles.
+    constexpr std::uint16_t KeyTab = 0x09, KeyReturn = 0x0D, KeyEscape = 0x1B, KeyPageUp = 0x21, KeyPageDown = 0x22,
+                            KeyEnd = 0x23, KeyHome = 0x24, KeyDown = 0x28;
+
+    [[nodiscard]] Point CenterOf(const Visual2DNode& node)
+    {
+        const Rect bounds = node.BoundsInCanvas();
+        return {bounds.x + bounds.width * 0.5F, bounds.y + bounds.height * 0.5F};
+    }
+
+    [[nodiscard]] std::vector<std::wstring> Items(const std::size_t count)
+    {
+        std::vector<std::wstring> items;
+        for (std::size_t i = 0; i < count; ++i)
+            items.push_back(L"Item " + std::to_wstring(i));
+        return items;
+    }
+
+    [[nodiscard]] std::size_t CountType(const std::vector<Action>& actions, const ActionType type)
+    {
+        std::size_t count = 0;
+        for (const Action& action : actions)
+            count += action.Type() == type ? 1 : 0;
+        return count;
+    }
+
+    [[nodiscard]] std::size_t CountNodes(const Visual2DNode& node)
+    {
+        std::size_t count = 1;
+        for (const auto& child : node.Children())
+            count += CountNodes(*child);
+        return count;
+    }
+
+    // A Canvas with its routers, driven one Update at a time.
+    struct Screen
+    {
+        Visual2DCanvas canvas;
+        Visual2DInputRouter pointer;
+        Visual2DKeyboardRouter keyboard;
+
+        void Pointer(const Point at, const bool down, const bool pressed, const bool released, const float wheel = 0.0F)
+        {
+            PointerInput input;
+            input.position = at;
+            input.leftButtonDown = down;
+            input.leftButtonPressed = pressed;
+            input.leftButtonReleased = released;
+            input.wheelDelta = wheel;
+            pointer.Process(canvas, input);
+            const KeyboardCanvas entry{&canvas, &pointer, {}};
+            static_cast<void>(keyboard.Process({&entry, 1}, {}));
+            canvas.Update(0.0);
+        }
+        void Click(const Point at)
+        {
+            Pointer(at, true, true, false);
+            Pointer(at, false, false, true);
+        }
+        // secondsBefore pass before the keys come.
+        KeyboardResult Keys(const std::vector<TextInputEvent>& events, const double secondsBefore = 0.0)
+        {
+            canvas.Update(secondsBefore);
+            const KeyboardCanvas entry{&canvas, &pointer, {}};
+            const KeyboardResult result = keyboard.Process({&entry, 1}, {events, nullptr});
+            canvas.Update(0.0);
+            return result;
+        }
+        KeyboardResult Key(const std::uint16_t virtualKey)
+        {
+            return Keys({TextInputEvent{TextInputEvent::EditKey{virtualKey, false, false, false}}});
+        }
+    };
+
+    [[nodiscard]] PopupListComponent* ListOf(DropdownComponent& dropdown)
+    {
+        Visual2DNode* list = dropdown.List();
+        return list != nullptr ? list->GetComponent<PopupListComponent>() : nullptr;
+    }
+
+    [[nodiscard]] float ListOffset(DropdownComponent& dropdown)
+    {
+        Visual2DNode* list = dropdown.List();
+        if (list == nullptr)
+            return -1.0F;
+        for (const auto& child : list->Children())
+        {
+            if (const auto* view = child->GetComponent<ScrollViewComponent>())
+                return view->Offset();
+        }
+        return -1.0F;
+    }
+
+    // Open, scroll with the wheel, choose; the list opens again with the chosen row in view.
+    void TestOpenScrollChoose()
+    {
+        Screen screen;
+        DropdownStyle style;
+        Visual2DNode& box = CreateDropdown(screen.canvas.Root(), {-100, 200, 200, 30}, Items(100), style, "Box");
+        auto& dropdown = *box.GetComponent<DropdownComponent>();
+        Check(!dropdown.IsOpen() && dropdown.SelectedIndex() == 0, "A new drop-down is closed on its first item");
+        screen.Click(CenterOf(box));
+        Check(dropdown.IsOpen() && screen.canvas.Overlays().OpenCount() == 1, "A click opens the list in the overlay layer");
+        Check(screen.keyboard.FocusedNode() == dropdown.List()->Id(), "The open list takes the keyboard");
+        const Rect list = dropdown.List()->BoundsInCanvas();
+        Check(list.y + list.height <= box.BoundsInCanvas().y + 0.01F && list.width >= 200.0F,
+              "The list opens under the box, at least as wide as it");
+        Check(list.height == style.list.rowHeight * style.list.visibleRows + style.list.padding * 2.0F,
+              "A long list shows eight and a half rows");
+        const Point inList{list.x + 40.0F, list.y + list.height - style.list.padding - style.list.rowHeight * 0.5F};
+        screen.Pointer(inList, false, false, false, -10.0F);
+        Check(ListOffset(dropdown) == style.list.rowHeight * 10.0F, "The wheel scrolls the list a row per unit");
+        screen.Click(inList);
+        const auto actions = screen.canvas.TakeActions();
+        Check(dropdown.SelectedIndex() == 10 && !dropdown.IsOpen(), "A click on a row chooses it and closes the list");
+        const auto choice = std::ranges::find_if(actions, [](const Action& action) {
+            return action.Type() == ActionType::SelectionChanged;
+        });
+        Check(CountType(actions, ActionType::SelectionChanged) == 1 && choice != actions.end() &&
+                  choice->source == box.Id() && choice->SelectedIndex() == 10,
+              "The choice is reported from the box");
+        Check(!screen.keyboard.HasFocus(), "A closed list gives the keyboard up");
+        screen.Click(CenterOf(box));
+        const float offset = ListOffset(dropdown);
+        Check(offset == style.list.rowHeight * 7.0F && ListOf(dropdown)->Active() == 10,
+              "Opening again shows the chosen row three rows below the top");
+        dropdown.Close();
+        screen.canvas.Update(0.0);
+        Check(!dropdown.IsOpen() && screen.canvas.Overlays().OpenCount() == 0, "Close closes without an action");
+        Check(CountType(screen.canvas.TakeActions(), ActionType::Dismissed) == 0, "Close reports nothing");
+    }
+
+    // Where the list goes and how many rows it has.
+    void TestPlacementAndCounts()
+    {
+        Screen screen;
+        const Size canvas = screen.canvas.LogicalSize();
+        Visual2DNode& low = CreateDropdown(screen.canvas.Root(), {0, -canvas.height * 0.5F + 20.0F, 150, 30}, Items(5));
+        auto& lowDropdown = *low.GetComponent<DropdownComponent>();
+        screen.Click(CenterOf(low));
+        const Rect above = lowDropdown.List()->BoundsInCanvas();
+        Check(above.y >= low.BoundsInCanvas().y + low.BoundsInCanvas().height - 0.01F,
+              "Without room below the list opens above the box");
+        lowDropdown.Close();
+
+        Visual2DNode& right = CreateDropdown(screen.canvas.Root(), {canvas.width * 0.5F - 60.0F, 0, 50, 30}, Items(3));
+        auto& rightDropdown = *right.GetComponent<DropdownComponent>();
+        screen.Click(CenterOf(right));
+        const Rect inside = rightDropdown.List()->BoundsInCanvas();
+        Check(inside.x + inside.width <= canvas.width * 0.5F + 0.01F, "The list never runs past the Canvas's edge");
+        rightDropdown.Close();
+
+        Visual2DNode& empty = CreateDropdown(screen.canvas.Root(), {-300, 0, 150, 30}, {});
+        auto& emptyDropdown = *empty.GetComponent<DropdownComponent>();
+        Check(emptyDropdown.SelectedIndex() == 0 && !emptyDropdown.SetSelectedIndex(0), "An empty box has nothing to select");
+        screen.Click(CenterOf(empty));
+        const Rect one = emptyDropdown.List()->BoundsInCanvas();
+        Check(one.height == emptyDropdown.Style().list.rowHeight + emptyDropdown.Style().list.padding * 2.0F,
+              "An empty list shows its one 'No items' row");
+        screen.Key(KeyReturn);
+        screen.Click({one.x + 40.0F, one.y + one.height * 0.5F});
+        Check(CountType(screen.canvas.TakeActions(), ActionType::SelectionChanged) == 0,
+              "Nothing in an empty list can be chosen");
+        emptyDropdown.Close();
+
+        Visual2DNode& single = CreateDropdown(screen.canvas.Root(), {-300, 100, 150, 30}, Items(1));
+        auto& singleDropdown = *single.GetComponent<DropdownComponent>();
+        screen.Click(CenterOf(single));
+        const Rect only = singleDropdown.List()->BoundsInCanvas();
+        screen.Pointer({only.x + 20.0F, only.y + only.height * 0.5F}, false, false, false, -3.0F);
+        Check(singleDropdown.IsOpen() && ListOffset(singleDropdown) == 0.0F, "A one-row list keeps the wheel and stays");
+        singleDropdown.Close();
+
+        Visual2DNode& off = CreateDropdown(screen.canvas.Root(), {-300, -100, 150, 30}, Items(3));
+        off.SetEnabled(false);
+        screen.Click(CenterOf(off));
+        Check(!off.GetComponent<DropdownComponent>()->IsOpen(), "A disabled box does not open");
+    }
+
+    // The list while it is open: new items, a removed box, a Scene leaving, a press outside, another list.
+    void TestWhileOpen()
+    {
+        Screen screen;
+        Visual2DNode& below = CreateButton(screen.canvas.Root(), {200, -200, 200, 100}, L"Below");
+        Visual2DNode& box = CreateDropdown(screen.canvas.Root(), {-100, 200, 200, 30}, Items(20), {}, "Box");
+        auto& dropdown = *box.GetComponent<DropdownComponent>();
+        screen.Click(CenterOf(box));
+        static_cast<void>(dropdown.SetSelectedIndex(15));
+        dropdown.SetItems(Items(3));
+        screen.canvas.Update(0.0);
+        Check(!dropdown.IsOpen() && dropdown.SelectedIndex() == 0 && dropdown.Items().size() == 3,
+              "New items close the open list and reset a selection that no longer fits");
+
+        screen.Click(CenterOf(box));
+        screen.Click(CenterOf(below));
+        const auto outside = screen.canvas.TakeActions();
+        Check(!dropdown.IsOpen() && CountType(outside, ActionType::Dismissed) == 1 &&
+                  CountType(outside, ActionType::Clicked) == 0,
+              "A press outside closes the list and never reaches the button below");
+        screen.Click(CenterOf(box));
+        screen.Pointer(CenterOf(below), false, false, false, -1.0F);
+        Check(!dropdown.IsOpen() && CountType(screen.canvas.TakeActions(), ActionType::Dismissed) == 1,
+              "A wheel turn outside closes the list too");
+
+        Visual2DNode& other = CreateDropdown(screen.canvas.Root(), {-400, 200, 200, 30}, Items(4), {}, "Other");
+        auto& second = *other.GetComponent<DropdownComponent>();
+        screen.Click(CenterOf(box));
+        Check(second.Open(screen.canvas.Overlays()) && !dropdown.IsOpen() &&
+                  screen.canvas.Overlays().OpenCount() == 1,
+              "Opening another list closes the open one");
+        Check(CountType(screen.canvas.TakeActions(), ActionType::Dismissed) == 1, "The closed one reports Dismissed");
+        screen.canvas.Overlays().CloseAll();
+        screen.canvas.Update(0.0);
+        Check(!second.IsOpen() && screen.canvas.Overlays().OpenCount() == 0, "A Scene leaving closes every list");
+
+        screen.Click(CenterOf(box));
+        Check(screen.canvas.RemoveNode(box.Id()), "The box can be removed while its list is open");
+        screen.canvas.Update(0.0);
+        Check(screen.canvas.Overlays().OpenCount() == 0, "A list whose box left the tree closes by itself");
+        static_cast<void>(screen.Key(KeyEscape));
+        Check(!screen.keyboard.HasFocus(), "The removed list's focus is gone");
+    }
+
+    // Keys and type-ahead.
+    void TestKeys()
+    {
+        Screen screen;
+        std::vector<std::wstring> names{L"Apple", L"Banana", L"Blueberry", L"Cherry", L"blackberry", L"Date"};
+        for (std::size_t i = 0; i < 20; ++i)
+            names.push_back(L"Zebra " + std::to_wstring(i));
+        Visual2DNode& box = CreateDropdown(screen.canvas.Root(), {-100, 200, 200, 30}, names, {}, "Box");
+        auto& dropdown = *box.GetComponent<DropdownComponent>();
+        screen.Click(CenterOf(box));
+        screen.Key(KeyDown);
+        screen.Key(KeyDown);
+        Check(ListOf(dropdown)->Active() == 2, "Down moves the pointed row");
+        const KeyboardResult result = screen.Key(KeyReturn);
+        const auto chosen = screen.canvas.TakeActions();
+        Check(result.captured && dropdown.SelectedIndex() == 2 && !dropdown.IsOpen() &&
+                  CountType(chosen, ActionType::SelectionChanged) == 1,
+              "Down, Down, Enter chooses the third item; the keys are the list's");
+
+        screen.Click(CenterOf(box));
+        screen.Key(KeyDown);
+        screen.Key(KeyEscape);
+        Check(dropdown.SelectedIndex() == 2 && !dropdown.IsOpen() &&
+                  CountType(screen.canvas.TakeActions(), ActionType::Dismissed) == 1,
+              "Escape closes and keeps the value");
+        screen.Click(CenterOf(box));
+        screen.Key(KeyTab);
+        Check(!dropdown.IsOpen(), "Tab closes the list");
+
+        screen.Click(CenterOf(box));
+        screen.Key(KeyEnd);
+        Check(ListOf(dropdown)->Active() == names.size() - 1 && ListOffset(dropdown) > 0.0F,
+              "End points at the last item and scrolls to it");
+        screen.Key(KeyPageUp);
+        Check(ListOf(dropdown)->Active() == names.size() - 9, "Page Up moves eight rows");
+        screen.Key(KeyHome);
+        Check(ListOf(dropdown)->Active() == 0 && ListOffset(dropdown) == 0.0F, "Home points at the first item");
+        screen.Key(KeyPageDown);
+        Check(ListOf(dropdown)->Active() == 8, "Page Down moves eight rows");
+
+        const auto typed = [&](const char32_t letter, const double seconds) {
+            static_cast<void>(screen.Keys({TextInputEvent{TextInputEvent::Character{letter}}}, seconds));
+            return ListOf(dropdown)->Active();
+        };
+        screen.Key(KeyHome);
+        Check(typed(U'b', 2.0) == 1, "A letter finds the next item that starts with it");
+        Check(typed(U'b', 0.1) == 2, "The same letter again moves on to the next one");
+        Check(typed(U'B', 0.1) == 4, "Letters ignore case");
+        Check(typed(U'b', 0.1) == 1, "The search wraps around");
+        Check(typed(U'c', 2.0) == 3, "A pause starts a new search");
+        Check(typed(U'd', 2.0) == 5 && typed(U'a', 0.1) == 5, "Letters typed together make one prefix");
+        Check(typed(U'z', 2.0) == 6 && typed(U'e', 0.1) == 6, "A prefix keeps the item it still fits");
+        Check(typed(U'q', 2.0) == 6, "A letter no item starts with points nowhere new");
+    }
+
+    // Short stress: many opens and closes leave nothing behind; a list of 10,000 items opens quickly.
+    void TestStress()
+    {
+        using Clock = std::chrono::steady_clock;
+        Screen screen;
+        Visual2DNode& box = CreateDropdown(screen.canvas.Root(), {-100, 200, 200, 30}, Items(40), {}, "Box");
+        auto& dropdown = *box.GetComponent<DropdownComponent>();
+        const std::size_t nodes = CountNodes(screen.canvas.Root());
+        const auto openStart = Clock::now();
+        for (int round = 0; round < 10000; ++round)
+        {
+            static_cast<void>(dropdown.Open(screen.canvas.Overlays()));
+            screen.canvas.Update(0.0);
+            dropdown.Close();
+            screen.canvas.Update(0.0);
+        }
+        const double openMs = std::chrono::duration<double, std::milli>(Clock::now() - openStart).count();
+        Check(CountNodes(screen.canvas.Root()) == nodes && screen.canvas.Overlays().OpenCount() == 0,
+              "10,000 opens and closes leave the tree as it was");
+
+        dropdown.SetItems(Items(10000));
+        static_cast<void>(dropdown.SetSelectedIndex(9000));
+        const auto bigStart = Clock::now();
+        static_cast<void>(dropdown.Open(screen.canvas.Overlays()));
+        screen.canvas.Update(0.0);
+        const double bigMs = std::chrono::duration<double, std::milli>(Clock::now() - bigStart).count();
+        Check(dropdown.IsOpen() && ListOf(dropdown)->Active() == 9000 && CountNodes(*dropdown.List()) < 200,
+              "A list of 10,000 items keeps nodes only for the rows in view");
+        std::cout << "Dropdown stress: 10,000 open/close " << openMs << " ms, open of 10,000 items " << bigMs << " ms"
+                  << std::endl;
+    }
+}
+
+int TestVisual2DDropdown()
+{
+    failures = 0;
+    TestOpenScrollChoose();
+    TestPlacementAndCounts();
+    TestWhileOpen();
+    TestKeys();
+    TestStress();
+    if (failures == 0)
+        std::cout << "Visual2D drop-down: open, scroll, choose, placement, counts, while open, keys and stress passed."
+                  << std::endl;
+    return failures;
+}

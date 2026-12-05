@@ -104,36 +104,6 @@ Visual2DNode& CreateSlider(
     return node;
 }
 
-Visual2DNode& CreateCycleSelector(
-    Visual2DNode& parent,
-    const Rect bounds,
-    std::vector<std::wstring> items,
-    std::string name)
-{
-    Visual2DNode& node = CreatePanel(parent, bounds, std::move(name));
-    TextVisualComponent& label = node.AddComponent<TextVisualComponent>();
-    label.SetHorizontalAlignment(TextAlignment::Center);
-    AddPointerComponents(node);
-    CycleSelectorBehaviorComponent& behavior =
-        node.AddComponent<CycleSelectorBehaviorComponent>();
-    behavior.SetItems(std::move(items));
-    return node;
-}
-
-Visual2DNode& CreateComboBox(
-    Visual2DNode& parent,
-    const Rect bounds,
-    std::vector<std::wstring> items,
-    std::string name)
-{
-    Visual2DNode& node = CreatePanel(parent, bounds, std::move(name));
-    node.AddComponent<PointerReceiverComponent>();
-    ComboBoxBehaviorComponent& behavior =
-        node.AddComponent<ComboBoxBehaviorComponent>();
-    behavior.SetItems(std::move(items));
-    return node;
-}
-
 Visual2DNode& CreateTextField(
     Visual2DNode& parent,
     const Rect bounds,

@@ -51,6 +51,7 @@ KeyboardResult Visual2DKeyboardRouter::Process(const std::span<const KeyboardCan
             focus_->screenOrigin = entry.screenOrigin;
     }
     HandlePress(canvases, input.host);
+    FocusConfinedContent(canvases, input.host);
     const KeyboardResult result{focusedAtStart || focus_.has_value()};
     Deliver(input.events);
     return result;
@@ -114,6 +115,25 @@ void Visual2DKeyboardRouter::HandlePress(const std::span<const KeyboardCanvas> c
     }
     if (pressed)
         Release(true);
+}
+
+void Visual2DKeyboardRouter::FocusConfinedContent(const std::span<const KeyboardCanvas> canvases,
+                                                  ITextInputHost* host)
+{
+    for (const KeyboardCanvas& entry : canvases)
+    {
+        if (entry.canvas == nullptr)
+            continue;
+        const bool focusedHere = focus_.has_value() && focus_->canvas == entry.canvas;
+        const std::optional<NodeId> scope = entry.canvas->Overlays().KeyboardScope();
+        if (focusedHere || !scope.has_value())
+            continue;
+        if (Focusable(*entry.canvas, *scope) != nullptr)
+        {
+            MoveFocus({entry.canvas, *scope, entry.screenOrigin}, host);
+            return;
+        }
+    }
 }
 
 void Visual2DKeyboardRouter::CheckFocusedNode()
