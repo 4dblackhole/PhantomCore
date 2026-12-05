@@ -4,6 +4,7 @@
 #include "Collision/CollisionTests.h"
 #include "Collision/Visual2DControlsTests.h"
 #include "Collision/Visual2DDropdownTests.h"
+#include "Collision/Visual2DButtonTests.h"
 #include "Collision/Visual2DTextFieldTests.h"
 #include "Text/TextEditTests.h"
 
@@ -13,7 +14,7 @@ int main()
     const int audioClockResult = TestAudioMixerClockEstimator();
     const int renderScheduleResult = TestRenderSchedule();
     const int textResult = TestCaretGeometry() + TestTextEditBoundaries() + TestTextEditBuffer() + TestTextMessages() +
-                           TestVisual2DTextField() + TestVisual2DControls() + TestVisual2DDropdown();
+                           TestVisual2DTextField() + TestVisual2DControls() + TestVisual2DDropdown() + TestVisual2DButtons();
     const bool engineFailed = cpuResult != 0 || audioClockResult != 0;
     return engineFailed || renderScheduleResult != 0 || textResult != 0 ? 1 : 0;
 }
