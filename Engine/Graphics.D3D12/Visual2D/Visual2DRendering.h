@@ -37,14 +37,33 @@ public:
     // and nothing is loaded or used up. A failing device or WIC itself still throws.
     [[nodiscard]] virtual std::variant<ImageHandle, std::string> LoadImageFile(
         const std::filesystem::path& path) = 0;
+    // The same, read just large enough to cover fit's screen pixels (ImageFitStep, ImageFitExtent); its mip levels
+    // draw it smaller. A live image of the path that covers the step lends its texture instead of reading again
+    // (ImageStepCovers); the step still gets its own handle, released on its own. The same path and step returns
+    // the same handle, like the path form.
+    // A backend that cannot read smaller (a test fake) loads the file's size.
+    [[nodiscard]] virtual std::variant<ImageHandle, std::string> LoadImageFile(
+        const std::filesystem::path& path, ImageFit)
+    {
+        return LoadImageFile(path);
+    }
     // Start/poll CPU decoding without waiting: pending, ready (the images can then be registered on the render
-    // thread) or why one of them failed.
+    // thread) or why one of them failed. A request is prepared at its fit's step and taken by LoadImageFile of
+    // the same path and fit; the path form prepares each file at its size.
+    [[nodiscard]] virtual ImagePreparationStatus PrepareImages(std::span<const ImageRequest>)
+    {
+        return ImagePreparation::Ready;
+    }
     [[nodiscard]] virtual ImagePreparationStatus PrepareImages(std::span<const std::filesystem::path>)
     {
         return ImagePreparation::Ready;
     }
     // Drops prepared images nobody registered, for example when the Scene that asked for them ends. Each request
-    // gets its own failures, so a broken image of one Scene never reaches the next one.
+    // gets its own failures, so a broken image of one Scene never reaches the next one. A request drops its own
+    // step; a path drops every step of that file.
+    virtual void ReleasePreparedImages(std::span<const ImageRequest>)
+    {
+    }
     virtual void ReleasePreparedImages(std::span<const std::filesystem::path>)
     {
     }

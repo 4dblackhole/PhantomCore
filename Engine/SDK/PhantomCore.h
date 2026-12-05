@@ -3905,6 +3905,58 @@ private:
 } // namespace PhantomCore
 // ===== END Engine\Core\Visual2D\Visual2DCanvas.h =====
 
+// ===== BEGIN Engine\Core\Rendering\ImageFit.h =====
+
+#include <cstdint>
+#include <filesystem>
+
+// Reading an image file no larger than it is drawn: a caller that knows the screen pixels an image covers asks for
+// just enough of them, and the file is scaled while it is decoded. Requests are grouped in size steps, so a window
+// resized by a few pixels reuses the image it has (its mip levels draw it smaller).
+namespace PhantomCore
+{
+// The screen pixel box an image is read to cover. {0, 0} keeps the file's own size; nothing is ever enlarged.
+struct ImageFit final
+{
+    std::uint32_t coverWidth{};
+    std::uint32_t coverHeight{};
+    friend bool operator==(const ImageFit &, const ImageFit &) = default;
+};
+
+// A file and the box it is read to cover (PrepareImages, ReleasePreparedImages).
+struct ImageRequest final
+{
+    std::filesystem::path path;
+    ImageFit fit{};
+};
+
+inline constexpr std::uint32_t MinimumImageFitStep = 64;
+
+// The size step of a fit: the long side of its box rounded up to a power of two, at least MinimumImageFitStep;
+// 0 for a fit that keeps the file's size.
+[[nodiscard]] std::uint32_t ImageFitStep(ImageFit fit) noexcept;
+
+struct ImageExtent final
+{
+    std::uint32_t width{};
+    std::uint32_t height{};
+    friend bool operator==(const ImageExtent &, const ImageExtent &) = default;
+};
+
+// The size a width x height file is read at for step: scaled, keeping its ratio, so its short side is step (rounded
+// up). A step of 0, or one the short side does not exceed, keeps the size. A square of step on each side is covered
+// whatever the box's own ratio, so one step serves every box it was made from.
+[[nodiscard]] ImageExtent ImageFitExtent(std::uint32_t width, std::uint32_t height, std::uint32_t step) noexcept;
+
+// Whether an image read at heldStep serves a request for wantedStep. heldReduced says the read came out smaller
+// than the file's own size read (TextureInfo::reduced). One that was not reduced (step 0, or a step the file did not
+// exceed) serves every request; a reduced one serves any request no larger than its own step (its mip levels draw
+// it smaller).
+[[nodiscard]] bool ImageStepCovers(std::uint32_t heldStep, bool heldReduced, std::uint32_t wantedStep) noexcept;
+
+} // namespace PhantomCore
+// ===== END Engine\Core\Rendering\ImageFit.h =====
+
 // ===== BEGIN Engine\Core\Visual2D\ScreenVisual2DManager.h =====
 
 
@@ -3915,6 +3967,7 @@ private:
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <variant>
 
 
@@ -4012,11 +4065,14 @@ public:
     // RegisterImage throws that reason as std::runtime_error, for files that must exist (a built-in skin's);
     // for files that may be absent, use TryRegisterImage, or ask Visual2DRenderSystem::PrepareImages first
     // and AliasImage a fallback for a path that failed.
-    [[nodiscard]] std::variant<ImageHandle, std::string> TryRegisterImage(const std::filesystem::path& path);
-    [[nodiscard]] ImageHandle RegisterImage(const std::filesystem::path& path);
-    // Makes RegisterImage(path) return an image this manager already has, for example a fallback for a file
-    // that does not decode, without opening the file. The path keeps it until ReleaseImage of that image. A
-    // path that is already registered keeps its own image and false is returned.
+    // A fit reads the file just large enough to cover its screen pixels (Visual2DRenderSystem::LoadImageFile);
+    // each path and fit step is cached apart, and a live image of the path that covers the step may be returned.
+    [[nodiscard]] std::variant<ImageHandle, std::string> TryRegisterImage(const std::filesystem::path& path,
+                                                                          ImageFit fit = {});
+    [[nodiscard]] ImageHandle RegisterImage(const std::filesystem::path& path, ImageFit fit = {});
+    // Makes RegisterImage(path) return an image this manager already has, for every fit, for example a fallback
+    // for a file that does not decode, without opening the file. The path keeps it until ReleaseImage of that
+    // image. A path that is already registered (at any fit) or aliased keeps its own image and false is returned.
     bool AliasImage(const std::filesystem::path& path, ImageHandle image);
     // Empty for an image this manager's renderer does not have.
     [[nodiscard]] std::optional<Size> GetImageSize(ImageHandle image) const noexcept;
@@ -4054,7 +4110,12 @@ private:
     // their nodes.
     NodeIdSource nodeIds_;
     std::map<ScreenCanvasId, ScreenCanvas> canvases_;
+    // Whether the path's key (ImageCacheKey(path)) is registered at any fit step.
+    [[nodiscard]] bool IsRegistered(std::wstring_view pathKey) const;
+
+    // Registered images by path and fit step (ImageCacheKey(path, step)); aliases by path alone, checked first.
     std::map<std::wstring, ImageHandle, std::less<>> images_;
+    std::map<std::wstring, ImageHandle, std::less<>> aliases_;
     ScreenCanvasId nextCanvasId_{1};
 };
 
@@ -6342,6 +6403,9 @@ struct TextureInfo final
     // A texture decoded from a file keeps its smaller levels down to 1x1 (ImageMipChain); pixel textures and render
     // targets have one.
     std::uint16_t mipLevels{1};
+    // A file read at a size step (ImageFit) that came out smaller than the file's own size read; it serves only
+    // steps up to its own (ImageStepCovers). False for every other texture.
+    bool reduced{};
 };
 
 struct UvTransform final
@@ -6435,17 +6499,25 @@ public:
     TextureManager(const TextureManager&) = delete;
     TextureManager& operator=(const TextureManager&) = delete;
 
-    // Starts or polls decoding on a worker. A failure reaches only a request that names that path, once.
+    // Starts or polls decoding on a worker. A failure reaches only a request that names that image, once. A
+    // request's fit picks its size step (ImageFitStep): the pixels are taken by a load of the same path and step.
+    // The path forms read each file at its own size.
+    [[nodiscard]] ImagePreparationStatus PrepareImages(std::span<const ImageRequest> requests);
     [[nodiscard]] ImagePreparationStatus PrepareImages(std::span<const std::filesystem::path> paths);
     // Drops prepared pixels nobody took, also of a decoding still running (its result is dropped on arrival).
+    // A request drops its own step; a path drops every step of that file.
+    void ReleasePreparedImages(std::span<const ImageRequest> requests);
     void ReleasePreparedImages(std::span<const std::filesystem::path> paths);
     // An image file that is missing or does not decode is expected (user content): the Try calls return the
     // reason, the text of the first such file, and change nothing. A failing device or WIC itself still throws.
+    // A fit reads the file just large enough to cover it (ImageFitExtent of its step); the default keeps its size.
+    [[nodiscard]] std::variant<TextureSetHandle, std::string> TryLoadTextureSet(
+        std::span<const ImageRequest> requests);
     [[nodiscard]] std::variant<TextureSetHandle, std::string> TryLoadTextureSet(
         std::span<const std::filesystem::path> paths);
     // Append into the same descriptor table while retaining existing slots.
     [[nodiscard]] std::variant<TextureSetHandle, std::string> TryAppendTexture(
-        const TextureSetHandle& textureSet, const std::filesystem::path& path);
+        const TextureSetHandle& textureSet, const std::filesystem::path& path, ImageFit fit = {});
     // Pixel textures: tightly packed RGBA8 rows, top row first, exactly width * height * 4 bytes.
     // The pixels are copied. Like files, they must be created on the render thread; a wrong size
     // throws std::invalid_argument before any upload is recorded.
@@ -6460,7 +6532,7 @@ public:
     // The same for an image file, decoded like TryLoadTextureSet (prepared pixels are used when present).
     // A file that cannot be decoded leaves the slot as it was and its reason is returned.
     [[nodiscard]] std::optional<std::string> TryReplaceTexture(const TextureSetHandle& textureSet,
-        std::size_t index, const std::filesystem::path& path);
+        std::size_t index, const std::filesystem::path& path, ImageFit fit = {});
     [[nodiscard]] RenderTargetTextureHandle CreateRenderTargetTexture(
         std::uint32_t width, std::uint32_t height);
     // Zero before initialization.
@@ -6860,14 +6932,33 @@ public:
     // and nothing is loaded or used up. A failing device or WIC itself still throws.
     [[nodiscard]] virtual std::variant<ImageHandle, std::string> LoadImageFile(
         const std::filesystem::path& path) = 0;
+    // The same, read just large enough to cover fit's screen pixels (ImageFitStep, ImageFitExtent); its mip levels
+    // draw it smaller. A live image of the path that covers the step lends its texture instead of reading again
+    // (ImageStepCovers); the step still gets its own handle, released on its own. The same path and step returns
+    // the same handle, like the path form.
+    // A backend that cannot read smaller (a test fake) loads the file's size.
+    [[nodiscard]] virtual std::variant<ImageHandle, std::string> LoadImageFile(
+        const std::filesystem::path& path, ImageFit)
+    {
+        return LoadImageFile(path);
+    }
     // Start/poll CPU decoding without waiting: pending, ready (the images can then be registered on the render
-    // thread) or why one of them failed.
+    // thread) or why one of them failed. A request is prepared at its fit's step and taken by LoadImageFile of
+    // the same path and fit; the path form prepares each file at its size.
+    [[nodiscard]] virtual ImagePreparationStatus PrepareImages(std::span<const ImageRequest>)
+    {
+        return ImagePreparation::Ready;
+    }
     [[nodiscard]] virtual ImagePreparationStatus PrepareImages(std::span<const std::filesystem::path>)
     {
         return ImagePreparation::Ready;
     }
     // Drops prepared images nobody registered, for example when the Scene that asked for them ends. Each request
-    // gets its own failures, so a broken image of one Scene never reaches the next one.
+    // gets its own failures, so a broken image of one Scene never reaches the next one. A request drops its own
+    // step; a path drops every step of that file.
+    virtual void ReleasePreparedImages(std::span<const ImageRequest>)
+    {
+    }
     virtual void ReleasePreparedImages(std::span<const std::filesystem::path>)
     {
     }

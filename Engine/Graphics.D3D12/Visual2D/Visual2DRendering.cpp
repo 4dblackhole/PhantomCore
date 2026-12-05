@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <map>
 #include <cstdint>
 #include <cstring>
 #include <cmath>
@@ -305,12 +306,18 @@ struct D3D12Visual2DRenderer::Impl
         }
     };
 
-    // A live image: its slot and, for a file image, the cache key of its path (to forget the path on release).
-    // A pixel image has no key.
+    // The cache key of a file image: its path's key and the size step it was read at (to forget it on release).
+    struct FileImageKey
+    {
+        std::wstring path;
+        std::uint32_t step{};
+    };
+
+    // A live image: its slot and, for a file image, its key. A pixel image has no key.
     struct LiveImage
     {
         ImageResource slot;
-        std::optional<std::wstring> fileKey;
+        std::optional<FileImageKey> fileKey;
     };
 
     // One Canvas pass. The renderer keeps these as slots and refills commands each frame, so the packet
@@ -645,6 +652,7 @@ struct D3D12Visual2DRenderer::Impl
         screenText.defaultFont.reset();
         imagesByHandle.clear();
         imageHandlesByPath.clear();
+        fileSlotUsers.clear();
         imagePages.clear();
         fileImagePage.reset();
         pixelSlots.Clear();
@@ -703,7 +711,7 @@ struct D3D12Visual2DRenderer::Impl
 
     // A file that does not decode returns its reason before any slot, page or handle is taken.
     [[nodiscard]] std::variant<ImageHandle, std::string> LoadImageFile(
-        const std::filesystem::path& path)
+        const std::filesystem::path& path, const ImageFit fit)
     {
         if (!initialized || meshRendering == nullptr || path.empty())
         {
@@ -712,12 +720,13 @@ struct D3D12Visual2DRenderer::Impl
         }
 
         const std::filesystem::path normalized = path.lexically_normal();
-        const std::wstring cacheKey = Visual2DDetail::ImageCacheKey(normalized);
-        if (const auto existing = imageHandlesByPath.find(cacheKey);
-            existing != imageHandlesByPath.end())
-        {
-            return ImageHandle{existing->second};
-        }
+        const FileImageKey cacheKey{Visual2DDetail::ImageCacheKey(normalized), ImageFitStep(fit)};
+        if (const std::optional<std::uint64_t> held = HeldImage(cacheKey))
+            return ImageHandle{*held};
+        // Another step's live image that covers this one lends its slot. The request still gets a handle of its own,
+        // so each holder releases only its own (the slot stays while any handle uses it).
+        if (const std::optional<ImageResource> covering = CoveringSlot(cacheKey))
+            return RememberFileImage(cacheKey, *covering);
 
         // File images fill their own pages; pixel pages may sit between them. A released file slot whose
         // frames have completed is filled first, so loading and releasing keeps the descriptor blocks bounded.
@@ -727,7 +736,7 @@ struct D3D12Visual2DRenderer::Impl
         {
             const ImageResource resource = fileSlots.free.back();
             if (std::optional<std::string> failure = textures.TryReplaceTexture(
-                    imagePages[resource.pageIndex].textures, resource.textureIndex, normalized))
+                    imagePages[resource.pageIndex].textures, resource.textureIndex, normalized, fit))
             {
                 return std::move(*failure);
             }
@@ -738,8 +747,8 @@ struct D3D12Visual2DRenderer::Impl
             imagePages[*fileImagePage].textures->Size() >= MaxTexturesPerSet;
         if (requiresNewPage)
         {
-            const std::array paths{normalized};
-            std::variant<TextureSetHandle, std::string> loaded = textures.TryLoadTextureSet(paths);
+            const std::array requests{ImageRequest{normalized, fit}};
+            std::variant<TextureSetHandle, std::string> loaded = textures.TryLoadTextureSet(requests);
             if (std::string* const failure = std::get_if<std::string>(&loaded))
                 return std::move(*failure);
             ImagePage page{};
@@ -750,7 +759,7 @@ struct D3D12Visual2DRenderer::Impl
         else
         {
             ImagePage& page = imagePages[*fileImagePage];
-            std::variant<TextureSetHandle, std::string> appended = textures.TryAppendTexture(page.textures, normalized);
+            std::variant<TextureSetHandle, std::string> appended = textures.TryAppendTexture(page.textures, normalized, fit);
             if (std::string* const failure = std::get_if<std::string>(&appended))
                 return std::move(*failure);
             page.textures = std::get<TextureSetHandle>(std::move(appended));
@@ -762,12 +771,67 @@ struct D3D12Visual2DRenderer::Impl
             ImageResource{pageIndex, static_cast<std::uint32_t>(imagePages[pageIndex].textures->Size() - 1)});
     }
 
-    [[nodiscard]] ImageHandle RememberFileImage(const std::wstring& cacheKey, const ImageResource resource)
+    [[nodiscard]] ImageHandle RememberFileImage(const FileImageKey& cacheKey, const ImageResource resource)
     {
         const std::uint64_t handleValue = nextImageHandle++;
-        imageHandlesByPath.emplace(cacheKey, handleValue);
+        imageHandlesByPath[cacheKey.path].emplace(cacheKey.step, handleValue);
         imagesByHandle.emplace(handleValue, LiveImage{resource, cacheKey});
+        ++fileSlotUsers[SlotKey(resource)];
         return ImageHandle{handleValue};
+    }
+
+    [[nodiscard]] static std::uint64_t SlotKey(const ImageResource resource) noexcept
+    {
+        return (static_cast<std::uint64_t>(resource.pageIndex) << 32) | resource.textureIndex;
+    }
+
+    // The live image read for exactly this path and step: the same request returns the same handle.
+    [[nodiscard]] std::optional<std::uint64_t> HeldImage(const FileImageKey& key) const
+    {
+        const auto path = imageHandlesByPath.find(key.path);
+        if (path == imageHandlesByPath.end())
+            return std::nullopt;
+        const auto exact = path->second.find(key.step);
+        if (exact == path->second.end())
+            return std::nullopt;
+        return exact->second;
+    }
+
+    // The slot of a live image of the path that serves the step (ImageStepCovers), preferring the smallest step
+    // and the file-size read (step 0) last, so the slot kept alive for the request is no larger than it needs.
+    // Empty when the file has to be read.
+    [[nodiscard]] std::optional<ImageResource> CoveringSlot(const FileImageKey& key) const
+    {
+        const auto path = imageHandlesByPath.find(key.path);
+        if (path == imageHandlesByPath.end())
+            return std::nullopt;
+        std::optional<ImageResource> fileSize;
+        for (const auto& [step, handle] : path->second)
+        {
+            const auto live = imagesByHandle.find(handle);
+            if (live == imagesByHandle.end())
+                continue;
+            const ImageResource slot = live->second.slot;
+            const bool reduced = imagePages[slot.pageIndex].textures->Info(slot.textureIndex).reduced;
+            if (!ImageStepCovers(step, reduced, key.step))
+                continue;
+            if (step != 0)
+                return slot;
+            fileSize = slot;
+        }
+        return fileSize;
+    }
+
+    // Drops one file handle's use of its slot: true when no handle uses the slot any more (it is retired then).
+    [[nodiscard]] bool DropFileSlotUser(const ImageResource resource) noexcept
+    {
+        const auto users = fileSlotUsers.find(SlotKey(resource));
+        if (users == fileSlotUsers.end())
+            return true;
+        if (--users->second != 0)
+            return false;
+        fileSlotUsers.erase(users);
+        return true;
     }
 
     // Slots released before the frame ring passed are free again.
@@ -844,11 +908,35 @@ struct D3D12Visual2DRenderer::Impl
         // The frame now being built and the ring before it may still sample the slot.
         const ImageResource resource = found->second.slot;
         const bool fileImage = found->second.fileKey.has_value();
-        // The path loads again (a new handle) after this.
+        // The path loads again (a new handle) at this step after this.
         if (fileImage)
-            imageHandlesByPath.erase(*found->second.fileKey);
+            ForgetFileImage(*found->second.fileKey);
         imagesByHandle.erase(found);
+        // A file slot that another step's handle still uses stays (it lent the slot, CoveringSlot).
+        if (fileImage && !DropFileSlotUser(resource))
+            return;
         RetireSlot(resource, fileImage ? fileSlots : pixelSlots);
+    }
+
+    // The path forms of preparation as requests at each file's size, in a scratch kept between calls (its first
+    // paths.size() elements).
+    [[nodiscard]] std::span<const ImageRequest> RequestsAtFileSize(const std::span<const std::filesystem::path> paths)
+    {
+        if (pathRequestsScratch.size() < paths.size())
+            pathRequestsScratch.resize(paths.size());
+        for (std::size_t index = 0; index < paths.size(); ++index)
+            pathRequestsScratch[index] = ImageRequest{paths[index], {}};
+        return std::span<const ImageRequest>(pathRequestsScratch).first(paths.size());
+    }
+
+    void ForgetFileImage(const FileImageKey& key) noexcept
+    {
+        const auto path = imageHandlesByPath.find(key.path);
+        if (path == imageHandlesByPath.end())
+            return;
+        path->second.erase(key.step);
+        if (path->second.empty())
+            imageHandlesByPath.erase(path);
     }
 
     void RetireSlot(const ImageResource resource, ImageSlotPool& pool) noexcept
@@ -1454,15 +1542,19 @@ struct D3D12Visual2DRenderer::Impl
     ID3D12Device* device{};
     GpuMeshHandle imageMesh;
     std::unordered_map<std::uint64_t, LiveImage> imagesByHandle;
-    std::unordered_map<std::wstring, std::uint64_t> imageHandlesByPath;
+    // Live file images by path key, then by the size step each was read at.
+    std::unordered_map<std::wstring, std::map<std::uint32_t, std::uint64_t>> imageHandlesByPath;
+    // How many live file handles use each file slot (SlotKey): steps served by one image share its slot.
+    std::unordered_map<std::uint64_t, std::uint32_t> fileSlotUsers;
     std::vector<ImagePage> imagePages;
     std::optional<std::size_t> fileImagePage;
     ImageSlotPool pixelSlots;
     // Released slots of the file pages, which a later LoadImageFile fills before it appends.
     ImageSlotPool fileSlots;
     std::uint64_t nextImageHandle{1};
-    // Reused by D3D12Visual2DRenderer::PrepareImages.
-    std::vector<std::filesystem::path> missingImagesScratch;
+    // Reused by D3D12Visual2DRenderer::PrepareImages: the path form's requests, and the requests not yet loaded.
+    std::vector<ImageRequest> pathRequestsScratch;
+    std::vector<ImageRequest> missingImagesScratch;
     // Drawn with screenTextRendering.
     TextPath screenText;
     TextRenderSystem textureTextRendering;
@@ -1522,7 +1614,13 @@ void D3D12Visual2DRenderer::Shutdown() noexcept
 std::variant<ImageHandle, std::string> D3D12Visual2DRenderer::LoadImageFile(
     const std::filesystem::path& path)
 {
-    return implementation_->LoadImageFile(path);
+    return implementation_->LoadImageFile(path, {});
+}
+
+std::variant<ImageHandle, std::string> D3D12Visual2DRenderer::LoadImageFile(
+    const std::filesystem::path& path, const ImageFit fit)
+{
+    return implementation_->LoadImageFile(path, fit);
 }
 
 std::variant<ImageHandle, std::string> D3D12Visual2DRenderer::CreatePixelImage(
@@ -1542,29 +1640,41 @@ std::optional<Size> D3D12Visual2DRenderer::GetImageSize(
     return implementation_->GetImageSize(image);
 }
 
-ImagePreparationStatus D3D12Visual2DRenderer::PrepareImages(const std::span<const std::filesystem::path> paths)
+ImagePreparationStatus D3D12Visual2DRenderer::PrepareImages(const std::span<const ImageRequest> requests)
 {
     if (!IsInitialized())
         throw std::logic_error("Image preparation requires an initialized Visual2D renderer.");
     // The Client polls this until its images are ready, so the scratch keeps its elements (and their buffers)
-    // between calls and only its first missingCount are this call's.
-    std::vector<std::filesystem::path> &missing = implementation_->missingImagesScratch;
+    // between calls and only its first missingCount are this call's. An image a live one covers is not read.
+    std::vector<ImageRequest> &missing = implementation_->missingImagesScratch;
     std::size_t missingCount = 0;
-    for (const auto &path : paths)
+    for (const auto &request : requests)
     {
-        if (implementation_->imageHandlesByPath.contains(Visual2DDetail::ImageCacheKey(path)))
+        const Impl::FileImageKey key{Visual2DDetail::ImageCacheKey(request.path), ImageFitStep(request.fit)};
+        if (implementation_->CoveringSlot(key))
             continue;
         if (missingCount < missing.size())
-            missing[missingCount] = path;
+            missing[missingCount] = request;
         else
-            missing.push_back(path);
+            missing.push_back(request);
         ++missingCount;
     }
     return implementation_->meshRendering->Textures().PrepareImages(
-        std::span<const std::filesystem::path>(missing).first(missingCount));
+        std::span<const ImageRequest>(missing).first(missingCount));
 }
 
-void D3D12Visual2DRenderer::ReleasePreparedImages(std::span<const std::filesystem::path> paths)
+ImagePreparationStatus D3D12Visual2DRenderer::PrepareImages(const std::span<const std::filesystem::path> paths)
+{
+    return PrepareImages(implementation_->RequestsAtFileSize(paths));
+}
+
+void D3D12Visual2DRenderer::ReleasePreparedImages(const std::span<const ImageRequest> requests)
+{
+    if (IsInitialized())
+        implementation_->meshRendering->Textures().ReleasePreparedImages(requests);
+}
+
+void D3D12Visual2DRenderer::ReleasePreparedImages(const std::span<const std::filesystem::path> paths)
 {
     if (IsInitialized())
         implementation_->meshRendering->Textures().ReleasePreparedImages(paths);

@@ -121,6 +121,7 @@ void ScreenVisual2DManager::Shutdown() noexcept
 {
     canvases_.clear();
     images_.clear();
+    aliases_.clear();
     rendering_ = nullptr;
     viewportSize_ = {};
 }
@@ -196,7 +197,7 @@ bool ScreenVisual2DManager::SetCanvasPlacement(
 }
 
 std::variant<ImageHandle, std::string> ScreenVisual2DManager::TryRegisterImage(
-    const std::filesystem::path& path)
+    const std::filesystem::path& path, const ImageFit fit)
 {
     if (rendering_ == nullptr)
     {
@@ -204,22 +205,25 @@ std::variant<ImageHandle, std::string> ScreenVisual2DManager::TryRegisterImage(
             "ScreenVisual2DManager must be initialized before use.");
     }
     const std::filesystem::path normalized = path.lexically_normal();
-    const std::wstring key = Visual2DDetail::ImageCacheKey(normalized);
+    // An aliased path answers every fit with its alias and is never opened.
+    if (const auto alias = aliases_.find(Visual2DDetail::ImageCacheKey(normalized)); alias != aliases_.end())
+        return alias->second;
+    const std::wstring key = Visual2DDetail::ImageCacheKey(normalized, ImageFitStep(fit));
     const auto cached = images_.find(key);
     if (cached != images_.end())
     {
         return cached->second;
     }
-    std::variant<ImageHandle, std::string> loaded = rendering_->LoadImageFile(normalized);
+    std::variant<ImageHandle, std::string> loaded = rendering_->LoadImageFile(normalized, fit);
     if (const ImageHandle* const image = std::get_if<ImageHandle>(&loaded))
         images_.emplace(key, *image);
     return loaded;
 }
 
 ImageHandle ScreenVisual2DManager::RegisterImage(
-    const std::filesystem::path& path)
+    const std::filesystem::path& path, const ImageFit fit)
 {
-    std::variant<ImageHandle, std::string> registered = TryRegisterImage(path);
+    std::variant<ImageHandle, std::string> registered = TryRegisterImage(path, fit);
     if (std::string* const failure = std::get_if<std::string>(&registered))
         throw std::runtime_error(std::move(*failure));
     return std::get<ImageHandle>(registered);
@@ -227,7 +231,21 @@ ImageHandle ScreenVisual2DManager::RegisterImage(
 
 bool ScreenVisual2DManager::AliasImage(const std::filesystem::path& path, const ImageHandle image)
 {
-    return images_.emplace(Visual2DDetail::ImageCacheKey(path.lexically_normal()), image).second;
+    std::wstring key = Visual2DDetail::ImageCacheKey(path.lexically_normal());
+    if (IsRegistered(key))
+        return false;
+    return aliases_.emplace(std::move(key), image).second;
+}
+
+bool ScreenVisual2DManager::IsRegistered(const std::wstring_view pathKey) const
+{
+    if (images_.contains(pathKey))
+        return true;
+    // The path's stepped keys (ImageCacheKey(path, step)) sort together after "<path>|".
+    std::wstring stepped{pathKey};
+    stepped += L'|';
+    const auto next = images_.lower_bound(stepped);
+    return next != images_.end() && next->first.starts_with(stepped);
 }
 
 std::optional<Size> ScreenVisual2DManager::GetImageSize(
@@ -248,7 +266,11 @@ void ScreenVisual2DManager::ReleaseImage(const ImageHandle image) noexcept
 {
     // A released file image is loaded again (a new handle) by its path's next RegisterImage.
     if (image)
-        std::erase_if(images_, [image](const auto& entry) { return entry.second.value == image.value; });
+    {
+        const auto same = [image](const auto& entry) { return entry.second.value == image.value; };
+        std::erase_if(images_, same);
+        std::erase_if(aliases_, same);
+    }
     if (rendering_ != nullptr)
         rendering_->ReleaseImage(image);
 }
@@ -307,7 +329,7 @@ std::size_t ScreenVisual2DManager::CanvasCount() const noexcept
 
 std::size_t ScreenVisual2DManager::ImageCount() const noexcept
 {
-    return images_.size();
+    return images_.size() + aliases_.size();
 }
 
 } // namespace PhantomCore

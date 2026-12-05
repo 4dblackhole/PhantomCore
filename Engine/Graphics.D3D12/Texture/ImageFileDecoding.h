@@ -1,0 +1,32 @@
+#pragma once
+
+#include "Rendering/ImageMipChain.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <variant>
+#include <vector>
+
+// Reading an image file into the pixels a texture uploads. It needs no device, so it runs on the preparation worker
+// and in CPU tests; the calling thread must have COM initialized.
+namespace PhantomCore::D3D12Detail
+{
+// An image file's straight-alpha RGBA8 pixels and its smaller levels (ImageMipChain), in one buffer, level 0 first.
+struct DecodedImage final
+{
+    std::uint32_t width{};
+    std::uint32_t height{};
+    std::vector<MipLevel> levels;
+    std::vector<std::byte> pixels;
+    // Read smaller than at the file's own size, for its step (TextureInfo::reduced).
+    bool reduced{};
+};
+// The pixels of an image file, or why the file could not be read or decoded.
+using DecodeResult = std::variant<DecodedImage, std::string>;
+
+// Decodes path at a size step (ImageFitStep; 0 keeps its size), scaled down further when it exceeds a D3D12 texture
+// side or the pixel budget. A file that is missing or does not decode is a result; only a failing WIC factory throws.
+[[nodiscard]] DecodeResult DecodeImageFile(const std::filesystem::path& path, std::uint32_t step);
+} // namespace PhantomCore::D3D12Detail
