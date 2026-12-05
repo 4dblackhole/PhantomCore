@@ -55,7 +55,7 @@ struct PopupListStyle
     std::wstring emptyText{L"No items"};
     std::wstring noMatchText{L"No matches"};
     ControlTextStyle empty{};
-    // The search field over the opener's box (PlaceSearch); its frame and caret show only while it holds text.
+    // The search field over the opener's box (PlaceSearch); it shows only while it holds text.
     TextFieldStyle search{};
     ScrollbarStyle scrollbar{};
     float scrollbarThickness{12.0F};
@@ -98,9 +98,10 @@ public:
     [[nodiscard]] float PreferredHeight() const noexcept;
     // Sizes the list at bounds (Canvas coordinates) with the edge line on top or at the bottom.
     void Place(Rect bounds, bool edgeOnTop);
-    // Puts the search field over area (Canvas coordinates: the opener's box), making it at the first call. Its node is
-    // the one to give the keyboard (Visual2DOverlayLayer::SetKeyboardTarget).
+    // Gives the list a search over area (Canvas coordinates: the opener's box, short of its chevron). The list then
+    // takes typed text with the IME on; its field is made at the first text.
     void PlaceSearch(Rect area);
+    // The search field once made; none before the first typed text.
     [[nodiscard]] std::optional<NodeId> SearchField() const noexcept;
     [[nodiscard]] const std::wstring& Search() const noexcept;
     // Filters the items by text (the search field calls it as its shown text changes).
@@ -121,8 +122,12 @@ public:
     void Update(double elapsedSeconds) override;
     // The list keeps a wheel turn over it even when it cannot scroll.
     [[nodiscard]] bool UsesWheel() const noexcept override;
-    // A list with a search field gives the keyboard to the field instead.
     [[nodiscard]] bool AcceptsKeyboardFocus() const noexcept override;
+    // A list with a search composes text: the router turns the IME on for it.
+    [[nodiscard]] bool ComposesText() const noexcept override;
+    void OnKeyboardFocusGained(KeyboardContext& context, std::vector<Action>& actions) override;
+    void OnKeyboardFocusLost(bool commitComposition, KeyboardContext& context, std::vector<Action>& actions) override;
+    void OnKeyboardTurn(KeyboardContext& context, std::vector<Action>& actions) override;
     void OnTextInput(const TextInputEvent& event, KeyboardContext& context, std::vector<Action>& actions) override;
 
 private:
@@ -153,8 +158,8 @@ private:
     void ShowRows();
     // Keeps the items that match search_ in shown_.
     void Filter();
-    // The search field's look for whether it holds text.
-    void StyleSearch(bool shown);
+    [[nodiscard]] TextFieldComponent* EnsureSearchField(KeyboardContext& context, std::vector<Action>& actions);
+    [[nodiscard]] TextFieldComponent* SearchComponent() noexcept;
 
     PopupListStyle style_;
     std::vector<std::wstring> items_;
@@ -175,6 +180,8 @@ private:
     std::vector<std::size_t> shown_;
     std::vector<std::wstring> folded_;
     std::wstring search_;
+    // Where the search field goes (the list's own coordinates) once PlaceSearch gave the list a search.
+    std::optional<Rect> searchArea_;
     std::optional<NodeId> searchField_;
 };
 

@@ -175,7 +175,7 @@ OverlayId Visual2DOverlayLayer::Open(const NodeId owner, std::unique_ptr<Visual2
     Visual2DNode& added = node.AddChild(std::move(content));
     added.SetZIndex(1);
     const OverlayId id = nextId_++;
-    entries_.push_back({id, owner, node.Id(), added.Id(), policy, nullptr, {}, std::nullopt});
+    entries_.push_back({id, owner, node.Id(), added.Id(), policy, nullptr, {}});
     removalsSeen_.reset();
     return id;
 }
@@ -305,26 +305,6 @@ std::size_t Visual2DOverlayLayer::OpenCount() const noexcept
 
 std::optional<NodeId> Visual2DOverlayLayer::KeyboardScope() const noexcept
 {
-    const Entry* holder = KeyboardHolder();
-    return holder != nullptr ? std::optional<NodeId>{holder->content} : std::nullopt;
-}
-
-void Visual2DOverlayLayer::SetKeyboardTarget(const OverlayId id, const NodeId target)
-{
-    if (const auto found = std::ranges::find(entries_, id, &Entry::id); found != entries_.end())
-        found->keyboardTarget = target;
-}
-
-std::optional<NodeId> Visual2DOverlayLayer::KeyboardTarget() const noexcept
-{
-    const Entry* holder = KeyboardHolder();
-    if (holder == nullptr)
-        return std::nullopt;
-    return holder->keyboardTarget.value_or(holder->content);
-}
-
-const Visual2DOverlayLayer::Entry* Visual2DOverlayLayer::KeyboardHolder() const noexcept
-{
     const Entry* top = nullptr;
     std::int32_t topZ = std::numeric_limits<std::int32_t>::min();
     for (const Entry& entry : entries_)
@@ -338,7 +318,7 @@ const Visual2DOverlayLayer::Entry* Visual2DOverlayLayer::KeyboardHolder() const 
             topZ = node->ZIndex();
         }
     }
-    return top;
+    return top != nullptr ? std::optional<NodeId>{top->content} : std::nullopt;
 }
 
 bool Visual2DOverlayLayer::KeyboardHeldBy(const OverlayTier tier) const noexcept

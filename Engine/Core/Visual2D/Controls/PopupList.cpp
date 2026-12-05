@@ -159,54 +159,17 @@ namespace
         std::size_t index_{};
     };
 
-    // On the search field, after its text field: moves through and chooses from the list it belongs to, and filters
-    // the list by the field's shown text after every event. Escape empties the search first (the field keeps the
-    // keyboard), then closes the list; a press on the field while it is empty closes the list like a press on the box.
-    class PopupSearchComponent final : public Visual2DComponent
+    // Keys a searching list takes itself rather than its search field: the moves, Enter, Escape and Tab; Home and End
+    // only while the search is empty (they edit it otherwise).
+    [[nodiscard]] bool ListKey(const std::uint16_t key, const bool searchEmpty) noexcept
     {
-    public:
-        void OnTextInput(const TextInputEvent& event, KeyboardContext& context, std::vector<Action>& actions) override
-        {
-            auto* list = Owner().Parent() != nullptr ? ListOf(*Owner().Parent()) : nullptr;
-            auto* field = Owner().GetComponent<TextFieldComponent>();
-            if (list == nullptr || field == nullptr)
-                return;
-            if (const auto* key = std::get_if<TextInputEvent::EditKey>(&event.kind))
-            {
-                if (key->virtualKey == KeyEscape && !list->Search().empty())
-                {
-                    field->SetText({});
-                    context.releaseFocus = false;
-                }
-                else if (ListKey(key->virtualKey, list->Search().empty()))
-                {
-                    // Choosing or closing removes this node; nothing of it is touched after.
-                    list->HandleKey(key->virtualKey, actions);
-                    return;
-                }
-            }
-            list->SetSearch(field->ShownText());
-        }
-        void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions) override
-        {
-            auto* list = Owner().Parent() != nullptr ? ListOf(*Owner().Parent()) : nullptr;
-            if (list != nullptr && list->Search().empty())
-                list->Dismiss(actions, event.timestampTicks);
-        }
-
-    private:
-        // Keys the list takes from the field: the moves, Enter, Escape and Tab; Home and End only while the search is
-        // empty (they edit it otherwise).
-        [[nodiscard]] static bool ListKey(const std::uint16_t key, const bool empty) noexcept
-        {
-            const bool moves = key == KeyUp || key == KeyDown;
-            const bool pages = key == KeyPageUp || key == KeyPageDown;
-            const bool closing = key == KeyReturn || key == KeyEscape || key == KeyTab;
-            const bool ends = (key == KeyHome || key == KeyEnd) && empty;
-            const bool steps = moves || pages;
-            return steps || closing || ends;
-        }
-    };
+        const bool moves = key == KeyUp || key == KeyDown;
+        const bool pages = key == KeyPageUp || key == KeyPageDown;
+        const bool closing = key == KeyReturn || key == KeyEscape || key == KeyTab;
+        const bool ends = (key == KeyHome || key == KeyEnd) && searchEmpty;
+        const bool steps = moves || pages;
+        return steps || closing || ends;
+    }
 
     [[nodiscard]] Visual2DNode& CreateRow(Visual2DNode& content)
     {
@@ -553,8 +516,8 @@ void PopupListComponent::SetStyle(PopupListStyle style)
         panel->SetStyle(StateColors::Solid(style_.panel));
         panel->SetCornerRadius(style_.cornerRadius);
     }
-    if (searchField_.has_value())
-        StyleSearch(!search_.empty());
+    if (auto* field = SearchComponent())
+        field->SetStyle(style_.search);
     rowsDirty_ = true;
 }
 
@@ -597,14 +560,58 @@ bool PopupListComponent::UsesWheel() const noexcept
 
 bool PopupListComponent::AcceptsKeyboardFocus() const noexcept
 {
-    return !searchField_.has_value();
+    return true;
 }
 
-// A list without a search field (a menu) takes the keys itself; typed text does nothing there.
-void PopupListComponent::OnTextInput(const TextInputEvent& event, KeyboardContext&, std::vector<Action>& actions)
+bool PopupListComponent::ComposesText() const noexcept
 {
-    if (const auto* key = std::get_if<TextInputEvent::EditKey>(&event.kind))
+    return searchArea_.has_value();
+}
+
+void PopupListComponent::OnKeyboardFocusGained(KeyboardContext& context, std::vector<Action>& actions)
+{
+    if (auto* field = SearchComponent())
+        field->OnKeyboardFocusGained(context, actions);
+}
+
+void PopupListComponent::OnKeyboardFocusLost(const bool commitComposition, KeyboardContext& context,
+                                             std::vector<Action>& actions)
+{
+    if (auto* field = SearchComponent())
+        field->OnKeyboardFocusLost(commitComposition, context, actions);
+}
+
+void PopupListComponent::OnKeyboardTurn(KeyboardContext& context, std::vector<Action>& actions)
+{
+    if (auto* field = SearchComponent())
+        field->OnKeyboardTurn(context, actions);
+}
+
+// The list keeps its keys; other input goes to the search field (a list without one, a menu, drops it). Escape first
+// empties a search, then closes.
+void PopupListComponent::OnTextInput(const TextInputEvent& event, KeyboardContext& context, std::vector<Action>& actions)
+{
+    const auto* key = std::get_if<TextInputEvent::EditKey>(&event.kind);
+    const bool escapeSearch = key != nullptr && key->virtualKey == KeyEscape && !search_.empty();
+    if (escapeSearch)
+    {
+        if (auto* field = SearchComponent())
+            field->SetText({});
+        SetSearch({});
+        return;
+    }
+    if (key != nullptr && ListKey(key->virtualKey, search_.empty()))
+    {
         HandleKey(key->virtualKey, actions);
+        return;
+    }
+    TextFieldComponent* field = EnsureSearchField(context, actions);
+    if (field == nullptr)
+        return;
+    field->OnTextInput(event, context, actions);
+    // The list, not the field, holds the keyboard.
+    context.releaseFocus = false;
+    SetSearch(field->ShownText());
 }
 
 void PopupListComponent::HandleKey(const std::uint16_t virtualKey, std::vector<Action>& actions)
@@ -648,18 +655,35 @@ void PopupListComponent::HandleKey(const std::uint16_t virtualKey, std::vector<A
 
 void PopupListComponent::PlaceSearch(const Rect area)
 {
-    Visual2DNode* field = FindChild(Owner(), searchField_);
-    if (field == nullptr)
-    {
-        field = &CreateTextField(Owner(), {}, style_.search, {}, SearchName);
-        field->AddComponent<PopupSearchComponent>();
-        field->SetZIndex(SearchAbove);
-        searchField_ = field->Id();
-        StyleSearch(!search_.empty());
-    }
     // The list's node stands at its bounds in the Canvas; the field covers the box from there.
     const Rect list = Owner().Bounds();
-    field->SetBounds({area.x - list.x, area.y - list.y, area.width, area.height});
+    searchArea_ = Rect{area.x - list.x, area.y - list.y, area.width, area.height};
+    if (Visual2DNode* field = FindChild(Owner(), searchField_))
+        field->SetBounds(*searchArea_);
+}
+
+// Made at the first typed text, so opening a list costs no field. It has no collider: a press there reaches the scrim
+// and closes the list like a press on the box. The list keeps the keyboard and hands the field its turns.
+TextFieldComponent* PopupListComponent::EnsureSearchField(KeyboardContext& context, std::vector<Action>& actions)
+{
+    if (Visual2DNode* field = FindChild(Owner(), searchField_))
+        return field->GetComponent<TextFieldComponent>();
+    if (!searchArea_.has_value())
+        return nullptr;
+    Visual2DNode& field = CreatePanel(Owner(), *searchArea_, SearchName);
+    auto& component = field.AddComponent<TextFieldComponent>(style_.search);
+    component.SetText({});
+    field.SetZIndex(SearchAbove);
+    field.SetVisible(false);
+    searchField_ = field.Id();
+    component.OnKeyboardFocusGained(context, actions);
+    return &component;
+}
+
+TextFieldComponent* PopupListComponent::SearchComponent() noexcept
+{
+    Visual2DNode* field = FindChild(Owner(), searchField_);
+    return field != nullptr ? field->GetComponent<TextFieldComponent>() : nullptr;
 }
 
 std::optional<NodeId> PopupListComponent::SearchField() const noexcept
@@ -682,11 +706,11 @@ void PopupListComponent::SetSearch(const std::wstring_view text)
 {
     if (text == search_)
         return;
-    const bool wasEmpty = search_.empty();
     search_.assign(text);
     Filter();
-    if (wasEmpty != search_.empty())
-        StyleSearch(!search_.empty());
+    // The field shows only while it holds text (a composition counts): the box's value stays in view under it.
+    if (Visual2DNode* field = FindChild(Owner(), searchField_))
+        field->SetVisible(!search_.empty());
     pointerActive_ = false;
     if (search_.empty())
         active_ = chosen_;
@@ -730,22 +754,6 @@ void PopupListComponent::Filter()
         if (matches)
             shown_.push_back(index);
     }
-}
-
-void PopupListComponent::StyleSearch(const bool shown)
-{
-    auto* field = FindChild(Owner(), searchField_);
-    auto* component = field != nullptr ? field->GetComponent<TextFieldComponent>() : nullptr;
-    if (component == nullptr)
-        return;
-    TextFieldStyle look = style_.search;
-    // Empty, the field keeps the keyboard but shows nothing: the box's value stays in view under it.
-    if (!shown)
-    {
-        look.frame = StateColors::Solid(Color{0.0F, 0.0F, 0.0F, 0.0F});
-        look.caretColor = Color{0.0F, 0.0F, 0.0F, 0.0F};
-    }
-    component->SetStyle(std::move(look));
 }
 
 OverlayPolicy PopupListPolicy() noexcept
