@@ -148,6 +148,10 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
 - 공개면은 스타일(값), 값 읽기·쓰기, 액션 셋뿐이다. 자식 노드·이름·패킷은 비공개라 게임이 칠하거나 찾지 않는다.
 - 상태는 `ControlState`(보통·hover·눌림·포커스·비활성, 우선은 비활성 > 눌림 > 포커스 > hover)와 `ControlStateOf(node, focused)`.
 - 상태별 색·그림은 `StateColors`(Sprite의 `VisualStyle` + `focused`). `Fixed(state)`는 한 상태로 칠한 Sprite 스타일이다.
+- 컨트롤의 칠할 부분(버튼 틀·밑줄, 슬라이더 레일·채움·손잡이)은 `ControlFill`(상태별 색·그림 + `ImageSlices` + 모서리)을 받는다.
+  그 상태에 그림이 있으면 그림에 그 상태의 색을 곱해 그리고(흰색이면 그대로), 없으면 그 색으로 채운다. 상태 그림이 없으면 보통
+  그림을 쓴다. `PaintFill(node, fill)`은 노드 자신의 상태로, `PaintFill(node, fill, state)`는 컨트롤의 상태로 칠한다.
+  기운 끝·둥근 끝 같은 모양은 코드가 그리지 않고 그림이 정한다. 누름 영역은 노드의 사각형이다.
 - 글 모양은 `ControlTextStyle`(`TextFontSet`·크기·굵기·색). `TextFontSet`은 기본 글꼴과 "이 범위의 코드 포인트가 하나라도
   있으면 이 글꼴" 규칙 목록인 값이다. 글 하나에 글꼴 하나를 고르고 함수를 넘기지 않는다.
 - 액션 낱말은 고정이다: `Clicked`, `ValueChanged`/`ValueCommitted`, `SelectionChanged`, `TextChanged`/`TextSubmitted`/
@@ -270,7 +274,9 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
 `OpenPopupMenu(overlays, owner, point, items, PopupMenuStyle)`는 고른 줄 없는 `PopupList`를 점에 연다. 항목과 실행은 게임의 것이다.
 
 - 점의 오른쪽 아래에 열고, 자리가 없으면 왼쪽·위로 뒤집는다. Canvas 끝(`screenMargin`)을 넘지 않는다.
-  너비는 `width` 이상, 항목 글에 맞추되 목록의 최대 너비 이하다. `ruleBefore` 항목 위에 묶음 선을 긋는다.
+  너비는 `width` 이상, 항목 글(오른쪽 글 포함)에 맞추되 목록의 최대 너비 이하다. `ruleBefore` 항목 위에 묶음 선을 긋는다.
+- 항목의 `detail`은 줄 오른쪽 끝 글(단축키), `checked`는 체크, `enabled`가 거짓이면 흐린 글이고 포인터·키가 건너뛰며 고를 수
+  없다(목록의 `SetRowMarks`). 오른쪽 글 노드는 그 글이 있는 줄에만 만든다.
 - 항목 클릭·Enter: owner 노드에서 `SelectionChanged`(번호), 메뉴가 닫힌다. Esc·Tab·바깥 누르기: owner에서 `Dismissed`.
   바깥 누르기는 아래 컨트롤에 가지 않는다. 드롭다운 목록의 정책(`PopupListPolicy`: 단마다 하나, 키보드 가둠)에
   `wheelPassesThrough`를 더해, 바깥 휠은 아래(메뉴를 연 목록)를 스크롤하고 메뉴는 남는다. 드롭다운 목록은 바깥 휠에 닫힌다.
@@ -305,15 +311,18 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
 
 | 컨트롤 | 만들기 | 알림 | 스타일 |
 | --- | --- | --- | --- |
-| 버튼 | `CreateButton(parent, bounds, text, ButtonStyle)` | 위에서 눌렀다 위에서 떼면 `Clicked` | 상태별 틀(`StateColors`), 글, 비활성 글, 모서리, 아이콘(앞), 끝 기울기(`slant`, 평행사변형), 상태별 밑줄(`underline`·`underlineHeight`) |
+| 버튼 | `CreateButton(parent, bounds, text, ButtonStyle)` | 위에서 눌렀다 위에서 떼면 `Clicked` | 틀(`ControlFill`, 모서리 포함), 글, 비활성 글, 아이콘(앞), 안쪽 여백, 밑줄(`ControlFill`·`underlineHeight`) |
 | 스위치 | `CreateSwitch` | 클릭이 뒤집고 `ValueCommitted`(켬 1, 끔 0) | 켬·끔 트랙, 비활성 알파, 손잡이 |
-| 탭 묶음 | `CreateTabGroup(parent, bounds, tabs, TabStyle)` | 고르지 않은 탭 클릭만 `SelectionChanged`(번호) | 글, 고른 글, 배경, 밑줄, 간격, 휠 한 칸 |
-| 슬라이더 | `CreateSlider(parent, bounds, SliderRange, value, SliderStyle)` | 끄는 중 바뀔 때마다 `ValueChanged`, 놓을 때 `ValueCommitted` 하나 | 레일, 채움, 손잡이, 값 자리(폭·간격·글·뒤 글자) |
+| 탭 묶음 | `CreateTabGroup(parent, bounds, tabs, TabStyle)` | 고르지 않은 켜진 탭 클릭만 `SelectionChanged`(번호) | 글, 고른 글, 꺼진 글, 배경, 고른 탭 배경(`chosenBackground`), 고르지 않은 탭 테두리(`border`·`borderThickness`), 밑줄, 간격, 휠 한 칸 |
+| 슬라이더 | `CreateSlider(parent, bounds, SliderRange, value, SliderStyle)` | 끄는 중 바뀔 때마다 `ValueChanged`, 놓을 때 `ValueCommitted` 하나 | 레일·채움·손잡이(각각 `ControlFill`), 레일 높이, 손잡이 크기(`knobSize`, 0이면 손잡이 그림 크기), 값 자리(폭·간격·글·뒤 글자) |
 
 - 버튼: 누른 채 밖으로 나가면 눌림 모양을 지키고 밖에서 떼면 클릭이 아니다. 비활성 버튼은 누르기를 받지 않는다.
-  `ButtonStyleComponent`가 상태가 바뀔 때 칠한다. 기울어진 버튼은 가운데 칠과 잘린 두 끝을 자식으로 두고, 노드 자신의 글은
-  자식보다 먼저 그려지므로 글을 그 위의 자식(`Button.Text`)이 보인다(글을 바꾸고 읽는 곳은 노드의 글 그대로). 크기가 0이면
-  부품을 만들지 않는다. 슬라이더의 양 끝값은 범위가 단계의 배수가 아니어도 닿는다.
+  틀은 노드의 Sprite가 노드의 상태로 그린다. 밑줄·아이콘은 자식이고 `ButtonStyleComponent`가 버튼의 상태로 칠한다. 크기가 0이면
+  부품을 만들지 않는다. 기운 주 버튼은 틀 그림(조각)과, 글이 기운 끝에 닿지 않게 넓힌 `padding`으로 만든다.
+- 탭: `Tab::enabled`가 거짓인 탭은 꺼진 글로 그리고 누르기를 받지 않는다. `chosenBackground`가 있으면 고른 탭만 그 배경이고
+  (Segmented), `borderThickness`가 있으면 고르지 않은 탭에 네 변 선을 긋는다.
+- 슬라이더의 레일·채움은 그림 조각 규칙으로 그린다(채움이 두 끝보다 짧으면 끝을 같은 비율로 줄인다). 손잡이는 조각 없이 통째다.
+  세 부분은 슬라이더 하나의 상태(끄는 중은 눌림)로 칠한다. 양 끝값은 범위가 단계의 배수가 아니어도 닿는다.
 - 스위치·탭·슬라이더의 `SetOn`·`SetChosen`·`SetTabs`·`SetValue`는 알리지 않는다. 비활성이면 누르기를 받지 않는다.
 - 탭 묶음은 가로 `ScrollView`다. 탭 너비는 주는 값이고 넘치면 휠로 스크롤한다. 새 탭 목록은 고른 번호가 남아 있으면 지킨다.
 - 슬라이더: 값은 범위 안에서 `step`에 맞춘다. 트랙(값 자리 제외)만 누르기를 받는다. 끌기는 트랙 밖에서도 따라가고 값은 끝에서
@@ -329,6 +338,9 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
 - 이미지의 위쪽은 Sprite 로컬 `+Y`다. 자산별 뒤집기가 필요 없다.
 - `SpriteVisualComponent::SetUvTransform`(cover/crop UV)과 `SetCornerRadius`(로컬 Canvas 단위의 둥근 모서리)는
   인스턴스 데이터라서 배치를 깨지 않는다.
+- `SetSlices(ImageSlices{left, right, source})`: 그림을 세 조각(왼쪽 끝·가운데·오른쪽 끝)의 그림 패킷 3개로 그린다. 끝은 그려지는
+  높이에 맞춰 같은 비율로 커지고(끝 폭 = `left` × 높이 ÷ `source.height`) 가운데만 가로로 늘어난다. 폭이 두 끝의 합보다 좁으면 두
+  끝을 같은 비율로 줄이고 가운데는 그리지 않는다. 조각은 그림 전체를 쓰고 UV 변환·모서리는 쓰지 않는다. 색 칠은 조각하지 않는다.
 
 ## 자식 clip rect
 

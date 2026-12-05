@@ -4,6 +4,7 @@
 #include "Visual2D/Visual2DComponents.h"
 #include "Visual2D/Visual2DWidgets.h"
 
+#include <algorithm>
 #include <utility>
 
 
@@ -13,6 +14,7 @@ namespace
 {
     constexpr char TabName[] = "Tab";
     constexpr char UnderlineName[] = "Underline";
+    constexpr char BorderName[] = "Border";
 
     void Fill(Visual2DNode& node, const Color color)
     {
@@ -29,6 +31,34 @@ namespace
         }
         return nullptr;
     }
+
+    // A frame of four lines along its node's edges.
+    class OutlineComponent final : public Visual2DComponent
+    {
+    public:
+        OutlineComponent(const Color color, const float thickness) noexcept : color_(color), thickness_(thickness) {}
+        void AppendDrawPackets(std::vector<DrawPacket>& packets) const override
+        {
+            const Size size = Owner().NodeSize();
+            const float line = std::min({thickness_, size.width * 0.5F, size.height * 0.5F});
+            if (line <= 0.0F || color_.alpha <= 0.0F)
+                return;
+            for (const Rect edge : {Rect{0.0F, 0.0F, size.width, line}, Rect{0.0F, size.height - line, size.width, line},
+                                    Rect{0.0F, line, line, size.height - line * 2.0F},
+                                    Rect{size.width - line, line, line, size.height - line * 2.0F}})
+            {
+                DrawPacket packet{};
+                packet.bounds = edge;
+                packet.color = color_;
+                packet.content = RectanglePacket{};
+                packets.push_back(std::move(packet));
+            }
+        }
+
+    private:
+        Color color_{};
+        float thickness_{};
+    };
 
     // One tab's node: reports its click to the group around it.
     class TabComponent final : public Visual2DComponent
@@ -106,6 +136,8 @@ void TabGroupComponent::OnTabClicked(const std::size_t index, std::vector<Action
 {
     if (index >= tabs_.size() || chosen_ == index)
         return;
+    if (!tabs_[index].enabled)
+        return;
     chosen_ = index;
     Paint();
     actions.push_back(Action{Owner().Id(), Action::SelectionChanged{index}, timestamp});
@@ -138,6 +170,14 @@ void TabGroupComponent::Rebuild()
         text.SetFontSize(style_.text.size);
         text.SetFontWeight(style_.text.weight);
         Fill(CreatePanel(tab, {0.0F, 0.0F, tabs_[index].width, style_.underlineThickness}, UnderlineName), style_.underline);
+        if (style_.borderThickness > 0.0F)
+        {
+            Visual2DNode& border = tab.CreateChild(BorderName);
+            border.SetBounds({0.0F, 0.0F, tabs_[index].width, height});
+            border.AddComponent<OutlineComponent>(style_.border, style_.borderThickness);
+        }
+        // A disabled node takes no press, and its background shows the disabled state.
+        tab.SetEnabled(tabs_[index].enabled);
         tabNodes_.push_back(tab.Id());
         left += tabs_[index].width + style_.gap;
     }
@@ -154,11 +194,16 @@ void TabGroupComponent::Paint()
         if (tab == nullptr)
             continue;
         const bool chosen = chosen_ == index;
-        tab->GetComponent<TextVisualComponent>()->SetTextColor(chosen ? style_.chosenText : style_.text.color);
+        const Color text = chosen ? style_.chosenText : style_.text.color;
+        tab->GetComponent<TextVisualComponent>()->SetTextColor(tabs_[index].enabled ? text : style_.disabledText);
+        if (auto* sprite = tab->GetComponent<SpriteVisualComponent>())
+            sprite->SetStyle(chosen ? style_.chosenBackground.value_or(style_.background) : style_.background);
         for (const auto& child : tab->Children())
         {
             if (child->Name() == UnderlineName)
                 child->SetVisible(chosen);
+            else if (child->Name() == BorderName)
+                child->SetVisible(!chosen);
         }
     }
 }

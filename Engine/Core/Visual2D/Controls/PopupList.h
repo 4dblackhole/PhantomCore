@@ -51,6 +51,11 @@ struct PopupListStyle
     float ruleInset{12.0F};
     // Room added above a row that starts a group; the rule is drawn in its middle (0: the rule tops the row).
     float ruleGap{0.0F};
+    // A row's text at its right end (a menu item's key) and the room kept before it; the text of a row that cannot be
+    // chosen.
+    ControlTextStyle detail{{}, 18.0F, 400, {0.0F, 0.0F, 0.0F, 0.55F}};
+    float detailGap{24.0F};
+    Color disabledItem{0.0F, 0.0F, 0.0F, 0.35F};
     // The one row of a list without items, and of a search that no item matches.
     std::wstring emptyText{L"No items"};
     std::wstring noMatchText{L"No matches"};
@@ -62,6 +67,14 @@ struct PopupListStyle
 
     // Every length times scale, for a list that follows its opener's size on screen.
     [[nodiscard]] PopupListStyle Scaled(float scale) const;
+};
+
+// What a row shows beside its text: a text at its right end, a check, and whether it can be chosen at all.
+struct PopupRowMarks
+{
+    std::wstring detail;
+    bool checked{};
+    bool enabled{true};
 };
 
 // The component that opened a list hears its choice here. It sits on the opener node, which the list finds again by
@@ -93,6 +106,9 @@ public:
     [[nodiscard]] std::optional<std::size_t> Active() const noexcept;
     // Rows that start a group: each gets a rule across its top (none above the first row).
     void SetRulesBefore(std::vector<std::size_t> rows);
+    // Marks of the items in order (missing ones have none). A disabled row is drawn with disabledItem; the pointer and
+    // the keys pass over it and it cannot be chosen.
+    void SetRowMarks(std::vector<PopupRowMarks> marks);
     // The width the items want (estimated from their text and the bar), at least minimum, at most the style's
     // maximum unless minimum is wider.
     [[nodiscard]] float PreferredWidth(float minimum) const noexcept;
@@ -160,6 +176,10 @@ private:
     // Keeps the items that match search_ in shown_.
     void Filter();
     [[nodiscard]] TextFieldComponent* EnsureSearchField(KeyboardContext& context);
+    [[nodiscard]] const PopupRowMarks* MarksOf(std::size_t item) const noexcept;
+    [[nodiscard]] bool Enabled(std::size_t item) const noexcept;
+    // The nearest shown row from position whose item is enabled: toward step first (+1 down, -1 up), then back.
+    [[nodiscard]] std::optional<std::size_t> EnabledNear(std::size_t position, int step) const noexcept;
     [[nodiscard]] float WidestText() const noexcept;
     // Scrolls the view to show item (or the top).
     void ShowFrom(std::optional<std::size_t> item);
@@ -170,6 +190,7 @@ private:
     std::optional<std::size_t> chosen_;
     std::optional<std::size_t> active_;
     std::vector<std::size_t> rulesBefore_;
+    std::vector<PopupRowMarks> marks_;
     NodeId opener_{};
     std::optional<NodeId> edge_;
     std::optional<NodeId> view_;

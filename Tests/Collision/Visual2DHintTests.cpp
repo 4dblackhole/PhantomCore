@@ -26,7 +26,7 @@ namespace
         }
     }
 
-    constexpr std::uint16_t KeyEscape = 0x1B, KeyDown = 0x28;
+    constexpr std::uint16_t KeyEscape = 0x1B, KeyUp = 0x26, KeyDown = 0x28;
 
     [[nodiscard]] Point CenterOf(const Visual2DNode& node)
     {
@@ -387,6 +387,56 @@ namespace
         const float expected = 10.0F * 0.58F * listStyle.item.size + listStyle.textLeft + listStyle.textRight;
         Check(std::abs(widthList->GetComponent<PopupListComponent>()->PreferredWidth(0.0F) - expected) < 0.01F,
               "A list's width estimate is unchanged");
+
+        // Items with a key at their right end, a check and a disabled one (an editor's File menu).
+        std::vector<PopupMenuItem> marked{{L"Save", false, L"Ctrl+S"}, {L"Undo", false, L"Ctrl+Z", false, false},
+                                          {L"Realtime", true, L"", true}, {L"Score"}};
+        const OverlayId keyed = OpenPopupMenu(overlays, owner, {0, 0}, marked, style);
+        const Visual2DNode* keyedContent = overlays.Content(keyed);
+        auto* keyedList = keyedContent != nullptr ? keyedContent->GetComponent<PopupListComponent>() : nullptr;
+        std::size_t details = 0, checks = 0;
+        for (std::vector<const Visual2DNode*> stack{keyedContent}; !stack.empty() && stack.back() != nullptr;)
+        {
+            const Visual2DNode* node = stack.back();
+            stack.pop_back();
+            if (!node->IsVisible())
+                continue;
+            if (node->Name() == "Detail")
+                ++details;
+            checks += node->Name() == "Check.Long" ? 1 : 0;
+            for (const auto& child : node->Children())
+                stack.push_back(child.get());
+        }
+        Check(details == 2 && checks == 1, "Items show their keys and the checked one its check");
+        const float plainWidth = CreatePopupList(screen.canvas.Root().NodeIds(), style.list, {L"Save", L"Undo", L"Realtime", L"Score"},
+                                                 std::nullopt, owner.Id())
+                                     ->GetComponent<PopupListComponent>()
+                                     ->PreferredWidth(0.0F);
+        Check(keyedList != nullptr && keyedList->PreferredWidth(0.0F) > plainWidth, "Keys make a menu wider");
+        screen.Pointer({0, 0}, false, false, false);
+        screen.Key(KeyDown);
+        screen.Key(KeyDown);
+        Check(keyedList != nullptr && keyedList->Active() == std::size_t{2}, "The keys pass over a disabled item");
+        screen.Key(KeyUp);
+        Check(keyedList != nullptr && keyedList->Active() == std::size_t{0}, "both ways");
+        const Rect keyedBox = keyedContent != nullptr ? keyedContent->BoundsInCanvas() : Rect{};
+        screen.Click({keyedBox.x + 20.0F, keyedBox.y + keyedBox.height - style.list.padding - style.list.rowHeight * 1.5F});
+        Check(overlays.IsOpen(keyed) && CountType(screen.canvas.TakeActions(), ActionType::SelectionChanged) == 0,
+              "A click on a disabled item chooses nothing and leaves the menu open");
+        overlays.CloseAll();
+        static_cast<void>(screen.canvas.TakeActions());
+
+        // Short stress: a hundred opens and closes of a marked menu leave nothing behind.
+        const std::size_t before = overlays.OpenCount();
+        for (int round = 0; round < 100; ++round)
+        {
+            static_cast<void>(OpenPopupMenu(overlays, owner, {0, 0}, marked, style));
+            screen.canvas.Update(0.0);
+            overlays.CloseAll();
+        }
+        screen.canvas.Update(0.0);
+        Check(overlays.OpenCount() == before, "A hundred menus opened and closed leave none open");
+        static_cast<void>(screen.canvas.TakeActions());
 
         const OverlayId orphan = OpenPopupMenu(overlays, owner, {0, 0}, items, style);
         static_cast<void>(screen.canvas.Root().RemoveChild(owner.Id()));

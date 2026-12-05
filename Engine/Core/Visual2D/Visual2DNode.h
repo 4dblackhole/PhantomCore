@@ -114,6 +114,22 @@ struct VisualStyle
     ImageHandle disabledImage{};
 };
 
+// An image drawn in three slices: its left and right ends (source pixels wide) keep their shape and scale with the
+// drawn height, and only the middle stretches across. Without ends (both 0) the image stretches whole.
+struct ImageSlices
+{
+    float left{};
+    float right{};
+    // The image's size in pixels; the ends need it to know their share of the image.
+    Size source{};
+
+    [[nodiscard]] bool Sliced() const noexcept
+    {
+        const bool ends = left > 0.0F || right > 0.0F;
+        return ends && source.width > 0.0F && source.height > 0.0F;
+    }
+};
+
 enum class Anchor : std::uint8_t
 {
     TopLeft,
