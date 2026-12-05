@@ -16,6 +16,11 @@ struct PopupMenuItem
     std::wstring label;
     // A rule above the item starts a group (none above the first item).
     bool ruleBefore{};
+    // A text at the item's right end (its key, "Ctrl+S"), a check before it (the current choice), and whether it can be
+    // chosen: a disabled item is drawn faint and the pointer and the keys pass over it.
+    std::wstring detail;
+    bool checked{};
+    bool enabled{true};
 };
 
 struct PopupMenuStyle

@@ -37,10 +37,13 @@ OverlayId OpenPopupMenu(Visual2DOverlayLayer& overlays, Visual2DNode& owner, con
         return 0;
     std::vector<std::wstring> labels;
     std::vector<std::size_t> rules;
+    std::vector<PopupRowMarks> marks;
     labels.reserve(items.size());
+    marks.reserve(items.size());
     for (std::size_t index = 0; index < items.size(); ++index)
     {
         labels.push_back(items[index].label);
+        marks.push_back({items[index].detail, items[index].checked, items[index].enabled});
         if (items[index].ruleBefore)
             rules.push_back(index);
     }
@@ -49,6 +52,7 @@ OverlayId OpenPopupMenu(Visual2DOverlayLayer& overlays, Visual2DNode& owner, con
     Visual2DNode& node = *list;
     auto& component = *node.GetComponent<PopupListComponent>();
     component.SetRulesBefore(std::move(rules));
+    component.SetRowMarks(std::move(marks));
     const Size canvas = CanvasSize(owner);
     const float width = component.PreferredWidth(style.width);
     const float height = component.PreferredHeight();

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -74,9 +75,9 @@ namespace
     {
         Screen screen;
         ButtonStyle style;
-        style.frame = StateColors::Solid({0.2F, 0.2F, 0.2F, 1.0F});
-        style.frame.hovered = {0.3F, 0.3F, 0.3F, 1.0F};
-        style.frame.pressed = {0.1F, 0.1F, 0.1F, 1.0F};
+        style.frame = ControlFill::Solid({0.2F, 0.2F, 0.2F, 1.0F});
+        style.frame.states.hovered = {0.3F, 0.3F, 0.3F, 1.0F};
+        style.frame.states.pressed = {0.1F, 0.1F, 0.1F, 1.0F};
         style.text.color = {1.0F, 0.0F, 0.0F, 1.0F};
         Visual2DNode& button = CreateButton(screen.canvas.Root(), {-100, 0, 200, 40}, L"Go", style, "Go");
         auto& look = *button.GetComponent<ButtonStyleComponent>();
@@ -101,44 +102,103 @@ namespace
               "A disabled button shows its look and takes no click");
         button.SetEnabled(true);
 
-        ButtonStyle slanted = style;
-        slanted.slant = 14.0F;
-        slanted.icon = ImageHandle{3};
-        Visual2DNode& primary = CreateButton(screen.canvas.Root(), {-100, -100, 160, 40}, L"Apply", slanted, "Primary");
+        // An icon is one part; a frame is the node's own Sprite (no parts), its shape an image in slices.
+        ButtonStyle iconed = style;
+        iconed.icon = ImageHandle{3};
+        Visual2DNode& primary = CreateButton(screen.canvas.Root(), {-100, -100, 160, 40}, L"Apply", iconed, "Primary");
         std::size_t parts = 0;
         for (const auto& child : primary.Children())
             parts += child->Name().starts_with("Button.") ? 1 : 0;
-        Check(parts == 5, "A slanted button with an icon has a fill, two ends, the icon and its shown text");
-        // The text draws above the slanted fill: the node's own text draws under its children, so a child shows it.
-        screen.canvas.Update(0.0);
-        const auto packets = screen.canvas.BuildDrawList();
-        std::size_t lastFill = 0, shownText = 0;
-        bool hiddenOwnText = false;
-        for (std::size_t index = 0; index < packets.size(); ++index)
-        {
-            const DrawPacket& packet = packets[index];
-            const auto* text = std::get_if<TextPacket>(&packet.content);
-            if (text == nullptr)
-            {
-                lastFill = packet.color.alpha > 0.0F ? index : lastFill;
-                continue;
-            }
-            if (text->text->value != L"Apply")
-                continue;
-            if (packet.color.alpha > 0.0F)
-                shownText = index;
-            else
-                hiddenOwnText = true;
-        }
-        Check(shownText > lastFill && hiddenOwnText, "A slanted button's text draws after (above) its fill and ends");
-        Visual2DNode& unsized = CreateButton(screen.canvas.Root(), {}, L"Later", slanted, "Unsized");
+        Check(parts == 1, "A button with an icon has one part, the icon");
+        Visual2DNode& unsized = CreateButton(screen.canvas.Root(), {}, L"Later", iconed, "Unsized");
         Check(unsized.Children().empty(), "A button without a size builds no parts yet");
         unsized.SetSize({120, 36});
         screen.canvas.Update(0.0);
-        Check(unsized.Children().size() == 5, "Its parts come once it has a size");
+        Check(unsized.Children().size() == 1, "Its parts come once it has a size");
         primary.GetComponent<TextVisualComponent>()->SetText(L"적용");
         screen.canvas.Update(0.0);
         Check(primary.GetComponent<TextVisualComponent>()->Text() == L"적용", "A button takes a new text");
+    }
+
+    // The image packets of one image in a draw list, in order.
+    [[nodiscard]] std::vector<const DrawPacket*> ImagePackets(const std::vector<DrawPacket>& packets, const std::uint64_t image)
+    {
+        std::vector<const DrawPacket*> found;
+        for (const DrawPacket& packet : packets)
+        {
+            const auto* drawn = std::get_if<ImagePacket>(&packet.content);
+            if (drawn != nullptr && drawn->image.value == image)
+                found.push_back(&packet);
+        }
+        return found;
+    }
+
+    [[nodiscard]] bool Near(const float left, const float right) noexcept
+    {
+        return std::abs(left - right) < 0.01F;
+    }
+
+    // A frame image in slices: the ends keep their shape at the drawn height and only the middle stretches.
+    void TestSlices()
+    {
+        Screen screen;
+        ButtonStyle style;
+        style.frame.states = StateColors::Solid({1.0F, 1.0F, 1.0F, 1.0F});
+        style.frame.states.hovered = {0.5F, 0.5F, 1.0F, 1.0F};
+        style.frame.states.normalImage = ImageHandle{11};
+        style.frame.slices = {48.0F, 48.0F, {144.0F, 128.0F}};
+        style.underline = ControlFill::Solid({0.0F, 0.0F, 1.0F, 1.0F});
+        style.underline.states.hovered = {1.0F, 0.0F, 0.0F, 1.0F};
+        style.underlineHeight = 2.0F;
+        Visual2DNode& wide = CreateButton(screen.canvas.Root(), {-300, 0, 200, 64}, L"Back", style, "Wide");
+        screen.canvas.Update(0.0);
+        std::vector<DrawPacket> drawn = screen.canvas.BuildDrawList();
+        auto slices = ImagePackets(drawn, 11);
+        Check(slices.size() == 3, "A sliced frame draws three image packets");
+        if (slices.size() == 3)
+        {
+            Check(Near(slices[0]->bounds.width, 24.0F) && Near(slices[1]->bounds.width, 152.0F) &&
+                      Near(slices[2]->bounds.width, 24.0F) && Near(slices[1]->bounds.x, slices[0]->bounds.x + 24.0F),
+                  "At half the image's height the ends are half as wide and the middle takes the rest");
+            const auto uv = [](const DrawPacket* packet) { return std::get<ImagePacket>(packet->content); };
+            Check(Near(uv(slices[0]).uvOffset.x, 0.0F) && Near(uv(slices[0]).uvScale.x, 1.0F / 3.0F) &&
+                      Near(uv(slices[1]).uvOffset.x, 1.0F / 3.0F) && Near(uv(slices[2]).uvOffset.x, 2.0F / 3.0F) &&
+                      Near(uv(slices[2]).uvScale.x, 1.0F / 3.0F),
+                  "Each slice takes its share of the image");
+        }
+        wide.SetBounds({-300, 0, 120, 32});
+        screen.canvas.Update(0.0);
+        drawn = screen.canvas.BuildDrawList();
+        slices = ImagePackets(drawn, 11);
+        Check(slices.size() == 3 && Near(slices[0]->bounds.width, 12.0F) && Near(slices[1]->bounds.width, 96.0F),
+              "A lower button keeps the ends' angle: they narrow with the height");
+        wide.SetBounds({-300, 0, 30, 64});
+        screen.canvas.Update(0.0);
+        drawn = screen.canvas.BuildDrawList();
+        slices = ImagePackets(drawn, 11);
+        Check(slices.size() == 2 && Near(slices[0]->bounds.width, 15.0F) && Near(slices[1]->bounds.width, 15.0F),
+              "A button narrower than both ends shrinks them alike and leaves the middle out");
+        wide.SetBounds({-300, 0, 200, 64});
+        screen.Pointer(CenterOf(wide), false, false, false);
+        drawn = screen.canvas.BuildDrawList();
+        slices = ImagePackets(drawn, 11);
+        Check(slices.size() == 3 && Near(slices[0]->color.blue, 1.0F) && Near(slices[0]->color.red, 0.5F),
+              "A state without its own image draws the normal image in the state's colour");
+        const Visual2DNode* line = nullptr;
+        for (const auto& child : wide.Children())
+            line = child->Name() == "Button.Underline" ? child.get() : line;
+        Check(line != nullptr && line->GetComponent<SpriteVisualComponent>()->Style().normal.red == 1.0F,
+              "The underline shows the button's state (hovered red)");
+        screen.Pointer({600.0F, 300.0F}, false, false, false);
+
+        ButtonStyle plain;
+        plain.frame = ControlFill::Solid({0.0F, 1.0F, 0.0F, 1.0F});
+        static_cast<void>(CreateButton(screen.canvas.Root(), {0, 0, 100, 40}, L"Box", plain, "Plain"));
+        screen.canvas.Update(0.0);
+        std::size_t green = 0;
+        for (const DrawPacket& packet : screen.canvas.BuildDrawList())
+            green += std::holds_alternative<RectanglePacket>(packet.content) && packet.color.green == 1.0F ? 1 : 0;
+        Check(green == 1, "A frame without an image is one coloured rectangle");
     }
 
     void TestSwitch()
@@ -194,6 +254,46 @@ namespace
               "Fewer tabs keep a chosen tab that still exists and stop scrolling");
         tabs.SetTabs({{L"A", 30.0F}});
         Check(!tabs.Chosen().has_value(), "A chosen tab that no longer exists is no longer chosen");
+
+        // A segmented row: the chosen tab filled, the others framed; a tab that cannot be chosen.
+        TabStyle segmented;
+        segmented.gap = 4.0F;
+        segmented.background = StateColors::Solid({1.0F, 1.0F, 1.0F, 1.0F});
+        segmented.chosenBackground = StateColors::Solid({0.0F, 0.0F, 1.0F, 1.0F});
+        segmented.border = {0.5F, 0.5F, 0.5F, 1.0F};
+        segmented.borderThickness = 1.0F;
+        segmented.disabledText = {0.0F, 0.0F, 0.0F, 0.3F};
+        Visual2DNode& row = CreateTabGroup(screen.canvas.Root(), {0, -200, 200, 30},
+                                           {{L"On", 60.0F}, {L"Off", 60.0F}, {L"Locked", 60.0F, false}}, segmented);
+        auto& choice = *row.GetComponent<TabGroupComponent>();
+        choice.SetChosen(0);
+        screen.canvas.Update(0.0);
+        const auto fillOf = [&](const std::size_t index) {
+            return choice.TabNode(index)->GetComponent<SpriteVisualComponent>()->Style().normal;
+        };
+        const auto bordered = [&](const std::size_t index) {
+            for (const auto& child : choice.TabNode(index)->Children())
+            {
+                if (child->Name() == "Border")
+                    return child->IsVisible();
+            }
+            return false;
+        };
+        Check(fillOf(0).blue == 1.0F && fillOf(0).red == 0.0F && fillOf(1).red == 1.0F,
+              "The chosen tab takes the chosen background, the others the background");
+        Check(!bordered(0) && bordered(1), "The tabs that are not chosen are framed");
+        std::size_t edges = 0;
+        for (const DrawPacket& packet : screen.canvas.BuildDrawList())
+            edges += std::holds_alternative<RectanglePacket>(packet.content) && packet.color.red == 0.5F ? 1 : 0;
+        Check(edges == 8, "Two framed tabs draw four lines each");
+        screen.Click(CenterOf(*choice.TabNode(2)));
+        Check(choice.Chosen() == 0u && screen.canvas.TakeActions().empty(), "A disabled tab takes no click");
+        Check(choice.TabNode(2)->GetComponent<TextVisualComponent>()->TextColor().alpha == 0.3F,
+              "A disabled tab shows the disabled text");
+        screen.Click(CenterOf(*choice.TabNode(1)));
+        screen.canvas.Update(0.0);
+        Check(choice.Chosen() == 1u && fillOf(1).blue == 1.0F && fillOf(0).red == 1.0F && bordered(0) && !bordered(1),
+              "Choosing another tab moves the fill and the frame");
     }
 
     void TestSlider()
@@ -251,6 +351,45 @@ namespace
         slider.SetValue(8.0F);
         Check(end && slider.Value() == 9.0F, "The ends are reachable; inside, values round to the step");
         slider.SetRange({0.0F, 100.0F, 10.0F});
+
+        // The rail, the fill and the knob: colours or images, in the slider's state.
+        SliderStyle pictured = style;
+        pictured.rail.states.normalImage = ImageHandle{21};
+        pictured.rail.slices = {6.0F, 6.0F, {13.0F, 12.0F}};
+        pictured.knob = ControlFill::Solid({1.0F, 1.0F, 1.0F, 1.0F});
+        pictured.knob.states.pressed = {1.0F, 1.0F, 0.0F, 1.0F};
+        pictured.knob.states.normalImage = ImageHandle{22};
+        pictured.knob.slices = {4.0F, 4.0F, {16.0F, 52.0F}};
+        pictured.knobSize = {};
+        Visual2DNode& drawn = CreateSlider(screen.canvas.Root(), {0, -150, 156, 40}, {0.0F, 100.0F, 0.0F}, 0.0F, pictured);
+        screen.canvas.Update(0.0);
+        const auto partOf = [&drawn](const char* name) -> Visual2DNode* {
+            for (const auto& child : drawn.Children())
+            {
+                if (child->Name() == name)
+                    return child.get();
+            }
+            return nullptr;
+        };
+        Visual2DNode* knob = partOf("Slider.Knob");
+        Visual2DNode* fill = partOf("Slider.Fill");
+        Check(knob != nullptr && knob->NodeSize().width == 16.0F && knob->NodeSize().height == 52.0F,
+              "A knob without a size takes its image's own size");
+        Check(knob != nullptr && !knob->GetComponent<SpriteVisualComponent>()->Slices().Sliced(),
+              "A knob is drawn whole, never in slices");
+        Check(fill != nullptr && !fill->IsVisible(), "At the minimum there is no fill");
+        const std::vector<DrawPacket> railDrawn = screen.canvas.BuildDrawList();
+        Check(ImagePackets(railDrawn, 21).size() == 3, "A rail image is drawn in slices");
+        auto& drawnSlider = *drawn.GetComponent<SliderComponent>();
+        drawnSlider.SetValue(100.0F);
+        Check(fill != nullptr && fill->IsVisible() && fill->NodeSize().width == 100.0F - 8.0F,
+              "At the maximum the fill reaches the knob's middle");
+        const Rect drawnTrack = drawn.BoundsInCanvas();
+        screen.Pointer({drawnTrack.x + 40.0F, drawnTrack.y + 20.0F}, true, true, false);
+        Check(knob != nullptr && knob->GetComponent<SpriteVisualComponent>()->Style().normal.blue == 0.0F,
+              "While dragged the parts show the pressed look");
+        screen.Pointer({drawnTrack.x + 40.0F, drawnTrack.y + 20.0F}, false, false, true);
+        static_cast<void>(screen.canvas.TakeActions());
 
         // Hiding a parent ends the drag of a slider inside it at once.
         Visual2DNode& panel = CreatePanel(screen.canvas.Root(), {0, 100, 200, 40}, "Panel");
@@ -414,12 +553,13 @@ int TestVisual2DButtons()
 {
     failures = 0;
     TestButton();
+    TestSlices();
     TestSwitch();
     TestTabs();
     TestSlider();
     TestNumberScrub();
     TestStress();
     if (failures == 0)
-        std::cout << "Visual2D buttons: button look, switch, tabs, slider, number drag and stress passed." << std::endl;
+        std::cout << "Visual2D buttons: button look, slices, switch, tabs, slider, number drag and stress passed." << std::endl;
     return failures;
 }
