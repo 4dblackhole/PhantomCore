@@ -205,6 +205,7 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
 겹침 층 `Modal` 단에 둔다. 제목·버튼 줄 같은 판 안의 모양은 게임이 만든다.
 
 - 막은 Canvas 전체를 덮고 판 밖의 누르기·휠을 받아 아무것도 하지 않는다(뒤로 가지 않음).
+  막 노드는 열린 동안에만 보인다(`Scrim().IsVisible()`가 열림 상태).
 - 판은 Canvas 가운데에 둔다. Canvas 폭이 `referenceWidth`보다 좁으면 폭 비율로 줄인다(`minimumScale` 이상, 1 이하).
   크기가 바뀌면 `Layout()`을 다시 부른다.
 - `Open`: 다른 대화상자 위로(이미 열려 있으면 맨 위로). 목록·메뉴(`Popup`)와 힌트(`Hint`)는 늘 그 위다.

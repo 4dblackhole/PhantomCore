@@ -39,7 +39,7 @@ Modal::Modal(Visual2DCanvas& canvas, const ModalStyle style, const std::string& 
     if (id != 0)
     {
         overlay_ = id;
-        static_cast<void>(canvas_.Overlays().Close(id));
+        Close();
     }
     Layout();
 }
@@ -87,13 +87,18 @@ void Modal::Open()
     if (!overlay_.has_value())
         return;
     Layout();
+    Scrim().SetVisible(true);
     static_cast<void>(canvas_.Overlays().Show(*overlay_));
 }
 
 void Modal::Close() noexcept
 {
-    if (overlay_.has_value())
-        static_cast<void>(canvas_.Overlays().Close(*overlay_));
+    if (!overlay_.has_value())
+        return;
+    static_cast<void>(canvas_.Overlays().Close(*overlay_));
+    // The scrim shows whether the dialog is open, as its own visibility.
+    if (Visual2DNode* scrim = canvas_.Overlays().Content(*overlay_))
+        scrim->SetVisible(false);
 }
 
 bool Modal::IsOpen() const noexcept
