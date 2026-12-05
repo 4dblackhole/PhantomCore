@@ -95,7 +95,7 @@ int main(int argc, char** argv)
     const int cpuResult = TestCollisionAndVisual2D();
     const int audioResult = TestManagedPlayback();
     const int audioClockResult = TestAudioMixerClockEstimator();
-    const int renderScheduleResult = TestRenderSchedule() + TestImageMipChain();
+    const int renderingResult = TestRenderSchedule() + TestImageMipChain();
     const bool failed = cpuResult != 0 || audioResult != 0;
-    return failed || audioClockResult != 0 || renderScheduleResult != 0 ? 1 : 0;
+    return failed || audioClockResult != 0 || renderingResult != 0 ? 1 : 0;
 }

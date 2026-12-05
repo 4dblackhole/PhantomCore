@@ -6751,8 +6751,9 @@ struct MipLevel final
 // Fills levels 1.. of chain from its level 0 (already in chain at offset 0). Each level is the area average of the one
 // before it, over the source area each of its pixels covers (an odd side gives three weighted pixels). Colour is
 // averaged weighted by alpha and stored straight again, so transparent pixels lend no colour to an edge; a pixel with
-// no alpha is all zero. Values round to the nearest integer. chain must hold MipChainBytes(levels) bytes.
-void FillMipChain(std::span<std::byte> chain, std::span<const MipLevel> levels);
+// no alpha keeps the plain average of the colour under it (the colour an alpha-bled edge was given). Values round to
+// the nearest integer. False, with nothing written, when chain holds fewer than MipChainBytes(levels) bytes.
+[[nodiscard]] bool FillMipChain(std::span<std::byte> chain, std::span<const MipLevel> levels);
 
 } // namespace PhantomCore
 // ===== END Engine\Core\Rendering\ImageMipChain.h =====

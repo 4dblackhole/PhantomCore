@@ -38,7 +38,7 @@ namespace
         for (std::size_t index = 0; index < pixels.size(); ++index)
             for (std::size_t channel = 0; channel < 4; ++channel)
                 bytes[index * 4 + channel] = static_cast<std::byte>(pixels[index][channel]);
-        FillMipChain(bytes, levels);
+        Check(FillMipChain(bytes, levels), "A buffer of MipChainBytes fills.");
         return {std::move(levels), std::move(bytes)};
     }
 
@@ -112,11 +112,32 @@ namespace
         // A colour under a low alpha still averages by its alpha.
         const auto [mixLevels, mixBytes] = Chain(2, 1, {{0, 0, 255, 64}, {255, 0, 0, 192}});
         Check(PixelOf(mixLevels, mixBytes, 1, 0, 0) == Rgba{191, 0, 64, 128}, "Colours mix in proportion to alpha.");
-        // A wholly transparent image is zero at every level.
+        // A wholly transparent image keeps its colour at every level (an alpha-bled edge is not darkened when a
+        // smaller level filters it with its neighbours), through the halving and the odd-side path alike.
         const auto [clearLevels, clearBytes] = Chain(4, 2, std::vector<Rgba>(8, Rgba{90, 40, 20, 0}));
-        Check(PixelOf(clearLevels, clearBytes, 1, 0, 0) == Rgba{0, 0, 0, 0} &&
-                  PixelOf(clearLevels, clearBytes, 2, 0, 0) == Rgba{0, 0, 0, 0},
-              "A transparent image is zero at every smaller level.");
+        Check(PixelOf(clearLevels, clearBytes, 1, 0, 0) == Rgba{90, 40, 20, 0} &&
+                  PixelOf(clearLevels, clearBytes, 2, 0, 0) == Rgba{90, 40, 20, 0},
+              "A transparent image keeps its colour at every smaller level.");
+        const auto [whiteLevels, whiteBytes] = Chain(2, 2, std::vector<Rgba>(4, Rgba{255, 255, 255, 0}));
+        Check(PixelOf(whiteLevels, whiteBytes, 1, 0, 0) == Rgba{255, 255, 255, 0},
+              "A 2x2 block of transparent white stays transparent white.");
+        const auto [oddLevels, oddBytes] = Chain(3, 1, {{255, 255, 255, 0}, {255, 255, 255, 0}, {0, 0, 0, 0}});
+        Check(PixelOf(oddLevels, oddBytes, 1, 0, 0) == Rgba{170, 170, 170, 0},
+              "Transparent pixels of an odd side average their colour by area.");
+        const auto [blackLevels, blackBytes] = Chain(2, 2, std::vector<Rgba>(4, Rgba{0, 0, 0, 0}));
+        Check(PixelOf(blackLevels, blackBytes, 1, 0, 0) == Rgba{0, 0, 0, 0}, "Transparent black stays black.");
+        // A pixel with any alpha still takes only the colour of the pixels that have it.
+        const auto [bledLevels, bledBytes] = Chain(2, 1, {{255, 0, 0, 255}, {0, 255, 0, 0}});
+        Check(PixelOf(bledLevels, bledBytes, 1, 0, 0) == Rgba{255, 0, 0, 128},
+              "A transparent pixel's colour does not mix into an opaque one.");
+    }
+
+    void TestUndersizedBuffer()
+    {
+        const auto levels = MipLevelsOf(4, 4);
+        std::vector<std::byte> bytes(MipChainBytes(levels) - 1, std::byte{7});
+        Check(!FillMipChain(bytes, levels), "A buffer smaller than MipChainBytes is reported.");
+        Check(bytes.back() == std::byte{7}, "A buffer that is too small is left as it was.");
     }
     // An exact halving (both sides even) takes an integer path; it gives the bytes the area average gives.
     void TestHalvingMatchesAverage()
@@ -137,32 +158,37 @@ namespace
             {
                 double alpha = 0;
                 std::array<double, 3> colour{};
+                std::array<double, 3> plain{};
                 for (const auto &[dx, dy] : {std::pair{0U, 0U}, std::pair{1U, 0U}, std::pair{0U, 1U}, std::pair{1U, 1U}})
                 {
                     const Rgba &pixel = pixels[(y * 2 + dy) * Width + x * 2 + dx];
                     alpha += pixel[3] * .25;
                     for (std::size_t channel = 0; channel < 3; ++channel)
+                    {
                         colour[channel] += pixel[channel] * pixel[3] * .25;
+                        plain[channel] += pixel[channel] * .25;
+                    }
                 }
                 Rgba expected{0, 0, 0, static_cast<int>(std::lround(alpha))};
                 for (std::size_t channel = 0; channel < 3; ++channel)
-                    expected[channel] = alpha > 0 ? static_cast<int>(std::lround(colour[channel] / alpha)) : 0;
+                    expected[channel] = static_cast<int>(std::lround(alpha > 0 ? colour[channel] / alpha : plain[channel]));
                 same = same && PixelOf(levels, bytes, 1, x, y) == expected;
             }
         Check(same, "The integer halving gives the area average's bytes.");
     }
-    // How long a chain takes to build at two common sizes (printed, not checked: it depends on the machine).
+    // How long a chain takes to build at common and odd sizes (printed, not checked: it depends on the machine).
     void ReportChainTimes()
     {
         const auto time = [](const std::uint32_t width, const std::uint32_t height) {
             const auto levels = MipLevelsOf(width, height);
             std::vector<std::byte> bytes(MipChainBytes(levels), std::byte{200});
             const auto from = std::chrono::steady_clock::now();
-            FillMipChain(bytes, levels);
+            Check(FillMipChain(bytes, levels), "A timed chain fills.");
             return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
         };
+        // Odd sides take the general (weighted) path at every level.
         std::cout << "Mip chain build: 1920x1080 " << time(1920, 1080) << " ms, 4096x4096 " << time(4096, 4096)
-                  << " ms." << std::endl;
+                  << " ms, 1919x1079 " << time(1919, 1079) << " ms, 4095x4095 " << time(4095, 4095) << " ms." << std::endl;
     }
 } // namespace
 
@@ -172,6 +198,7 @@ int TestImageMipChain()
     TestSizes();
     TestValues();
     TestAlpha();
+    TestUndersizedBuffer();
     TestHalvingMatchesAverage();
     ReportChainTimes();
     std::cout << (failureCount == 0 ? "Image mip chain tests passed.\n" : "Image mip chain tests failed.\n");

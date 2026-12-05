@@ -53,8 +53,9 @@ namespace
     constexpr std::uint32_t DescriptorHeapCapacity =
         DescriptorBlockRegion + SingleDescriptorCapacity + MaxTexturesPerSet - 1;
 
-    // Decoded images fit a D3D12 texture side and a budget of 64 million pixels (256 MB of RGBA8): larger files
-    // are scaled down to fit, keeping their aspect ratio.
+    // Decoded images fit a D3D12 texture side and a budget of 64 million pixels (256 MB of RGBA8, about 341 MB with
+    // the mip chain, and as much again in the upload buffer): larger files are scaled down to fit, keeping their
+    // aspect ratio.
     constexpr std::uint64_t DecodedPixelBudget = 8192ULL * 8192ULL;
 
     struct DecodedImageSize
@@ -1193,7 +1194,8 @@ TextureManager::Impl::DecodeResult TextureManager::Impl::DecodeImage(
     {
         return D3D12Detail::FailureMessage(copied, "Copy decoded texture pixels");
     }
-    FillMipChain(image.pixels, image.levels);
+    if (!FillMipChain(image.pixels, image.levels))
+        return std::string("The decoded texture's mip chain does not fit its buffer.");
     return image;
 }
 
