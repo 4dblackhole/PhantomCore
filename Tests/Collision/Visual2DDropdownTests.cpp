@@ -345,6 +345,30 @@ namespace
     }
 
     // Typed text filters the open list (osu!lazer's drop-down): words anywhere in an item, case ignored.
+    // The search fold shared by every search: Unicode case, white space and Hangul letters.
+    void TestSearchText()
+    {
+        const auto same = [](const std::wstring_view upper, const std::wstring_view lower) {
+            return SearchFold(upper) == SearchFold(lower);
+        };
+        Check(same(L"\u00C9", L"\u00E9") && same(L"\u00C4", L"\u00E4"), "Accented capitals fold to small letters");
+        Check(same(L"\u0416\u0418", L"\u0436\u0438"), "Cyrillic folds");
+        Check(same(L"\uFF21", L"\uFF41"), "Fullwidth capitals fold");
+        Check(SearchWords(L"a\u3000b\tc").size() == 3 && SearchWords(L" \u3000 \t").empty(),
+              "Words split at every white space, the ideographic one too; white space alone is no search");
+        // Hangul in every stage of composition matches the finished word: HANGUK.
+        const std::wstring hanguk = SearchFold(L"\uD55C\uAD6D");
+        for (const std::wstring_view typed : {std::wstring_view{L"\u314E"}, std::wstring_view{L"\uD558"},
+                                              std::wstring_view{L"\uD55C"}, std::wstring_view{L"\uD55C\u3131"},
+                                              std::wstring_view{L"\uD55C\uAD6C"}})
+            Check(ContainsSearchWords(hanguk, SearchWords(typed)), "Hangul being composed matches the finished word");
+        Check(ContainsSearchWords(SearchFold(L"\uACFC"), SearchWords(L"\uACE0")),
+              "A compound vowel matches its first letter typed (GO in GWA)");
+        Check(ContainsSearchWords(SearchFold(L"\uB2ED"), SearchWords(L"\uB2EC")),
+              "A compound final matches its first letter typed (DAL in DALK)");
+        Check(!ContainsSearchWords(SearchFold(L"\uD55C\uAD6D"), SearchWords(L"\uAE00")), "Another syllable does not match");
+    }
+
     void TestSearch()
     {
         Screen screen;
@@ -413,6 +437,73 @@ namespace
                   CountType(screen.canvas.TakeActions(), ActionType::Dismissed) == 1,
               "The second Escape closes the list and keeps the value");
 
+        // White space alone is no search; the ideographic space splits words; accents fold.
+        screen.Click(CenterOf(box));
+        list = ListOf(dropdown);
+        Type(screen, L" ");
+        const Visual2DNode* spaced = screen.canvas.FindNode(list->SearchField().value_or(0));
+        Check(spaced != nullptr && !spaced->IsVisible() && list->ShownItems().size() == names.size() &&
+                  list->Active() == dropdown.SelectedIndex(),
+              "White space alone is no search: the field stays hidden and the chosen item stays pointed");
+        screen.Key(KeyEscape);
+        Type(screen, L"zebra\u30001");
+        Check(list->ShownItems().size() == 11, "The ideographic space splits words");
+        // The field's own reports stay inside the list.
+        const auto reports = screen.canvas.TakeActions();
+        Check(std::ranges::none_of(reports, [&](const Action& action) { return action.source == spaced->Id(); }),
+              "The search field's text and focus reports stay inside the list");
+        // Rebuilt while filtered (a new scale), the list stays at the pointed row.
+        screen.Key(KeyDown);
+        screen.Key(KeyDown);
+        DropdownStyle smaller;
+        smaller.list.rowHeight = 20.0F;
+        dropdown.SetStyle(smaller);
+        Check(ListOffset(dropdown) == 40.0F && list->Active() == list->ShownItems()[2],
+              "A list rebuilt while filtered shows its pointed row, not the chosen one");
+        dropdown.SetStyle({});
+        // A press inside the list (its padding) keeps the keyboard and the IME as they are.
+        const int activations = host.activations;
+        const Rect inside = dropdown.List()->BoundsInCanvas();
+        screen.Click({inside.x + 20.0F, inside.y + 1.0F});
+        Check(dropdown.IsOpen() && screen.keyboard.FocusedNode() == dropdown.List()->Id() &&
+                  host.activations == activations && list->Search() == L"zebra\u30001",
+              "A press inside the list keeps its keyboard, IME and search");
+        dropdown.Close();
+        screen.canvas.Update(0.0);
+
+        Visual2DNode& accented = CreateDropdown(screen.canvas.Root(), {-400, -200, 200, 30},
+                                                {L"\u00C9clair", L"Apple", L"\u0416ar"}, {}, "Accented");
+        auto& accentedBox = *accented.GetComponent<DropdownComponent>();
+        screen.Click(CenterOf(accented));
+        Type(screen, L"\u00E9");
+        Check(ListOf(accentedBox)->ShownItems() == std::vector<std::size_t>{0}, "An accented letter finds its capital");
+        screen.Key(KeyEscape);
+        Type(screen, L"\u0436");
+        Check(ListOf(accentedBox)->ShownItems() == std::vector<std::size_t>{2}, "Cyrillic finds its capital");
+        accentedBox.Close();
+        screen.canvas.Update(0.0);
+
+        // Hangul composition narrows step by step and does not jump while the items stay the same.
+        Visual2DNode& words = CreateDropdown(screen.canvas.Root(), {-400, 100, 200, 30},
+                                             {L"\uD55C\uAD6D", L"\uD55C\uAE00", L"\uD558\uB298"}, {}, "Words");
+        auto& wordsBox = *words.GetComponent<DropdownComponent>();
+        screen.Click(CenterOf(words));
+        list = ListOf(wordsBox);
+        const auto compose = [&](const std::wstring& text) {
+            static_cast<void>(screen.Keys({TextInputEvent{TextInputEvent::CompositionUpdate{text, 1, 0, 1}}}));
+            return list->ShownItems().size();
+        };
+        Check(compose(L"\u314E") == 3, "HIEUH keeps every item");
+        screen.Key(KeyDown);
+        Check(compose(L"\uD558") == 3 && list->Active() == 1, "HA keeps them and the pointed row stays");
+        Check(compose(L"\uD55C") == 3 && list->Active() == 1, "HAN still keeps HANEUL (its NIEUN begins the next syllable)");
+        static_cast<void>(screen.Keys({TextInputEvent{TextInputEvent::CompositionCommit{L"\uD55C"}},
+                                       TextInputEvent{TextInputEvent::CompositionUpdate{L"\u3131", 1, 0, 1}}}));
+        Check(list->ShownItems() == std::vector<std::size_t>{0, 1}, "HAN and a KIYEOK in composition keep HANGUK and HANGEUL");
+        Check(compose(L"\uAD6C") == 1 && list->ShownItems().front() == 0, "HAN GU keeps HANGUK");
+        wordsBox.Close();
+        screen.canvas.Update(0.0);
+
         // Hangul in an IME composition filters before it is committed.
         Visual2DNode& korean = CreateDropdown(screen.canvas.Root(), {-400, 200, 200, 30},
                                               {L"\uBC14\uB098\uB098", L"\uC0AC\uACFC", L"\uBC14\uB2E4"}, {}, "Korean");
@@ -433,6 +524,24 @@ namespace
         screen.Click(CenterOf(korean));
         Check(!koreanBox.IsOpen() && CountType(screen.canvas.TakeActions(), ActionType::Dismissed) == 1,
               "A press on the search closes the list like a press on the box");
+
+        // The box moves while its list stays pinned to the Canvas's right edge: the search follows the box.
+        const Size canvasSize = screen.canvas.LogicalSize();
+        Visual2DNode& pinned = CreateDropdown(screen.canvas.Root(), {canvasSize.width * 0.5F - 60.0F, -300, 50, 30},
+                                              Items(3), {}, "Pinned");
+        auto& pinnedBox = *pinned.GetComponent<DropdownComponent>();
+        screen.Click(CenterOf(pinned));
+        Type(screen, L"1");
+        const Rect listBefore = pinnedBox.List()->BoundsInCanvas();
+        pinned.SetPosition({canvasSize.width * 0.5F - 55.0F, -300});
+        screen.canvas.Update(0.0);
+        const Rect listAfter = pinnedBox.List()->BoundsInCanvas();
+        const Visual2DNode* pinnedField = screen.canvas.FindNode(ListOf(pinnedBox)->SearchField().value_or(0));
+        Check(listAfter.x == listBefore.x && pinnedField != nullptr &&
+                  std::abs(pinnedField->BoundsInCanvas().x - pinned.BoundsInCanvas().x) < 0.01F,
+              "A box that moves under a pinned list takes its search field along");
+        pinnedBox.Close();
+        screen.canvas.Update(0.0);
 
         // A few items follow the same rule; new items while open close the list and its search.
         Visual2DNode& few = CreateDropdown(screen.canvas.Root(), {-400, 0, 200, 30}, Items(3), {}, "Few");
@@ -569,8 +678,14 @@ namespace
         const double nextMs = searchList(L"99");
         Check(ListOf(dropdown)->ShownItems().size() == 280 && CountNodes(*dropdown.List()) < 220,
               "A search of 10,000 items keeps nodes only for the rows in view");
+        // An open list of 10,000 items does not measure its items every frame.
+        const auto framesStart = Clock::now();
+        for (int frame = 0; frame < 1000; ++frame)
+            screen.canvas.Update(0.0);
+        const double framesMs = std::chrono::duration<double, std::milli>(Clock::now() - framesStart).count();
         std::cout << "Dropdown stress: 10,000 open/close " << openMs << " ms, open of 10,000 items " << bigMs
-                  << " ms, search of 10,000 items " << firstMs << " ms, next letter " << nextMs << " ms" << std::endl;
+                  << " ms, search of 10,000 items " << firstMs << " ms, next letter " << nextMs << " ms, 1,000 frames open "
+                  << framesMs << " ms" << std::endl;
     }
 }
 
@@ -581,6 +696,7 @@ int TestVisual2DDropdown()
     TestPlacementAndCounts();
     TestWhileOpen();
     TestKeys();
+    TestSearchText();
     TestSearch();
     TestOpenListFollows();
     TestStress();

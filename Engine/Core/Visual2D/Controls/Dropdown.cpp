@@ -257,8 +257,11 @@ void DropdownComponent::PlaceList(Visual2DNode& list, const bool always)
     const float leftmost = -screen.width * 0.5F + style_.screenMargin;
     const float left = std::clamp(box.x, leftmost, std::max(screen.width * 0.5F - width - style_.screenMargin, leftmost));
     const Rect bounds{left, bottom, width, height};
-    if (always || !SameRect(list.Bounds(), bounds))
+    // The box may move while the list keeps its bounds (it is pinned to the Canvas's edge): the search follows the box.
+    const bool moved = !SameRect(list.Bounds(), bounds) || !SameRect(placedBox_, box);
+    if (always || moved)
     {
+        placedBox_ = box;
         component->Place(bounds, !above);
         // The search covers the box up to its chevron, which stays in view.
         const float arrowRoom = style_.arrowRoom * listScale_;
