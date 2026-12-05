@@ -11,6 +11,7 @@
     <Filter Include="Engine\Collision" />
     <Filter Include="Engine\Collision\Query" />
     <Filter Include="Engine\Core" />
+    <Filter Include="Engine\Core\Rendering" />
     <Filter Include="Engine\Core\System" />
     <Filter Include="Engine\Core\Text" />
     <Filter Include="Engine\Core\Visual2D" />
@@ -26,12 +27,14 @@
     <ClCompile Include="Collision\CollisionTests.cpp"><Filter>Collision</Filter></ClCompile>
     <ClCompile Include="App\InputStateTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\RenderScheduleTests.cpp"><Filter>App</Filter></ClCompile>
+    <ClCompile Include="App\ImageMipChainTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="Audio\AudioMixerClockTests.cpp"><Filter>Audio</Filter></ClCompile>
     <ClInclude Include="Audio\AudioMixerClockTests.h"><Filter>Audio</Filter></ClInclude>
     <ClInclude Include="Collision\CollisionTests.h"><Filter>Collision</Filter></ClInclude>
     <ClInclude Include="App\InputStateTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\InputStateTestAccess.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\RenderScheduleTests.h"><Filter>App</Filter></ClInclude>
+    <ClInclude Include="App\ImageMipChainTests.h"><Filter>App</Filter></ClInclude>
     <ClCompile Include="..\Engine\Core\System\Camera.cpp"><Filter>Engine\Core\System</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\System\TransformNode.cpp"><Filter>Engine\Core\System</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Visual2D\Visual2DNode.cpp"><Filter>Engine\Core\Visual2D</Filter></ClCompile>
@@ -53,6 +56,7 @@
     <ClCompile Include="..\Engine\Core\Text\TextBoundaries.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Text\TextEditBuffer.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Text\TextWrap.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>
+    <ClCompile Include="..\Engine\Core\Rendering\ImageMipChain.cpp"><Filter>Engine\Core\Rendering</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Text\SearchText.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Text\TextEditCommands.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Visual2D\Visual2DKeyboardRouter.cpp"><Filter>Engine\Core\Visual2D</Filter></ClCompile>

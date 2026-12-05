@@ -61,6 +61,13 @@ Update와 Router의 `Process`는 순회마다 할당하지 않고, 삭제 경로
 - `TextureSet`은 64칸 SRV 블록 하나를 빌리고 마지막 참조가 없어지면 반환한다. 프레임 참조가 GPU fence까지 블록을 잡으므로
   사용 중인 descriptor는 재사용되지 않는다.
 - 다른 `TextureManager`나 이전 세대의 `TextureSet`에 추가하면 `std::invalid_argument`다.
+- 파일에서 디코드한 텍스처는 1×1까지 작은 단계(밉맵)를 함께 갖는다(`TextureInfo::mipLevels`, `Rendering/ImageMipChain.h`).
+  디코드 직후 CPU에서 만든다(준비를 쓰면 worker). 각 단계는 앞 단계를 덮는 면적의 평균이고, 색은 알파로 가중해
+  평균한 뒤 직선 알파로 저장한다(투명 픽셀이 가장자리에 색을 보태지 않음). 값은 저장된 값 그대로(sRGB 변환 없음)
+  평균하고 가장 가까운 정수로 반올림한다. GPU 메모리는 그림마다 약 1/3 늘고 SRV는 하나 그대로다. 샘플러는
+  삼선형이라 작게 그린 그림은 그 크기에 가까운 단계를 읽는다.
+- 픽셀 그림(`CreatePixelImage`·`CreateTextureSet` 등)·렌더 타깃·글리프 아틀라스는 단계가 하나다(자주 바뀌거나
+  그릴 크기로 만든다).
 - 추가는 같은 handle과 기존 슬롯을 유지한다. `Info()`가 돌려준 참조는 추가 뒤 무효일 수 있다.
 - `TextureSet`, `RenderTargetTexture`, `GpuMesh`, `MaterialTemplate`은 메타데이터와 수명만 공개한다.
   D3D12 자원은 내부 구현이 소유하고, 프레임이 잡은 참조가 GPU fence까지 유지한다.

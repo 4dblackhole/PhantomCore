@@ -21,6 +21,8 @@
 #include "App/TextRenderingTests.h"
 #include "App/WindowControlTests.h"
 #include "App/InputStateTests.h"
+#include "App/ImageMipChainTests.h"
+#include "App/ImageMipmapTests.h"
 #include "App/RenderScheduleTests.h"
 #include "App/TextureLifetimeTests.h"
 #include "App/TextureAssetTests.h"
@@ -86,12 +88,14 @@ int main(int argc, char** argv)
         return TestPixelImages();
     if (argc == 2 && std::string_view(argv[1]) == "--file-images")
         return TestFileImages();
+    if (argc == 2 && std::string_view(argv[1]) == "--image-mipmaps")
+        return TestImageMipmaps();
     if (argc == 2 && std::string_view(argv[1]) == "--visual2d-pixels")
         return TestVisual2DPixels();
     const int cpuResult = TestCollisionAndVisual2D();
     const int audioResult = TestManagedPlayback();
     const int audioClockResult = TestAudioMixerClockEstimator();
-    const int renderScheduleResult = TestRenderSchedule();
+    const int renderScheduleResult = TestRenderSchedule() + TestImageMipChain();
     const bool failed = cpuResult != 0 || audioResult != 0;
     return failed || audioClockResult != 0 || renderScheduleResult != 0 ? 1 : 0;
 }

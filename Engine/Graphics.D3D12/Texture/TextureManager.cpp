@@ -7,6 +7,7 @@
 #include "Renderer/MappedBuffer.h"
 #include "Renderer/FrameDrawRecord.h"
 #include "Renderer/D3D12ResourceDescriptions.h"
+#include "Rendering/ImageMipChain.h"
 #include "System/BackgroundWork.h"
 
 #include <Windows.h>
@@ -89,14 +90,15 @@ namespace
 
     [[nodiscard]] D3D12_RESOURCE_DESC TextureDescription(
         const std::uint32_t width,
-        const std::uint32_t height) noexcept
+        const std::uint32_t height,
+        const std::uint16_t mipLevels = 1) noexcept
     {
         D3D12_RESOURCE_DESC description{};
         description.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
         description.Width = width;
         description.Height = height;
         description.DepthOrArraySize = 1;
-        description.MipLevels = 1;
+        description.MipLevels = mipLevels;
         description.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
         description.SampleDesc.Count = 1;
         description.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
@@ -224,30 +226,38 @@ namespace
 
 struct TextureManager::Impl final
 {
+    // An image file's pixels and its smaller levels (ImageMipChain), in one buffer, level 0 first.
     struct DecodedImage final
     {
         std::uint32_t width{};
         std::uint32_t height{};
+        std::vector<MipLevel> levels;
         std::vector<std::byte> pixels;
     };
     // The pixels of an image file, or why the file could not be read or decoded.
     using DecodeResult = std::variant<DecodedImage, std::string>;
-    // Tightly packed RGBA8 rows, top row first, borrowed for one upload.
+    // Tightly packed RGBA8 rows, top row first, borrowed for one upload: one level (pixel images), or a file's chain
+    // whose levels say where each starts.
     struct PixelView final
     {
         std::uint32_t width{};
         std::uint32_t height{};
         std::span<const std::byte> pixels;
+        std::span<const MipLevel> levels;
+        [[nodiscard]] std::uint16_t MipCount() const noexcept
+        {
+            return static_cast<std::uint16_t>(levels.empty() ? 1 : levels.size());
+        }
     };
     [[nodiscard]] static PixelView View(const DecodedImage& image) noexcept
     {
-        return {image.width, image.height, image.pixels};
+        return {image.width, image.height, image.pixels, image.levels};
     }
-    // An upload buffer that holds an image's rows at the texture's copy footprint.
+    // An upload buffer that holds each level's rows at the texture's copy footprint for that level.
     struct FilledUpload final
     {
         Microsoft::WRL::ComPtr<ID3D12Resource> buffer;
-        D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
+        std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> footprints;
     };
 
     Impl() = default;
@@ -1168,10 +1178,12 @@ TextureManager::Impl::DecodeResult TextureManager::Impl::DecodeImage(
         return std::string("The decoded texture exceeds WIC buffer limits.");
     }
 
+    // The file's pixels go to the front of one buffer that also holds its smaller levels.
     DecodedImage image{};
     image.width = width;
     image.height = height;
-    image.pixels.resize(static_cast<std::size_t>(pixelByteCount));
+    image.levels = MipLevelsOf(width, height);
+    image.pixels.resize(MipChainBytes(image.levels));
     if (const HRESULT copied = converter->CopyPixels(
             nullptr,
             stride,
@@ -1181,6 +1193,7 @@ TextureManager::Impl::DecodeResult TextureManager::Impl::DecodeImage(
     {
         return D3D12Detail::FailureMessage(copied, "Copy decoded texture pixels");
     }
+    FillMipChain(image.pixels, image.levels);
     return image;
 }
 
@@ -1260,7 +1273,7 @@ void TextureManager::Impl::RecordTextureUpload(
     std::vector<ComPtr<ID3D12Resource>>& uploadBuffers)
 {
     const D3D12_RESOURCE_DESC textureDescription =
-        TextureDescription(image.width, image.height);
+        TextureDescription(image.width, image.height, image.MipCount());
     ComPtr<ID3D12Resource> texture = CreateImageTexture(textureDescription);
     FilledUpload upload = CreateFilledUpload(image, textureDescription);
     RecordCopyToTexture(upload, *texture.Get());
@@ -1281,11 +1294,11 @@ void TextureManager::Impl::RecordTextureUpload(
     // The replaced texture leaves with this upload: its fence is signalled on the render queue after every
     // frame submitted so far, so no queued draw can still read it. Counting frames is the caller's first
     // guard (Visual2D retires the slot through the frame ring); this one does not depend on that count.
+    const TextureInfo info{image.width, image.height, image.MipCount()};
     if (descriptorIndex < target.Size())
-        uploadBuffers.push_back(
-            target.Replace(descriptorIndex, TextureInfo{image.width, image.height}, std::move(texture)));
+        uploadBuffers.push_back(target.Replace(descriptorIndex, info, std::move(texture)));
     else
-        target.Append(TextureInfo{image.width, image.height}, std::move(texture));
+        target.Append(info, std::move(texture));
     uploadBuffers.push_back(std::move(upload.buffer));
 }
 
@@ -1308,23 +1321,24 @@ ComPtr<ID3D12Resource> TextureManager::Impl::CreateImageTexture(const D3D12_RESO
     return texture;
 }
 
-// Queries the exact upload footprint the texture's row alignment needs, then copies the tightly packed RGBA rows
-// into it without changing the image dimensions.
+// Queries the exact upload footprint each level's row alignment needs, then copies each level's tightly packed RGBA
+// rows into it without changing their dimensions.
 TextureManager::Impl::FilledUpload TextureManager::Impl::CreateFilledUpload(
     const PixelView& image, const D3D12_RESOURCE_DESC& textureDescription) const
 {
     FilledUpload upload;
-    UINT rowCount = 0;
-    UINT64 sourceRowSize = 0;
+    const UINT levelCount = image.MipCount();
+    upload.footprints.resize(levelCount);
+    std::vector<UINT> rowCounts(levelCount);
     UINT64 uploadByteCount = 0;
     device_->GetCopyableFootprints(
         &textureDescription,
         0,
-        1,
+        levelCount,
         0,
-        &upload.footprint,
-        &rowCount,
-        &sourceRowSize,
+        upload.footprints.data(),
+        rowCounts.data(),
+        nullptr,
         &uploadByteCount);
 
     D3D12_HEAP_PROPERTIES uploadHeap{};
@@ -1346,40 +1360,41 @@ TextureManager::Impl::FilledUpload TextureManager::Impl::CreateFilledUpload(
         const D3D12_RANGE noReadRange{0, 0};
         const D3D12Detail::ScopedMap mappedPixels(*upload.buffer.Get(), &noReadRange, true);
         D3D12Detail::ThrowIfFailed(mappedPixels.Result(), "Map texture upload buffer");
-        const std::size_t sourceStride =
-            static_cast<std::size_t>(image.width) * 4;
-        for (UINT row = 0; row < rowCount; ++row)
+        for (UINT level = 0; level < levelCount; ++level)
         {
-            std::memcpy(
-                mappedPixels.Data() + upload.footprint.Offset +
-                    static_cast<std::size_t>(row) *
-                        upload.footprint.Footprint.RowPitch,
-                image.pixels.data() +
-                    static_cast<std::size_t>(row) * sourceStride,
-                sourceStride);
+            // A pixel image is its one level at the front of its pixels.
+            const std::uint32_t width = image.levels.empty() ? image.width : image.levels[level].width;
+            const std::size_t start = image.levels.empty() ? 0 : image.levels[level].offset;
+            const std::size_t sourceStride = static_cast<std::size_t>(width) * 4;
+            const D3D12_PLACED_SUBRESOURCE_FOOTPRINT& footprint = upload.footprints[level];
+            for (UINT row = 0; row < rowCounts[level]; ++row)
+            {
+                std::memcpy(
+                    mappedPixels.Data() + footprint.Offset + static_cast<std::size_t>(row) * footprint.Footprint.RowPitch,
+                    image.pixels.data() + start + static_cast<std::size_t>(row) * sourceStride,
+                    sourceStride);
+            }
         }
     }
     return upload;
 }
 
-// Records the copy and the transition, so the texture is shader-readable when the upload fence completes.
+// Records a copy per level and one transition of them all, so the texture is shader-readable when the upload fence
+// completes.
 void TextureManager::Impl::RecordCopyToTexture(const FilledUpload& upload, ID3D12Resource& texture)
 {
-    D3D12_TEXTURE_COPY_LOCATION source{};
-    source.pResource = upload.buffer.Get();
-    source.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-    source.PlacedFootprint = upload.footprint;
-    D3D12_TEXTURE_COPY_LOCATION destination{};
-    destination.pResource = &texture;
-    destination.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-    destination.SubresourceIndex = 0;
-    uploadCommandList_->CopyTextureRegion(
-        &destination,
-        0,
-        0,
-        0,
-        &source,
-        nullptr);
+    for (std::size_t level = 0; level < upload.footprints.size(); ++level)
+    {
+        D3D12_TEXTURE_COPY_LOCATION source{};
+        source.pResource = upload.buffer.Get();
+        source.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+        source.PlacedFootprint = upload.footprints[level];
+        D3D12_TEXTURE_COPY_LOCATION destination{};
+        destination.pResource = &texture;
+        destination.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        destination.SubresourceIndex = static_cast<UINT>(level);
+        uploadCommandList_->CopyTextureRegion(&destination, 0, 0, 0, &source, nullptr);
+    }
 
     D3D12_RESOURCE_BARRIER barrier{};
     barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -1399,7 +1414,8 @@ void TextureManager::Impl::WriteShaderView(ID3D12Resource& texture, const D3D12_
     view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
     view.Shader4ComponentMapping =
         D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-    view.Texture2D.MipLevels = 1;
+    // Every level the texture has (one for pixel images, a file's whole chain).
+    view.Texture2D.MipLevels = std::numeric_limits<UINT>::max();
     device_->CreateShaderResourceView(
         &texture,
         &view,
