@@ -447,6 +447,9 @@ struct KeyboardContext
     CanvasScreenPlacement placement{};
     // Set by the component to give up the focus after the event it handles (Escape).
     bool releaseFocus{};
+    // Set by the component when it commits its own copy of a composition and cancels the IME's; the router then
+    // drops a result the IME still sends for it.
+    bool committedComposition{};
 };
 
 class Visual2DNode;

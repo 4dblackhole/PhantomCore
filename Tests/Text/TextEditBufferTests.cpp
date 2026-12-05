@@ -151,6 +151,15 @@ namespace
               "A commit into a full field disappears");
         Check(!full.InsertCharacter(U'z').textChanged, "A full field refuses a typed character");
 
+        TextEditBuffer nearlyFull = WithText(L"abcd", five);
+        static_cast<void>(nearlyFull.UpdateComposition({L"한글", 2}));
+        std::wstring shownNearlyFull;
+        nearlyFull.BuildShownText(shownNearlyFull);
+        Check(shownNearlyFull == L"abcd한" && nearlyFull.ShownCaret() == 5,
+              "A composition shows only what fits maxLength with the committed text");
+        TextEditBuffer fullComposing = WithText(L"abcde", five);
+        Check(!fullComposing.UpdateComposition({L"한", 1}).textChanged && !fullComposing.Composition(),
+              "A full field shows no composition");
         TextEditBuffer trimmed = WithText(L"a\tb\nc");
         Check(trimmed.Text() == L"abc", "SetText drops control characters");
         trimmed.SetRules(TextFieldRules{2, std::nullopt});

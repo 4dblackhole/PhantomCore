@@ -348,6 +348,82 @@ namespace
         Check(!field.HasKeyboardFocus() && screen.host.deactivations == 1, "Blur gives the focus up");
     }
 
+    [[nodiscard]] TextInputEvent Commit(std::wstring text)
+    {
+        return {TextInputEvent::CompositionCommit{std::move(text)}};
+    }
+
+    // A result the IME sends after the field committed its own copy goes in once, on each of the four paths.
+    void TestLateCommits()
+    {
+        {
+            Screen screen;
+            Visual2DNode& first = CreateTextField(screen.canvas.Root(), {100, 300, 300, 40}, {}, {}, "First");
+            Visual2DNode& second = CreateTextField(screen.canvas.Root(), {100, 200, 300, 40}, {}, {}, "Second");
+            screen.Click(Center(first));
+            static_cast<void>(screen.Keys({Compose(L"한")}));
+            screen.Click(Center(second));
+            static_cast<void>(screen.Keys({Commit(L"한")}));
+            Check(FieldOf(first).Text() == L"한" && FieldOf(second).Text().empty(),
+                  "A late result after a focus move goes nowhere");
+        }
+        {
+            Screen screen;
+            Visual2DNode& node = CreateTextField(screen.canvas.Root(), {100, 300, 300, 40});
+            screen.Click(Center(node));
+            static_cast<void>(screen.Keys({Char(U'a'), Compose(L"한")}));
+            screen.Click(Center(node));
+            static_cast<void>(screen.Keys({Commit(L"한")}));
+            Check(FieldOf(node).Text() == L"a한", "A late result after a click in the field goes in once");
+        }
+        {
+            Screen screen;
+            Visual2DNode& node = CreateTextField(screen.canvas.Root(), {100, 300, 300, 40});
+            screen.Click(Center(node));
+            static_cast<void>(screen.Keys({Char(U'a'), Compose(L"한")}));
+            static_cast<void>(screen.Keys({Key(VK_LEFT), Commit(L"한")}));
+            Check(FieldOf(node).Text() == L"a한", "A late result after an editing key goes in once");
+            static_cast<void>(screen.Keys({Compose(L"가"), Commit(L"가")}));
+            Check(FieldOf(node).Text() == L"a가한", "The next composition's result goes in again");
+        }
+        {
+            Screen screen;
+            Visual2DNode& node = CreateTextField(screen.canvas.Root(), {100, 300, 300, 40});
+            screen.Click(Center(node));
+            static_cast<void>(screen.Keys({Char(U'a'), Compose(L"한"), {TextInputEvent::WindowDeactivated{}}}));
+            static_cast<void>(screen.Keys({Commit(L"한")}));
+            Check(FieldOf(node).Text() == L"a한", "A late result after the window left the front goes in once");
+        }
+    }
+
+    // AltGr characters are not Ctrl commands; function keys stay the Scene's while a field has the focus.
+    void TestKeysAndClusters()
+    {
+        Screen screen;
+        Visual2DNode& node = CreateTextField(screen.canvas.Root(), {100, 300, 300, 40});
+        TextFieldComponent& field = FieldOf(node);
+        field.SetText(L"abc");
+        screen.Click(Center(node));
+        const KeyboardResult keys = screen.Keys({TextInputEvent{TextInputEvent::EditKey{'A', false, false, true}}});
+        Check(field.SelectionStart() == field.SelectionEnd(), "AltGr+A selects nothing");
+        Check(keys.Captures(VK_ESCAPE) && keys.Captures('A') && !keys.Captures(VK_F1) && !keys.Captures(VK_F24),
+              "A focused field takes keys but leaves F1-F24 to the Scene");
+        Check(!KeyboardResult{}.Captures(VK_ESCAPE), "Without a focused field no key is taken");
+
+        // e + combining acute is one cluster; before the renderer measured the text the caret moved by code point.
+        field.SetText(L"e\u0301x");
+        static_cast<void>(screen.Keys({Key(VK_LEFT), Key(VK_LEFT)}));
+        Check(field.Caret() == 1, "Without stops the caret moves by code point");
+        for (const DrawPacket& packet : screen.canvas.BuildDrawList())
+        {
+            const auto* text = std::get_if<TextPacket>(&packet.content);
+            if (text != nullptr && text->measurement && text->measurement->caretStopsRequested)
+                text->measurement->caretStops = {{0, 0.0F}, {2, 10.0F}, {3, 20.0F}};
+        }
+        screen.canvas.Update(0.0);
+        Check(field.Caret() == 0, "Once the stops are known a caret inside a cluster moves to its start");
+    }
+
     void TestNumberFieldAndFonts()
     {
         Screen screen;
@@ -394,6 +470,8 @@ int TestVisual2DTextField()
     TestMouse();
     TestWindowAndIme();
     TestNumberFieldAndFonts();
+    TestLateCommits();
+    TestKeysAndClusters();
     if (failures == 0)
         std::cout << "Visual2D text field: focus, IME, clipboard, mouse, window and fonts passed.\n";
     return failures;

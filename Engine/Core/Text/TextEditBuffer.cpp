@@ -165,6 +165,15 @@ TextEditResult TextEditBuffer::UpdateComposition(TextComposition composition)
     }
     if (!composition_.has_value() && HasSelection())
         result = Erase(caret_, caret_);
+    // The shown text (committed text and composition) stays within maxLength, so it is what the renderer draws.
+    const std::size_t room = rules_.maxLength > text_.size() ? rules_.maxLength - text_.size() : 0;
+    composition.text.resize(FitCodePoints(composition.text, room));
+    if (composition.text.empty())
+    {
+        result.caretMoved = result.caretMoved || composition_.has_value();
+        composition_.reset();
+        return result;
+    }
     const std::size_t length = composition.text.size();
     composition.cursor = std::min(composition.cursor, length);
     composition.targetEnd = std::min(composition.targetEnd, length);

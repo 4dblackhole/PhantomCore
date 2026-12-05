@@ -32,6 +32,11 @@ struct KeyboardResult
     // A text field had the keyboard focus during this Update (at its start or from a press in it). The Scene
     // then skips its own keyboard shortcuts, so one Escape is not both "leave the field" and "close the panel".
     bool captured{};
+
+    // Whether the text field took key this Update. A field edits with characters and editing keys, never with
+    // the function keys F1-F24, which stay the Scene's even while a field has the focus. The one rule every
+    // Scene asks instead of reading captured.
+    [[nodiscard]] bool Captures(std::uint16_t virtualKey) const noexcept;
 };
 
 // Owns the keyboard focus of a Scene: one node, in one of its canvases, whose components accept it (a text
@@ -85,7 +90,15 @@ private:
     // The node with id when it is shown and enabled and a component of it accepts the focus; else null.
     [[nodiscard]] static Visual2DNode* Focusable(Visual2DCanvas& canvas, NodeId id) noexcept;
 
+    // Records a field committing its own copy of a composition (KeyboardContext::committedComposition).
+    void NoteOwnCommit(KeyboardContext& context) noexcept;
+    // Whether event is a result the IME sent late for a composition a field already committed itself.
+    [[nodiscard]] bool IsLateCommit(const TextInputEvent& event) noexcept;
+
     std::optional<Focused> focus_;
+    // A field committed its own composition and asked the IME to cancel; a result that still comes before the
+    // next composition starts is that same text and is dropped, so it never goes in twice.
+    bool dropLateCommit_{};
     // The host the focus activated. EngineServices lends it for longer than any Scene lives.
     ITextInputHost* host_{};
 };

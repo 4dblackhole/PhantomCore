@@ -111,7 +111,7 @@ enum class TextInputEventType : std::uint8_t
 struct TextInputEvent
 {
     // A key-down of the window (repeats included) that the IME did not take. The modifiers are the key state
-    // when the message arrived; alt marks a system key (Alt held).
+    // when the message arrived; alt marks Alt held (AltGr is Ctrl+Alt: control is then false).
     struct EditKey
     {
         std::uint16_t virtualKey{};

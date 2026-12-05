@@ -238,9 +238,9 @@ void TextFieldComponent::OnKeyboardFocusLost(const bool commitComposition, Keybo
                                              std::vector<Action>& actions)
 {
     // The IME keeps its own composition while the host stays active for the next field.
-    if (IsComposing() && context.host != nullptr)
+    TextEditResult result = commitComposition ? CommitOwnComposition(context) : buffer_.CancelComposition();
+    if (!commitComposition && context.host != nullptr)
         context.host->CancelComposition();
-    TextEditResult result = commitComposition ? buffer_.CommitPendingComposition() : buffer_.CancelComposition();
     focused_ = false;
     imeCancelPending_ = false;
     Parts parts = EnsureParts();
@@ -253,8 +253,12 @@ void TextFieldComponent::OnKeyboardTurn(KeyboardContext& context, std::vector<Ac
     pixelScale_ = context.placement.pixelScale;
     if (context.host == nullptr)
         return;
+    // A click committed the composition: the IME's copy goes, and a result it already sent is late.
     if (std::exchange(imeCancelPending_, false))
+    {
+        context.committedComposition = true;
         context.host->CancelComposition();
+    }
     const std::optional<TextInputArea> area = CaretArea(context);
     if (area.has_value() && area != imeArea_)
     {
@@ -270,7 +274,7 @@ void TextFieldComponent::OnTextInput(const TextInputEvent& event, KeyboardContex
         Overloaded{
             [&](const TextInputEvent::EditKey& key) { HandleEditKey(key, context, actions); },
             [&](const TextInputEvent::Character& character) {
-                TextEditResult result = buffer_.CommitPendingComposition();
+                TextEditResult result = CommitOwnComposition(context);
                 result.Merge(buffer_.InsertCharacter(character.codePoint));
                 Finish(std::move(result), context.host, actions);
             },
@@ -287,7 +291,7 @@ void TextFieldComponent::OnTextInput(const TextInputEvent& event, KeyboardContex
             },
             [&](const TextInputEvent::WindowDeactivated&) {
                 windowActive_ = false;
-                Finish(buffer_.CommitPendingComposition(), context.host, actions);
+                Finish(CommitOwnComposition(context), context.host, actions);
             },
             [&](const TextInputEvent::WindowActivated&) {
                 windowActive_ = true;
@@ -305,13 +309,7 @@ void TextFieldComponent::HandleEditKey(const TextInputEvent::EditKey& key, Keybo
         FindTextEditOperation({key.virtualKey, key.control, key.shift});
     if (!operation.has_value())
         return;
-    TextEditResult result;
-    if (IsComposing())
-    {
-        result = buffer_.CommitPendingComposition();
-        if (context.host != nullptr)
-            context.host->CancelComposition();
-    }
+    TextEditResult result = CommitOwnComposition(context);
     ITextInputHost* const host = context.host;
     const TextEditContext edit{MatchingStops().value_or(std::span<const CaretStop>{}),
                                [host]() -> std::optional<std::wstring> {
@@ -326,6 +324,28 @@ void TextFieldComponent::HandleEditKey(const TextInputEvent::EditKey& key, Keybo
 TextFont TextFieldComponent::FontFor(const std::wstring_view text) const
 {
     return style_.fontChoice ? style_.fontChoice(text) : style_.font;
+}
+
+TextEditResult TextFieldComponent::CommitOwnComposition(KeyboardContext& context)
+{
+    if (!IsComposing())
+        return {};
+    context.committedComposition = true;
+    if (context.host != nullptr)
+        context.host->CancelComposition();
+    return buffer_.CommitPendingComposition();
+}
+
+void TextFieldComponent::SnapToStops(const std::span<const CaretStop> stops)
+{
+    const auto snap = [stops](const std::size_t index) {
+        const auto after = std::ranges::upper_bound(stops, index, {}, &CaretStop::index);
+        return after == stops.begin() ? std::size_t{0} : (after - 1)->index;
+    };
+    const std::size_t caret = snap(buffer_.Caret());
+    const std::size_t anchor = snap(buffer_.Anchor());
+    if (caret != buffer_.Caret() || anchor != buffer_.Anchor())
+        static_cast<void>(buffer_.Select(anchor, caret));
 }
 
 TextFieldComponent::Parts TextFieldComponent::EnsureParts()
@@ -443,6 +463,8 @@ void TextFieldComponent::Layout()
     const std::optional<std::span<const CaretStop>> stops = MatchingStops();
     if (stops.has_value())
     {
+        if (!IsComposing())
+            SnapToStops(*stops);
         const float caretX = StopX(*stops, buffer_.ShownCaret());
         scroll_ = ScrollToShowCaret(scroll_, caretX, std::max(0.0F, view.width - style_.caretWidth),
                                     stops->back().x);
