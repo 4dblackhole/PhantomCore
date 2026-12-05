@@ -4,6 +4,7 @@
     <Filter Include="App" />
     <Filter Include="Audio" />
     <Filter Include="Collision" />
+    <Filter Include="Text" />
     <Filter Include="Engine" />
     <Filter Include="Engine\Audio" />
     <Filter Include="Engine\Audio\System" />
@@ -11,6 +12,7 @@
     <Filter Include="Engine\Collision\Query" />
     <Filter Include="Engine\Core" />
     <Filter Include="Engine\Core\System" />
+    <Filter Include="Engine\Core\Text" />
     <Filter Include="Engine\Core\Visual2D" />
     <Filter Include="Engine\Geometry" />
     <Filter Include="Engine\Geometry\Primitive" />
@@ -37,6 +39,21 @@
     <ClCompile Include="..\Engine\Core\Visual2D\Visual2DInputRouter.cpp"><Filter>Engine\Core\Visual2D</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Visual2D\Visual2DSurface.cpp"><Filter>Engine\Core\Visual2D</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Visual2D\Visual2DWidgets.cpp"><Filter>Engine\Core\Visual2D</Filter></ClCompile>
+    <ClCompile Include="Text\TextEditBufferTests.cpp"><Filter>Text</Filter></ClCompile>
+    <ClCompile Include="Text\TextBoundariesTests.cpp"><Filter>Text</Filter></ClCompile>
+    <ClCompile Include="Text\CaretGeometryTests.cpp"><Filter>Text</Filter></ClCompile>
+    <ClInclude Include="Text\TextEditTests.h"><Filter>Text</Filter></ClInclude>
+    <ClCompile Include="Collision\Visual2DTextFieldTests.cpp"><Filter>Collision</Filter></ClCompile>
+    <ClInclude Include="Collision\Visual2DTextFieldTests.h"><Filter>Collision</Filter></ClInclude>
+    <ClCompile Include="App\TextMessageTests.cpp"><Filter>App</Filter></ClCompile>
+    <ClInclude Include="App\TextMessageTests.h"><Filter>App</Filter></ClInclude>
+    <ClCompile Include="..\Engine\Core\Text\CaretGeometry.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>
+    <ClCompile Include="..\Engine\Core\Text\TextBoundaries.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>
+    <ClCompile Include="..\Engine\Core\Text\TextEditBuffer.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>
+    <ClCompile Include="..\Engine\Core\Text\TextEditCommands.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>
+    <ClCompile Include="..\Engine\Core\Visual2D\Visual2DKeyboardRouter.cpp"><Filter>Engine\Core\Visual2D</Filter></ClCompile>
+    <ClCompile Include="..\Engine\Core\Visual2D\Visual2DTextField.cpp"><Filter>Engine\Core\Visual2D</Filter></ClCompile>
+    <ClCompile Include="..\Engine\Platform.Win32\Input\Win32TextMessages.cpp"><Filter>Engine\Platform.Win32\Input</Filter></ClCompile>
     <ClCompile Include="..\Engine\Collision\Query\Collision.cpp"><Filter>Engine\Collision\Query</Filter></ClCompile>
     <ClCompile Include="..\Engine\Geometry\Shape\Shape.cpp"><Filter>Engine\Geometry\Shape</Filter></ClCompile>
     <ClCompile Include="..\Engine\Geometry\Primitive\RectangleShape.cpp"><Filter>Engine\Geometry\Primitive</Filter></ClCompile>

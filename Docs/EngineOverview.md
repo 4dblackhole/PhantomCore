@@ -39,9 +39,10 @@
 | 렌더 프레임 계약 | `Engine/Core/Rendering` | `RenderContext`(크기·프레임 번호·렌더 서비스·`ReadImage`), `ClearColor`, `RgbaImage` |
 | Scene | `Engine/Core/Scene` | `GameScene`, `SceneManager`, factory, 지연 전환, 수명 정책 |
 | 공통 시스템 | `Engine/Core/System` | `Camera`, `TransformNode`, `MeshInstance`, `HighResolutionClock` |
-| Visual2D Core | `Engine/Core/Visual2D` | backend-neutral Node·component·Canvas·입력 라우팅·Surface, `ScreenVisual2DManager` |
+| Visual2D Core | `Engine/Core/Visual2D` | backend-neutral Node·component·Canvas·입력 라우팅·키보드 포커스·입력칸·Surface, `ScreenVisual2DManager` |
+| 글자 편집 | `Engine/Core/Text` | 순수 편집 버퍼·키 표·글자 경계·caret 위치(의존 없음) |
 | 수학 | `Engine/Math` | `Float2/3/4`, `Float4x4`, 행렬·좌표 변환; [Math](Math.md) |
-| 입력·창·시스템 | `Engine/Platform.Win32` (`Input`, `Window`, `System`) | HWND·메시지 펌프, Raw Input(Virtual-Key, QPC), 텍스트 입력, 실행 경로; [WindowControl](WindowControl.md) |
+| 입력·창·시스템 | `Engine/Platform.Win32` (`Input`, `Window`, `System`) | HWND·메시지 펌프, Raw Input(Virtual-Key, QPC), 글자·IME 이벤트와 `ITextInputHost`, 텍스트 입력, 실행 경로; [WindowControl](WindowControl.md) |
 | 오디오 | `Engine/Audio` (`System`, `Backend/Fmod`, `Decode`, `Processing`, `ThirdParty`) | backend-neutral `AudioSystem`, FMOD backend, PCM 디코딩, 속도 변환 |
 | 충돌 | `Engine/Collision/Query` | 렌더러와 무관한 stateless 질의 |
 | Geometry | `Engine/Geometry` (`Shape`, `Primitive`) | `Shape`, 정점, 사각형·곡면·정육면체·구 |
@@ -122,6 +123,11 @@ Client wWinMain → Run(unique_ptr<IGameClient>)
   입력 시각 오차가 프레임 한 장의 시간까지 늘 수 있다. 판정 정밀도가 중요한 Client는 제한 모드를 기본으로 둔다.
 - Alt나 F10만 눌렀다 떼도 창 메뉴 루프(`SC_KEYMENU`)에 들어가지 않는다(그 모달 루프가 Update를 멈추기 때문).
   Alt+문자 키도 경고음이 나지 않는다. Alt+Space, Alt+F4, Alt+Tab은 그대로 동작한다.
+- 글자 입력은 Raw 스트림과 따로다. `InputState::TextEvents()`가 그 Update의 편집 키(반복 포함)·문자·IME 조합·
+  창 활성 변화를 메시지 순서대로 준다. QPC 시각은 없고 판정 근거가 아니다. `Events()`의 종류·순서·시각은 그대로다.
+- 글자 이벤트는 `EngineServices::textInput`(`ITextInputHost`, 창 없으면 null)이 활성일 때만 기록된다. 활성이 아니면
+  IME를 창에서 떼어 한글·일본어 모드여도 게임 화면에 조합이 생기지 않는다. 입력칸 포커스는
+  [Visual2D 키보드 포커스](Visual2DArchitecture.md#키보드-포커스와-입력칸)가 호스트를 켜고 끈다.
 - 음악 동기화의 기준은 FMOD DSP clock이다. QPC와 DSP clock의 보정은 `AudioSystem` 뒤에 둔다([AudioPlayback](AudioPlayback.md)).
 
 FPS/UPS·draw 수 통계는 [PerformanceStatistics](PerformanceStatistics.md).

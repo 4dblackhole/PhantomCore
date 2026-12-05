@@ -318,6 +318,7 @@ void Win32Window::Initialize(const WindowConfig& config, InputState& input)
 
     clientWidth_ = config.clientWidth;
     clientHeight_ = config.clientHeight;
+    textInput_.Initialize(window_, input);
     RegisterRawInputDevices();
     RefreshDisplayRate();
 
@@ -657,6 +658,11 @@ HWND Win32Window::Handle() const noexcept
     return window_;
 }
 
+ITextInputHost& Win32Window::TextInputHost() noexcept
+{
+    return textInput_;
+}
+
 std::unique_ptr<ITextInput> Win32Window::CreateTextInput()
 {
     return CreateWin32TextInput(window_);
@@ -734,6 +740,10 @@ LRESULT Win32Window::WindowProcedure(
     const WPARAM wParam,
     const LPARAM lParam)
 {
+    if (const std::optional<LRESULT> handled = textInput_.HandleMessage(message, wParam, lParam); handled.has_value())
+    {
+        return *handled;
+    }
     switch (message)
     {
     case WM_COMMAND:
@@ -764,6 +774,7 @@ LRESULT Win32Window::WindowProcedure(
             input_->Reset();
             ReleaseMouseCapture();
         }
+        textInput_.OnActivateApp(wParam != FALSE);
         return 0;
 
     case WM_SIZE:
@@ -833,6 +844,7 @@ LRESULT Win32Window::WindowProcedure(
         return 0;
 
     case WM_DESTROY:
+        textInput_.Detach();
         ReleaseMouseCapture();
         if (backdrop_ != nullptr)
         {

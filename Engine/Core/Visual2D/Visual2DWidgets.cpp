@@ -134,4 +134,19 @@ Visual2DNode& CreateComboBox(
     return node;
 }
 
+Visual2DNode& CreateTextField(
+    Visual2DNode& parent,
+    const Rect bounds,
+    TextFieldStyle style,
+    TextFieldRules rules,
+    std::string name)
+{
+    Visual2DNode& node = CreatePanel(parent, bounds, std::move(name));
+    node.AddComponent<RectangleCollider2DComponent>();
+    TextFieldComponent& field = node.AddComponent<TextFieldComponent>(std::move(style), std::move(rules));
+    // Builds the parts now, so the first draw list already has them.
+    field.SetText({});
+    return node;
+}
+
 } // namespace PhantomCore

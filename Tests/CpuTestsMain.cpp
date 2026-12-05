@@ -1,11 +1,17 @@
 #include "App/RenderScheduleTests.h"
+#include "App/TextMessageTests.h"
 #include "Audio/AudioMixerClockTests.h"
 #include "Collision/CollisionTests.h"
+#include "Collision/Visual2DTextFieldTests.h"
+#include "Text/TextEditTests.h"
 
 int main()
 {
     const int cpuResult = TestCollisionAndVisual2D();
     const int audioClockResult = TestAudioMixerClockEstimator();
     const int renderScheduleResult = TestRenderSchedule();
-    return cpuResult != 0 || audioClockResult != 0 || renderScheduleResult != 0 ? 1 : 0;
+    const int textResult = TestCaretGeometry() + TestTextEditBoundaries() + TestTextEditBuffer() + TestTextMessages() +
+                           TestVisual2DTextField();
+    const bool engineFailed = cpuResult != 0 || audioClockResult != 0;
+    return engineFailed || renderScheduleResult != 0 || textResult != 0 ? 1 : 0;
 }

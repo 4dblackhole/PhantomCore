@@ -50,6 +50,11 @@
   <ItemGroup>
     <ClCompile Include="Input\Win32TextInput.cpp"><Filter>Input</Filter></ClCompile>
     <ClInclude Include="Input\Win32TextInput.h"><Filter>Input</Filter></ClInclude>
+    <ClInclude Include="Input\TextInputHost.h"><Filter>Input</Filter></ClInclude>
+    <ClCompile Include="Input\Win32TextMessages.cpp"><Filter>Input</Filter></ClCompile>
+    <ClInclude Include="Input\Win32TextMessages.h"><Filter>Input</Filter></ClInclude>
+    <ClCompile Include="Input\Win32TextInputHost.cpp"><Filter>Input</Filter></ClCompile>
+    <ClInclude Include="Input\Win32TextInputHost.h"><Filter>Input</Filter></ClInclude>
     <ClInclude Include="Input\TextInput.h"><Filter>Input</Filter></ClInclude>
   </ItemGroup>
 </Project>

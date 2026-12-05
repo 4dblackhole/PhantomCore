@@ -2,6 +2,7 @@
 
 #include "Visual2D/Visual2DCanvas.h"
 #include "Visual2D/Visual2DComponents.h"
+#include "Visual2D/Visual2DTextField.h"
 
 
 // Widget factories assemble reusable component combinations. The returned
@@ -48,5 +49,12 @@ namespace PhantomCore
     Rect bounds,
     std::vector<std::wstring> items,
     std::string name = "ComboBox");
+// A frame (Sprite), a rectangle collider and a TextFieldComponent; give the focus with Visual2DKeyboardRouter.
+[[nodiscard]] Visual2DNode& CreateTextField(
+    Visual2DNode& parent,
+    Rect bounds,
+    TextFieldStyle style = {},
+    TextFieldRules rules = {},
+    std::string name = "TextField");
 
 } // namespace PhantomCore

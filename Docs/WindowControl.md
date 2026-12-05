@@ -39,6 +39,9 @@
 
 ## Unicode 텍스트 입력
 
+엔진이 직접 그리는 입력칸은 [키보드 포커스와 입력칸](Visual2DArchitecture.md#키보드-포커스와-입력칸)이다. 아래 네이티브 EDIT는
+그 입력칸으로 옮기는 동안 남겨 둔다.
+
 `CreateTextInput()`은 호출자가 `unique_ptr<ITextInput>`(`Engine/Platform.Win32/Input/TextInput.h`)으로 소유하는 단일 행 Unicode
 편집기를 만든다. Win32 창은 네이티브 EDIT를 주고, 지원하지 않는 context는 nullptr을 준다. 부모 창보다 먼저, 창 스레드에서 해제한다.
 

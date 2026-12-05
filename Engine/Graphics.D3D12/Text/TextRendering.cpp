@@ -317,6 +317,7 @@ struct TextLayout::Impl final
     // runs that use its faces.
     FontHandle font;
     Float2 size{};
+    std::vector<TextCaretStop> caretStops;
     std::vector<Run> runs;
 };
 
@@ -1298,14 +1299,18 @@ struct TextRenderSystem::Impl final
             TextHorizontalAlignment horizontalAlignment{};
             TextVerticalAlignment verticalAlignment{};
             std::uint16_t fontWeight{400};
+            bool caretStops{};
 
             [[nodiscard]] bool operator==(
                 const LayoutKey& other) const noexcept
             {
-                return font.get() == other.font.get() && text == other.text && fontSizeBits == other.fontSizeBits &&
-                       widthBits == other.widthBits && heightBits == other.heightBits &&
-                       horizontalAlignment == other.horizontalAlignment &&
-                       verticalAlignment == other.verticalAlignment && fontWeight == other.fontWeight;
+                const bool sameText = font.get() == other.font.get() && text == other.text;
+                const bool sameBox = fontSizeBits == other.fontSizeBits && widthBits == other.widthBits &&
+                                     heightBits == other.heightBits;
+                const bool sameAlignment = horizontalAlignment == other.horizontalAlignment &&
+                                           verticalAlignment == other.verticalAlignment;
+                const bool sameOutput = fontWeight == other.fontWeight && caretStops == other.caretStops;
+                return sameText && sameBox && sameAlignment && sameOutput;
             }
         };
 
@@ -1317,13 +1322,14 @@ struct TextRenderSystem::Impl final
             TextHorizontalAlignment horizontalAlignment{};
             TextVerticalAlignment verticalAlignment{};
             std::uint16_t fontWeight{400};
+            bool caretStops{};
             bool operator==(const LayoutKeyView &) const noexcept = default;
         };
         static LayoutKeyView KeyView(const LayoutKey &key) noexcept
         {
             return {key.font.get(),        key.text,       key.fontSizeBits,
                     key.widthBits,         key.heightBits, key.horizontalAlignment,
-                    key.verticalAlignment, key.fontWeight};
+                    key.verticalAlignment, key.fontWeight, key.caretStops};
         }
         struct LayoutKeyHash final
         {
@@ -1343,6 +1349,7 @@ struct TextRenderSystem::Impl final
                 HashCombine(result, static_cast<std::uint32_t>(key.horizontalAlignment));
                 HashCombine(result, static_cast<std::uint32_t>(key.verticalAlignment));
                 HashCombine(result, key.fontWeight);
+                HashCombine(result, key.caretStops);
                 return result;
             }
         };
@@ -2016,6 +2023,37 @@ ComPtr<IDWriteTextFormat> TextRenderSystem::Impl::LayoutCache::FindOrCreateForma
     return format;
 }
 
+// The caret stops of a single left-to-right line, from the same layout that is drawn: the line's start (which
+// carries the alignment offset) plus the running width of each cluster.
+[[nodiscard]] static std::vector<TextCaretStop> MeasureCaretStops(IDWriteTextLayout& layout)
+{
+    UINT32 clusterCount = 0;
+    const HRESULT counted = layout.GetClusterMetrics(nullptr, 0, &clusterCount);
+    if (counted != E_NOT_SUFFICIENT_BUFFER)
+        ThrowIfFailed(counted, "IDWriteTextLayout::GetClusterMetrics");
+    std::vector<DWRITE_CLUSTER_METRICS> clusters(clusterCount);
+    if (clusterCount != 0)
+        ThrowIfFailed(layout.GetClusterMetrics(clusters.data(), clusterCount, &clusterCount),
+                      "IDWriteTextLayout::GetClusterMetrics");
+    FLOAT startX = 0.0F;
+    FLOAT startY = 0.0F;
+    DWRITE_HIT_TEST_METRICS start{};
+    ThrowIfFailed(layout.HitTestTextPosition(0, FALSE, &startX, &startY, &start),
+                  "IDWriteTextLayout::HitTestTextPosition");
+    std::vector<TextCaretStop> stops;
+    stops.reserve(clusters.size() + 1);
+    stops.push_back({0, startX});
+    std::uint32_t index = 0;
+    float x = startX;
+    for (const DWRITE_CLUSTER_METRICS& cluster : clusters)
+    {
+        index += cluster.length;
+        x += cluster.width;
+        stops.push_back({index, x});
+    }
+    return stops;
+}
+
 TextLayoutHandle TextRenderSystem::Impl::LayoutCache::CompileLayout(std::wstring_view text, const TextDrawCommand &command,
                                const ComPtr<IDWriteTextFormat> &format)
 {
@@ -2035,6 +2073,8 @@ TextLayoutHandle TextRenderSystem::Impl::LayoutCache::CompileLayout(std::wstring
     DWRITE_TEXT_METRICS metrics{};
     ThrowIfFailed(layout->GetMetrics(&metrics), "IDWriteTextLayout::GetMetrics");
     prepared->size = {metrics.widthIncludingTrailingWhitespace, metrics.height};
+    if (command.measureCaretStops)
+        prepared->caretStops = MeasureCaretStops(*layout.Get());
     return TextLayoutHandle(new TextLayout(std::move(prepared)));
 }
 
@@ -2047,14 +2087,16 @@ TextLayoutHandle TextRenderSystem::Impl::LayoutCache::CompileLayout(std::wstring
                                std::bit_cast<std::uint32_t>(command.layoutSizePixels.y),
                                command.horizontalAlignment,
                                command.verticalAlignment,
-                               command.style.fontWeight};
+                               command.style.fontWeight,
+                               command.measureCaretStops};
     if (const auto found = layoutCache.find(lookup); found != layoutCache.end())
     {
         layoutRecency.splice(layoutRecency.begin(), layoutRecency, found->second.recency);
         return found->second.layout;
     }
     LayoutKey key{command.style.font, std::wstring(text),         lookup.fontSizeBits,      lookup.widthBits,
-                  lookup.heightBits,  lookup.horizontalAlignment, lookup.verticalAlignment, lookup.fontWeight};
+                  lookup.heightBits,  lookup.horizontalAlignment, lookup.verticalAlignment, lookup.fontWeight,
+                  lookup.caretStops};
     // Keep the working set across frames. Evict one least-recently
     // used layout; clearing everything made 129 static labels thrash.
     if (layoutCache.size() >= CachedLayoutLimit)
@@ -2147,6 +2189,10 @@ TextLayout::~TextLayout() = default;
 Float2 TextLayout::SizePixels() const noexcept
 {
     return implementation_->size;
+}
+std::span<const TextCaretStop> TextLayout::CaretStopsPixels() const noexcept
+{
+    return implementation_->caretStops;
 }
 
 TextLayoutHandle TextRenderSystem::CreateLayout(std::wstring_view text, const TextDrawCommand &command)

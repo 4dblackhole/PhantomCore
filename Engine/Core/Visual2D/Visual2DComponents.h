@@ -5,6 +5,7 @@
 #include <array>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string_view>
 
 
@@ -61,6 +62,11 @@ public:
     [[nodiscard]] Rect ContentBounds() const noexcept;
     void SetContentBounds(Rect bounds);
     [[nodiscard]] std::optional<Size> MeasuredSize() const noexcept;
+    // Asks the renderer to publish caret stops with the size; a text field's label does. Off by default, so
+    // other labels cost nothing.
+    void SetCaretStopsRequested(bool requested);
+    // The stops the renderer measured for the current text; empty until it drew it (see TextMeasurement).
+    [[nodiscard]] std::span<const CaretStop> CaretStops() const noexcept;
     // Moves glyphs inside the unchanged layout/clip rectangle.
     void SetTextOffset(Point offset);
     // Optional second copy shares the same shaping result; its displacement
@@ -79,6 +85,7 @@ private:
     std::uint16_t fontWeight_{400};
     Color textColor_{1.0F, 1.0F, 1.0F, 1.0F};
     TextAlignment alignment_{TextAlignment::Leading};
+    bool caretStopsRequested_{};
     std::optional<Rect> contentBounds_;
     Point textOffset_{};
     std::optional<Point> repeatOffset_;
