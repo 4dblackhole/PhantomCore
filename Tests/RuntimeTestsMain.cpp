@@ -21,6 +21,7 @@
 #include "App/TextRenderingTests.h"
 #include "App/WindowControlTests.h"
 #include "App/InputStateTests.h"
+#include "App/ImageFitTests.h"
 #include "App/ImageMipChainTests.h"
 #include "App/ImageMipmapTests.h"
 #include "App/RenderScheduleTests.h"
@@ -95,7 +96,7 @@ int main(int argc, char** argv)
     const int cpuResult = TestCollisionAndVisual2D();
     const int audioResult = TestManagedPlayback();
     const int audioClockResult = TestAudioMixerClockEstimator();
-    const int renderingResult = TestRenderSchedule() + TestImageMipChain();
+    const int renderingResult = TestRenderSchedule() + TestImageMipChain() + TestImageFit();
     const bool failed = cpuResult != 0 || audioResult != 0;
     return failed || audioClockResult != 0 || renderingResult != 0 ? 1 : 0;
 }

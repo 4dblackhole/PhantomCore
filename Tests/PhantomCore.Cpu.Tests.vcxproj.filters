@@ -17,6 +17,8 @@
     <Filter Include="Engine\Core\Visual2D" />
     <Filter Include="Engine\Core\Visual2D\Controls" />
     <Filter Include="Engine\Geometry" />
+    <Filter Include="Engine\Graphics.D3D12" />
+    <Filter Include="Engine\Graphics.D3D12\Texture" />
     <Filter Include="Engine\Geometry\Primitive" />
     <Filter Include="Engine\Geometry\Shape" />
     <Filter Include="Engine\Platform.Win32" />
@@ -27,6 +29,9 @@
     <ClCompile Include="Collision\CollisionTests.cpp"><Filter>Collision</Filter></ClCompile>
     <ClCompile Include="App\InputStateTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\RenderScheduleTests.cpp"><Filter>App</Filter></ClCompile>
+    <ClCompile Include="App\ImageFitTests.cpp"><Filter>App</Filter></ClCompile>
+    <ClCompile Include="App\ImageFileDecodingTests.cpp"><Filter>App</Filter></ClCompile>
+    <ClCompile Include="App\TestPng.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\ImageMipChainTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="Audio\AudioMixerClockTests.cpp"><Filter>Audio</Filter></ClCompile>
     <ClInclude Include="Audio\AudioMixerClockTests.h"><Filter>Audio</Filter></ClInclude>
@@ -34,6 +39,9 @@
     <ClInclude Include="App\InputStateTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\InputStateTestAccess.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\RenderScheduleTests.h"><Filter>App</Filter></ClInclude>
+    <ClInclude Include="App\ImageFitTests.h"><Filter>App</Filter></ClInclude>
+    <ClInclude Include="App\ImageFileDecodingTests.h"><Filter>App</Filter></ClInclude>
+    <ClInclude Include="App\TestPng.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\ImageMipChainTests.h"><Filter>App</Filter></ClInclude>
     <ClCompile Include="..\Engine\Core\System\Camera.cpp"><Filter>Engine\Core\System</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\System\TransformNode.cpp"><Filter>Engine\Core\System</Filter></ClCompile>
@@ -57,6 +65,8 @@
     <ClCompile Include="..\Engine\Core\Text\TextEditBuffer.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Text\TextWrap.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Rendering\ImageMipChain.cpp"><Filter>Engine\Core\Rendering</Filter></ClCompile>
+    <ClCompile Include="..\Engine\Core\Rendering\ImageFit.cpp"><Filter>Engine\Core\Rendering</Filter></ClCompile>
+    <ClCompile Include="..\Engine\Graphics.D3D12\Texture\ImageFileDecoding.cpp"><Filter>Engine\Graphics.D3D12\Texture</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Text\SearchText.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Text\TextEditCommands.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Visual2D\Visual2DKeyboardRouter.cpp"><Filter>Engine\Core\Visual2D</Filter></ClCompile>

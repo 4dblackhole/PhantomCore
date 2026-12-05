@@ -65,6 +65,9 @@
     <ClInclude Include="Collision\Visual2DUpdateTests.h" />
     <ClCompile Include="App\InputStateTests.cpp" />
     <ClCompile Include="App\RenderScheduleTests.cpp" />
+    <ClCompile Include="App\ImageFitTests.cpp" />
+    <ClCompile Include="App\ImageFileDecodingTests.cpp" />
+    <ClCompile Include="App\TestPng.cpp" />
     <ClCompile Include="App\ImageMipChainTests.cpp" />
     <ClCompile Include="Audio\AudioMixerClockTests.cpp" />
     <ClInclude Include="Audio\AudioMixerClockTests.h" />
@@ -72,6 +75,9 @@
     <ClInclude Include="App\InputStateTests.h" />
     <ClInclude Include="App\InputStateTestAccess.h" />
     <ClInclude Include="App\RenderScheduleTests.h" />
+    <ClInclude Include="App\ImageFitTests.h" />
+    <ClInclude Include="App\ImageFileDecodingTests.h" />
+    <ClInclude Include="App\TestPng.h" />
     <ClInclude Include="App\ImageMipChainTests.h" />
     <ClCompile Include="..\Engine\Core\System\Camera.cpp" />
     <ClCompile Include="..\Engine\Core\System\TransformNode.cpp" />
@@ -95,6 +101,8 @@
     <ClCompile Include="..\Engine\Core\Text\TextEditBuffer.cpp" />
     <ClCompile Include="..\Engine\Core\Text\TextWrap.cpp" />
     <ClCompile Include="..\Engine\Core\Rendering\ImageMipChain.cpp" />
+    <ClCompile Include="..\Engine\Core\Rendering\ImageFit.cpp" />
+    <ClCompile Include="..\Engine\Graphics.D3D12\Texture\ImageFileDecoding.cpp" />
     <ClCompile Include="..\Engine\Core\Text\SearchText.cpp" />
     <ClCompile Include="..\Engine\Core\Text\TextEditCommands.cpp" />
     <ClCompile Include="..\Engine\Core\Visual2D\Visual2DKeyboardRouter.cpp" />

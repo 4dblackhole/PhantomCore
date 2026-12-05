@@ -3,6 +3,7 @@
   <ItemGroup>
     <Filter Include="Rendering" />
     <ClInclude Include="Rendering\ImageMipChain.h"><Filter>Rendering</Filter></ClInclude>
+    <ClInclude Include="Rendering\ImageFit.h"><Filter>Rendering</Filter></ClInclude>
     <ClInclude Include="Rendering\ImageReadback.h"><Filter>Rendering</Filter></ClInclude>
     <ClInclude Include="Rendering\RenderContext.h"><Filter>Rendering</Filter></ClInclude>
     <ClInclude Include="Visual2D\ScreenVisual2DManager.h"><Filter>Visual2D</Filter></ClInclude>
@@ -129,6 +130,7 @@
     <ClCompile Include="Text\TextEditBuffer.cpp"><Filter>Text</Filter></ClCompile>
     <ClCompile Include="Text\TextWrap.cpp"><Filter>Text</Filter></ClCompile>
     <ClCompile Include="Rendering\ImageMipChain.cpp"><Filter>Rendering</Filter></ClCompile>
+    <ClCompile Include="Rendering\ImageFit.cpp"><Filter>Rendering</Filter></ClCompile>
     <ClCompile Include="Text\SearchText.cpp"><Filter>Text</Filter></ClCompile>
     <ClCompile Include="Text\TextEditCommands.cpp"><Filter>Text</Filter></ClCompile>
     <ClCompile Include="Visual2D\Visual2DKeyboardRouter.cpp"><Filter>Visual2D</Filter></ClCompile>

@@ -39,7 +39,11 @@ public:
 
     [[nodiscard]] std::variant<ImageHandle, std::string> LoadImageFile(
         const std::filesystem::path& path) override;
+    [[nodiscard]] std::variant<ImageHandle, std::string> LoadImageFile(
+        const std::filesystem::path& path, ImageFit fit) override;
+    [[nodiscard]] ImagePreparationStatus PrepareImages(std::span<const ImageRequest> requests) override;
     [[nodiscard]] ImagePreparationStatus PrepareImages(std::span<const std::filesystem::path> paths) override;
+    void ReleasePreparedImages(std::span<const ImageRequest> requests) override;
     void ReleasePreparedImages(std::span<const std::filesystem::path> paths) override;
     [[nodiscard]] std::optional<Size> GetImageSize(
         ImageHandle image) const noexcept override;

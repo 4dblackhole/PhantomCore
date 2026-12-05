@@ -42,6 +42,9 @@
     <ClInclude Include="Mesh\MeshRendering.h">
       <Filter>Mesh</Filter>
     </ClInclude>
+    <ClInclude Include="Texture\ImageFileDecoding.h">
+      <Filter>Texture</Filter>
+    </ClInclude>
     <ClInclude Include="Texture\TextureManager.h">
       <Filter>Texture</Filter>
     </ClInclude>
@@ -62,6 +65,9 @@
     </ClCompile>
     <ClCompile Include="Mesh\MeshRendering.cpp">
       <Filter>Mesh</Filter>
+    </ClCompile>
+    <ClCompile Include="Texture\ImageFileDecoding.cpp">
+      <Filter>Texture</Filter>
     </ClCompile>
     <ClCompile Include="Texture\TextureManager.cpp">
       <Filter>Texture</Filter>
