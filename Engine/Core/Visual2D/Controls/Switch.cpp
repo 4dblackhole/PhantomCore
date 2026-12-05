@@ -3,6 +3,7 @@
 #include "Visual2D/Visual2DComponents.h"
 #include "Visual2D/Visual2DWidgets.h"
 
+#include <algorithm>
 #include <utility>
 
 
@@ -10,7 +11,8 @@ namespace PhantomCore
 {
 namespace
 {
-    constexpr char KnobName[] = "Switch.Knob";
+    constexpr char TrackName[] = "Switch.Track", KnobName[] = "Switch.Knob", CaptionName[] = "Switch.Caption";
+    constexpr Color Clear{0.0F, 0.0F, 0.0F, 0.0F};
 
     void Fill(Visual2DNode& node, const Color color)
     {
@@ -39,6 +41,17 @@ const SwitchStyle& SwitchComponent::Style() const noexcept
     return style_;
 }
 
+const std::wstring& SwitchComponent::Caption() const noexcept
+{
+    return caption_;
+}
+
+void SwitchComponent::SetCaption(std::wstring caption)
+{
+    caption_ = std::move(caption);
+    Paint();
+}
+
 void SwitchComponent::SetStyle(SwitchStyle style)
 {
     style_ = std::move(style);
@@ -46,31 +59,56 @@ void SwitchComponent::SetStyle(SwitchStyle style)
     Paint();
 }
 
+Visual2DNode& SwitchComponent::Part(Visual2DNode& parent, std::optional<NodeId>& id, const char* const name,
+                                    const bool label)
+{
+    for (const auto& child : parent.Children())
+    {
+        if (id.has_value() && child->Id() == *id)
+            return *child;
+    }
+    Visual2DNode& made = label ? CreateLabel(parent, {}, L"", name) : CreatePanel(parent, {}, name);
+    id = made.Id();
+    return made;
+}
+
 void SwitchComponent::Paint()
 {
     Visual2DNode& owner = Owner();
     const Size size = owner.NodeSize();
     const bool enabled = owner.IsEnabled();
-    const Color track = on_ ? style_.on : style_.off;
-    Fill(owner, enabled ? track : Color{track.red, track.green, track.blue, style_.disabledAlpha});
-    if (auto* sprite = owner.GetComponent<SpriteVisualComponent>())
+    // The node is the press area; the track and the caption draw inside it.
+    Fill(owner, Clear);
+    const Size trackSize{style_.trackSize.width > 0.0F ? style_.trackSize.width : size.width,
+                         style_.trackSize.height > 0.0F ? style_.trackSize.height : size.height};
+    Visual2DNode& track = Part(owner, track_, TrackName, false);
+    const float trackLeft = style_.captionAfterTrack ? 0.0F : size.width - trackSize.width;
+    track.SetBounds({trackLeft, (size.height - trackSize.height) * 0.5F, trackSize.width, trackSize.height});
+    const Color trackColour = on_ ? style_.on : style_.off;
+    Fill(track, enabled ? trackColour : Color{trackColour.red, trackColour.green, trackColour.blue, style_.disabledAlpha});
+    if (auto* sprite = track.GetComponent<SpriteVisualComponent>())
         sprite->SetCornerRadius(style_.cornerRadius);
-    Visual2DNode* knob = nullptr;
-    for (const auto& child : owner.Children())
-    {
-        if (knob_.has_value() && child->Id() == *knob_)
-            knob = child.get();
-    }
-    if (knob == nullptr)
-    {
-        knob = &CreatePanel(owner, {}, KnobName);
-        knob_ = knob->Id();
-    }
-    const float left = on_ ? size.width - style_.inset - style_.knobSize : style_.inset;
-    knob->SetBounds({left, (size.height - style_.knobSize) * 0.5F, style_.knobSize, style_.knobSize});
-    Fill(*knob, enabled ? style_.knob : style_.disabledKnob);
-    if (auto* sprite = knob->GetComponent<SpriteVisualComponent>())
+    Visual2DNode& knob = Part(track, knob_, KnobName, false);
+    const float left = on_ ? trackSize.width - style_.inset - style_.knobSize : style_.inset;
+    knob.SetBounds({left, (trackSize.height - style_.knobSize) * 0.5F, style_.knobSize, style_.knobSize});
+    Fill(knob, enabled ? style_.knob : style_.disabledKnob);
+    if (auto* sprite = knob.GetComponent<SpriteVisualComponent>())
         sprite->SetCornerRadius(style_.cornerRadius);
+    if (!caption_.empty() || captionNode_.has_value())
+    {
+        Visual2DNode& caption = Part(owner, captionNode_, CaptionName, true);
+        const float room = std::max(0.0F, size.width - trackSize.width - style_.captionGap);
+        const float captionLeft = style_.captionAfterTrack ? trackSize.width + style_.captionGap : 0.0F;
+        caption.SetBounds({captionLeft, 0.0F, room, size.height});
+        auto& text = *caption.GetComponent<TextVisualComponent>();
+        text.SetFont(style_.caption.fonts.For(caption_));
+        text.SetFontSize(style_.caption.size);
+        text.SetFontWeight(style_.caption.weight);
+        const Color colour = style_.caption.color;
+        const Color dimmed{colour.red, colour.green, colour.blue, colour.alpha * style_.disabledAlpha};
+        text.SetTextColor(enabled ? colour : style_.disabledCaption.value_or(dimmed));
+        text.SetText(caption_);
+    }
     paintedOn_ = on_;
     paintedEnabled_ = enabled;
     paintedSize_ = size;
