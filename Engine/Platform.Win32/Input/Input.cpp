@@ -101,6 +101,21 @@ std::int64_t InputState::PerformanceCounterFrequency() const noexcept
     return performanceCounterFrequency_;
 }
 
+InputState InputState::WithoutKeysOrWheel() const
+{
+    InputState rest = *this;
+    std::ranges::fill(rest.keysPressed_, false);
+    std::ranges::fill(rest.keysReleased_, false);
+    std::erase_if(rest.events_, [](const InputEvent& event) {
+        const InputEventType type = event.Type();
+        const bool key = type == InputEventType::KeyPressed || type == InputEventType::KeyReleased;
+        return key || type == InputEventType::MouseWheel;
+    });
+    rest.textEvents_.clear();
+    rest.mouseWheelDelta_ = 0.0F;
+    return rest;
+}
+
 void InputState::BeginUpdate() noexcept
 {
     std::ranges::fill(keysPressed_, false);

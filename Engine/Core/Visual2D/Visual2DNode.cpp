@@ -213,6 +213,11 @@ bool Visual2DComponent::AcceptsKeyboardFocus() const noexcept
     return false;
 }
 
+bool Visual2DComponent::ComposesText() const noexcept
+{
+    return false;
+}
+
 void Visual2DComponent::OnKeyboardFocusGained(KeyboardContext&, std::vector<Action>&)
 {
 }

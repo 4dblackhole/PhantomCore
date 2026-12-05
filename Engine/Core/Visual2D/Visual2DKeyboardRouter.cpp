@@ -51,6 +51,7 @@ KeyboardResult Visual2DKeyboardRouter::Process(const std::span<const KeyboardCan
             focus_->screenOrigin = entry.screenOrigin;
     }
     HandlePress(canvases, input.host);
+    FocusConfinedContent(canvases, input.host);
     const KeyboardResult result{focusedAtStart || focus_.has_value()};
     Deliver(input.events);
     return result;
@@ -114,6 +115,33 @@ void Visual2DKeyboardRouter::HandlePress(const std::span<const KeyboardCanvas> c
     }
     if (pressed)
         Release(true);
+}
+
+bool Visual2DKeyboardRouter::Composes(const Focused& focused) noexcept
+{
+    const Visual2DNode* node = focused.canvas != nullptr ? focused.canvas->FindNode(focused.node) : nullptr;
+    if (node == nullptr)
+        return false;
+    return std::ranges::any_of(node->components_, [](const auto& component) { return component->ComposesText(); });
+}
+
+void Visual2DKeyboardRouter::FocusConfinedContent(const std::span<const KeyboardCanvas> canvases,
+                                                  ITextInputHost* host)
+{
+    for (const KeyboardCanvas& entry : canvases)
+    {
+        if (entry.canvas == nullptr)
+            continue;
+        const bool focusedHere = focus_.has_value() && focus_->canvas == entry.canvas;
+        const std::optional<NodeId> scope = entry.canvas->Overlays().KeyboardScope();
+        if (focusedHere || !scope.has_value())
+            continue;
+        if (Focusable(*entry.canvas, *scope) != nullptr)
+        {
+            MoveFocus({entry.canvas, *scope, entry.screenOrigin}, host);
+            return;
+        }
+    }
 }
 
 void Visual2DKeyboardRouter::CheckFocusedNode()
@@ -181,15 +209,23 @@ void Visual2DKeyboardRouter::MoveFocus(const Focused& next, ITextInputHost* host
         NoteOwnCommit(context);
         Announce(previous, false);
     }
+    // A text field takes the IME; another focused node (an open list) gets its keys with the IME off.
+    const bool composes = Composes(next);
+    const auto activate = [composes](ITextInputHost& target) {
+        if (composes)
+            target.Activate();
+        else
+            target.ActivateKeys();
+    };
     if (host != host_)
     {
         if (host_ != nullptr && focus_.has_value())
             host_->Deactivate();
         if (host != nullptr)
-            host->Activate();
+            activate(*host);
     }
-    else if (host != nullptr && !focus_.has_value())
-        host->Activate();
+    else if (host != nullptr && (!focus_.has_value() || composes != Composes(*focus_)))
+        activate(*host);
     host_ = host;
     focus_ = next;
     KeyboardContext context = MakeContext();

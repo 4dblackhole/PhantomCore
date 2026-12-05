@@ -1567,6 +1567,11 @@ public:
     // This Update's text-editing messages in arrival order; always empty while no text input host is active.
     [[nodiscard]] std::span<const TextInputEvent> TextEvents() const noexcept;
     [[nodiscard]] std::int64_t PerformanceCounterFrequency() const noexcept;
+    // This Update without its key presses and releases, key events, text events and wheel turns; held keys and
+    // the pointer stay. What a Scene's own handlers see while open overlay content holds the keyboard
+    // (Visual2DOverlayLayer::KeyboardScope): the input routers give those to the content, the screen behind keeps
+    // updating without them.
+    [[nodiscard]] InputState WithoutKeysOrWheel() const;
 
 private:
     friend class Win32Window;
@@ -1670,6 +1675,12 @@ public:
 
     // Attaches the IME and starts recording text events from the next message on.
     virtual void Activate() noexcept = 0;
+    // Starts recording keys and characters with the IME detached (a list's type-ahead: no composition to show).
+    // A host without such a mode records with the IME on.
+    virtual void ActivateKeys() noexcept
+    {
+        Activate();
+    }
     // Cancels any IME composition, detaches the IME and stops recording. The field keeps or drops its own copy
     // of the composition; the host never commits it.
     virtual void Deactivate() noexcept = 0;
@@ -3039,6 +3050,8 @@ enum class PointerButton : std::uint8_t
 };
 
 // One pointer event for a node, with the data only that kind carries.
+class Visual2DOverlayLayer;
+
 struct PointerEvent
 {
     struct Enter
@@ -3072,6 +3085,9 @@ struct PointerEvent
     Point canvasPosition{};
     Point localPosition{};
     std::int64_t timestampTicks{};
+    // The overlay layer of the event's Canvas, borrowed for the call: a control opens its popup there. Null for an
+    // event made outside the input router.
+    Visual2DOverlayLayer* overlays{};
 
     [[nodiscard]] PointerEventType Type() const noexcept
     {
@@ -3254,6 +3270,9 @@ public:
     // Keyboard focus (see Visual2DKeyboardRouter). A component that accepts it makes its node focusable; the
     // router calls the others only on the focused node. Each does nothing unless a component overrides it.
     [[nodiscard]] virtual bool AcceptsKeyboardFocus() const noexcept;
+    // Whether the focused node composes text with the IME (a text field). Otherwise the router records its keys
+    // and characters with the IME off (ITextInputHost::ActivateKeys). False unless a component overrides it.
+    [[nodiscard]] virtual bool ComposesText() const noexcept;
     virtual void OnKeyboardFocusGained(KeyboardContext& context, std::vector<Action>& actions);
     // commitComposition: keep the composition as text (a click elsewhere, Blur), or drop it (the node was hidden).
     virtual void OnKeyboardFocusLost(bool commitComposition, KeyboardContext& context, std::vector<Action>& actions);
@@ -3328,6 +3347,9 @@ public:
     [[nodiscard]] const Visual2DNode* Parent() const noexcept;
     [[nodiscard]] const std::vector<std::unique_ptr<Visual2DNode>>&
         Children() const noexcept;
+    // The node of this subtree (this one included) with id; null when there is none.
+    [[nodiscard]] Visual2DNode* Find(NodeId id) noexcept;
+    [[nodiscard]] const Visual2DNode* Find(NodeId id) const noexcept;
     // The child must be unattached and take its id from this node's NodeIds().
     Visual2DNode& AddChild(std::unique_ptr<Visual2DNode> child);
     [[nodiscard]] Visual2DNode& CreateChild(std::string name = {});
@@ -3408,8 +3430,6 @@ private:
     // Empty when the transform cannot be inverted or the point does not reach the node's plane.
     [[nodiscard]] std::optional<Point> MapCanvasPointToLocal(
         Point canvasPosition) const noexcept;
-    [[nodiscard]] Visual2DNode* Find(NodeId id) noexcept;
-    [[nodiscard]] const Visual2DNode* Find(NodeId id) const noexcept;
 
     // Defers removals under one tree root while an Update or an input-router Process runs on it. A removed node
     // or component leaves the tree at once, but this context destroys it when it ends, so a callback may remove
@@ -3572,12 +3592,17 @@ public:
     OverlayId Open(NodeId owner, std::unique_ptr<Visual2DNode> content, OverlayPolicy policy);
     // False for content already closed.
     bool Close(OverlayId id) noexcept;
+    // Closes every open content without Dismissed (a Scene leaving its Canvas).
+    void CloseAll() noexcept;
     [[nodiscard]] bool IsOpen(OverlayId id) const noexcept;
     // The content of open id; null once it closed.
     [[nodiscard]] Visual2DNode* Content(OverlayId id) noexcept;
     [[nodiscard]] std::size_t OpenCount() const noexcept;
     // The content node the keyboard focus must stay inside: the topmost open content that confines it.
     [[nodiscard]] std::optional<NodeId> KeyboardScope() const noexcept;
+    // Closes the open content that holds node (node is the content or inside it), from a callback of that content;
+    // the layer forgets it at once. False when node is in no open content.
+    static bool CloseContaining(Visual2DNode& node) noexcept;
 
 private:
     friend class Visual2DCanvas;
@@ -4104,104 +4129,6 @@ private:
     float value_{};
 };
 
-class CycleSelectorBehaviorComponent final : public Visual2DComponent
-{
-public:
-    void SetItems(std::vector<std::wstring> items);
-    [[nodiscard]] const std::vector<std::wstring>& Items() const noexcept;
-    [[nodiscard]] std::size_t SelectedIndex() const noexcept;
-    void SetSelectedIndex(std::size_t index);
-    void OnPointerClick(const PointerEvent& event, std::vector<Action>& actions) override;
-
-private:
-    void RefreshText();
-    std::vector<std::wstring> items_;
-    std::size_t selectedIndex_{};
-};
-
-class ComboBoxBehaviorComponent final : public Visual2DComponent
-{
-public:
-    ComboBoxBehaviorComponent();
-    void SetItems(std::vector<std::wstring> items);
-    [[nodiscard]] const std::vector<std::wstring>& Items() const noexcept;
-    [[nodiscard]] std::size_t SelectedIndex() const noexcept;
-    void SetSelectedIndex(std::size_t index);
-    void SetMaxVisibleItems(std::size_t maxVisibleItems);
-    [[nodiscard]] std::size_t MaxVisibleItems() const noexcept;
-    void SetItemHeight(float itemHeight);
-    [[nodiscard]] float ItemHeight() const noexcept;
-    [[nodiscard]] const TextFont& Font() const noexcept;
-    void SetFont(TextFont font);
-    void SetFontSize(float fontSize);
-    [[nodiscard]] Color TextColor() const noexcept;
-    void SetTextColor(Color color) noexcept;
-    [[nodiscard]] Color SelectedTextColor() const noexcept;
-    void SetSelectedTextColor(Color color) noexcept;
-    [[nodiscard]] Color PopupBackgroundColor() const noexcept;
-    void SetPopupBackgroundColor(Color color) noexcept;
-    [[nodiscard]] bool IsExpanded() const noexcept;
-    void Collapse() noexcept;
-
-    void AppendDrawPackets(
-        std::vector<DrawPacket>& packets) const override;
-    [[nodiscard]] bool HitTest(Point localPosition) const noexcept override;
-    // A combo box without items ignores the pointer.
-    void OnPointerEnter(const PointerEvent& event, std::vector<Action>& actions) override;
-    void OnPointerLeave(const PointerEvent& event, std::vector<Action>& actions) override;
-    void OnPointerMove(const PointerEvent& event, std::vector<Action>& actions) override;
-    void OnPointerWheel(const PointerEvent& event, std::vector<Action>& actions) override;
-    void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions) override;
-    void OnPointerRelease(const PointerEvent& event, std::vector<Action>& actions) override;
-    void OnPointerClick(const PointerEvent& event, std::vector<Action>& actions) override;
-
-private:
-    void AppendPopupRows(
-        std::vector<DrawPacket>& packets,
-        Rect popup,
-        std::size_t visibleCount) const;
-    void AppendScrollbar(
-        std::vector<DrawPacket>& packets,
-        Rect popup,
-        std::size_t visibleCount) const;
-    void DragList(const PointerEvent& event) noexcept;
-    [[nodiscard]] Rect PopupBounds() const noexcept;
-    void RenewItemContent();
-    void RenewArrowContent();
-    [[nodiscard]] std::size_t VisibleItemCount() const noexcept;
-    [[nodiscard]] std::optional<std::size_t> ItemIndexAt(
-        Point localPosition) const noexcept;
-    void EnsureSelectedItemVisible() noexcept;
-    void ScrollBy(int itemDelta) noexcept;
-    void UpdateHoveredItem(Point localPosition) noexcept;
-    [[nodiscard]] const VisualStyle& OwnerStyle() const noexcept;
-
-    std::vector<std::wstring> items_;
-    // One for each item, and the closed and the open arrow.
-    std::vector<TextContentHandle> itemContent_;
-    std::array<TextContentHandle, 2> arrowContent_;
-    std::size_t selectedIndex_{};
-    std::size_t firstVisibleIndex_{};
-    std::size_t maxVisibleItems_{4};
-    std::optional<std::size_t> hoveredItemIndex_;
-    float itemHeight_{36.0F};
-    TextFont font_;
-    float fontSize_{17.0F};
-    Color textColor_{1.0F, 1.0F, 1.0F, 1.0F};
-    Color selectedTextColor_{1.0F, 1.0F, 1.0F, 1.0F};
-    Color popupBackgroundColor_{0.055F, 0.070F, 0.105F, 0.98F};
-    // Where a press in the popup started a drag; empty when no drag is tracked.
-    struct DragStart
-    {
-        float y{};
-        std::size_t firstVisibleIndex{};
-    };
-    std::optional<DragStart> drag_;
-    bool expanded_{};
-    // Read by the Click that follows the Release, after drag_ is already empty.
-    bool dragMoved_{};
-};
-
 } // namespace PhantomCore
 // ===== END Engine\Core\Visual2D\Visual2DComponents.h =====
 
@@ -4335,6 +4262,7 @@ public:
     void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions) override;
     void OnPointerMove(const PointerEvent& event, std::vector<Action>& actions) override;
     [[nodiscard]] bool AcceptsKeyboardFocus() const noexcept override;
+    [[nodiscard]] bool ComposesText() const noexcept override;
     void OnKeyboardFocusGained(KeyboardContext& context, std::vector<Action>& actions) override;
     void OnKeyboardFocusLost(bool commitComposition, KeyboardContext& context, std::vector<Action>& actions) override;
     void OnKeyboardTurn(KeyboardContext& context, std::vector<Action>& actions) override;
@@ -4612,6 +4540,253 @@ private:
 } // namespace PhantomCore
 // ===== END Engine\Core\Visual2D\Controls\Scrollbar.h =====
 
+// ===== BEGIN Engine\Core\Visual2D\Controls\PopupList.h =====
+
+// A list of text rows that the pointer and the keys move through and choose from: the open part of a drop-down.
+// It scrolls with a ScrollView and its Scrollbar and keeps nodes only for the rows in view, so a long list opens
+// as fast as a short one.
+
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+
+namespace PhantomCore
+{
+struct PopupListStyle
+{
+    float rowHeight{34.0F};
+    // Rows in view before the list scrolls.
+    float visibleRows{8.5F};
+    // Room above and below the rows.
+    float padding{4.0F};
+    float maximumWidth{360.0F};
+    // Room before an item's text (the check stands there) and after it.
+    float textLeft{34.0F};
+    float textRight{14.0F};
+    Color panel{1.0F, 1.0F, 1.0F, 1.0F};
+    // The line along the list's edge next to its opener.
+    Color edge{0.0F, 0.0F, 0.0F, 1.0F};
+    float edgeThickness{3.0F};
+    ControlTextStyle item{};
+    ControlTextStyle chosenItem{};
+    // The row the pointer or the keys point at: a fill and a bar along its left edge.
+    Color activeFill{0.0F, 0.0F, 0.0F, 0.09F};
+    Color activeBar{0.0F, 0.0F, 0.0F, 1.0F};
+    float activeBarWidth{3.0F};
+    // The check before the chosen item.
+    Color check{0.0F, 0.0F, 0.0F, 1.0F};
+    // The one row of a list without items.
+    std::wstring emptyText{L"No items"};
+    ControlTextStyle empty{};
+    ScrollbarStyle scrollbar{};
+    float scrollbarThickness{12.0F};
+
+    // Every length times scale, for a list that follows its opener's size on screen.
+    [[nodiscard]] PopupListStyle Scaled(float scale) const;
+};
+
+// The component that opened a list hears its choice here. It sits on the opener node, which the list finds again by
+// id when the user chooses.
+class PopupListOwner : public Visual2DComponent
+{
+public:
+    virtual void OnListChosen(std::size_t index) = 0;
+};
+
+// Lives on the list's node, which an overlay holds. A click on a row or Enter chooses the pointed row: the list
+// reports SelectionChanged from the opener, tells the opener's PopupListOwner and closes its overlay. Escape and
+// Tab close it with Dismissed. Keys: Up, Down, Home, End, Page Up and Page Down move the pointed row; typed letters
+// find the next item that starts with them (letters typed within a second make one prefix).
+class PopupListComponent final : public Visual2DComponent
+{
+public:
+    // opener: the node that opened the list; its actions come from there.
+    PopupListComponent(PopupListStyle style, std::vector<std::wstring> items, std::size_t chosen, NodeId opener);
+
+    [[nodiscard]] const std::vector<std::wstring>& Items() const noexcept;
+    [[nodiscard]] std::size_t Chosen() const noexcept;
+    // The row the pointer or the keys point at.
+    [[nodiscard]] std::size_t Active() const noexcept;
+    // The width the items want (estimated from their text and the bar), at least minimum, at most the style's
+    // maximum unless minimum is wider.
+    [[nodiscard]] float PreferredWidth(float minimum) const noexcept;
+    [[nodiscard]] float PreferredHeight() const noexcept;
+    // Sizes the list at bounds (Canvas coordinates) with the edge line on top or at the bottom.
+    void Place(Rect bounds, bool edgeOnTop);
+    // Points at index; the keys also scroll it into view.
+    void SetActive(std::size_t index, bool scrollIntoView);
+    // A new chosen row (the opener's value changed while the list is open); it is pointed at and shown.
+    void SetChosen(std::size_t index);
+    // A new look (a new style or scale): the parts are built again at the next Place.
+    void SetStyle(PopupListStyle style);
+    void Choose(std::size_t index, std::vector<Action>& actions, std::int64_t timestamp);
+    void Dismiss(std::vector<Action>& actions, std::int64_t timestamp);
+
+    void Update(double elapsedSeconds) override;
+    // The list keeps a wheel turn over it even when it cannot scroll.
+    [[nodiscard]] bool UsesWheel() const noexcept override;
+    [[nodiscard]] bool AcceptsKeyboardFocus() const noexcept override;
+    void OnTextInput(const TextInputEvent& event, KeyboardContext& context, std::vector<Action>& actions) override;
+
+private:
+    struct Parts
+    {
+        Visual2DNode& edge;
+        Visual2DNode& view;
+    };
+
+    [[nodiscard]] Parts EnsureParts();
+    [[nodiscard]] class ScrollViewComponent* View() noexcept;
+    [[nodiscard]] std::size_t RowCount() const noexcept;
+    [[nodiscard]] float ListWidth() const noexcept;
+    [[nodiscard]] bool Scrolls() const noexcept;
+    // Gives the pooled row nodes the rows the view shows now.
+    void ShowRows();
+    void HandleKey(std::uint16_t virtualKey, std::vector<Action>& actions);
+    void FindTyped(std::wstring_view text);
+    bool FindFrom(std::size_t start, std::wstring_view prefix);
+
+    PopupListStyle style_;
+    std::vector<std::wstring> items_;
+    std::size_t chosen_{};
+    std::size_t active_{};
+    NodeId opener_{};
+    std::optional<NodeId> edge_;
+    std::optional<NodeId> view_;
+    // The pooled row nodes under the view's content, found again by id.
+    std::vector<NodeId> rows_;
+    Size placedSize_{};
+    std::uint64_t shownRevision_{};
+    bool rowsDirty_{true};
+    // The pointer, not the keys, chose the pointed row last; it follows the pointer when the rows scroll under it.
+    bool pointerActive_{};
+    // Type-ahead: the letters typed so far and when the last one came.
+    std::wstring typed_;
+    double clock_{};
+    double typedAt_{};
+};
+
+// A list node for an overlay, sized from its items: Place it before showing it.
+[[nodiscard]] std::unique_ptr<Visual2DNode> CreatePopupList(NodeIdSource& ids, PopupListStyle style,
+                                                            std::vector<std::wstring> items, std::size_t chosen,
+                                                            NodeId opener, std::string name = "PopupList");
+
+} // namespace PhantomCore
+// ===== END Engine\Core\Visual2D\Controls\PopupList.h =====
+
+// ===== BEGIN Engine\Core\Visual2D\Controls\Dropdown.h =====
+
+// A box that shows one value of a list and opens the list (a PopupList in the Canvas's overlay layer) on a click.
+
+
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <vector>
+
+
+namespace PhantomCore
+{
+class Visual2DOverlayLayer;
+
+struct DropdownStyle
+{
+    // The box's value; its frame is the node's Sprite, which the game styles.
+    ControlTextStyle value{};
+    // The value of a box without items or a disabled box.
+    Color mutedValue{0.294F, 0.380F, 0.518F, 0.6F};
+    float valueLeft{12.0F};
+    // Room at the right for the chevron.
+    float arrowRoom{30.0F};
+    // The chevron, closed and open (it points up while the list is open).
+    Color arrow{0.0F, 0.0F, 0.0F, 0.6F};
+    Color openArrow{0.0F, 0.0F, 0.0F, 1.0F};
+    // The list keeps this far from the Canvas's edges.
+    float screenMargin{8.0F};
+    // The list, at the box's own scale; its lengths grow with the box's size on screen.
+    PopupListStyle list{};
+};
+
+// The value is the box's: SelectedIndex, SetItems and SetSelectedIndex never report anything. A click opens the
+// list under the box (above it when there is no room below, never past the Canvas's edges), at least as wide as
+// the box. Choosing an item reports SelectionChanged from the box node; Escape, Tab or a press or wheel turn
+// outside report Dismissed and keep the value. The open list takes the keyboard (see PopupListComponent), sits
+// above everything in its Canvas, closes any other open list and closes by itself when the box leaves the tree.
+// A disabled box does not open.
+class DropdownComponent final : public PopupListOwner
+{
+public:
+    explicit DropdownComponent(DropdownStyle style = {}, std::vector<std::wstring> items = {});
+
+    [[nodiscard]] const DropdownStyle& Style() const noexcept;
+    void SetStyle(DropdownStyle style);
+    [[nodiscard]] const std::vector<std::wstring>& Items() const noexcept;
+    // Closes an open list; the selection becomes the first item when it no longer fits.
+    void SetItems(std::vector<std::wstring> items);
+    [[nodiscard]] std::size_t SelectedIndex() const noexcept;
+    // False (and no change) when index is outside the items.
+    bool SetSelectedIndex(std::size_t index);
+
+    [[nodiscard]] bool IsOpen() const noexcept;
+    // Opens the list in overlays (the box's Canvas's layer); false when it is open, disabled or not in a tree.
+    bool Open(Visual2DOverlayLayer& overlays);
+    // Closes the list without a choice and without an action.
+    void Close() noexcept;
+    // The open list's node; null while closed.
+    [[nodiscard]] Visual2DNode* List() noexcept;
+
+    void Update(double elapsedSeconds) override;
+    void OnPointerClick(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnListChosen(std::size_t index) override;
+
+private:
+    struct Parts
+    {
+        Visual2DNode& value;
+        Visual2DNode& arrowLeft;
+        Visual2DNode& arrowRight;
+    };
+
+    [[nodiscard]] Parts EnsureParts();
+    [[nodiscard]] const Visual2DNode& Root() const noexcept;
+    [[nodiscard]] Visual2DNode& Root() noexcept;
+    void LayoutBox();
+    void ShowValue();
+    // Sizes and places the open list for where the box is now; always, or only when its bounds change.
+    void PlaceList(Visual2DNode& list, bool always);
+    // The box's size on screen over its own size: the list's lengths follow it.
+    [[nodiscard]] float BoxScale() const noexcept;
+    // Gives the open list the style at scale and places it again.
+    void Restyle(Visual2DNode& list, float scale);
+
+    DropdownStyle style_;
+    std::vector<std::wstring> items_;
+    std::size_t selected_{};
+    std::optional<NodeId> value_;
+    std::optional<NodeId> arrowLeft_;
+    std::optional<NodeId> arrowRight_;
+    // The open list's node, inside the overlay layer, found again by id; empty once it closed.
+    std::optional<NodeId> list_;
+    Size laidOut_{};
+    // The scale the open list's style was made at.
+    float listScale_{1.0F};
+    bool shownOpen_{};
+    bool shownEnabled_{true};
+};
+
+// A box (a Sprite the game styles, a collider and the drop-down) at bounds under parent.
+[[nodiscard]] Visual2DNode& CreateDropdown(Visual2DNode& parent, Rect bounds, std::vector<std::wstring> items,
+                                           DropdownStyle style = {}, std::string name = "Dropdown");
+
+} // namespace PhantomCore
+// ===== END Engine\Core\Visual2D\Controls\Dropdown.h =====
+
 // ===== BEGIN Engine\Core\Visual2D\Visual2DInputRouter.h =====
 
 
@@ -4768,6 +4943,11 @@ private:
     };
 
     void HandlePress(std::span<const KeyboardCanvas> canvases, ITextInputHost* host);
+    // Open content that confines the keyboard and whose own node accepts the focus (an open list) takes it when
+    // nothing in its Canvas has it.
+    void FocusConfinedContent(std::span<const KeyboardCanvas> canvases, ITextInputHost* host);
+    // Whether the focused node composes text with the IME (Visual2DComponent::ComposesText).
+    [[nodiscard]] static bool Composes(const Focused& focused) noexcept;
     // Drops the focus of a node that was removed, hidden or disabled since the last Process.
     void CheckFocusedNode();
     void Deliver(std::span<const TextInputEvent> events);
@@ -4976,16 +5156,6 @@ namespace PhantomCore
     Rect bounds,
     float value = 0.0F,
     std::string name = "Slider");
-[[nodiscard]] Visual2DNode& CreateCycleSelector(
-    Visual2DNode& parent,
-    Rect bounds,
-    std::vector<std::wstring> items,
-    std::string name = "CycleSelector");
-[[nodiscard]] Visual2DNode& CreateComboBox(
-    Visual2DNode& parent,
-    Rect bounds,
-    std::vector<std::wstring> items,
-    std::string name = "ComboBox");
 // A frame (Sprite), a rectangle collider and a TextFieldComponent; give the focus with Visual2DKeyboardRouter.
 [[nodiscard]] Visual2DNode& CreateTextField(
     Visual2DNode& parent,

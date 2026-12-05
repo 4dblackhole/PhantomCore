@@ -217,6 +217,11 @@ bool TextFieldComponent::AcceptsKeyboardFocus() const noexcept
     return true;
 }
 
+bool TextFieldComponent::ComposesText() const noexcept
+{
+    return true;
+}
+
 void TextFieldComponent::OnKeyboardFocusGained(KeyboardContext& context, std::vector<Action>&)
 {
     focused_ = true;

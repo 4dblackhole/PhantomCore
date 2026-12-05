@@ -942,17 +942,17 @@ namespace
             hitTestCount == 2 && moveEventCount == 2,
             "invalidated UI geometry refreshes a stationary pointer hit");
 
-        auto& combo = CreateComboBox(
+        DropdownStyle dropdownStyle;
+        dropdownStyle.list.rowHeight = 20.0F;
+        dropdownStyle.list.visibleRows = 3.0F;
+        auto& combo = CreateDropdown(
             canvas.AnchorNode(Anchor::TopLeft),
             topLeftRect(20.0F, 130.0F, 180.0F, 30.0F),
-            {L"Driver 0", L"Driver 1", L"Driver 2", L"Driver 3", L"Driver 4"});
-        auto* comboBehavior = combo.GetComponent<
-            ComboBoxBehaviorComponent>();
-        comboBehavior->SetItemHeight(20.0F);
-        comboBehavior->SetMaxVisibleItems(3);
+            {L"Driver 0", L"Driver 1", L"Driver 2", L"Driver 3", L"Driver 4"},
+            dropdownStyle);
+        auto* comboBehavior = combo.GetComponent<DropdownComponent>();
 
-        // A click on the field opens its popup. The popup extends outside the
-        // canvas, so this also checks that it is not clipped by the root bounds.
+        // A click on the box opens its list in the overlay layer, above the rest of the Canvas.
         router.Process(
             canvas,
             {canvasPoint(50.0F, 145.0F),
@@ -962,73 +962,32 @@ namespace
             {canvasPoint(50.0F, 145.0F),
                 true, false, false, true, 0.0F, 70});
         Check(
-            comboBehavior->IsExpanded(),
-            "combo box opens a popup from the field click");
+            comboBehavior->IsOpen() && comboBehavior->List() != nullptr,
+            "drop-down opens its list from the box click");
 
-        // Moving the pointer to an unrelated Canvas area must not dismiss the
-        // device list. The player may return to the popup and continue input.
+        // Moving the pointer elsewhere keeps the list open; only a press or wheel turn outside closes it.
         router.Process(
             canvas,
             {canvasPoint(300.0F, 20.0F),
                 true, false, false, false, 0.0F, 75});
         Check(
-            comboBehavior->IsExpanded(),
-            "combo box remains open after losing pointer focus");
+            comboBehavior->IsOpen(),
+            "drop-down list stays open after the pointer leaves it");
 
-        // One normalized wheel tick advances the first visible row by one.
-        router.Process(
-            canvas,
-            {canvasPoint(50.0F, 180.0F),
-                true, false, false, false, -1.0F, 80});
-        router.Process(
-            canvas,
-            {canvasPoint(50.0F, 180.0F),
-                true, true, true, false, 0.0F, 90});
-        router.Process(
-            canvas,
-            {canvasPoint(50.0F, 180.0F),
-                true, false, false, true, 0.0F, 100});
-        const std::vector<Action> comboActions =
-            canvas.TakeActions();
+        // One wheel tick over the list scrolls it one row; a click then chooses the row under the pointer.
+        const Rect list = comboBehavior->List()->BoundsInCanvas();
+        const Point inList{list.x + list.width * 0.5F, list.y + list.height - 4.0F - 10.0F};
+        router.Process(canvas, {inList, true, false, false, false, -1.0F, 80});
+        canvas.Update(0.0);
+        router.InvalidateHitTest();
+        router.Process(canvas, {inList, true, true, true, false, 0.0F, 90});
+        router.Process(canvas, {inList, true, false, false, true, 0.0F, 100});
+        const std::vector<Action> comboActions = canvas.TakeActions();
         Check(
-            comboBehavior->SelectedIndex() == 2 &&
-                !comboActions.empty() &&
-                comboActions.back().Type() ==
-                    ActionType::SelectionChanged,
-            "combo box wheel scrolling selects the shifted visible item");
-
-        // Reopen and drag upward by one row before selecting the second row.
-        router.Process(
-            canvas,
-            {canvasPoint(50.0F, 145.0F),
-                true, true, true, false, 0.0F, 110});
-        router.Process(
-            canvas,
-            {canvasPoint(50.0F, 145.0F),
-                true, false, false, true, 0.0F, 120});
-        router.Process(
-            canvas,
-            {canvasPoint(50.0F, 200.0F),
-                true, true, true, false, 0.0F, 130});
-        router.Process(
-            canvas,
-            {canvasPoint(50.0F, 180.0F),
-                true, true, false, false, 0.0F, 140});
-        router.Process(
-            canvas,
-            {canvasPoint(50.0F, 180.0F),
-                true, false, false, true, 0.0F, 150});
-        router.Process(
-            canvas,
-            {canvasPoint(50.0F, 190.0F),
-                true, true, true, false, 0.0F, 160});
-        router.Process(
-            canvas,
-            {canvasPoint(50.0F, 190.0F),
-                true, false, false, true, 0.0F, 170});
-        Check(
-            comboBehavior->SelectedIndex() == 3,
-            "combo box drag scrolling selects the shifted visible item");
+            comboBehavior->SelectedIndex() == 1 && !comboBehavior->IsOpen() && !comboActions.empty() &&
+                comboActions.back().Type() == ActionType::SelectionChanged &&
+                comboActions.back().source == combo.Id(),
+            "drop-down wheel scrolling chooses the shifted row and closes the list");
     }
 
     void TestVisual2DClipping()
