@@ -3224,7 +3224,7 @@ struct KeyboardContext
     ITextInputHost* host{};
     // The placement of the focused node's Canvas.
     CanvasScreenPlacement placement{};
-    // Set by the component to give up the focus after the event it handles (Escape).
+    // Set by the component to give up the focus after its turn or the event it handles (Escape).
     bool releaseFocus{};
     // Set by the component when it commits its own copy of a composition and cancels the IME's; the router then
     // drops a result the IME still sends for it.
@@ -4190,6 +4190,7 @@ struct ControlTextStyle
 // from Visual2DKeyboardRouter.
 
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -4225,6 +4226,18 @@ struct TextFieldStyle
     float horizontalPadding{10.0F};
 };
 
+// A number field whose number a horizontal drag changes: from the number at the press, unitsPerPixel per Canvas unit
+// moved, kept within [minimum, maximum]. A press that does not move threshold units stays a click (the caret, then
+// typing). The drag reports ValueChanged as the number changes and ValueCommitted at the release, then gives up the
+// focus; a drag that ends without a release puts the number back and reports nothing.
+struct NumberScrub
+{
+    double unitsPerPixel{1.0};
+    std::int64_t minimum{};
+    std::int64_t maximum{};
+    float threshold{4.0F};
+};
+
 // Edits the text of its node. CreateTextField assembles the node: a Sprite frame, a rectangle collider and this
 // component, which keeps its parts (text, placeholder, selection, underlines, caret) in one clipped child.
 // Reports TextChanged, TextSubmitted (Enter) and TextCanceled (Escape, which also gives up the focus) actions.
@@ -4248,6 +4261,9 @@ public:
     [[nodiscard]] const TextFieldRules& Rules() const noexcept;
     void SetRules(TextFieldRules rules);
     void SelectAll();
+    // Empty (the default): a drag selects text. Given: the drag changes the number (NumberScrub).
+    void SetScrub(std::optional<NumberScrub> scrub) noexcept;
+    [[nodiscard]] bool IsScrubbing() const noexcept;
 
     [[nodiscard]] bool HasKeyboardFocus() const noexcept;
     [[nodiscard]] bool IsComposing() const noexcept;
@@ -4261,6 +4277,8 @@ public:
     void Update(double elapsedSeconds) override;
     void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions) override;
     void OnPointerMove(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPointerRelease(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPressEnded() noexcept override;
     [[nodiscard]] bool AcceptsKeyboardFocus() const noexcept override;
     [[nodiscard]] bool ComposesText() const noexcept override;
     void OnKeyboardFocusGained(KeyboardContext& context, std::vector<Action>& actions) override;
@@ -4325,6 +4343,7 @@ private:
     // Moves a caret or anchor that stands inside a cluster (placed by code point before the stops were known) to
     // the cluster's start.
     void SnapToStops(std::span<const CaretStop> stops);
+    bool Scrub(const PointerEvent& event, std::vector<Action>& actions);
 
     TextEditBuffer buffer_;
     TextFieldStyle style_;
@@ -4349,6 +4368,19 @@ private:
     // A click committed the composition; the IME's own copy is cancelled in the next keyboard turn.
     bool imeCancelPending_{};
     bool caretShown_{};
+    std::optional<NumberScrub> scrub_;
+    // Where a press on a number field started and the number then; empty when the text was no number.
+    struct ScrubStart
+    {
+        float x{};
+        std::int64_t value{};
+    };
+    std::optional<ScrubStart> scrubStart_;
+    bool scrubbing_{};
+    // The number a drag cut off without a release puts back at the next Update.
+    std::optional<std::int64_t> revertScrub_;
+    // A finished drag gives the focus up in the next keyboard turn.
+    bool releaseAfterScrub_{};
 };
 
 } // namespace PhantomCore
@@ -4786,6 +4818,293 @@ private:
 
 } // namespace PhantomCore
 // ===== END Engine\Core\Visual2D\Controls\Dropdown.h =====
+
+// ===== BEGIN Engine\Core\Visual2D\Controls\Button.h =====
+
+// How a button looks: its frame and text in each state, an icon before the text and slanted ends. The button
+// itself (a click on release over it reports Clicked) is CreateButton's; this paints it.
+
+
+#include <optional>
+#include <string>
+
+
+namespace PhantomCore
+{
+struct ButtonStyle
+{
+    // The frame in each state (the node's Sprite, or the fill of a slanted button).
+    StateColors frame{};
+    ControlTextStyle text{};
+    // The text of a disabled button.
+    Color disabledText{1.0F, 1.0F, 1.0F, 0.45F};
+    float cornerRadius{2.0F};
+    // Each end is cut this wide, slanting up to the right (a parallelogram); 0 for a box.
+    float slant{0.0F};
+    // An icon before the text, tinted; none while the image is empty. The text then starts after it.
+    ImageHandle icon{};
+    float iconSize{18.0F};
+    float iconGap{8.0F};
+    Color iconTint{1.0F, 1.0F, 1.0F, 1.0F};
+    // Room before the icon or the text and after the text.
+    float padding{16.0F};
+    TextAlignment alignment{TextAlignment::Center};
+};
+
+// Paints its node, a button from CreateButton, with a ButtonStyle as the node's state changes: hovered, pressed
+// (held, also while the pointer is outside, which then releases without a click) and disabled (no press reaches it).
+class ButtonStyleComponent final : public Visual2DComponent
+{
+public:
+    explicit ButtonStyleComponent(ButtonStyle style = {}) noexcept;
+
+    [[nodiscard]] const ButtonStyle& Style() const noexcept;
+    void SetStyle(ButtonStyle style);
+    // The look shown now.
+    [[nodiscard]] ControlState PaintedState() const noexcept;
+
+    void Update(double elapsedSeconds) override;
+
+private:
+    // Builds the parts a style needs (icon, slanted fill) and places them for the node's size.
+    void Layout();
+    void Paint(ControlState state);
+
+    ButtonStyle style_;
+    std::optional<NodeId> icon_;
+    std::optional<NodeId> fill_;
+    std::optional<NodeId> leftEnd_;
+    std::optional<NodeId> rightEnd_;
+    std::optional<ControlState> painted_;
+    std::wstring paintedText_;
+    Size laidOut_{};
+};
+
+// A button (CreateButton: Sprite, collider, text, a Clicked on release over it) painted with style.
+[[nodiscard]] Visual2DNode& CreateButton(Visual2DNode& parent, Rect bounds, std::wstring text, ButtonStyle style,
+                                         std::string name = "Button");
+
+} // namespace PhantomCore
+// ===== END Engine\Core\Visual2D\Controls\Button.h =====
+
+// ===== BEGIN Engine\Core\Visual2D\Controls\Switch.h =====
+
+// An on/off switch: a track and a knob at its left (off) or right (on).
+
+
+#include <optional>
+#include <string>
+
+
+namespace PhantomCore
+{
+struct SwitchStyle
+{
+    // The track, on and off; a disabled switch draws it at disabledAlpha.
+    Color on{0.122F, 0.298F, 0.6F, 1.0F};
+    Color off{0.498F, 0.592F, 0.690F, 1.0F};
+    float disabledAlpha{0.4F};
+    Color knob{1.0F, 1.0F, 1.0F, 1.0F};
+    Color disabledKnob{1.0F, 1.0F, 1.0F, 0.7F};
+    // The knob's side and its room from the track's edges.
+    float knobSize{18.0F};
+    float inset{3.0F};
+    float cornerRadius{2.0F};
+};
+
+// A click on an enabled switch turns it over and reports ValueCommitted (1 on, 0 off) from its node. SetOn changes
+// it without an action. A disabled switch takes no click.
+class SwitchComponent final : public Visual2DComponent
+{
+public:
+    explicit SwitchComponent(bool on = false, SwitchStyle style = {}) noexcept;
+
+    [[nodiscard]] bool IsOn() const noexcept;
+    void SetOn(bool on);
+    [[nodiscard]] const SwitchStyle& Style() const noexcept;
+    void SetStyle(SwitchStyle style);
+
+    void Update(double elapsedSeconds) override;
+    void OnPointerClick(const PointerEvent& event, std::vector<Action>& actions) override;
+
+private:
+    void Paint();
+
+    SwitchStyle style_;
+    std::optional<NodeId> knob_;
+    bool on_{};
+    // What is painted: on, enabled and the size, so a change paints again.
+    std::optional<bool> paintedOn_;
+    bool paintedEnabled_{};
+    Size paintedSize_{};
+};
+
+[[nodiscard]] Visual2DNode& CreateSwitch(Visual2DNode& parent, Rect bounds, bool on = false, SwitchStyle style = {},
+                                         std::string name = "Switch");
+
+} // namespace PhantomCore
+// ===== END Engine\Core\Visual2D\Controls\Switch.h =====
+
+// ===== BEGIN Engine\Core\Visual2D\Controls\TabGroup.h =====
+
+// A row of underline tabs, one of which may be chosen. Tabs past the group's width scroll (the wheel over them).
+
+
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <vector>
+
+
+namespace PhantomCore
+{
+struct TabStyle
+{
+    ControlTextStyle text{};
+    Color chosenText{1.0F, 1.0F, 1.0F, 1.0F};
+    // The tab's own background in each state (clear by default).
+    StateColors background{StateColors::Solid({0.0F, 0.0F, 0.0F, 0.0F})};
+    // The line under the chosen tab.
+    Color underline{1.0F, 1.0F, 1.0F, 1.0F};
+    float underlineThickness{3.0F};
+    // Room between tabs.
+    float gap{16.0F};
+    // Canvas units one wheel unit scrolls an overflowing row.
+    float wheelStep{48.0F};
+};
+
+struct Tab
+{
+    std::wstring label;
+    float width{};
+};
+
+// Lives on the group's node, a horizontal scroll view whose content holds the tabs side by side. A click on a tab
+// that is not chosen chooses it and reports SelectionChanged (its index) from the group node; a click on the chosen
+// tab reports nothing. SetTabs and SetChosen report nothing; new tabs keep the chosen index while it still exists.
+class TabGroupComponent final : public Visual2DComponent
+{
+public:
+    explicit TabGroupComponent(TabStyle style = {}) noexcept;
+
+    [[nodiscard]] const std::vector<Tab>& Tabs() const noexcept;
+    void SetTabs(std::vector<Tab> tabs);
+    [[nodiscard]] std::optional<std::size_t> Chosen() const noexcept;
+    // Empty, or an index past the tabs, chooses none.
+    void SetChosen(std::optional<std::size_t> index);
+    [[nodiscard]] const TabStyle& Style() const noexcept;
+    void SetStyle(TabStyle style);
+    // The node of tab index; null when there is none.
+    [[nodiscard]] Visual2DNode* TabNode(std::size_t index);
+
+    // A click on tab index (from the tab's own node).
+    void OnTabClicked(std::size_t index, std::vector<Action>& actions, std::int64_t timestamp);
+    void Update(double elapsedSeconds) override;
+
+private:
+    // Builds the tab nodes again and lays them out.
+    void Rebuild();
+    void Paint();
+
+    TabStyle style_;
+    std::vector<Tab> tabs_;
+    std::vector<NodeId> tabNodes_;
+    std::optional<std::size_t> chosen_;
+    // The group's height the tabs were built for; a new height builds them again.
+    float builtHeight_{};
+    bool dirty_{true};
+};
+
+// A group at bounds under parent: a horizontal scroll view holding the tabs.
+[[nodiscard]] Visual2DNode& CreateTabGroup(Visual2DNode& parent, Rect bounds, std::vector<Tab> tabs, TabStyle style = {},
+                                           std::string name = "TabGroup");
+
+} // namespace PhantomCore
+// ===== END Engine\Core\Visual2D\Controls\TabGroup.h =====
+
+// ===== BEGIN Engine\Core\Visual2D\Controls\Slider.h =====
+
+// A value in a range, set by pressing or dragging along a track: a rail, a fill up to the knob, the knob and an
+// optional place for the value written after the track.
+
+
+#include <optional>
+#include <string>
+
+
+namespace PhantomCore
+{
+struct SliderRange
+{
+    float minimum{0.0F};
+    float maximum{1.0F};
+    // Values snap to minimum + n * step; 0 for any value.
+    float step{0.0F};
+};
+
+struct SliderStyle
+{
+    Color rail{1.0F, 1.0F, 1.0F, 0.25F};
+    float railHeight{6.0F};
+    Color fill{1.0F, 1.0F, 1.0F, 1.0F};
+    Color knob{1.0F, 1.0F, 1.0F, 1.0F};
+    float knobWidth{10.0F};
+    float knobHeight{22.0F};
+    // The value after the track, written whole when the step is whole and with suffix after it; no value place
+    // while valueWidth is 0.
+    float valueWidth{0.0F};
+    float valueGap{8.0F};
+    ControlTextStyle valueText{};
+    std::wstring valueSuffix;
+};
+
+// A press on the track moves the value under the pointer and starts a drag that follows it, also past the track's
+// ends (the value stops at the range's ends), until release. While dragging, each change reports ValueChanged; the
+// release reports ValueCommitted once. A drag that ends another way (the input router's Reset, the slider hidden or
+// disabled) puts the value back as it was at the press and reports nothing. SetValue reports nothing.
+class SliderComponent final : public Visual2DComponent
+{
+public:
+    explicit SliderComponent(SliderRange range = {}, float value = 0.0F, SliderStyle style = {});
+
+    [[nodiscard]] float Value() const noexcept;
+    // Clamped to the range and snapped to the step.
+    void SetValue(float value);
+    [[nodiscard]] const SliderRange& Range() const noexcept;
+    void SetRange(SliderRange range);
+    [[nodiscard]] const SliderStyle& Style() const noexcept;
+    void SetStyle(SliderStyle style);
+    [[nodiscard]] bool IsDragging() const noexcept;
+
+    void Update(double elapsedSeconds) override;
+    // Only the track takes the pointer, not the value after it.
+    [[nodiscard]] bool HitTest(Point localPosition) const noexcept override;
+    void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPointerMove(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPointerRelease(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPressEnded() noexcept override;
+
+private:
+    [[nodiscard]] float Snap(float value) const noexcept;
+    [[nodiscard]] float TrackWidth() const noexcept;
+    void MoveTo(const PointerEvent& event, std::vector<Action>& actions);
+    void Layout();
+
+    SliderRange range_;
+    SliderStyle style_;
+    float value_{};
+    // The value at the press, put back when the drag ends without a release.
+    float pressValue_{};
+    bool dragging_{};
+    std::optional<float> shownValue_;
+    Size laidOut_{};
+};
+
+[[nodiscard]] Visual2DNode& CreateSlider(Visual2DNode& parent, Rect bounds, SliderRange range, float value,
+                                         SliderStyle style = {}, std::string name = "Slider");
+
+} // namespace PhantomCore
+// ===== END Engine\Core\Visual2D\Controls\Slider.h =====
 
 // ===== BEGIN Engine\Core\Visual2D\Visual2DInputRouter.h =====
 

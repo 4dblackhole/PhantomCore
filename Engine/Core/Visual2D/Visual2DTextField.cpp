@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <string>
 #include <utility>
 #include <variant>
 
@@ -14,6 +15,27 @@ namespace PhantomCore
 {
 namespace
 {
+    // Every number of this many decimal digits fits a 64-bit integer.
+    constexpr std::size_t MaximumIntegerDigits = 18;
+    constexpr std::int64_t DecimalBase = 10;
+
+    // The whole of text as a decimal integer (an optional leading '-'); empty for anything else.
+    [[nodiscard]] std::optional<std::int64_t> ParseInteger(const std::wstring_view text) noexcept
+    {
+        const bool negative = !text.empty() && text.front() == L'-';
+        const std::wstring_view digits = negative ? text.substr(1) : text;
+        if (digits.empty() || digits.size() > MaximumIntegerDigits)
+            return std::nullopt;
+        std::int64_t value = 0;
+        for (const wchar_t digit : digits)
+        {
+            if (digit < L'0' || digit > L'9')
+                return std::nullopt;
+            value = value * DecimalBase + (digit - L'0');
+        }
+        return negative ? -value : value;
+    }
+
     // The caret and the selection band are this many font sizes high (clipped to the field).
     constexpr float CaretHeightScale = 1.25F;
     // An empty text has one place for the caret, at the start of the line.
@@ -169,6 +191,8 @@ bool TextFieldComponent::IsCaretShown() const noexcept
 void TextFieldComponent::Update(const double elapsedSeconds)
 {
     clock_ += elapsedSeconds;
+    if (const std::optional<std::int64_t> back = std::exchange(revertScrub_, std::nullopt))
+        SetText(std::to_wstring(*back));
     Layout();
 }
 
@@ -183,6 +207,13 @@ void TextFieldComponent::OnPointerPress(const PointerEvent& event, std::vector<A
         result = buffer_.CommitPendingComposition();
         imeCancelPending_ = true;
         ShowText();
+    }
+    scrubbing_ = false;
+    scrubStart_.reset();
+    if (scrub_.has_value())
+    {
+        if (const std::optional<std::int64_t> number = ParseInteger(buffer_.Text()))
+            scrubStart_ = ScrubStart{event.canvasPosition.x, *number};
     }
     const std::optional<std::size_t> index = IndexAt(event.localPosition);
     const bool doubleClick = lastPress_.has_value() && IsDoubleClick(*lastPress_, event.localPosition);
@@ -203,6 +234,8 @@ void TextFieldComponent::OnPointerMove(const PointerEvent& event, std::vector<Ac
 {
     if (!Owner().IsPressed() || IsComposing())
         return;
+    if (Scrub(event, actions))
+        return;
     const std::optional<std::size_t> index = IndexAt(event.localPosition);
     if (!index.has_value())
         return;
@@ -210,6 +243,57 @@ void TextFieldComponent::OnPointerMove(const PointerEvent& event, std::vector<Ac
     result.caretMoved = buffer_.PlaceCaret(*index, true);
     if (result.caretMoved)
         Finish(std::move(result), nullptr, actions);
+}
+
+void TextFieldComponent::SetScrub(const std::optional<NumberScrub> scrub) noexcept
+{
+    scrub_ = scrub;
+}
+
+bool TextFieldComponent::IsScrubbing() const noexcept
+{
+    return scrubbing_;
+}
+
+// Past the threshold the press is a drag that sets the number; true while it is.
+bool TextFieldComponent::Scrub(const PointerEvent& event, std::vector<Action>& actions)
+{
+    if (!scrub_.has_value() || !scrubStart_.has_value())
+        return false;
+    const float moved = event.canvasPosition.x - scrubStart_->x;
+    if (!scrubbing_ && std::abs(moved) < scrub_->threshold)
+        return false;
+    scrubbing_ = true;
+    const auto change = static_cast<std::int64_t>(std::llround(moved * scrub_->unitsPerPixel));
+    const std::int64_t value = std::clamp(scrubStart_->value + change, scrub_->minimum, scrub_->maximum);
+    const std::wstring text = std::to_wstring(value);
+    if (buffer_.Text() == text)
+        return true;
+    SetText(text);
+    actions.push_back(Action{Owner().Id(), Action::ValueChanged{static_cast<float>(value)}, event.timestampTicks});
+    return true;
+}
+
+void TextFieldComponent::OnPointerRelease(const PointerEvent& event, std::vector<Action>& actions)
+{
+    if (event.Button() != PointerButton::Left || !scrubbing_)
+        return;
+    scrubbing_ = false;
+    scrubStart_.reset();
+    releaseAfterScrub_ = true;
+    const std::optional<std::int64_t> value = ParseInteger(buffer_.Text());
+    actions.push_back(Action{Owner().Id(), Action::ValueCommitted{static_cast<float>(value.value_or(0))},
+                             event.timestampTicks});
+}
+
+// A drag cut off another way puts the number back; only the state changes here, the text at the next Update.
+void TextFieldComponent::OnPressEnded() noexcept
+{
+    if (!scrubbing_)
+        return;
+    scrubbing_ = false;
+    revertScrub_ = scrubStart_.has_value() ? std::optional<std::int64_t>{scrubStart_->value} : std::nullopt;
+    scrubStart_.reset();
 }
 
 bool TextFieldComponent::AcceptsKeyboardFocus() const noexcept
@@ -256,6 +340,11 @@ void TextFieldComponent::OnKeyboardFocusLost(const bool commitComposition, Keybo
 void TextFieldComponent::OnKeyboardTurn(KeyboardContext& context, std::vector<Action>&)
 {
     pixelScale_ = context.placement.pixelScale;
+    if (std::exchange(releaseAfterScrub_, false))
+    {
+        context.releaseFocus = true;
+        return;
+    }
     if (context.host == nullptr)
         return;
     // A click committed the composition: the IME's copy goes, and a result it already sent is late.

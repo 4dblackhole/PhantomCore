@@ -1,0 +1,301 @@
+#include "Visual2DButtonTests.h"
+#include "PhantomCore.h"
+
+#include <algorithm>
+#include <chrono>
+#include <iostream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+using namespace PhantomCore;
+
+namespace
+{
+    int failures = 0;
+
+    void Check(const bool condition, const std::string_view description)
+    {
+        if (!condition)
+        {
+            ++failures;
+            std::cerr << "FAILED: " << description << '\n';
+        }
+    }
+
+    [[nodiscard]] Point CenterOf(const Visual2DNode& node)
+    {
+        const Rect bounds = node.BoundsInCanvas();
+        return {bounds.x + bounds.width * 0.5F, bounds.y + bounds.height * 0.5F};
+    }
+
+    [[nodiscard]] std::size_t CountType(const std::vector<Action>& actions, const ActionType type)
+    {
+        return static_cast<std::size_t>(
+            std::ranges::count_if(actions, [type](const Action& action) { return action.Type() == type; }));
+    }
+
+    // A Canvas with its routers, driven one Update at a time.
+    struct Screen
+    {
+        Visual2DCanvas canvas;
+        Visual2DInputRouter pointer;
+        Visual2DKeyboardRouter keyboard;
+
+        void Pointer(const Point at, const bool down, const bool pressed, const bool released, const float wheel = 0.0F)
+        {
+            PointerInput input;
+            input.position = at;
+            input.leftButtonDown = down;
+            input.leftButtonPressed = pressed;
+            input.leftButtonReleased = released;
+            input.wheelDelta = wheel;
+            pointer.Process(canvas, input);
+            const KeyboardCanvas entry{&canvas, &pointer, {}};
+            static_cast<void>(keyboard.Process({&entry, 1}, {}));
+            canvas.Update(0.0);
+        }
+        void Click(const Point at)
+        {
+            Pointer(at, true, true, false);
+            Pointer(at, false, false, true);
+        }
+        void Keys(const std::vector<TextInputEvent>& events)
+        {
+            const KeyboardCanvas entry{&canvas, &pointer, {}};
+            static_cast<void>(keyboard.Process({&entry, 1}, {events, nullptr}));
+            canvas.Update(0.0);
+        }
+    };
+
+    // Press, leave, release outside, come back; a disabled button; slanted ends and an icon.
+    void TestButton()
+    {
+        Screen screen;
+        ButtonStyle style;
+        style.frame = StateColors::Solid({0.2F, 0.2F, 0.2F, 1.0F});
+        style.frame.hovered = {0.3F, 0.3F, 0.3F, 1.0F};
+        style.frame.pressed = {0.1F, 0.1F, 0.1F, 1.0F};
+        style.text.color = {1.0F, 0.0F, 0.0F, 1.0F};
+        Visual2DNode& button = CreateButton(screen.canvas.Root(), {-100, 0, 200, 40}, L"Go", style, "Go");
+        auto& look = *button.GetComponent<ButtonStyleComponent>();
+        const Point inside = CenterOf(button), outside{inside.x + 400.0F, inside.y};
+        screen.Pointer(inside, false, false, false);
+        Check(look.PaintedState() == ControlState::Hovered, "The pointer over a button shows the hover look");
+        screen.Pointer(inside, true, true, false);
+        screen.Pointer(outside, true, false, false);
+        Check(look.PaintedState() == ControlState::Pressed, "A held button keeps the pressed look outside it");
+        screen.Pointer(outside, false, false, true);
+        Check(CountType(screen.canvas.TakeActions(), ActionType::Clicked) == 0, "A release outside is not a click");
+        screen.Pointer(inside, false, false, false);
+        Check(look.PaintedState() == ControlState::Hovered && screen.canvas.TakeActions().empty(),
+              "Coming back over it shows hover and reports nothing");
+        screen.Click(inside);
+        Check(CountType(screen.canvas.TakeActions(), ActionType::Clicked) == 1, "A press and release over it is a click");
+
+        button.SetEnabled(false);
+        screen.canvas.Update(0.0);
+        screen.Click(inside);
+        Check(look.PaintedState() == ControlState::Disabled && CountType(screen.canvas.TakeActions(), ActionType::Clicked) == 0,
+              "A disabled button shows its look and takes no click");
+        button.SetEnabled(true);
+
+        ButtonStyle slanted = style;
+        slanted.slant = 14.0F;
+        slanted.icon = ImageHandle{3};
+        Visual2DNode& primary = CreateButton(screen.canvas.Root(), {-100, -100, 160, 40}, L"Apply", slanted, "Primary");
+        std::size_t parts = 0;
+        for (const auto& child : primary.Children())
+            parts += child->Name().starts_with("Button.") ? 1 : 0;
+        Check(parts == 4, "A slanted button with an icon has a fill, two ends and the icon");
+        primary.GetComponent<TextVisualComponent>()->SetText(L"적용");
+        screen.canvas.Update(0.0);
+        Check(primary.GetComponent<TextVisualComponent>()->Text() == L"적용", "A button takes a new text");
+    }
+
+    void TestSwitch()
+    {
+        Screen screen;
+        Visual2DNode& node = CreateSwitch(screen.canvas.Root(), {0, 0, 40, 24});
+        auto& toggle = *node.GetComponent<SwitchComponent>();
+        screen.Click(CenterOf(node));
+        auto actions = screen.canvas.TakeActions();
+        Check(toggle.IsOn() && actions.size() == 1 && actions.front().Type() == ActionType::ValueCommitted &&
+                  actions.front().Value() == 1.0F,
+              "A click turns the switch on and reports it");
+        screen.Click(CenterOf(node));
+        actions = screen.canvas.TakeActions();
+        Check(!toggle.IsOn() && actions.size() == 1 && actions.front().Value() == 0.0F, "A second click turns it off");
+        toggle.SetOn(true);
+        Check(toggle.IsOn() && screen.canvas.TakeActions().empty(), "SetOn reports nothing");
+        node.SetEnabled(false);
+        screen.Click(CenterOf(node));
+        Check(toggle.IsOn() && screen.canvas.TakeActions().empty(), "A disabled switch takes no click");
+    }
+
+    void TestTabs()
+    {
+        Screen screen;
+        TabStyle style;
+        style.gap = 8.0F;
+        Visual2DNode& node = CreateTabGroup(screen.canvas.Root(), {0, 0, 100, 28},
+                                            {{L"A", 40.0F}, {L"B", 40.0F}, {L"C", 40.0F}, {L"D", 40.0F}}, style);
+        auto& tabs = *node.GetComponent<TabGroupComponent>();
+        tabs.SetChosen(0);
+        screen.canvas.Update(0.0);
+        Visual2DNode* second = tabs.TabNode(1);
+        Check(second != nullptr, "The group has its tabs");
+        if (second == nullptr)
+            return;
+        screen.Click(CenterOf(*second));
+        auto actions = screen.canvas.TakeActions();
+        Check(tabs.Chosen() == 1u && actions.size() == 1 && actions.front().SelectedIndex() == 1u,
+              "A click on another tab chooses it and reports it");
+        screen.Click(CenterOf(*tabs.TabNode(1)));
+        Check(screen.canvas.TakeActions().empty(), "A click on the chosen tab reports nothing");
+
+        auto& view = *node.GetComponent<ScrollViewComponent>();
+        Check(view.IsScrollable() && view.MaximumOffset() == 4 * 40.0F + 3 * 8.0F - 100.0F,
+              "Tabs past the group's width scroll");
+        screen.Pointer(CenterOf(node), false, false, false, -1.0F);
+        Check(view.Offset() > 0.0F, "The wheel over the tabs scrolls them");
+
+        tabs.SetTabs({{L"A", 30.0F}, {L"B", 30.0F}});
+        screen.canvas.Update(0.0);
+        Check(tabs.Chosen() == 1u && !view.IsScrollable() && tabs.TabNode(2) == nullptr,
+              "Fewer tabs keep a chosen tab that still exists and stop scrolling");
+        tabs.SetTabs({{L"A", 30.0F}});
+        Check(!tabs.Chosen().has_value(), "A chosen tab that no longer exists is no longer chosen");
+    }
+
+    void TestSlider()
+    {
+        Screen screen;
+        SliderStyle style;
+        style.valueWidth = 48.0F;
+        style.valueSuffix = L"%";
+        Visual2DNode& node = CreateSlider(screen.canvas.Root(), {0, 0, 156, 30}, {0.0F, 100.0F, 10.0F}, 50.0F, style);
+        auto& slider = *node.GetComponent<SliderComponent>();
+        screen.canvas.Update(0.0);
+        Visual2DNode* value = nullptr;
+        for (const auto& child : node.Children())
+            value = child->Name() == "Slider.Value" ? child.get() : value;
+        Check(value != nullptr && value->GetComponent<TextVisualComponent>()->Text() == L"50%",
+              "The value is written after the track");
+        // The track is 100 wide (156 - 8 - 48) with a 10 wide knob: x = 5 + 0.9 * value.
+        const Rect track = node.BoundsInCanvas();
+        const auto at = [&](const float x) { return Point{track.x + x, track.y + 15.0F}; };
+        screen.Pointer(at(5.0F), true, true, false);
+        screen.Pointer(at(32.0F), true, false, false);
+        screen.Pointer(at(68.0F), true, false, false);
+        auto actions = screen.canvas.TakeActions();
+        Check(slider.IsDragging() && slider.Value() == 70.0F && CountType(actions, ActionType::ValueChanged) == 3 &&
+                  CountType(actions, ActionType::ValueCommitted) == 0,
+              "A drag reports each new value, rounded to the step, and commits nothing yet");
+        screen.Pointer(at(300.0F), true, false, false);
+        Check(slider.Value() == 100.0F, "A drag past the end stops at the range's end");
+        screen.Pointer(at(-200.0F), true, false, false);
+        Check(slider.Value() == 0.0F, "A drag past the start stops at its start");
+        screen.Pointer(at(-200.0F), false, false, true);
+        actions = screen.canvas.TakeActions();
+        Check(!slider.IsDragging() && CountType(actions, ActionType::ValueCommitted) == 1 && actions.back().Value() == 0.0F,
+              "The release commits once");
+        Check(screen.canvas.TakeActions().empty(), "Nothing more comes after the release");
+        screen.Pointer(at(140.0F), true, true, false);
+        Check(slider.Value() == 0.0F && !slider.IsDragging(), "A press on the value after the track does nothing");
+        screen.Pointer(at(140.0F), false, false, true);
+
+        static_cast<void>(screen.canvas.TakeActions());
+        screen.Pointer(at(50.0F), true, true, false);
+        screen.Pointer(at(77.0F), true, false, false);
+        screen.pointer.Reset(screen.canvas);
+        screen.canvas.Update(0.0);
+        actions = screen.canvas.TakeActions();
+        Check(slider.Value() == 0.0F && !slider.IsDragging() && CountType(actions, ActionType::ValueCommitted) == 0,
+              "A drag cut off (the window lost the pointer) puts the value back and commits nothing");
+        slider.SetValue(33.0F);
+        Check(slider.Value() == 30.0F && screen.canvas.TakeActions().empty(), "SetValue rounds to the step silently");
+    }
+
+    // A number field that a drag changes: below the threshold a press is a click; past it the number follows.
+    void TestNumberScrub()
+    {
+        Screen screen;
+        Visual2DNode& node = CreateTextField(screen.canvas.Root(), {0, 0, 120, 30}, {}, {}, "Offset");
+        auto& field = *node.GetComponent<TextFieldComponent>();
+        field.SetScrub(NumberScrub{1.0, -50, 50, 4.0F});
+        field.SetText(L"10");
+        const Point start = CenterOf(node);
+        screen.Pointer(start, true, true, false);
+        screen.Pointer({start.x + 3.0F, start.y}, true, false, false);
+        screen.Pointer({start.x + 3.0F, start.y}, false, false, true);
+        Check(field.Text() == L"10" && field.HasKeyboardFocus() && screen.canvas.TakeActions().size() <= 1,
+              "A press that hardly moves is a click: the field takes the focus for typing");
+        screen.Keys({TextInputEvent{TextInputEvent::EditKey{0x24, false, true, false}}});
+        screen.keyboard.Blur();
+        static_cast<void>(screen.canvas.TakeActions());
+
+        screen.Pointer(start, true, true, false);
+        screen.Pointer({start.x + 20.0F, start.y}, true, false, false);
+        Check(field.IsScrubbing() && field.Text() == L"30", "A drag right raises the number a unit per Canvas unit");
+        screen.Pointer({start.x + 200.0F, start.y}, true, false, false);
+        Check(field.Text() == L"50", "The number stops at the range's end");
+        screen.Pointer({start.x + 200.0F, start.y}, false, false, true);
+        auto actions = screen.canvas.TakeActions();
+        Check(CountType(actions, ActionType::ValueChanged) == 2 && CountType(actions, ActionType::ValueCommitted) == 1,
+              "The drag reports its changes and commits once at the release");
+        screen.Keys({});
+        Check(!field.HasKeyboardFocus(), "After a drag the field gives up the focus");
+
+        static_cast<void>(screen.canvas.TakeActions());
+        screen.Pointer(start, true, true, false);
+        screen.Pointer({start.x - 30.0F, start.y}, true, false, false);
+        screen.pointer.Reset(screen.canvas);
+        screen.canvas.Update(0.0);
+        Check(field.Text() == L"50" && CountType(screen.canvas.TakeActions(), ActionType::ValueCommitted) == 0,
+              "A drag cut off puts the number back and commits nothing");
+    }
+
+    // Short stress: many drags and many tab rebuilds stay quick and leave nothing behind.
+    void TestStress()
+    {
+        using Clock = std::chrono::steady_clock;
+        Screen screen;
+        Visual2DNode& node = CreateSlider(screen.canvas.Root(), {0, 0, 200, 30}, {0.0F, 100.0F, 1.0F}, 0.0F);
+        const Rect track = node.BoundsInCanvas();
+        const auto sliderStart = Clock::now();
+        for (int round = 0; round < 10000; ++round)
+        {
+            const float x = track.x + static_cast<float>(round % 200);
+            screen.Pointer({x, track.y + 15.0F}, true, round % 100 == 0, false);
+        }
+        screen.Pointer({track.x, track.y + 15.0F}, false, false, true);
+        const double sliderMs = std::chrono::duration<double, std::milli>(Clock::now() - sliderStart).count();
+        static_cast<void>(screen.canvas.TakeActions());
+
+        Visual2DNode& group = CreateTabGroup(screen.canvas.Root(), {0, 100, 300, 28}, {});
+        auto& tabs = *group.GetComponent<TabGroupComponent>();
+        const auto tabStart = Clock::now();
+        for (int round = 0; round < 1000; ++round)
+            tabs.SetTabs(std::vector<Tab>(static_cast<std::size_t>(round % 20), Tab{L"Tab", 40.0F}));
+        tabs.SetTabs({});
+        const double tabMs = std::chrono::duration<double, std::milli>(Clock::now() - tabStart).count();
+        Check(group.GetComponent<ScrollViewComponent>()->Content().Children().empty(), "Rebuilt tabs leave nothing behind");
+        std::cout << "Button controls stress: 10,000 slider moves " << sliderMs << " ms, 1,000 tab rebuilds " << tabMs
+                  << " ms" << std::endl;
+    }
+}
+
+int TestVisual2DButtons()
+{
+    failures = 0;
+    TestButton();
+    TestSwitch();
+    TestTabs();
+    TestSlider();
+    TestNumberScrub();
+    TestStress();
+    if (failures == 0)
+        std::cout << "Visual2D buttons: button look, switch, tabs, slider, number drag and stress passed." << std::endl;
+    return failures;
+}
