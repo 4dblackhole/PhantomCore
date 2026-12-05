@@ -180,6 +180,8 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
 
 - `Open(owner, content, policy)`: 내용 노드를 층이 소유하고 연 쪽은 `OverlayId`만 든다. 내용 좌표는 Canvas 좌표(가운데 원점,
   Y-up)다. 주인 노드가 트리에서 사라지면 다음 Canvas Update에 스스로 닫힌다.
+- `wheelPassesThrough`: 막이 휠을 받지 않고 막 아래에서 다시 찾은 노드로 보낸다(`PassesWheel()`, 라우터가 그 막을 건너
+  hit test). 내용은 남는다.
 - `OverlayPolicy`(값): 단(`Modal` < `Popup` < `Hint`, 단 안에서는 나중 것이 위), 바깥 누르기 `OutsidePress`(`PassesThrough`
   아래로 감, `Blocked` Canvas 전체 막이 받음, `Dismisses` 막이 누르기·휠을 받고 닫히며 주인이 `Dismissed`를 냄), `exclusiveInTier`(같은 단의 다른
   내용을 `Dismissed`로 닫음), `confinesKeyboard`(가장 위의 그런 내용 안에만 키보드 포커스).
@@ -223,13 +225,15 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
 - 점의 오른쪽 아래에 열고, 자리가 없으면 왼쪽·위로 뒤집는다. Canvas 끝(`screenMargin`)을 넘지 않는다.
   너비는 `width` 이상, 항목 글에 맞추되 목록의 최대 너비 이하다. `ruleBefore` 항목 위에 묶음 선을 긋는다.
 - 항목 클릭·Enter: owner 노드에서 `SelectionChanged`(번호), 메뉴가 닫힌다. Esc·Tab·바깥 누르기: owner에서 `Dismissed`.
-  바깥 누르기는 아래 컨트롤에 가지 않는다. 드롭다운 목록과 같은 정책(`PopupListPolicy`: 단마다 하나, 키보드 가둠)이다.
+  바깥 누르기는 아래 컨트롤에 가지 않는다. 드롭다운 목록의 정책(`PopupListPolicy`: 단마다 하나, 키보드 가둠)에
+  `wheelPassesThrough`를 더해, 바깥 휠은 아래(메뉴를 연 목록)를 스크롤하고 메뉴는 남는다. 드롭다운 목록은 바깥 휠에 닫힌다.
 - owner가 트리에서 사라지면 다음 Canvas Update에 닫힌다. 항목이 없으면 열지 않고 0을 돌려준다.
 
 ### 툴팁
 
 `Tooltip`(Canvas 하나에 하나, 화면이 소유)이 컨트롤마다 `TooltipContent`(이름, 키 칩, 보조 글, 자리, 큰 글자)를 받아
 `Hint` 단에 판을 연다. 판은 포인터를 받지 않는다. 단축키 글을 칩으로 나누는 규칙은 게임의 것이고 엔진은 칩과 사이 글을 그린다.
+칩 사이는 `TooltipJoin`(묶음 `Chord`, 대안 `Alternative`)이고 그 글과 폭은 스타일 값이다(기본 "+" 8, "/" 14).
 
 - 포인터가 힌트 있는 컨트롤(또는 자식)에 `delaySeconds`(0.5초) 머물면 뜬다. 힌트가 사라진 지 `warmSeconds`(0.3초) 안에 다른
   컨트롤로 옮기면 `warmDelaySeconds`(0.06초) 뒤에 뜬다.
@@ -244,8 +248,9 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
 
 - `MarqueeTextComponent`(`CreateMarqueeText`): 글이 칸보다 넓으면 `pauseSeconds` 멈춘 뒤 왼쪽으로 흐르고 `gapCharacters` 뒤에 같은
   글의 둘째 사본이 따른다(글 내용 하나를 공유). 칸에 맞는 글은 멈춰 있다. 렌더러가 잰 폭을 쓰므로 새 글은 한 프레임 뒤에 흐른다.
-- `Text/TextWrap`: `EstimateTextWidth`(넓은 글자 1, 공백 0.3, 나머지 0.6 × 크기)와 `WrapText`. 공백 뒤에서 나누고, 가나·한자는
-  아무 글자 뒤에서, 한글은 단어째 둔다. 한 줄보다 긴 단어는 안에서 나눈다. 글에 있던 줄바꿈은 지킨다.
+- `Text/TextWrap`: `EstimateTextWidth`(코드 포인트마다 `GlyphShares` × 크기, 기본 넓은 글자 1·공백 0.3·나머지 0.6; 목록과
+  툴팁은 나머지 0.58)와 `WrapText`. 공백 뒤에서 나누고, 가나·한자는 아무 글자 뒤에서, 한글은 단어째 둔다. 한 줄보다 긴 단어는
+  글자 사이에서 나누고 서로게이트 쌍은 자르지 않는다. 글에 있던 줄바꿈은 지킨다.
 
 ### 버튼·스위치·탭·슬라이더
 

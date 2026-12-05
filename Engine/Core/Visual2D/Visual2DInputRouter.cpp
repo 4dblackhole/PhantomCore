@@ -170,9 +170,19 @@ void Visual2DInputRouter::DispatchWheel(const Pass& pass, const std::optional<No
     {
         return;
     }
-    // The turn goes up from the hit node until a node uses it (a card inside a list scrolls the list). A handler may
-    // remove its node, so each step finds the next node again by id.
+    // The turn goes up from the hit node until a node uses it (a card inside a list scrolls the list). A node that
+    // passes the wheel (a menu's scrim) sends it to what lies below it. A handler may remove its node, so each step
+    // finds the next node again by id.
     std::optional<NodeId> current = hitId;
+    const Visual2DNode* const hit = Find(pass.canvas, hitId);
+    const bool passes = hit != nullptr && std::ranges::any_of(hit->components_, [](const auto& component) {
+        return component->PassesWheel();
+    });
+    if (passes)
+    {
+        const Visual2DNode* const below = pass.canvas.HitTest(pass.input.position, hit).node;
+        current = below != nullptr ? std::optional<NodeId>{below->Id()} : std::nullopt;
+    }
     while (Visual2DNode* const node = Find(pass.canvas, current))
     {
         const Visual2DNode* const parent = node->Parent();

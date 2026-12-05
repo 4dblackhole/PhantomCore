@@ -27,6 +27,8 @@ namespace
     constexpr char CheckLongName[] = "Check.Long";
     constexpr char LabelName[] = "Label";
     constexpr char RuleName[] = "Rule";
+    // Width estimates of list items before they are measured.
+    constexpr GlyphShares ItemShares{1.0F, 0.3F, 0.58F};
     // Letters typed within this many seconds of each other make one prefix.
     constexpr double TypeAheadSeconds = 1.0;
     // The check's strokes and place, for the 34-unit row the style's defaults use; they grow with the row.
@@ -228,7 +230,7 @@ float PopupListComponent::PreferredWidth(const float minimum) const noexcept
     float widest = minimum;
     for (const auto& item : items_)
     {
-        const float text = EstimateTextWidth(item, style_.item.size);
+        const float text = EstimateTextWidth(item, style_.item.size, ItemShares);
         widest = std::max(widest, text + style_.textLeft + style_.textRight + bar);
     }
     return std::min(widest, std::max(style_.maximumWidth, minimum));

@@ -36,6 +36,9 @@ struct OverlayPolicy
 {
     OverlayTier tier{OverlayTier::Popup};
     OutsidePress outsidePress{OutsidePress::PassesThrough};
+    // A wheel turn outside goes to what lies below and leaves the content open (a menu over the list it belongs to);
+    // otherwise the scrim takes it like a press. Only with a scrim (OutsidePress other than PassesThrough).
+    bool wheelPassesThrough{};
     // Opening it closes the other content of its tier (reporting Dismissed for each).
     bool exclusiveInTier{};
     // While it is the topmost such content, the keyboard focus stays inside it.
