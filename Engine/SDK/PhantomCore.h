@@ -4110,6 +4110,7 @@ private:
     bool checked_{};
 };
 
+// The chart editor's slider until the editor is rewritten; new code uses SliderComponent (Controls/Slider.h).
 class SliderBehaviorComponent final : public Visual2DComponent
 {
 public:
