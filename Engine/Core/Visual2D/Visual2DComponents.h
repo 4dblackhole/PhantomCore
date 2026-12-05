@@ -1,7 +1,6 @@
 #pragma once
 
-// The basic Visual2D components. SliderBehaviorComponent is the chart editor's old slider: it is removed when the
-// editor is rewritten (new code uses Controls/Slider.h).
+// The basic Visual2D components (a slider is Controls/Slider.h).
 
 #include "Visual2D/Visual2DNode.h"
 
@@ -209,26 +208,6 @@ public:
 
 private:
     bool checked_{};
-};
-
-// The chart editor's slider, removed when the editor is rewritten; new code uses SliderComponent (Controls/Slider.h).
-class SliderBehaviorComponent final : public Visual2DComponent
-{
-public:
-    explicit SliderBehaviorComponent(float value = 0.0F);
-    [[nodiscard]] float Value() const noexcept;
-    void SetValue(float value) noexcept;
-
-    void AppendDrawPackets(
-        std::vector<DrawPacket>& packets) const override;
-    void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions) override;
-    void OnPointerMove(const PointerEvent& event, std::vector<Action>& actions) override;
-
-private:
-    void UpdateFromPointer(
-        const PointerEvent& event,
-        std::vector<Action>& actions);
-    float value_{};
 };
 
 } // namespace PhantomCore

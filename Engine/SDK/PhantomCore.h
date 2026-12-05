@@ -4063,8 +4063,7 @@ private:
 
 // ===== BEGIN Engine\Core\Visual2D\Visual2DComponents.h =====
 
-// The basic Visual2D components. SliderBehaviorComponent is the chart editor's old slider: it is removed when the
-// editor is rewritten (new code uses Controls/Slider.h).
+// The basic Visual2D components (a slider is Controls/Slider.h).
 
 
 #include <array>
@@ -4271,26 +4270,6 @@ public:
 
 private:
     bool checked_{};
-};
-
-// The chart editor's slider, removed when the editor is rewritten; new code uses SliderComponent (Controls/Slider.h).
-class SliderBehaviorComponent final : public Visual2DComponent
-{
-public:
-    explicit SliderBehaviorComponent(float value = 0.0F);
-    [[nodiscard]] float Value() const noexcept;
-    void SetValue(float value) noexcept;
-
-    void AppendDrawPackets(
-        std::vector<DrawPacket>& packets) const override;
-    void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions) override;
-    void OnPointerMove(const PointerEvent& event, std::vector<Action>& actions) override;
-
-private:
-    void UpdateFromPointer(
-        const PointerEvent& event,
-        std::vector<Action>& actions);
-    float value_{};
 };
 
 } // namespace PhantomCore
@@ -6122,11 +6101,6 @@ namespace PhantomCore
     std::wstring text,
     bool checked = false,
     std::string name = "Toggle");
-[[nodiscard]] Visual2DNode& CreateSlider(
-    Visual2DNode& parent,
-    Rect bounds,
-    float value = 0.0F,
-    std::string name = "Slider");
 // A frame (Sprite), a rectangle collider and a TextFieldComponent; give the focus with Visual2DKeyboardRouter.
 [[nodiscard]] Visual2DNode& CreateTextField(
     Visual2DNode& parent,
