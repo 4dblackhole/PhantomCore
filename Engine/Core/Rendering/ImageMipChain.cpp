@@ -12,6 +12,8 @@ namespace
     // An exact halving: two source pixels per side, four per destination pixel.
     constexpr std::uint32_t HalvingSide = 2;
     constexpr std::uint32_t HalvingPixels = HalvingSide * HalvingSide;
+    // Added before dividing by HalvingPixels, so the quotient rounds to nearest, halves up.
+    constexpr std::uint32_t HalvingRounding = HalvingPixels / 2;
 
     // The source pixels a destination pixel covers along one side (at most three: a side at least halves, so each
     // covers at most 2 + 1/n of them) and how much of each, in units where the whole destination pixel is the
@@ -87,8 +89,8 @@ namespace
                 // colour when a smaller level filters it with its neighbours).
                 for (std::size_t channel = 0; channel < AlphaChannel; ++channel)
                     out[channel] = static_cast<std::byte>(alpha > 0 ? (weighted[channel] * 2 + alpha) / (alpha * 2)
-                                                                    : (plain[channel] + HalvingSide) / HalvingPixels);
-                out[AlphaChannel] = static_cast<std::byte>((alpha + HalvingSide) / HalvingPixels);
+                                                                    : (plain[channel] + HalvingRounding) / HalvingPixels);
+                out[AlphaChannel] = static_cast<std::byte>((alpha + HalvingRounding) / HalvingPixels);
             }
         }
     }
