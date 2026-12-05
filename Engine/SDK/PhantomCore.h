@@ -5202,10 +5202,10 @@ struct TooltipKey
 struct TooltipContent
 {
     std::wstring label;
-    // A lighter note after the label.
-    std::wstring note;
     // Key chips after the label and the note. How a shortcut's text splits into chips is the game's.
     std::vector<TooltipKey> keys;
+    // A lighter note after the label.
+    std::wstring note;
     TooltipSide side{TooltipSide::Below};
     // The style's large text and plate, for a hint of several lines.
     bool large{};
