@@ -504,6 +504,7 @@ bool Visual2DNode::RemoveChild(const NodeId id) noexcept
         return false;
 
     auto* context = ActiveRemovals();
+    nodeIds_.NoteRemoval();
     auto removed = std::move(*iterator);
     removed->transform_.SetParent(nullptr);
     removed->parent_ = nullptr;

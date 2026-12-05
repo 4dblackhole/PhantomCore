@@ -6,6 +6,7 @@
 #include "Visual2D/Visual2DNode.h"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -43,6 +44,11 @@ struct OverlayPolicy
     bool exclusiveInTier{};
     // While it is the topmost such content, the keyboard focus stays inside it.
     bool confinesKeyboard{};
+    // The layer keeps the content for its owner, which builds it once and keeps pointers into it (a dialog): closing
+    // it any way hides it (the content node with it, so its visibility tells whether it is open), Show brings it back
+    // above its tier. Remove destroys it, and so does its owner leaving the tree. When the layer closes it for a
+    // reason of its own (CloseAll, CloseTier, a press outside that dismisses), the owner reports Dismissed.
+    bool kept{};
 };
 
 using OverlayId = std::uint64_t;
@@ -56,22 +62,39 @@ public:
     Visual2DOverlayLayer(const Visual2DOverlayLayer&) = delete;
     Visual2DOverlayLayer& operator=(const Visual2DOverlayLayer&) = delete;
 
-    // Opens content, whose bounds are Canvas coordinates (centered, Y-up). owner names the control that opened it:
-    // content whose owner leaves the tree closes by itself, and Dismissed reports come from owner. content must
-    // take its ids from the Canvas's NodeIdSource.
+    // Opens content, whose bounds are Canvas coordinates (centered, Y-up). owner names the control that opened it
+    // (or the content itself): content whose owner leaves the tree closes by itself, other than kept content also
+    // when its owner is hidden, and Dismissed reports come from owner. content must take its ids from the Canvas's
+    // NodeIdSource. Returns 0, and content is lost, for null content or while CanOpen is false.
     OverlayId Open(NodeId owner, std::unique_ptr<Visual2DNode> content, OverlayPolicy policy);
-    // False for content already closed.
+    // Whether Open can take content: the layer belongs to a Canvas.
+    [[nodiscard]] bool CanOpen() const noexcept;
+    // Runs after each Canvas resize while the content exists (a dialog places itself again). The handler belongs to
+    // whoever opened the content, which removes the content before the handler's captures end.
+    void SetResizeHandler(OverlayId id, std::function<void(Size)> handler);
+    // Closes content (kept content hides), and at once the content opened from inside it. False for content
+    // already closed.
     bool Close(OverlayId id) noexcept;
-    // Closes every open content without Dismissed (a Scene leaving its Canvas).
+    // Shows closed kept content again, above everything of its tier. False for content that is not kept or gone.
+    bool Show(OverlayId id) noexcept;
+    // Destroys content, kept or not. False for unknown content.
+    bool Remove(OverlayId id) noexcept;
+    // Closes every open content (a Scene leaving its Canvas): other content goes without Dismissed, kept content
+    // hides and its owner reports Dismissed.
     void CloseAll() noexcept;
+    // Closes the open content of one tier the same way (an alert closes the open lists, menus and hints).
+    void CloseTier(OverlayTier tier) noexcept;
     [[nodiscard]] bool IsOpen(OverlayId id) const noexcept;
-    // The content of open id; null once it closed.
+    // The content of id: open content, or kept content also while hidden; null once it is gone.
     [[nodiscard]] Visual2DNode* Content(OverlayId id) noexcept;
     [[nodiscard]] std::size_t OpenCount() const noexcept;
     // The content node the keyboard focus must stay inside: the topmost open content that confines it.
     [[nodiscard]] std::optional<NodeId> KeyboardScope() const noexcept;
+    // Whether the content that holds the keyboard (KeyboardScope) is of tier: a screen gives its own handlers
+    // key-free input while a list or menu (Popup) holds it, but keeps its keys while its dialog (Modal) does.
+    [[nodiscard]] bool KeyboardHeldBy(OverlayTier tier) const noexcept;
     // Closes the open content that holds node (node is the content or inside it), from a callback of that content;
-    // the layer forgets it at once. False when node is in no open content.
+    // the layer forgets it at once (kept content hides). False when node is in no open content.
     static bool CloseContaining(Visual2DNode& node) noexcept;
 
 private:
@@ -85,6 +108,9 @@ private:
         NodeId node{};
         NodeId content{};
         OverlayPolicy policy{};
+        // The owner node, looked up again whenever a node left the tree since (removalsSeen_); null when it is gone.
+        const Visual2DNode* ownerNode{};
+        std::function<void(Size)> onResize;
     };
 
     // Called by the Canvas: makes the layer node under root and keeps the Canvas's actions for Dismissed reports.
@@ -98,6 +124,14 @@ private:
     [[nodiscard]] Visual2DNode* EntryNode(const Entry& entry) const noexcept;
     // Removes the entry's node and reports Dismissed from its owner; Forget then drops the entry.
     void Dismiss(Visual2DNode& layer, const Entry& entry);
+    // Hides kept content (reporting Dismissed from its owner when report and it was open) and removes other content
+    // (the entry is forgotten later, by Forget).
+    void Shut(Visual2DNode& layer, const Entry& entry, bool report);
+    void Report(const Entry& entry);
+    // Closes content whose owner left the tree, and content other than kept whose owner is hidden.
+    void CloseOrphans(Visual2DNode& layer);
+    void FindOwners() noexcept;
+    [[nodiscard]] std::int32_t NextZ(OverlayTier tier) noexcept;
     void Forget() noexcept;
     void PlaceScrim(Visual2DNode& scrim) const;
 
@@ -108,6 +142,8 @@ private:
     OverlayId nextId_{1};
     std::uint32_t nextOrder_{};
     Size logicalSize_{};
+    // The tree's removal count when the entries' owner nodes were last looked up.
+    std::optional<std::uint64_t> removalsSeen_;
 };
 
 } // namespace PhantomCore

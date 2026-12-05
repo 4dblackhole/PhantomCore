@@ -179,21 +179,53 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
 `Visual2DOverlayLayer`(`canvas.Overlays()`)는 Canvas가 소유하고 트리보다 위에 그리며 먼저 hit test한다. 컨트롤 종류를 모른다.
 
 - `Open(owner, content, policy)`: 내용 노드를 층이 소유하고 연 쪽은 `OverlayId`만 든다. 내용 좌표는 Canvas 좌표(가운데 원점,
-  Y-up)다. 주인 노드가 트리에서 사라지면 다음 Canvas Update에 스스로 닫힌다.
+  Y-up)다. 주인 노드가 트리에서 사라지면, `kept`가 아닌 내용은 주인이 숨어도(조상 포함) 다음 Canvas Update에 스스로 닫힌다.
+  `Close`·`CloseTier`는 그 자리에서 이 정리도 한다(닫힌 대화상자 안에서 연 목록이 바로 닫힘). 주인은 노드가 트리에서
+  빠질 때(`NodeIdSource::Removals()`가 바뀔 때)만 다시 찾는다. 내용이 곧 주인이면(대화상자) 찾지 않는다.
+- `CanOpen()`: Canvas에 붙은 층인지. `SetResizeHandler(id, handler)`: Canvas 크기가 바뀐 뒤 부른다(대화상자 재배치).
+  handler는 연 쪽의 것이고, 연 쪽이 그 수명 안에 내용을 지운다.
 - `wheelPassesThrough`: 막이 휠을 받지 않고 막 아래에서 다시 찾은 노드로 보낸다(`PassesWheel()`, 라우터가 그 막을 건너
   hit test). 내용은 남는다.
+- `kept` 내용(대화상자)은 층이 계속 가진다: `Close`·`CloseAll`·`CloseTier`·바깥 누르기는 숨기기만 하고(눌림이 끝남),
+  `Show`가 그 단의 맨 위로 다시 보인다. 내용 노드도 함께 숨고 보이므로 그 보임이 열림 상태다. `Remove`나 주인이 트리에서
+  빠질 때만 없어진다. 연 쪽은 그 안의 노드 포인터를 계속 쓸 수 있다.
+- 층이 자기 이유로 `kept` 내용을 닫으면(`CloseAll`, `CloseTier`, `exclusiveInTier`, `Dismisses`) 열려 있던 것만 주인이
+  `Dismissed`를 낸다. 연 쪽의 `Close`는 내지 않는다.
+- `CloseTier(tier)`: 한 단의 열린 내용을 닫는다(경고가 뜰 때 목록·메뉴·힌트).
 - `OverlayPolicy`(값): 단(`Modal` < `Popup` < `Hint`, 단 안에서는 나중 것이 위), 바깥 누르기 `OutsidePress`(`PassesThrough`
   아래로 감, `Blocked` Canvas 전체 막이 받음, `Dismisses` 막이 누르기·휠을 받고 닫히며 주인이 `Dismissed`를 냄), `exclusiveInTier`(같은 단의 다른
   내용을 `Dismissed`로 닫음), `confinesKeyboard`(가장 위의 그런 내용 안에만 키보드 포커스).
 - 키보드 라우터는 `KeyboardScope()`만 본다: 가두는 내용이 열리면 밖의 포커스를 놓고 밖의 칸에는 주지 않는다.
   가두는 내용의 맨 위 노드가 포커스를 받으면(열린 목록) 그 Canvas에 포커스가 없을 때 라우터가 그 노드에 준다.
-- 가두는 내용이 열린 동안(`KeyboardScope()`가 있음) 키와 휠은 그 내용의 것이다. Scene은 Update를 멈추지 않고 자기 처리기에는
-  `InputState::WithoutKeysOrWheel()`(키 눌림·뗌, 키 이벤트, 글자 이벤트, 휠을 뺀 복사본)을 준다. 라우터에는 원래 입력을 준다.
+- 목록·메뉴가 키보드를 가둔 동안(`KeyboardHeldBy(OverlayTier::Popup)`) 키와 휠은 그 내용의 것이다. Scene은 Update를 멈추지
+  않고 자기 처리기에는 `InputState::WithoutKeysOrWheel()`(키 눌림·뗌, 키 이벤트, 글자 이벤트, 휠을 뺀 복사본)을 준다. 라우터에는
+  원래 입력을 준다. 대화상자(`Modal` 단)가 가둔 동안에는 그 대화상자를 다루는 Scene 처리기가 키와 휠을 그대로 받는다.
 - 포커스를 받은 노드가 IME로 글을 조합하면(`ComposesText()`, 입력칸) 라우터는 호스트의 `Activate()`를, 아니면(열린 목록)
   `ActivateKeys()`(IME 없이 키·글자만 기록)를 부른다.
 - 컨트롤은 포인터 이벤트의 `overlays`(그 Canvas의 층, 콜백 동안 빌림)로 연다. 안의 콜백은
-  `Visual2DOverlayLayer::CloseContaining(node)`로 자기 내용을 닫는다. `CloseAll()`은 `Dismissed` 없이 모두 닫는다(Scene이 떠날 때).
+  `Visual2DOverlayLayer::CloseContaining(node)`로 자기 내용을 닫는다. `CloseAll()`은 모두 닫는다(Scene이 떠날 때):
+  `kept`가 아닌 내용은 `Dismissed` 없이, `kept` 내용은 위 규칙대로.
 - 층의 노드는 `RemoveNode`로 지울 수 없다. 창 크기가 바뀌면 막도 Canvas를 덮도록 바뀐다.
+
+### 대화상자 틀(`Modal`)
+
+화면이 가진 `Modal(canvas, ModalStyle, name)`이 `<name>.Overlay`(막)와 `<name>.Panel`(판)을 한 번 만들고 `kept` 내용으로
+겹침 층 `Modal` 단에 둔다. 제목·버튼 줄 같은 판 안의 모양은 게임이 만든다.
+
+- 막은 Canvas 전체를 덮고 판 밖의 누르기·휠을 받아 아무것도 하지 않는다(뒤로 가지 않음).
+  막 노드는 열린 동안에만 보인다(`Scrim().IsVisible()`가 열림 상태). 층이 닫는 길(`CloseAll` 등)에서도 같다.
+- 판은 Canvas 가운데에 둔다. 판이 들어가지 않을 때만 줄인다: 배율 = min(1, (Canvas 폭 − 2×`margin`) / 판 폭,
+  (Canvas 높이 − 2×`margin`) / 판 높이), `minimumScale` 이상. 게임의 판은 자기 폭을 따로 맞추지 않는다.
+  Canvas 크기가 바뀌면 층의 resize handler로 막과 판을 다시 둔다.
+- `SetKeyButtons(enter, escape)`와 `KeyChoice(input, keys)`: 이 대화상자가 키보드를 가진 동안(위에 목록·메뉴·나중 대화상자가
+  없음) 포커스 받은 칸이 가져가지 않은 Enter·Esc가 고른 버튼(켜진 것)을 돌려준다. 게임은 그 버튼의 클릭으로 다룬다.
+  입력칸에 포커스가 있으면 칸이 `TextSubmitted`·`TextCanceled`를 낸다(IME 조합 중 Enter는 조합만 끝냄).
+- `WasDismissed(action)`: 층이 대화상자를 스스로 닫았다는 보고. 게임은 그 대화상자에서 기다리던 일을 버린다.
+- `Open`: 다른 대화상자 위로(이미 열려 있으면 맨 위로). 목록·메뉴(`Popup`)와 힌트(`Hint`)는 늘 그 위다.
+  열린 동안 키보드 포커스는 그 안에만 있다.
+- `Close`: 숨긴다. 안의 눌림·끌기가 끝나 값이 돌아가고 안의 드롭다운 목록이 바로 닫히며, 안의 포커스는 다음 키보드
+  Process에 사라진다(입력칸은 확정하지 않음). 내용은 남아 다시 열 수 있다.
+- Canvas에 붙지 않은 층이면(`CanOpen()`이 거짓) 노드는 `Modal`이 갖고 열리지 않는다. `Scrim()`·`Panel()`은 늘 쓸 수 있다.
 
 ### 목록과 드롭다운
 
@@ -257,7 +289,7 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
 
 | 컨트롤 | 만들기 | 알림 | 스타일 |
 | --- | --- | --- | --- |
-| 버튼 | `CreateButton(parent, bounds, text, ButtonStyle)` | 위에서 눌렀다 위에서 떼면 `Clicked` | 상태별 틀(`StateColors`), 글, 비활성 글, 모서리, 아이콘(앞), 끝 기울기(`slant`, 평행사변형) |
+| 버튼 | `CreateButton(parent, bounds, text, ButtonStyle)` | 위에서 눌렀다 위에서 떼면 `Clicked` | 상태별 틀(`StateColors`), 글, 비활성 글, 모서리, 아이콘(앞), 끝 기울기(`slant`, 평행사변형), 상태별 밑줄(`underline`·`underlineHeight`) |
 | 스위치 | `CreateSwitch` | 클릭이 뒤집고 `ValueCommitted`(켬 1, 끔 0) | 켬·끔 트랙, 비활성 알파, 손잡이 |
 | 탭 묶음 | `CreateTabGroup(parent, bounds, tabs, TabStyle)` | 고르지 않은 탭 클릭만 `SelectionChanged`(번호) | 글, 고른 글, 배경, 밑줄, 간격, 휠 한 칸 |
 | 슬라이더 | `CreateSlider(parent, bounds, SliderRange, value, SliderStyle)` | 끄는 중 바뀔 때마다 `ValueChanged`, 놓을 때 `ValueCommitted` 하나 | 레일, 채움, 손잡이, 값 자리(폭·간격·글·뒤 글자) |
