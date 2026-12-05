@@ -82,8 +82,8 @@ void SwitchComponent::Paint()
     const Size trackSize{style_.trackSize.width > 0.0F ? style_.trackSize.width : size.width,
                          style_.trackSize.height > 0.0F ? style_.trackSize.height : size.height};
     Visual2DNode& track = Part(owner, track_, TrackName, false);
-    track.SetBounds({size.width - trackSize.width, (size.height - trackSize.height) * 0.5F, trackSize.width,
-                     trackSize.height});
+    const float trackLeft = style_.captionAfterTrack ? 0.0F : size.width - trackSize.width;
+    track.SetBounds({trackLeft, (size.height - trackSize.height) * 0.5F, trackSize.width, trackSize.height});
     const Color trackColour = on_ ? style_.on : style_.off;
     Fill(track, enabled ? trackColour : Color{trackColour.red, trackColour.green, trackColour.blue, style_.disabledAlpha});
     if (auto* sprite = track.GetComponent<SpriteVisualComponent>())
@@ -97,13 +97,16 @@ void SwitchComponent::Paint()
     if (!caption_.empty() || captionNode_.has_value())
     {
         Visual2DNode& caption = Part(owner, captionNode_, CaptionName, true);
-        caption.SetBounds({0.0F, 0.0F, std::max(0.0F, size.width - trackSize.width), size.height});
+        const float room = std::max(0.0F, size.width - trackSize.width - style_.captionGap);
+        const float captionLeft = style_.captionAfterTrack ? trackSize.width + style_.captionGap : 0.0F;
+        caption.SetBounds({captionLeft, 0.0F, room, size.height});
         auto& text = *caption.GetComponent<TextVisualComponent>();
         text.SetFont(style_.caption.fonts.For(caption_));
         text.SetFontSize(style_.caption.size);
         text.SetFontWeight(style_.caption.weight);
         const Color colour = style_.caption.color;
-        text.SetTextColor(enabled ? colour : Color{colour.red, colour.green, colour.blue, colour.alpha * style_.disabledAlpha});
+        const Color dimmed{colour.red, colour.green, colour.blue, colour.alpha * style_.disabledAlpha};
+        text.SetTextColor(enabled ? colour : style_.disabledCaption.value_or(dimmed));
         text.SetText(caption_);
     }
     paintedOn_ = on_;
