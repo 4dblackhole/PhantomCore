@@ -42,6 +42,8 @@ public:
     void OnPointerMove(const PointerEvent& event, std::vector<Action>& actions) override;
     void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions) override;
     void OnPointerRelease(const PointerEvent& event, std::vector<Action>& actions) override;
+    // A press that ends another way (the router's Reset, the bar hidden) ends the drag too.
+    void OnPressEnded() noexcept override;
 
 private:
     struct Parts
@@ -71,6 +73,9 @@ private:
     std::optional<NodeId> thumb_;
     // Distance from the thumb's leading end to the pointer while dragging.
     float grab_{};
+    // The pointer's last canvas position over the strip or during a drag: the thumb follows it again when the view
+    // changes under a drag, and the hover look follows a thumb that moved under a resting pointer.
+    std::optional<Point> pointer_;
     bool dragging_{};
     bool pointed_{};
     bool shown_{};

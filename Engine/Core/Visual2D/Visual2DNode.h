@@ -433,7 +433,7 @@ struct Action
     {
         return static_cast<ActionType>(change.index());
     }
-    // The new value of a ValueChanged action; empty for another kind.
+    // The new value of a ValueChanged or ValueCommitted action; empty for another kind.
     [[nodiscard]] std::optional<float> Value() const noexcept
     {
         if (const auto* committed = std::get_if<ValueCommitted>(&change))
@@ -513,6 +513,9 @@ public:
     virtual void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions);
     virtual void OnPointerRelease(const PointerEvent& event, std::vector<Action>& actions);
     virtual void OnPointerClick(const PointerEvent& event, std::vector<Action>& actions);
+    // The node stopped being pressed however that happened: a release, the input router's Reset, or the node
+    // hidden or disabled. A component that holds a drag ends it here. Does nothing unless a component overrides it.
+    virtual void OnPressEnded() noexcept;
     // A wheel turn goes to the node under the pointer and then up through its ancestors, and stops at the first node
     // with a component that uses it: a control that the wheel changes (a slider), or a scroll area that can scroll
     // (it keeps the turn at its end too, so an outer area does not move). A button or a row does not use it, so

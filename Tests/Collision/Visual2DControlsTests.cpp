@@ -106,6 +106,11 @@ namespace
         Check(view.ScrollToShow(20, 60) && view.Offset() == 20.0F && !view.ScrollToShow(30, 110),
               "Scrolling to show moves as little as possible");
         Check(view.ScrollToShow(250, 290) && view.Offset() == 190.0F, "A range past the end scrolls to its end");
+        static_cast<void>(view.SetOffset(0));
+        Check(view.ScrollToShow(50, 250) && view.Offset() == 150.0F,
+              "A range longer than the view whose start shows scrolls to its end");
+        Check(view.ScrollToShow(100, 300) && view.Offset() == 100.0F,
+              "A range longer than the view whose start is hidden scrolls to its start");
         view.SetContentLength(80);
         Check(!view.IsScrollable() && view.Offset() == 0.0F, "Content that shrinks into view resets the position");
         view.SetContentLength(400);
@@ -178,6 +183,127 @@ namespace
         inner.SetContentLength(50);
         Pointer(router, canvas, CenterOf(innerNode), false, false, false, -1.0F);
         Check(outer.Offset() == 20.0F, "An inner view whose content fits passes the turn to the outer view");
+
+        // A pointer receiver uses the wheel only with a wheel handler.
+        float received = 0.0F, plain = 0.0F;
+        Visual2DNode& receiver = outer.Content().CreateChild("Receiver");
+        receiver.SetBounds({0, 60, 200, 30});
+        receiver.AddComponent<RectangleCollider2DComponent>();
+        auto& receiving = receiver.AddComponent<PointerReceiverComponent>(
+            [&plain](Visual2DNode&, const PointerEvent& event, std::vector<Action>&) { plain += event.WheelDelta().value_or(0.0F); });
+        canvas.Update(0.0);
+        const float beforeReceiver = outer.Offset();
+        Pointer(router, canvas, CenterOf(receiver), false, false, false, -1.0F);
+        Check(plain == -1.0F && outer.Offset() == beforeReceiver + 10.0F,
+              "A receiver without a wheel handler sees the turn and lets it scroll the view");
+        receiving.SetWheelHandler(
+            [&received](Visual2DNode&, const PointerEvent& event, std::vector<Action>&) { received += event.WheelDelta().value_or(0.0F); });
+        canvas.Update(0.0);
+        Pointer(router, canvas, CenterOf(receiver), false, false, false, -1.0F);
+        Check(received == -1.0F && plain == -1.0F && outer.Offset() == beforeReceiver + 10.0F,
+              "A receiver with a wheel handler keeps the turn; the view stays");
+    }
+
+    // Drag-to-scroll on the view's blank area, off by default and ended however the press ends.
+    void TestDragScroll()
+    {
+        Visual2DCanvas canvas;
+        Visual2DInputRouter router;
+        Visual2DNode& node = CreateScrollView(canvas.Root(), {0, 0, 200, 100});
+        auto& view = *node.GetComponent<ScrollViewComponent>();
+        view.SetContentLength(400);
+        // The row sits at the content's bottom, below the blank spot the drags start from.
+        Visual2DNode& button = CreateButton(view.Content(), {0, 0, 200, 40}, L"Row");
+        const Point blank{100, 90};
+        Pointer(router, canvas, blank, true, true, false);
+        Pointer(router, canvas, {blank.x, blank.y + 30}, true, false, false);
+        Pointer(router, canvas, {blank.x, blank.y + 30}, false, false, true);
+        Check(view.Offset() == 0.0F, "Drag-to-scroll is off by default");
+        view.SetDragScrolls(true);
+        Pointer(router, canvas, blank, true, true, false);
+        Pointer(router, canvas, {blank.x, blank.y + 30}, true, false, false);
+        Check(view.IsDragging() && view.Offset() == 30.0F, "Dragging the blank area up carries the content up");
+        Pointer(router, canvas, {blank.x + 300, blank.y + 40}, true, false, false);
+        Check(view.Offset() == 40.0F, "The drag follows the pointer outside the view");
+        Pointer(router, canvas, {blank.x, blank.y + 40}, false, false, true);
+        Check(!view.IsDragging(), "Release ends the drag");
+        Pointer(router, canvas, CenterOf(button), true, true, false);
+        Pointer(router, canvas, {CenterOf(button).x, CenterOf(button).y + 20}, true, false, false);
+        Pointer(router, canvas, {CenterOf(button).x, CenterOf(button).y + 20}, false, false, true);
+        Check(view.Offset() == 40.0F, "A drag that starts on a control inside does not scroll");
+        Pointer(router, canvas, blank, true, true, false);
+        router.Reset(canvas);
+        Pointer(router, canvas, {blank.x, blank.y + 30}, false, false, false);
+        Check(!view.IsDragging() && view.Offset() == 40.0F, "The router's Reset ends the drag");
+    }
+
+    // A press that ends another way, a range that changes under a drag, the hover look after a wheel turn and a
+    // hidden bar that stays still.
+    void TestScrollbarEdges()
+    {
+        Visual2DCanvas canvas;
+        Visual2DNode& node = CreateScrollView(canvas.Root(), {0, 0, 200, 100});
+        auto& view = *node.GetComponent<ScrollViewComponent>();
+        view.SetContentLength(300);
+        view.SetWheelStep(10);
+        ScrollbarStyle style;
+        style.thumb.hovered = {1, 0, 0, 1};
+        style.thumb.pressed = {0, 1, 0, 1};
+        Visual2DNode& bar = CreateScrollbar(node, {188, 0, 12, 100}, style);
+        auto& scrollbar = *bar.GetComponent<ScrollbarComponent>();
+        canvas.Update(0.0);
+        Visual2DNode* thumb = Child(bar, "Scrollbar.Thumb");
+        if (thumb == nullptr)
+        {
+            Check(false, "The bar has its thumb");
+            return;
+        }
+        const auto thumbColor = [&] { return thumb->GetComponent<SpriteVisualComponent>()->Style().normal; };
+        Visual2DInputRouter router;
+        const Point grab = CenterOf(*thumb);
+        Pointer(router, canvas, grab, true, true, false);
+        router.Reset(canvas);
+        canvas.Update(0.0);
+        Check(!scrollbar.IsDragging() && thumbColor().green < 1.0F, "The router's Reset ends a bar drag and its look");
+        Pointer(router, canvas, {grab.x, grab.y - 50}, false, false, false);
+        Check(view.Offset() == 0.0F, "After the Reset the pointer no longer moves the view");
+        Pointer(router, canvas, grab, true, true, false);
+        bar.SetVisible(false);
+        Check(!scrollbar.IsDragging(), "Hiding the bar ends its drag");
+        bar.SetVisible(true);
+        router.Reset(canvas);
+
+        // The range changes while the pointer holds the thumb still: the next Update puts the thumb back under it.
+        Pointer(router, canvas, grab, true, true, false);
+        const Point held{grab.x, grab.y - 30};
+        Pointer(router, canvas, held, true, false, false);
+        view.SetContentLength(900);
+        canvas.Update(0.0);
+        const Rect after = thumb->BoundsInCanvas();
+        Check(held.y >= after.y && held.y <= after.y + after.height, "A thumb whose range changes mid-drag stays under the pointer");
+        Pointer(router, canvas, held, false, false, true);
+        static_cast<void>(view.SetOffset(0));
+        canvas.Update(0.0);
+
+        // A wheel turn moves the thumb away from a resting pointer: the hover look goes with it.
+        const Point rest = CenterOf(*thumb);
+        Pointer(router, canvas, rest, false, false, false);
+        Check(thumbColor().red == 1.0F, "The thumb under the pointer has the hover look");
+        Pointer(router, canvas, rest, false, false, false, -100.0F);
+        Check(view.Offset() == view.MaximumOffset() && thumbColor().red < 1.0F,
+              "A thumb that the wheel moved away loses the hover look");
+
+        // A hidden bar does not lay itself out again until its view changes.
+        view.SetContentLength(50);
+        canvas.Update(0.0);
+        Visual2DNode* rail = Child(bar, "Scrollbar.Rail");
+        Check(!scrollbar.IsShown() && rail != nullptr && bar.RemoveChild(rail->Id()), "Content that fits hides the bar");
+        canvas.Update(0.0);
+        canvas.Update(0.0);
+        Check(Child(bar, "Scrollbar.Rail") == nullptr, "A hidden bar stays still while its view does not change");
+        view.SetContentLength(300);
+        canvas.Update(0.0);
+        Check(scrollbar.IsShown() && Child(bar, "Scrollbar.Rail") != nullptr, "Content that grows lays the bar out again");
     }
 
     void TestScrollbar()
@@ -258,8 +384,7 @@ namespace
         Visual2DNode& owner = canvas.Root().CreateChild("Owner");
         Visual2DOverlayLayer& layer = canvas.Overlays();
         OverlayPolicy popup;
-        popup.blocksPointerBelow = true;
-        popup.dismissOnOutsidePress = true;
+        popup.outsidePress = OutsidePress::Dismisses;
         popup.exclusiveInTier = true;
         const OverlayId first = layer.Open(owner.Id(), MakeContent(canvas, {300, 200, 100, 50}), popup);
         Check(layer.IsOpen(first) && layer.OpenCount() == 1 && layer.Content(first) != nullptr, "Opened content is open");
@@ -291,6 +416,18 @@ namespace
         Check(canvas.RemoveNode(owner.Id()), "The owner can be removed");
         canvas.Update(0.0);
         Check(!layer.IsOpen(tip) && layer.OpenCount() == 0, "Content whose owner left the tree closes by itself");
+        {
+            Visual2DNode& left = canvas.Root().CreateChild("LeftOwner");
+            Visual2DNode& right = canvas.Root().CreateChild("RightOwner");
+            const OverlayId a = layer.Open(left.Id(), MakeContent(canvas, {0, 0, 10, 10}), hint);
+            const OverlayId b = layer.Open(right.Id(), MakeContent(canvas, {0, 0, 10, 10}), hint);
+            const OverlayId c = layer.Open(right.Id(), MakeContent(canvas, {0, 0, 10, 10}), hint);
+            static_cast<void>(canvas.RemoveNode(left.Id()));
+            static_cast<void>(canvas.RemoveNode(right.Id()));
+            canvas.Update(0.0);
+            Check(!layer.IsOpen(a) && !layer.IsOpen(b) && !layer.IsOpen(c) && layer.OpenCount() == 0,
+                  "Every content whose owner left closes in the same Update");
+        }
         Visual2DNode* layerNode = Child(canvas.Root(), "Visual2D.OverlayLayer");
         Check(!layer.KeyboardScope().has_value() && layerNode && !canvas.RemoveNode(layerNode->Id()),
               "Nothing confines the keyboard now; the layer itself cannot be removed");
@@ -302,7 +439,7 @@ namespace
         Visual2DNode& inside = CreateTextField(*dialog, {0, 0, 100, 30}, {}, {}, "Inside");
         OverlayPolicy modal;
         modal.tier = OverlayTier::Modal;
-        modal.blocksPointerBelow = true;
+        modal.outsidePress = OutsidePress::Blocked;
         modal.confinesKeyboard = true;
         Visual2DKeyboardRouter keyboard;
         Check(keyboard.Focus(canvas, outside.Id(), nullptr), "Before the dialog the tree field takes the focus");
@@ -331,8 +468,7 @@ namespace
         Visual2DCanvas canvas;
         Visual2DNode& owner = canvas.Root().CreateChild("Owner");
         OverlayPolicy popup;
-        popup.blocksPointerBelow = true;
-        popup.dismissOnOutsidePress = true;
+        popup.outsidePress = OutsidePress::Dismisses;
         const auto start = Clock::now();
         for (int round = 0; round < 10000; ++round)
         {
@@ -366,7 +502,9 @@ int TestVisual2DControls()
     TestStylesAndFonts();
     TestScrollView();
     TestWheelBubbling();
+    TestDragScroll();
     TestScrollbar();
+    TestScrollbarEdges();
     TestOverlayLayer();
     TestStress();
     if (failures == 0)

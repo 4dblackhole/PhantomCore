@@ -125,7 +125,7 @@ bool ScrollViewComponent::ScrollBy(const float delta)
 bool ScrollViewComponent::ScrollToShow(const float begin, const float end)
 {
     const float viewport = ViewportLength();
-    if (begin < offset_ || end - begin > viewport)
+    if (begin < offset_)
         return SetOffset(begin);
     if (end > offset_ + viewport)
         return SetOffset(end - viewport);
@@ -162,6 +162,46 @@ void ScrollViewComponent::OnPointerWheel(const PointerEvent& event, std::vector<
 {
     if (const auto delta = event.WheelDelta())
         static_cast<void>(ScrollBy(-*delta * wheelStep_));
+}
+
+bool ScrollViewComponent::DragScrolls() const noexcept
+{
+    return dragScrolls_;
+}
+
+void ScrollViewComponent::SetDragScrolls(const bool dragScrolls) noexcept
+{
+    dragScrolls_ = dragScrolls;
+    if (!dragScrolls_)
+        dragPoint_.reset();
+}
+
+bool ScrollViewComponent::IsDragging() const noexcept
+{
+    return dragPoint_.has_value();
+}
+
+void ScrollViewComponent::OnPointerPress(const PointerEvent& event, std::vector<Action>&)
+{
+    if (dragScrolls_ && event.Button() == PointerButton::Left)
+        dragPoint_ = event.localPosition;
+}
+
+// Y-up: a pointer moving up carries the content up (forward); moving right carries it right (back).
+void ScrollViewComponent::OnPointerMove(const PointerEvent& event, std::vector<Action>&)
+{
+    if (!dragPoint_.has_value())
+        return;
+    const Point at = event.localPosition;
+    const float delta = axis_ == ScrollAxis::Vertical ? at.y - dragPoint_->y : dragPoint_->x - at.x;
+    dragPoint_ = at;
+    static_cast<void>(ScrollBy(delta));
+}
+
+// The router ends the press on release, on Reset or when the view is hidden or disabled.
+void ScrollViewComponent::OnPressEnded() noexcept
+{
+    dragPoint_.reset();
 }
 
 bool ScrollViewComponent::UsesWheel() const noexcept

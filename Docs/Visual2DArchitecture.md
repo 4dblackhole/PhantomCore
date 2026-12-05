@@ -71,6 +71,9 @@ Update는 노드의 컴포넌트 목록을 먼저, 자식 목록을 나중에 �
   - 스크롤 영역은 스크롤할 수 있는 동안 참이다. 끝에 닿아도 참이라 바깥 스크롤 영역으로 넘기지 않는다.
     내용이 다 보여 스크롤할 수 없으면 거짓이라 바깥으로 올라간다.
   - 올라가는 길의 노드는 모두 `OnPointerWheel`을 받는다(쓰지 않는 노드도 받기만 한다).
+  - `PointerReceiverComponent`는 휠 처리기(`wheelHandler`)를 달면 휠을 쓰고(참), 없으면 휠을 일반 처리기에 주고 위로 보낸다.
+- 눌림이 끝나면(놓기, 라우터 `Reset`, 노드 숨김·비활성) 노드의 모든 컴포넌트가 `OnPressEnded()`를 받는다. 끌기를 붙잡는
+  컴포넌트(스크롤바, 끌어 스크롤하는 영역)는 여기서 끝낸다. 한 곳(`SetPressed`)에서 부르므로 끝나는 길마다 같다.
 
 ## 키보드 포커스와 입력칸
 
@@ -151,13 +154,17 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
   clip은 내용 노드에 걸린다(영역 크기). 영역 노드의 다른 자식(영역 옆의 스크롤바)은 잘리지 않는다.
 - 범위 = 내용 길이 - 보는 길이(기본은 노드 크기, `SetViewportLength`로 바꿈). 위치는 늘 범위 안이다. 내용이 줄면 위치가
   범위로 돌아온다.
+- `ScrollToShow(begin, end)`: 시작이 위(앞)에 가려 있으면 시작을 맞추고, 아니면 끝이 넘칠 때 끝을 맞춘다.
+  영역보다 긴 범위의 시작이 보이면 끝을 맞춘다.
+- `SetDragScrolls(true)`이면 영역 자체(안의 컨트롤이 아닌 빈 곳)를 왼쪽 버튼으로 눌러 끌 때 내용이 포인터를 따라 움직인다.
+  기본은 꺼져 있다.
 - `SetOffset`·`ScrollBy`·`ScrollToShow`는 움직였는지를 돌려준다. `Revision()`은 위치·내용·보는 길이가 바뀔 때마다 바뀐다
   (보이는 줄만 만드는 목록은 이것을 보고 줄을 다시 고른다).
 - 휠은 `WheelStep`(휠 1단위의 내용 단위)만큼, 앞으로 굴리면 처음 쪽으로 움직인다. 스크롤할 수 없으면 휠을 쓰지 않는다.
 - `ScrollbarComponent`(`CreateScrollbar(scrollView, rail, style)`)는 그 스크롤 영역의 자식이고 위치를 읽고 끌기로 바꾼다.
   스크롤할 것이 없으면 레일과 막대를 숨기고 누르기도 받지 않는다.
 - 막대 길이 = 레일 길이 × 보는 길이 / 내용 길이(최소 `minimumThumbLength`). 막대를 누르면 잡은 자리를 지키고, 레일을 누르면
-  막대 가운데가 포인터로 온다. 끌기는 놓을 때까지(띠 밖에서도) 따라간다. 끄는 중 내용 길이가 바뀌면 새 범위로 따라간다.
+  막대 가운데가 포인터로 온다. 끌기는 놓을 때까지(띠 밖에서도) 따라간다. 끄는 중 내용 길이가 바뀌면 다음 Update에서 마지막 포인터 위치로 새 범위의 위치를 다시 잡는다. 휠로 막대가 쉬는 포인터 밑을 지나가면 hover 색도 바뀐다. 숨은 막대는 범위나 크기가 바뀔 때만 다시 배치한다.
 - `ScrollbarStyle`: 레일 색, 막대 `StateColors`(보통·hover·눌림), 띠 두께 중 그리는 비율(`barRatio`), 최소 막대 길이.
 
 ### 겹침 층
@@ -166,8 +173,8 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
 
 - `Open(owner, content, policy)`: 내용 노드를 층이 소유하고 연 쪽은 `OverlayId`만 든다. 내용 좌표는 Canvas 좌표(가운데 원점,
   Y-up)다. 주인 노드가 트리에서 사라지면 다음 Canvas Update에 스스로 닫힌다.
-- `OverlayPolicy`(값): 단(`Modal` < `Popup` < `Hint`, 단 안에서는 나중 것이 위), `blocksPointerBelow`(Canvas 전체 막이 아래로
-  누르기를 안 보냄), `dismissOnOutsidePress`(바깥 누르기로 닫히고 주인이 `Dismissed`를 냄), `exclusiveInTier`(같은 단의 다른
+- `OverlayPolicy`(값): 단(`Modal` < `Popup` < `Hint`, 단 안에서는 나중 것이 위), 바깥 누르기 `OutsidePress`(`PassesThrough`
+  아래로 감, `Blocked` Canvas 전체 막이 받음, `Dismisses` 막이 받고 닫히며 주인이 `Dismissed`를 냄), `exclusiveInTier`(같은 단의 다른
   내용을 `Dismissed`로 닫음), `confinesKeyboard`(가장 위의 그런 내용 안에만 키보드 포커스).
 - 키보드 라우터는 `KeyboardScope()`만 본다: 가두는 내용이 열리면 밖의 포커스를 놓고 밖의 칸에는 주지 않는다.
 - 층의 노드는 `RemoveNode`로 지울 수 없다. 창 크기가 바뀌면 막도 Canvas를 덮도록 바뀐다.

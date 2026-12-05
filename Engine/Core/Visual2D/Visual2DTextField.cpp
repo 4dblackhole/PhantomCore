@@ -401,7 +401,9 @@ void TextFieldComponent::ApplyStyle(Parts& parts)
         if (focused_)
         {
             const Color focus = style_.frame.ColorFor(ControlState::Focused);
+            const ImageHandle image = style_.frame.ImageFor(ControlState::Focused);
             look.normal = look.hovered = look.pressed = focus;
+            look.normalImage = look.hoveredImage = look.pressedImage = image;
         }
         frame->SetStyle(look);
         frame->SetCornerRadius(style_.cornerRadius);

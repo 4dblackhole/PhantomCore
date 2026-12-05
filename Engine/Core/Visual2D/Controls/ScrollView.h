@@ -42,7 +42,9 @@ public:
     // Each returns whether the position moved.
     bool SetOffset(float offset);
     bool ScrollBy(float delta);
-    // Scrolls as little as possible to show [begin, end) of the content (its start when it does not fit).
+    // Scrolls as little as possible to show [begin, end) of the content: to its start when the start is before the
+    // view, else to its end when the end is past it (a range longer than the view whose start shows ends at the
+    // view's end).
     bool ScrollToShow(float begin, float end);
     // Content units one wheel unit scrolls; a positive turn (away from the user) scrolls back.
     [[nodiscard]] float WheelStep() const noexcept;
@@ -50,8 +52,17 @@ public:
     // Changes whenever the position, the content or the viewport length changes, for what follows the view.
     [[nodiscard]] std::uint64_t Revision() const noexcept;
 
+    // Off by default. On, a left press on the view itself (not on a control inside) and a drag move the content with
+    // the pointer until the press ends.
+    [[nodiscard]] bool DragScrolls() const noexcept;
+    void SetDragScrolls(bool dragScrolls) noexcept;
+    [[nodiscard]] bool IsDragging() const noexcept;
+
     void Update(double elapsedSeconds) override;
     void OnPointerWheel(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPointerMove(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPressEnded() noexcept override;
     // Uses the wheel while it can scroll, also at its end; the turn over a card or a row inside reaches it.
     [[nodiscard]] bool UsesWheel() const noexcept override;
 
@@ -67,6 +78,9 @@ private:
     std::optional<float> viewportLength_;
     float offset_{};
     float wheelStep_{40.0F};
+    bool dragScrolls_{};
+    // The pointer's last position in the view's own coordinates while a drag scrolls it.
+    std::optional<Point> dragPoint_;
     Size appliedSize_{};
     std::uint64_t revision_{};
 };

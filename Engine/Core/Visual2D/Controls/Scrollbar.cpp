@@ -142,12 +142,13 @@ void ScrollbarComponent::Layout()
     parts.rail.SetVisible(shown_);
     parts.thumb.SetVisible(shown_);
     laidOutSize_ = Owner().NodeSize();
+    if (view != nullptr)
+        followedRevision_ = view->Revision();
     if (!shown_)
     {
         dragging_ = false;
         return;
     }
-    followedRevision_ = view->Revision();
     const Size size = laidOutSize_;
     const float length = Length();
     const float thickness = Vertical() ? size.width : size.height;
@@ -182,14 +183,32 @@ void ScrollbarComponent::Paint()
     painted_ = state;
 }
 
+// Scrollability changes only with the content or viewport length (a new revision) or the size, so a bar laid out for
+// both does nothing until one of them changes, hidden or shown.
 void ScrollbarComponent::Update(double)
 {
     const ScrollViewComponent* view = View();
     const Size size = Owner().NodeSize();
     const bool resized = size.width != laidOutSize_.width || size.height != laidOutSize_.height;
     const bool moved = view != nullptr && view->Revision() != followedRevision_;
-    if (resized || moved || (view != nullptr && shown_ != view->IsScrollable()))
-        Layout();
+    if (!resized && !moved)
+    {
+        // A press that ended elsewhere (OnPressEnded) shows here; Paint does nothing while the look is right.
+        Paint();
+        return;
+    }
+    // The content grew or shrank under a held thumb: the position follows the pointer again in the new range.
+    if (dragging_ && pointer_.has_value())
+    {
+        DragTo(*pointer_);
+        return;
+    }
+    Layout();
+    if (pointer_.has_value())
+    {
+        pointed_ = shown_ && OnThumb(*pointer_);
+        Paint();
+    }
 }
 
 float ScrollbarComponent::AlongStrip(const Point canvasPosition) const
@@ -224,18 +243,22 @@ void ScrollbarComponent::DragTo(const Point canvasPosition)
 
 void ScrollbarComponent::OnPointerEnter(const PointerEvent& event, std::vector<Action>&)
 {
+    pointer_ = event.canvasPosition;
     pointed_ = OnThumb(event.canvasPosition);
     Paint();
 }
 
 void ScrollbarComponent::OnPointerLeave(const PointerEvent&, std::vector<Action>&)
 {
+    if (!dragging_)
+        pointer_.reset();
     pointed_ = false;
     Paint();
 }
 
 void ScrollbarComponent::OnPointerMove(const PointerEvent& event, std::vector<Action>&)
 {
+    pointer_ = event.canvasPosition;
     pointed_ = OnThumb(event.canvasPosition);
     if (dragging_)
         DragTo(event.canvasPosition);
@@ -248,6 +271,7 @@ void ScrollbarComponent::OnPointerPress(const PointerEvent& event, std::vector<A
         return;
     // The thumb keeps its grab point; a press on the rail centres the thumb under the pointer.
     grab_ = OnThumb(event.canvasPosition) ? AlongStrip(event.canvasPosition) - ThumbStart() : ThumbLength() * 0.5F;
+    pointer_ = event.canvasPosition;
     dragging_ = true;
     DragTo(event.canvasPosition);
     Paint();
@@ -260,6 +284,16 @@ void ScrollbarComponent::OnPointerRelease(const PointerEvent& event, std::vector
     dragging_ = false;
     pointed_ = OnThumb(event.canvasPosition);
     Paint();
+}
+
+// Only the state changes here; the next Update paints it.
+void ScrollbarComponent::OnPressEnded() noexcept
+{
+    if (!dragging_)
+        return;
+    dragging_ = false;
+    if (!Owner().IsHovered())
+        pointer_.reset();
 }
 
 Visual2DNode& CreateScrollbar(Visual2DNode& scrollView, const Rect rail, ScrollbarStyle style, std::string name)

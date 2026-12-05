@@ -17,7 +17,7 @@ namespace
     // Entries of one tier stack in opening order inside the tier's band of z values.
     constexpr std::int32_t TierBand = 100'000'000;
 
-    // Takes every press outside the content; with dismissOnOutsidePress the press closes the entry it belongs to
+    // Takes every press outside the content; with OutsidePress::Dismisses the press closes the entry it belongs to
     // (removing the entry node, which the layer then forgets) and reports Dismissed from the owner.
     class OverlayScrimComponent final : public Visual2DComponent
     {
@@ -91,21 +91,21 @@ OverlayId Visual2DOverlayLayer::Open(const NodeId owner, std::unique_ptr<Visual2
     Forget();
     if (policy.exclusiveInTier)
     {
-        const std::vector<Entry> open = entries_;
-        for (const Entry& entry : open)
+        for (const Entry& entry : entries_)
         {
             if (entry.policy.tier == policy.tier)
-                Dismiss(entry);
+                Dismiss(*layer, entry);
         }
+        Forget();
     }
     Visual2DNode& node = layer->CreateChild(EntryName);
     node.SetZIndex(static_cast<std::int32_t>(policy.tier) * TierBand + static_cast<std::int32_t>(nextOrder_++ % TierBand));
-    if (policy.blocksPointerBelow)
+    if (policy.outsidePress != OutsidePress::PassesThrough)
     {
         Visual2DNode& scrim = node.CreateChild(ScrimName);
         PlaceScrim(scrim);
         scrim.AddComponent<RectangleCollider2DComponent>();
-        scrim.AddComponent<OverlayScrimComponent>(owner, policy.dismissOnOutsidePress);
+        scrim.AddComponent<OverlayScrimComponent>(owner, policy.outsidePress == OutsidePress::Dismisses);
     }
     Visual2DNode& added = node.AddChild(std::move(content));
     added.SetZIndex(1);
@@ -185,22 +185,25 @@ void Visual2DOverlayLayer::Resize(const Size logicalSize)
     }
 }
 
+// Removing nodes leaves entries_ alone, so the walk needs no copy; Forget drops the closed entries after it.
 void Visual2DOverlayLayer::Update()
 {
-    Forget();
-    const std::vector<Entry> open = entries_;
-    for (const Entry& entry : open)
+    Visual2DNode* layer = Layer();
+    if (layer == nullptr)
+        return;
+    for (const Entry& entry : entries_)
     {
         if (root_->Find(entry.owner) == nullptr)
-            static_cast<void>(Close(entry.id));
+            static_cast<void>(layer->RemoveChild(entry.node));
     }
+    Forget();
 }
 
-void Visual2DOverlayLayer::Dismiss(const Entry& entry)
+void Visual2DOverlayLayer::Dismiss(Visual2DNode& layer, const Entry& entry)
 {
     if (actions_ != nullptr)
         actions_->push_back(Action{entry.owner, Action::Dismissed{}, 0});
-    static_cast<void>(Close(entry.id));
+    static_cast<void>(layer.RemoveChild(entry.node));
 }
 
 void Visual2DOverlayLayer::Forget() noexcept

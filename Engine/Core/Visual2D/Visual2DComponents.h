@@ -146,9 +146,13 @@ using PointerHandler = std::function<void(
 class PointerReceiverComponent final : public Visual2DComponent
 {
 public:
-    explicit PointerReceiverComponent(PointerHandler handler = {});
+    // wheelHandler: given, it takes the wheel turns (instead of handler) and the receiver uses the wheel, so the
+    // turn stops here (Visual2DComponent::UsesWheel); without it the turns go to handler and on to the scroll area
+    // around the node.
+    explicit PointerReceiverComponent(PointerHandler handler = {}, PointerHandler wheelHandler = {});
     void SetHandler(PointerHandler handler);
-    // Every pointer event goes to the one handler.
+    void SetWheelHandler(PointerHandler wheelHandler);
+    // Every other pointer event goes to the one handler.
     void OnPointerEnter(const PointerEvent& event, std::vector<Action>& actions) override;
     void OnPointerLeave(const PointerEvent& event, std::vector<Action>& actions) override;
     void OnPointerMove(const PointerEvent& event, std::vector<Action>& actions) override;
@@ -156,10 +160,12 @@ public:
     void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions) override;
     void OnPointerRelease(const PointerEvent& event, std::vector<Action>& actions) override;
     void OnPointerClick(const PointerEvent& event, std::vector<Action>& actions) override;
+    [[nodiscard]] bool UsesWheel() const noexcept override;
 
 private:
     void Forward(const PointerEvent& event, std::vector<Action>& actions);
     PointerHandler handler_;
+    PointerHandler wheelHandler_;
 };
 
 using AnimationHandler = std::function<void(Visual2DNode&, double)>;

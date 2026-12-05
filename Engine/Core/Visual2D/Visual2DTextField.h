@@ -35,7 +35,7 @@ struct TextFieldStyle
     // The whole composition gets the thin line, the part being converted the thick one.
     float compositionUnderlineThickness{1.0F};
     float targetUnderlineThickness{2.0F};
-    // The frame in each state; focused (normal when empty) while the field has the keyboard.
+    // The frame in each state; the focused colour and image (normal when empty) while the field has the keyboard.
     StateColors frame{FocusedFrame()};
     float cornerRadius{6.0F};
     // Room between the frame and the text on the left and the right.
