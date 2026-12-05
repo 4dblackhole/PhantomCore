@@ -48,8 +48,17 @@ namespace
                                                  {"odd-300x1.png", 300, 1, {30, 10, 200, 255}},
                                                  {"odd-257x129.png", 257, 129, {120, 130, 140, 255}}}};
     constexpr SolidFile SwapSmall{"swap-1x1.png", 1, 1, {250, 250, 0, 255}};
-    constexpr SolidFile SwapLarge{"swap-256.png", 256, 256, {0, 250, 250, 255}};
+    // The file swapped back is a checkerboard of red and blue pixels: level 0 is red or blue, every smaller level
+    // purple, so a slot that kept the 1x1 file's single level would draw it red or blue.
+    constexpr SolidFile SwapLarge{"swap-256.png", 256, 256, {128, 0, 128, 255}};
+    constexpr std::array<std::uint8_t, 4> CheckerRed{255, 0, 0, 255};
+    constexpr std::array<std::uint8_t, 4> CheckerBlue{0, 0, 255, 255};
     constexpr int ColourTolerance = 3;
+    // The rows the column checks look at (inside every sprite), and the grey the stripes average to.
+    constexpr std::uint32_t CheckTop = 20;
+    constexpr std::uint32_t CheckBottom = 44;
+    constexpr int GreyLow = 100;
+    constexpr int GreyHigh = 156;
     // Frames: the 1x1 file fills a slot released in Initialize (past the frame ring), the first capture, its release,
     // the 256x256 file filling that slot, the second capture, then the stress.
     constexpr unsigned SwapSmallFrame = 4;
@@ -200,7 +209,8 @@ namespace
             for (const SolidFile &file : OddFiles)
                 WriteSolid(file);
             WriteSolid(SwapSmall);
-            WriteSolid(SwapLarge);
+            WritePng(directory_ / SwapLarge.name, SwapLarge.width, SwapLarge.height,
+                     [](std::uint32_t x, std::uint32_t y) { return (x + y) % 2 == 0 ? CheckerRed : CheckerBlue; });
             for (std::size_t index = 0; index < StressImages; ++index)
                 WritePng(directory_ / ("stress-" + std::to_string(index) + ".png"), 64, 32,
                          [index](std::uint32_t x, std::uint32_t) {
@@ -398,12 +408,12 @@ namespace
         return {image.pixels.at(at), image.pixels.at(at + 1), image.pixels.at(at + 2), image.pixels.at(at + 3)};
     }
 
-    // The first pixel of the columns [left, right) of rows 20..43 where pass fails, as a failure; nothing when all pass.
+    // The first pixel of the columns [left, right) of the check rows where pass fails, as a failure; nothing when all pass.
     template <typename Pass>
     std::optional<std::string> FirstFailing(const RgbaImage &image, const std::uint32_t left, const std::uint32_t right,
                                             Pass pass)
     {
-        for (std::uint32_t y = 20; y < 44; ++y)
+        for (std::uint32_t y = CheckTop; y < CheckBottom; ++y)
             for (std::uint32_t x = left; x < right; ++x)
             {
                 const Rgba pixel = Sample(image, x, y);
@@ -429,7 +439,7 @@ namespace
     std::optional<std::string> RedOutside(const RgbaImage &image, const std::uint32_t left, const std::uint32_t right,
                                           const int low, const int high)
     {
-        for (std::uint32_t y = 20; y < 44; ++y)
+        for (std::uint32_t y = CheckTop; y < CheckBottom; ++y)
             for (std::uint32_t x = left; x < right; ++x)
             {
                 const int red = Sample(image, x, y)[0];
@@ -466,7 +476,7 @@ int TestImageMipmaps()
         {
             const RgbaImage &image = captured.first.get();
             // The stripes (drawn 32x32 from 256x256) sample the level that averages them: mid grey.
-            if (const auto outside = RedOutside(image, 4, 28, 100, 156))
+            if (const auto outside = RedOutside(image, 4, 28, GreyLow, GreyHigh))
                 failures.push_back("Stripes drawn 8 times smaller are not grey: " + *outside);
             // The edge over white: red, pink where it fades and white; never darker than red's 255.
             if (const auto outside = RedOutside(image, 32, 64, 245, 255))
@@ -474,7 +484,7 @@ int TestImageMipmaps()
             // Drawn 40x40 on half pixels, between two levels: the stripes stay grey in every channel, and the bled edge
             // stays red fading to white (red full, green and blue equal) with no darker texel at any level.
             const auto grey = [](const Rgba &pixel) {
-                const auto inside = [](const int value) { return value >= 100 && value <= 156; };
+                const auto inside = [](const int value) { return value >= GreyLow && value <= GreyHigh; };
                 return inside(pixel[0]) && inside(pixel[1]) && inside(pixel[2]);
             };
             if (const auto failing = FirstFailing(image, 67, 102, grey))
@@ -495,7 +505,7 @@ int TestImageMipmaps()
         if (captured.swapped.valid())
         {
             if (!SquareIs(captured.swapped.get(), OddFiles.size(), SwapLarge.colour))
-                failures.push_back("The 256x256 file in the 1x1 slot is not its colour.");
+                failures.push_back("The 256x256 checkerboard in the 1x1 slot is not drawn from its smaller levels (purple).");
         }
         else
             failures.push_back("No capture was taken after the swap.");
