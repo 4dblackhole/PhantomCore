@@ -15,6 +15,8 @@ void Visual2DInputRouter::Process(
         input.wheelDelta != 0.0F;
     const bool refreshHitTest = hitTestInvalidated_ || pointerChanged;
 
+    pressedInLastProcess_ = input.leftButtonPressed;
+    lastPressedNode_.reset();
     previousPointer_ = PointerSnapshot{input.position, input.available};
 
     // The unlimited Update loop commonly observes the same pointer state
@@ -66,6 +68,8 @@ void Visual2DInputRouter::Reset(Visual2DCanvas& canvas) noexcept
     hovered_.reset();
     captured_.reset();
     previousPointer_.reset();
+    pressedInLastProcess_ = false;
+    lastPressedNode_.reset();
     hitTestInvalidated_ = true;
 }
 
@@ -82,6 +86,16 @@ std::optional<NodeId> Visual2DInputRouter::HoveredNode() const noexcept
 std::optional<NodeId> Visual2DInputRouter::CapturedNode() const noexcept
 {
     return captured_;
+}
+
+bool Visual2DInputRouter::PressedInLastProcess() const noexcept
+{
+    return pressedInLastProcess_;
+}
+
+std::optional<NodeId> Visual2DInputRouter::LastPressedNode() const noexcept
+{
+    return lastPressedNode_;
 }
 
 Visual2DNode* Visual2DInputRouter::Find(Visual2DCanvas& canvas, const std::optional<NodeId> id) noexcept
@@ -173,6 +187,7 @@ void Visual2DInputRouter::DispatchPress(const Pass& pass, const std::optional<No
         return;
     }
     captured_ = hitId;
+    lastPressedNode_ = hitId;
     hit->SetPressed(true);
     Dispatch(pass, *hit, PointerEvent::Press{PointerButton::Left});
 }

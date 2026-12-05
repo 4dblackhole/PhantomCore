@@ -16,6 +16,7 @@
 #include "App/PixelImageTests.h"
 #include "App/FileImageTests.h"
 #include "App/TextBoundaryTests.h"
+#include "App/TextCaretTests.h"
 #include "App/TextPixelTests.h"
 #include "App/TextRenderingTests.h"
 #include "App/WindowControlTests.h"
@@ -71,6 +72,8 @@ int main(int argc, char** argv)
         return TestTextRendering();
     if (argc == 2 && std::string_view(argv[1]) == "--text-boundaries")
         return TestTextBoundaries();
+    if (argc == 2 && std::string_view(argv[1]) == "--text-caret")
+        return TestTextCaretStops();
     if (argc == 2 && std::string_view(argv[1]) == "--text-pixels")
         return TestTextPixelOrder();
     if (argc == 2 && std::string_view(argv[1]) == "--window-width")

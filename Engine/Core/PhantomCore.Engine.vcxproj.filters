@@ -21,6 +21,9 @@
     <Filter Include="Visual2D">
       <UniqueIdentifier>{40444444-4444-4444-8444-444444444445}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Text">
+      <UniqueIdentifier>{40444444-4444-4444-8444-444444444446}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="App\Engine.h">
@@ -59,6 +62,12 @@
     <ClInclude Include="Visual2D\Visual2DCanvas.h"><Filter>Visual2D</Filter></ClInclude>
     <ClInclude Include="Visual2D\Visual2DComponents.h"><Filter>Visual2D</Filter></ClInclude>
     <ClInclude Include="Visual2D\Visual2DInputRouter.h"><Filter>Visual2D</Filter></ClInclude>
+    <ClInclude Include="Text\CaretGeometry.h"><Filter>Text</Filter></ClInclude>
+    <ClInclude Include="Text\TextBoundaries.h"><Filter>Text</Filter></ClInclude>
+    <ClInclude Include="Text\TextEditBuffer.h"><Filter>Text</Filter></ClInclude>
+    <ClInclude Include="Text\TextEditCommands.h"><Filter>Text</Filter></ClInclude>
+    <ClInclude Include="Visual2D\Visual2DKeyboardRouter.h"><Filter>Visual2D</Filter></ClInclude>
+    <ClInclude Include="Visual2D\Visual2DTextField.h"><Filter>Visual2D</Filter></ClInclude>
     <ClInclude Include="Visual2D\Visual2DSurface.h"><Filter>Visual2D</Filter></ClInclude>
     <ClInclude Include="Visual2D\Visual2DWidgets.h"><Filter>Visual2D</Filter></ClInclude>
   </ItemGroup>
@@ -95,6 +104,12 @@
     <ClCompile Include="Visual2D\Visual2DCanvas.cpp"><Filter>Visual2D</Filter></ClCompile>
     <ClCompile Include="Visual2D\Visual2DComponents.cpp"><Filter>Visual2D</Filter></ClCompile>
     <ClCompile Include="Visual2D\Visual2DInputRouter.cpp"><Filter>Visual2D</Filter></ClCompile>
+    <ClCompile Include="Text\CaretGeometry.cpp"><Filter>Text</Filter></ClCompile>
+    <ClCompile Include="Text\TextBoundaries.cpp"><Filter>Text</Filter></ClCompile>
+    <ClCompile Include="Text\TextEditBuffer.cpp"><Filter>Text</Filter></ClCompile>
+    <ClCompile Include="Text\TextEditCommands.cpp"><Filter>Text</Filter></ClCompile>
+    <ClCompile Include="Visual2D\Visual2DKeyboardRouter.cpp"><Filter>Visual2D</Filter></ClCompile>
+    <ClCompile Include="Visual2D\Visual2DTextField.cpp"><Filter>Visual2D</Filter></ClCompile>
     <ClCompile Include="Visual2D\Visual2DSurface.cpp"><Filter>Visual2D</Filter></ClCompile>
     <ClCompile Include="Visual2D\Visual2DWidgets.cpp"><Filter>Visual2D</Filter></ClCompile>
   </ItemGroup>

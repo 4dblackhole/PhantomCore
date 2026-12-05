@@ -29,6 +29,14 @@ struct InputStateTestAccess final
     {
         input.SetKey('F', down, time);
     }
+    static void RecordText(InputState &input, bool recording)
+    {
+        input.SetTextRecording(recording);
+    }
+    static void Text(InputState &input, char32_t character)
+    {
+        input.PushTextEvent({TextInputEvent::Character{character}});
+    }
 };
 } // namespace PhantomCore
 
@@ -70,7 +78,37 @@ int TestInputState()
     InputStateTestAccess::Reset(input);
     if (!input.Events().empty() || input.WasKeyReleased('F'))
         return 1;
+
+    // Text events have their own stream, kept only while a text field records them; the Raw stream is unchanged.
+    InputStateTestAccess::Begin(input);
+    InputStateTestAccess::Text(input, U'x');
+    if (!input.TextEvents().empty())
+        return 1;
+    InputStateTestAccess::RecordText(input, true);
+    for (std::int64_t i = 0; i < 64; ++i)
+    {
+        InputStateTestAccess::Key(input, true, 2 * i);
+        InputStateTestAccess::Text(input, U'a');
+        InputStateTestAccess::Key(input, false, 2 * i + 1);
+    }
+    if (input.Events().size() != 128 || input.TextEvents().size() != 64)
+        return 1;
+    for (std::size_t i = 0; i < input.Events().size(); ++i)
+    {
+        if (input.Events()[i].performanceCounterTicks != static_cast<std::int64_t>(i))
+            return 1;
+    }
+    InputStateTestAccess::Reset(input);
+    if (input.TextEvents().size() != 64)
+        return 1;
+    InputStateTestAccess::RecordText(input, false);
+    InputStateTestAccess::Text(input, U'b');
+    if (input.TextEvents().size() != 64)
+        return 1;
+    InputStateTestAccess::Begin(input);
+    if (!input.TextEvents().empty())
+        return 1;
     std::cout << "Timestamped input: 4096 mixed events, ordered key edges, "
-                 "snapshot and capacity reuse passed.\n";
+                 "snapshot, capacity reuse and a separate text stream passed.\n";
     return 0;
 }

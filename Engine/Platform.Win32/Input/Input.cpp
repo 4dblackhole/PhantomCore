@@ -3,12 +3,16 @@
 #include <algorithm>
 #include <new>
 #include <stdexcept>
+#include <utility>
 
 
 namespace PhantomCore
 {
 namespace
 {
+    // Text events of one Update a focused field reserves; more grows the vector like the Raw stream.
+    constexpr std::size_t InitialTextEventCapacity = 64;
+
     constexpr std::size_t ToIndex(const MouseButton button) noexcept
     {
         return static_cast<std::size_t>(button);
@@ -87,6 +91,11 @@ std::span<const InputEvent> InputState::Events() const noexcept
     return events_;
 }
 
+std::span<const TextInputEvent> InputState::TextEvents() const noexcept
+{
+    return textEvents_;
+}
+
 std::int64_t InputState::PerformanceCounterFrequency() const noexcept
 {
     return performanceCounterFrequency_;
@@ -103,9 +112,11 @@ void InputState::BeginUpdate() noexcept
     mouseInsideWindow_ = false;
     mouseWheelDelta_ = 0.0F;
     events_.clear();
+    textEvents_.clear();
     eventStorageFailed_ = false;
 }
 
+// Text events stay: a commit or deactivation recorded in this pump still reaches the focused field.
 void InputState::Reset() noexcept
 {
     std::ranges::fill(keysDown_, false);
@@ -221,6 +232,46 @@ void InputState::PushEvent(const InputEvent& event) noexcept
     {
         eventStorageFailed_ = true;
     }
+    catch (const std::length_error &)
+    {
+        eventStorageFailed_ = true;
+    }
+}
+
+// Neither change touches events already kept: a router may be reading them while it activates or deactivates
+// the host, and BeginUpdate clears them. Reserving while they are empty moves nothing.
+void InputState::SetTextRecording(const bool recording) noexcept
+{
+    textRecording_ = recording;
+    if (recording && textEvents_.empty() && textEvents_.capacity() < InitialTextEventCapacity)
+    {
+        try
+        {
+            textEvents_.reserve(InitialTextEventCapacity);
+        }
+        // style-allow(catch): out of memory is reported by PumpMessages, as for the Raw stream
+        catch (const std::bad_alloc &)
+        {
+            eventStorageFailed_ = true;
+        }
+    }
+}
+
+void InputState::PushTextEvent(TextInputEvent event) noexcept
+{
+    if (!textRecording_ || eventStorageFailed_)
+        return;
+    // Same rule as PushEvent: the failure surfaces in PumpMessages, outside the window procedure.
+    try
+    {
+        textEvents_.push_back(std::move(event));
+    }
+    // style-allow(catch): never unwind through the window procedure; PumpMessages reports it
+    catch (const std::bad_alloc &)
+    {
+        eventStorageFailed_ = true;
+    }
+    // style-allow(catch): as above
     catch (const std::length_error &)
     {
         eventStorageFailed_ = true;

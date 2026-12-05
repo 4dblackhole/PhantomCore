@@ -18,6 +18,8 @@
     <CorePublicHeader Include="Engine\Platform.Win32\System\ThrownExceptionWatch.h" />
     <CorePublicHeader Include="Engine\Platform.Win32\System\BackgroundWork.h" />
     <CorePublicHeader Include="Engine\Platform.Win32\Input\Input.h" />
+    <CorePublicHeader Include="Engine\Platform.Win32\Input\TextInputHost.h" />
+    <CorePublicHeader Include="Engine\Platform.Win32\Input\Win32TextMessages.h" />
     <CorePublicHeader Include="Engine\Platform.Win32\Input\TextInput.h" />
     <CorePublicHeader Include="Engine\Platform.Win32\Window\WindowControl.h" />
     <CorePublicHeader Include="Engine\Math\Math.h" />
@@ -29,11 +31,17 @@
     <CorePublicHeader Include="Engine\Geometry\Primitive\CubeShape.h" />
     <CorePublicHeader Include="Engine\Geometry\Primitive\SphereShape.h" />
     <CorePublicHeader Include="Engine\Core\System\TransformNode.h" />
+    <CorePublicHeader Include="Engine\Core\Text\CaretGeometry.h" />
+    <CorePublicHeader Include="Engine\Core\Text\TextBoundaries.h" />
+    <CorePublicHeader Include="Engine\Core\Text\TextEditBuffer.h" />
+    <CorePublicHeader Include="Engine\Core\Text\TextEditCommands.h" />
     <CorePublicHeader Include="Engine\Core\Visual2D\Visual2DNode.h" />
     <CorePublicHeader Include="Engine\Core\Visual2D\Visual2DCanvas.h" />
     <CorePublicHeader Include="Engine\Core\Visual2D\ScreenVisual2DManager.h" />
     <CorePublicHeader Include="Engine\Core\Visual2D\Visual2DComponents.h" />
+    <CorePublicHeader Include="Engine\Core\Visual2D\Visual2DTextField.h" />
     <CorePublicHeader Include="Engine\Core\Visual2D\Visual2DInputRouter.h" />
+    <CorePublicHeader Include="Engine\Core\Visual2D\Visual2DKeyboardRouter.h" />
     <CorePublicHeader Include="Engine\Core\Visual2D\Visual2DSurface.h" />
     <CorePublicHeader Include="Engine\Core\Visual2D\Visual2DWidgets.h" />
     <CorePublicHeader Include="Engine\Graphics.D3D12\Text\TextRendering.h" />

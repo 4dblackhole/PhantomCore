@@ -84,6 +84,9 @@
     <Filter Include="Core\Visual2D">
       <UniqueIdentifier>{70888888-8888-4888-8888-888888888828}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Core\Text">
+      <UniqueIdentifier>{70888888-8888-4888-8888-888888888829}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Pch.h" />
@@ -114,6 +117,12 @@
     <ClInclude Include="..\Core\Visual2D\ScreenVisual2DManager.h"><Filter>Core\Visual2D</Filter></ClInclude>
     <ClInclude Include="..\Core\Visual2D\Visual2DComponents.h"><Filter>Core\Visual2D</Filter></ClInclude>
     <ClInclude Include="..\Core\Visual2D\Visual2DInputRouter.h"><Filter>Core\Visual2D</Filter></ClInclude>
+    <ClInclude Include="..\Core\Text\CaretGeometry.h"><Filter>Core\Text</Filter></ClInclude>
+    <ClInclude Include="..\Core\Text\TextBoundaries.h"><Filter>Core\Text</Filter></ClInclude>
+    <ClInclude Include="..\Core\Text\TextEditBuffer.h"><Filter>Core\Text</Filter></ClInclude>
+    <ClInclude Include="..\Core\Text\TextEditCommands.h"><Filter>Core\Text</Filter></ClInclude>
+    <ClInclude Include="..\Core\Visual2D\Visual2DKeyboardRouter.h"><Filter>Core\Visual2D</Filter></ClInclude>
+    <ClInclude Include="..\Core\Visual2D\Visual2DTextField.h"><Filter>Core\Visual2D</Filter></ClInclude>
     <ClInclude Include="..\Core\Visual2D\Visual2DSurface.h"><Filter>Core\Visual2D</Filter></ClInclude>
     <ClInclude Include="..\Core\Visual2D\Visual2DWidgets.h"><Filter>Core\Visual2D</Filter></ClInclude>
     <ClInclude Include="..\Graphics.D3D12\Renderer\D3D12Renderer.h"><Filter>Graphics.D3D12\Renderer</Filter></ClInclude>
@@ -179,6 +188,12 @@
     <ClCompile Include="..\Core\Visual2D\ScreenVisual2DManager.cpp"><Filter>Core\Visual2D</Filter></ClCompile>
     <ClCompile Include="..\Core\Visual2D\Visual2DComponents.cpp"><Filter>Core\Visual2D</Filter></ClCompile>
     <ClCompile Include="..\Core\Visual2D\Visual2DInputRouter.cpp"><Filter>Core\Visual2D</Filter></ClCompile>
+    <ClCompile Include="..\Core\Text\CaretGeometry.cpp"><Filter>Core\Text</Filter></ClCompile>
+    <ClCompile Include="..\Core\Text\TextBoundaries.cpp"><Filter>Core\Text</Filter></ClCompile>
+    <ClCompile Include="..\Core\Text\TextEditBuffer.cpp"><Filter>Core\Text</Filter></ClCompile>
+    <ClCompile Include="..\Core\Text\TextEditCommands.cpp"><Filter>Core\Text</Filter></ClCompile>
+    <ClCompile Include="..\Core\Visual2D\Visual2DKeyboardRouter.cpp"><Filter>Core\Visual2D</Filter></ClCompile>
+    <ClCompile Include="..\Core\Visual2D\Visual2DTextField.cpp"><Filter>Core\Visual2D</Filter></ClCompile>
     <ClCompile Include="..\Core\Visual2D\Visual2DSurface.cpp"><Filter>Core\Visual2D</Filter></ClCompile>
     <ClCompile Include="..\Core\Visual2D\Visual2DWidgets.cpp"><Filter>Core\Visual2D</Filter></ClCompile>
     <ClCompile Include="..\Graphics.D3D12\Renderer\D3D12Renderer.cpp"><Filter>Graphics.D3D12\Renderer</Filter></ClCompile>
@@ -262,6 +277,11 @@
   <ItemGroup>
     <ClCompile Include="..\Platform.Win32\Input\Win32TextInput.cpp"><Filter>Platform.Win32\Input</Filter></ClCompile>
     <ClInclude Include="..\Platform.Win32\Input\Win32TextInput.h"><Filter>Platform.Win32\Input</Filter></ClInclude>
+    <ClInclude Include="..\Platform.Win32\Input\TextInputHost.h"><Filter>Platform.Win32\Input</Filter></ClInclude>
+    <ClCompile Include="..\Platform.Win32\Input\Win32TextMessages.cpp"><Filter>Platform.Win32\Input</Filter></ClCompile>
+    <ClInclude Include="..\Platform.Win32\Input\Win32TextMessages.h"><Filter>Platform.Win32\Input</Filter></ClInclude>
+    <ClCompile Include="..\Platform.Win32\Input\Win32TextInputHost.cpp"><Filter>Platform.Win32\Input</Filter></ClCompile>
+    <ClInclude Include="..\Platform.Win32\Input\Win32TextInputHost.h"><Filter>Platform.Win32\Input</Filter></ClInclude>
     <ClInclude Include="..\Platform.Win32\Input\TextInput.h"><Filter>Platform.Win32\Input</Filter></ClInclude>
   </ItemGroup>
   <ItemGroup>
