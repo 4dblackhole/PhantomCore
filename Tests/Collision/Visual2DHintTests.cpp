@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -42,7 +43,8 @@ namespace
     // The first action of type; actions also hold the focus moves of the keyboard router.
     [[nodiscard]] const Action* FirstOf(const std::vector<Action>& actions, const ActionType type)
     {
-        const auto found = std::ranges::find_if(actions, [type](const Action& action) { return action.Type() == type; });
+        const auto found =
+            std::ranges::find_if(actions, [type](const Action& action) { return action.Type() == type; });
         return found != actions.end() ? &*found : nullptr;
     }
 
@@ -228,6 +230,50 @@ namespace
         Check(tip.IsShown(), "The hint comes back on the same control after the short delay");
     }
 
+    // Lines inside a control that keeps the pointer (a card's title), ancestor lookup and the plate's exact size.
+    void TestTooltipLines()
+    {
+        Visual2DCanvas canvas;
+        Tooltip tip(canvas, {});
+        Visual2DNode& card = CreateButton(canvas.Root(), {-200, 0, 300, 60}, L"", "Card");
+        Visual2DNode& title = CreateLabel(card, {20, 30, 200, 20}, L"Title", "Title");
+        Visual2DNode& other = CreateButton(canvas.Root(), {200, 0, 80, 40}, L"", "Other");
+        Visual2DNode& child = CreateSprite(other, {0, 0, 10, 10}, {}, "Child");
+        tip.SetLine(title, Hint(L"Title - Alias"));
+        const InputState idle;
+        const Point overTitle{-150, 40}, belowTitle{-150, 10};
+        tip.Update(0.6, idle, card.Id());
+        Check(!tip.IsShown(), "A line hint needs the pointer position");
+        tip.Update(0.6, idle, card.Id(), true, overTitle);
+        Check(tip.ShownTarget() == title.Id(), "Resting on the line inside the pointed card shows its hint");
+        tip.Update(0.016, idle, card.Id(), true, belowTitle);
+        Check(!tip.IsShown(), "Leaving the line hides its hint while the card stays pointed");
+        tip.Update(0.6, idle, other.Id(), true, overTitle);
+        Check(!tip.IsShown(), "A line shows nothing when the pointed control does not hold it");
+        tip.Clear();
+        tip.Update(0.6, idle, card.Id(), true, overTitle);
+        Check(!tip.IsShown() && tip.HintCount() == 0, "Clearing forgets every hint");
+
+        tip.Set(other, Hint(L"Other"));
+        tip.Update(0.0, idle, std::nullopt);
+        tip.Update(0.6, idle, child.Id());
+        Check(tip.ShownTarget() == other.Id(), "A pointed child shows its nearest hinted ancestor's hint");
+        const TooltipStyle style{};
+        const Rect plate = tip.PlateBounds().value_or(Rect{});
+        const Rect target = other.BoundsInCanvas();
+        const float oneLine = style.paddingY * 2.0F + style.regular.lineHeight;
+        Check(std::abs(plate.y + plate.height - (target.y - style.offset)) < 0.01F && plate.height == oneLine,
+              "The plate sits the offset under its control and is one line high");
+        tip.Set(other, Hint(L"Blue Hour Sketch of a Very Long Morning Over the Harbour and the Quiet Sea"));
+        const Rect grown = tip.PlateBounds().value_or(Rect{});
+        const Visual2DNode* label = FindNamed(canvas.Root(), "Tooltip.Label");
+        const std::wstring_view shown = label != nullptr ? label->GetComponent<TextVisualComponent>()->Text() : L"";
+        const auto lines = static_cast<float>(std::ranges::count(shown, L'\n') + 1);
+        Check(lines >= 2.0F && grown.width <= style.regular.maximumWidth,
+              "A new hint on a shown control shows at once, broken into lines");
+        Check(grown.height == style.paddingY * 2.0F + style.regular.lineHeight * lines, "The plate grows a line each");
+    }
+
     void TestPopupMenu()
     {
         Screen screen;
@@ -390,6 +436,7 @@ int TestVisual2DHints()
     failures = 0;
     TestTooltipTiming();
     TestTooltipPlacement();
+    TestTooltipLines();
     TestPopupMenu();
     TestMarquee();
     TestWrap();
