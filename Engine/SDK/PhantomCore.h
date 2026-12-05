@@ -5156,7 +5156,7 @@ private:
 
 // ===== BEGIN Engine\Core\Visual2D\Controls\Switch.h =====
 
-// An on/off switch: a track and a knob at its left (off) or right (on).
+// An on/off switch: a track and a knob at its left (off) or right (on), with an optional caption before the track.
 
 
 #include <optional>
@@ -5177,10 +5177,15 @@ struct SwitchStyle
     float knobSize{18.0F};
     float inset{3.0F};
     float cornerRadius{2.0F};
+    // The track at the node's right end, centred on its height; a zero side takes the node's.
+    Size trackSize{};
+    // The caption from the node's left edge to the track, centred on its height; a disabled switch draws it at
+    // disabledAlpha.
+    ControlTextStyle caption{};
 };
 
-// A click on an enabled switch turns it over and reports ValueCommitted (1 on, 0 off) from its node. SetOn changes
-// it without an action. A disabled switch takes no click.
+// A click anywhere on an enabled switch's node (the caption too) turns it over and reports ValueCommitted (1 on, 0 off)
+// from its node. SetOn changes it without an action. A disabled switch takes no click.
 class SwitchComponent final : public Visual2DComponent
 {
 public:
@@ -5188,6 +5193,8 @@ public:
 
     [[nodiscard]] bool IsOn() const noexcept;
     void SetOn(bool on);
+    [[nodiscard]] const std::wstring& Caption() const noexcept;
+    void SetCaption(std::wstring caption);
     [[nodiscard]] const SwitchStyle& Style() const noexcept;
     void SetStyle(SwitchStyle style);
 
@@ -5196,9 +5203,13 @@ public:
 
 private:
     void Paint();
+    // The child of parent that id names, made (a label or a panel named name) when it is not there yet: the track and
+    // the caption lie on the switch's node, the knob on the track.
+    [[nodiscard]] Visual2DNode& Part(Visual2DNode& parent, std::optional<NodeId>& id, const char* name, bool label);
 
     SwitchStyle style_;
-    std::optional<NodeId> knob_;
+    std::wstring caption_;
+    std::optional<NodeId> track_, knob_, captionNode_;
     bool on_{};
     // What is painted: on, enabled and the size, so a change paints again.
     std::optional<bool> paintedOn_;
