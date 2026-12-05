@@ -31,6 +31,10 @@ public:
     // The node under the pointer and the node a press captured; empty when there is none.
     [[nodiscard]] std::optional<NodeId> HoveredNode() const noexcept;
     [[nodiscard]] std::optional<NodeId> CapturedNode() const noexcept;
+    // Whether the last Process saw a left press, and the node that press hit (empty when it hit none). The
+    // keyboard router moves the focus by them.
+    [[nodiscard]] bool PressedInLastProcess() const noexcept;
+    [[nodiscard]] std::optional<NodeId> LastPressedNode() const noexcept;
 
 private:
     struct PointerSnapshot
@@ -68,6 +72,8 @@ private:
     // The pointer of the last Process; empty before the first one and after Reset.
     std::optional<PointerSnapshot> previousPointer_;
     bool hitTestInvalidated_{true};
+    bool pressedInLastProcess_{};
+    std::optional<NodeId> lastPressedNode_;
 };
 
 } // namespace PhantomCore

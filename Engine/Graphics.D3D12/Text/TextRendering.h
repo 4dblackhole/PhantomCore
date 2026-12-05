@@ -55,6 +55,13 @@ private:
 // every TextLayout made with the font.
 using FontHandle = std::shared_ptr<const Font>;
 
+// A place a caret may stand in a laid-out line: before the UTF-16 unit index, x pixels from the layout's left.
+struct TextCaretStop
+{
+    std::uint32_t index{};
+    float x{};
+};
+
 // Immutable shaping/placement result. Atlas locations are resolved only
 // when visible glyphs are submitted, so eviction never invalidates it.
 class TextLayout final
@@ -62,6 +69,9 @@ class TextLayout final
   public:
     ~TextLayout();
     [[nodiscard]] Float2 SizePixels() const noexcept;
+    // One stop at each cluster boundary, the start and the end included, left to right; empty unless the
+    // layout was made with TextDrawCommand::measureCaretStops.
+    [[nodiscard]] std::span<const TextCaretStop> CaretStopsPixels() const noexcept;
 
   private:
     friend class TextRenderSystem;
@@ -122,6 +132,8 @@ struct TextDrawCommand
     // inside the current render target.
     std::optional<Float4> clipRectPixels;
     TextStyle style{};
+    // Also measures the layout's caret stops (TextLayout::CaretStopsPixels). Part of the layout's identity.
+    bool measureCaretStops{};
 };
 
 // Text is submitted while a RenderContext is open. Prepared layouts retain

@@ -3,6 +3,7 @@
 #include "App/RenderSchedule.h"
 #include "Diagnostics/EngineDiagnostics.h"
 #include "Input/Input.h"
+#include "Input/TextInputHost.h"
 #include "Mesh/MeshRendering.h"
 #include "Rendering/RenderContext.h"
 #include "System/AudioSystem.h"
@@ -108,6 +109,7 @@ struct EngineServices
     std::uint32_t windowHeight{};
     IWindowControl *windowControl{}; // Nullable in offscreen/test contexts.
     IRenderRateControl *renderRateControl{}; // Nullable in offscreen/test contexts.
+    ITextInputHost *textInput{}; // Nullable in offscreen/test contexts.
 };
 
 // One Update invocation. deltaSeconds is QPC-derived and clamped by

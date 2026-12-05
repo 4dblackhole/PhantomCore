@@ -184,6 +184,27 @@ void Visual2DComponent::OnPointerClick(const PointerEvent&, std::vector<Action>&
 {
 }
 
+bool Visual2DComponent::AcceptsKeyboardFocus() const noexcept
+{
+    return false;
+}
+
+void Visual2DComponent::OnKeyboardFocusGained(KeyboardContext&, std::vector<Action>&)
+{
+}
+
+void Visual2DComponent::OnKeyboardFocusLost(bool, KeyboardContext&, std::vector<Action>&)
+{
+}
+
+void Visual2DComponent::OnKeyboardTurn(KeyboardContext&, std::vector<Action>&)
+{
+}
+
+void Visual2DComponent::OnTextInput(const TextInputEvent&, KeyboardContext&, std::vector<Action>&)
+{
+}
+
 Visual2DNode::Visual2DNode(NodeIdSource& nodeIds, std::string name)
     : nodeIds_(nodeIds),
       id_(nodeIds.Next()),
@@ -308,9 +329,12 @@ void Visual2DNode::SetBounds(const Rect bounds)
 
 Rect Visual2DNode::BoundsInCanvas() const
 {
-    return TransformRect(
-        {0.0F, 0.0F, size_.width, size_.height},
-        NativeMath::LoadFloat4x4(transform_.WorldMatrix()));
+    return MapLocalRectToCanvas({0.0F, 0.0F, size_.width, size_.height});
+}
+
+Rect Visual2DNode::MapLocalRectToCanvas(const Rect localRect) const
+{
+    return TransformRect(localRect, NativeMath::LoadFloat4x4(transform_.WorldMatrix()));
 }
 
 std::int32_t Visual2DNode::ZIndex() const noexcept

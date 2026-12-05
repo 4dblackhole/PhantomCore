@@ -193,6 +193,7 @@ void TextVisualComponent::RenewContent()
         return;
     content_ = std::make_shared<const TextContent>(TextContent{text_, font_, fontSize_, alignment_, fontWeight_});
     measurement_ = std::make_shared<TextMeasurement>();
+    measurement_->caretStopsRequested = caretStopsRequested_;
 }
 
 std::wstring_view TextVisualComponent::Text() const noexcept
@@ -310,6 +311,19 @@ void TextVisualComponent::AppendDrawPackets(
 std::optional<Size> TextVisualComponent::MeasuredSize() const noexcept
 {
     return measurement_ ? measurement_->size : std::nullopt;
+}
+
+void TextVisualComponent::SetCaretStopsRequested(const bool requested)
+{
+    if (caretStopsRequested_ == requested)
+        return;
+    caretStopsRequested_ = requested;
+    RenewContent();
+}
+
+std::span<const CaretStop> TextVisualComponent::CaretStops() const noexcept
+{
+    return measurement_ ? std::span<const CaretStop>{measurement_->caretStops} : std::span<const CaretStop>{};
 }
 
 void TextVisualComponent::SetTextOffset(Point offset)

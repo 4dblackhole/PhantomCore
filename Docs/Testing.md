@@ -1,6 +1,6 @@
 # CPU 테스트와 장치 통합 테스트
 
-테스트는 공개 `PhantomCore.h`만 include한다. 본문은 `Tests/App`, `Tests/Audio`, `Tests/Collision`에 있다.
+테스트는 공개 `PhantomCore.h`만 include한다. 본문은 `Tests/App`, `Tests/Audio`, `Tests/Collision`, `Tests/Text`에 있다.
 
 | 프로젝트(`Tests/`) | 산출물 | 필요한 것 | 용도 |
 | --- | --- | --- | --- |
@@ -10,7 +10,8 @@
 
 ## CPU 테스트
 
-- 검사: Camera·충돌·입력·Visual2D 트리/위젯/표면·화면 관리자, 오디오 clock 추정기(모의 mixer), `RenderSchedule`.
+- 검사: Camera·충돌·입력·Visual2D 트리/위젯/표면·화면 관리자, 오디오 clock 추정기(모의 mixer), `RenderSchedule`,
+  글자 편집(`Tests/Text`: 버퍼·키 표·경계·caret 위치), Win32 글자 메시지 변환(가짜 IMM), 입력칸·키보드 포커스(가짜 호스트).
 - SDK 프로젝트를 참조하지 않고 엔진 CPU 소스를 직접 빌드한다. FMOD와 장치를 쓰지 않는다. 본문은 통합 테스트와 공유한다.
 - CPU CI는 Debug·Release에서 없는 `FmodRoot`로 빌드·실행하고 스타일 검사도 돌린다. 실제 GPU·오디오 검증을 대신하지 않는다.
 - CPU 소스를 더하면 이 프로젝트의 소스·필터 목록도 고친다. 장치가 필요한 검사는 통합 테스트에 둔다.
@@ -32,6 +33,7 @@ msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=Debug
 | `--texture-assets <자산 루트>` | 그 폴더의 WIC 이미지 전체 등록·handle 재사용·Canvas 렌더링 |
 | `--text-rendering` | 글꼴·배치 캐시·아틀라스 회수, GPU 진단 |
 | `--text-boundaries` | 글자 경계값: 거절하는 값, 깨진 문자열, 10만 자, 극단 크기, 빈 clip·NaN, 배치 캐시 2,048/2,049개 |
+| `--text-caret` | DirectWrite caret stop: 0~끝, 증가, 끝 x = 측정 폭, 서로게이트 쌍·결합 문자는 한 클러스터 |
 | `--text-pixels` | 글자 합성 픽셀 |
 | `--window-width` | 창 폭만 바뀔 때 요소 크기·정렬 픽셀 |
 | `--visual2d-pixels` | Canvas 합성 순서·깊이, 월드 패널 |

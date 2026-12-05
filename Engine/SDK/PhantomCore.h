@@ -1379,6 +1379,7 @@ private:
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <variant>
 #include <vector>
 
@@ -1465,6 +1466,73 @@ struct InputEvent
 };
 static_assert(std::variant_size_v<InputEvent::Kind> == static_cast<std::size_t>(InputEventType::MouseWheel) + 1);
 
+// Names the kinds of TextInputEvent, in the order of TextInputEvent::Kind.
+enum class TextInputEventType : std::uint8_t
+{
+    EditKey,
+    Character,
+    CompositionUpdate,
+    CompositionCommit,
+    CompositionEnd,
+    WindowDeactivated,
+    WindowActivated,
+};
+
+// One text-editing message of the window, kept apart from the Raw Input stream: it has no QPC time and is never
+// a timing source. Recorded only while a text input host is active (see ITextInputHost).
+struct TextInputEvent
+{
+    // A key-down of the window (repeats included) that the IME did not take. The modifiers are the key state
+    // when the message arrived; alt marks Alt held (AltGr is Ctrl+Alt: control is then false).
+    struct EditKey
+    {
+        std::uint16_t virtualKey{};
+        bool control{};
+        bool shift{};
+        bool alt{};
+    };
+    // A typed character, a surrogate pair already joined; control characters never come here.
+    struct Character
+    {
+        char32_t codePoint{};
+    };
+    // The IME's composition string now. cursor is a UTF-16 index into text; the target is the part being
+    // converted (empty when targetBegin == targetEnd). Empty text means no composition is shown.
+    struct CompositionUpdate
+    {
+        std::wstring text;
+        std::size_t cursor{};
+        std::size_t targetBegin{};
+        std::size_t targetEnd{};
+    };
+    // Text the IME finished composing.
+    struct CompositionCommit
+    {
+        std::wstring text;
+    };
+    struct CompositionEnd
+    {
+    };
+    // Another program's window came to the front, and then this one again.
+    struct WindowDeactivated
+    {
+    };
+    struct WindowActivated
+    {
+    };
+    using Kind = std::variant<EditKey, Character, CompositionUpdate, CompositionCommit, CompositionEnd,
+                              WindowDeactivated, WindowActivated>;
+
+    Kind kind;
+
+    [[nodiscard]] TextInputEventType Type() const noexcept
+    {
+        return static_cast<TextInputEventType>(kind.index());
+    }
+};
+static_assert(std::variant_size_v<TextInputEvent::Kind> ==
+              static_cast<std::size_t>(TextInputEventType::WindowActivated) + 1);
+
 // Public snapshot and timestamped event stream populated by Win32 Raw Input.
 // PumpMessages begins a fresh update turn before dispatching messages:
 // pressed/released, mouse deltas, wheel, and Events() are therefore only
@@ -1496,10 +1564,13 @@ public:
     [[nodiscard]] bool IsMouseInsideWindow() const noexcept;
     [[nodiscard]] float MouseWheelDelta() const noexcept;
     [[nodiscard]] std::span<const InputEvent> Events() const noexcept;
+    // This Update's text-editing messages in arrival order; always empty while no text input host is active.
+    [[nodiscard]] std::span<const TextInputEvent> TextEvents() const noexcept;
     [[nodiscard]] std::int64_t PerformanceCounterFrequency() const noexcept;
 
 private:
     friend class Win32Window;
+    friend class Win32TextInputHost;
     friend struct InputStateTestAccess;
 
     static constexpr std::size_t KeyCount = 256;
@@ -1527,6 +1598,9 @@ private:
         bool insideWindow) noexcept;
     void AddMouseWheel(float delta, std::int64_t timestamp) noexcept;
     void PushEvent(const InputEvent& event) noexcept;
+    // Starts or stops keeping text events from the next one on.
+    void SetTextRecording(bool recording) noexcept;
+    void PushTextEvent(TextInputEvent event) noexcept;
 
     std::array<bool, KeyCount> keysDown_{};
     std::array<bool, KeyCount> keysPressed_{};
@@ -1541,12 +1615,129 @@ private:
     bool mouseInsideWindow_{};
     float mouseWheelDelta_{};
     std::vector<InputEvent> events_;
+    // Reserved when recording starts, so a focused text field reuses its capacity.
+    std::vector<TextInputEvent> textEvents_;
+    bool textRecording_{};
     bool eventStorageFailed_{};
     std::int64_t performanceCounterFrequency_{};
 };
 
 } // namespace PhantomCore
 // ===== END Engine\Platform.Win32\Input\Input.h =====
+
+// ===== BEGIN Engine\Platform.Win32\Input\TextInputHost.h =====
+
+// The window's text-input services for an engine text field: IME attachment, candidate placement, clipboard and
+// the user's caret and double-click settings.
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+
+
+namespace PhantomCore
+{
+// A rectangle of the window's client area in pixels, top-left origin.
+struct TextInputArea
+{
+    std::int32_t x{};
+    std::int32_t y{};
+    std::uint32_t width{};
+    std::uint32_t height{};
+
+    [[nodiscard]] friend bool operator==(const TextInputArea&, const TextInputArea&) noexcept = default;
+};
+
+// Half of one caret blink period where the system gives none (no host, or the setting cannot be read).
+inline constexpr double DefaultCaretBlinkSeconds = 0.53;
+
+// How far apart in time and client pixels two presses may be to count as a double click.
+struct DoubleClickSettings
+{
+    double seconds{0.5};
+    std::uint32_t width{4};
+    std::uint32_t height{4};
+};
+
+// Borrowed from Run through EngineServices::textInput (null without a window). Calls belong to the game-loop
+// thread. While no text field is active the IME is detached from the window, so a Korean or Japanese input
+// mode never composes over the game, and InputState::TextEvents stays empty.
+class ITextInputHost
+{
+public:
+    virtual ~ITextInputHost() = default;
+
+    // Attaches the IME and starts recording text events from the next message on.
+    virtual void Activate() noexcept = 0;
+    // Cancels any IME composition, detaches the IME and stops recording. The field keeps or drops its own copy
+    // of the composition; the host never commits it.
+    virtual void Deactivate() noexcept = 0;
+    // Cancels the IME's composition without detaching it, after the field committed its own copy.
+    virtual void CancelComposition() noexcept = 0;
+    // Where the caret is, so the IME puts its candidate list beside it.
+    virtual void SetCompositionArea(TextInputArea caret) noexcept = 0;
+    // The clipboard's Unicode text; empty when there is none or another program holds the clipboard.
+    [[nodiscard]] virtual std::optional<std::wstring> ReadClipboardText() = 0;
+    // False when the clipboard cannot be written now.
+    virtual bool WriteClipboardText(std::wstring_view text) noexcept = 0;
+    // Half of one blink period; empty when the user turned blinking off.
+    [[nodiscard]] virtual std::optional<double> CaretBlinkSeconds() const noexcept = 0;
+    [[nodiscard]] virtual DoubleClickSettings DoubleClick() const noexcept = 0;
+};
+
+} // namespace PhantomCore
+// ===== END Engine\Platform.Win32\Input\TextInputHost.h =====
+
+// ===== BEGIN Engine\Platform.Win32\Input\Win32TextMessages.h =====
+
+// Turns the window's keyboard, character and IME messages into TextInputEvents. The IMM32 and key-state reads go
+// through ITextMessageSource, so the translation runs without a window in the CPU tests. Message, WPARAM and
+// LPARAM values are the Win32 ones, passed as plain integers so this header needs no Windows.h.
+
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+
+namespace PhantomCore
+{
+class ITextMessageSource
+{
+public:
+    virtual ~ITextMessageSource() = default;
+    // GCS_RESULTSTR or GCS_COMPSTR of the current composition; empty when the IME cannot be read.
+    [[nodiscard]] virtual std::optional<std::wstring> CompositionString(std::uint32_t kind) = 0;
+    // GCS_CURSORPOS: the caret's UTF-16 index in the composition string.
+    [[nodiscard]] virtual std::optional<std::size_t> CompositionCursor() = 0;
+    // GCS_COMPATTR: one ATTR_* byte for each UTF-16 unit of the composition string.
+    [[nodiscard]] virtual std::vector<std::uint8_t> CompositionAttributes() = 0;
+    [[nodiscard]] virtual bool IsKeyDown(std::uint16_t virtualKey) const noexcept = 0;
+};
+
+class Win32TextMessageTranslator final
+{
+public:
+    // Appends the events message stands for to events: none for a message that is not text input.
+    void Translate(std::uint32_t message, std::uintptr_t wParam, std::intptr_t lParam, ITextMessageSource& source,
+                   std::vector<TextInputEvent>& events);
+    // Forgets a high surrogate still waiting for its pair.
+    void Reset() noexcept;
+
+private:
+    static void TranslateKey(std::uint32_t message, std::uintptr_t wParam, const ITextMessageSource& source,
+                             std::vector<TextInputEvent>& events);
+    void TranslateCharacter(std::uintptr_t wParam, std::vector<TextInputEvent>& events);
+    static void TranslateComposition(std::intptr_t lParam, ITextMessageSource& source,
+                                     std::vector<TextInputEvent>& events);
+
+    std::optional<wchar_t> pendingHighSurrogate_;
+};
+
+} // namespace PhantomCore
+// ===== END Engine\Platform.Win32\Input\Win32TextMessages.h =====
 
 // ===== BEGIN Engine\Platform.Win32\Input\TextInput.h =====
 #include <cstdint>
@@ -2323,6 +2514,268 @@ private:
 } // namespace PhantomCore
 // ===== END Engine\Core\System\TransformNode.h =====
 
+// ===== BEGIN Engine\Core\Text\CaretGeometry.h =====
+
+// Caret positions of one line of text: where each caret stop lies, which stop a click is nearest to, and how far
+// to scroll so the caret stays in view. Pure; the renderer publishes the stops it measured (TextMeasurement).
+
+#include <cstddef>
+#include <optional>
+#include <span>
+
+
+namespace PhantomCore
+{
+// A place the caret may stand: before the UTF-16 unit index, x units from the start of the laid-out line.
+struct CaretStop
+{
+    std::size_t index{};
+    float x{};
+
+    [[nodiscard]] friend bool operator==(const CaretStop&, const CaretStop&) noexcept = default;
+};
+
+// The stops describe a text of textLength units: they start at 0, end at textLength and rise strictly.
+[[nodiscard]] bool CaretStopsMatch(std::span<const CaretStop> stops, std::size_t textLength) noexcept;
+// The x of the stop at index; empty when no stop stands there.
+[[nodiscard]] std::optional<float> CaretX(std::span<const CaretStop> stops, std::size_t index) noexcept;
+// The index of the stop nearest to x: a point between two stops goes to the closer one, a tie to the later.
+// 0 for no stops.
+[[nodiscard]] std::size_t NearestCaretIndex(std::span<const CaretStop> stops, float x) noexcept;
+// The scroll (how far the line is moved left) that shows caretX inside a view viewWidth wide, changing scroll as
+// little as possible and never leaving empty room after a line contentWidth wide.
+[[nodiscard]] float ScrollToShowCaret(float scroll, float caretX, float viewWidth, float contentWidth) noexcept;
+
+} // namespace PhantomCore
+// ===== END Engine\Core\Text\CaretGeometry.h =====
+
+// ===== BEGIN Engine\Core\Text\TextBoundaries.h =====
+
+// Where a caret, a word or a cut may fall in UTF-16 text: never inside a surrogate pair, and on the renderer's
+// cluster boundaries when its caret stops for the same text are known.
+
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string_view>
+#include <utility>
+
+
+namespace PhantomCore
+{
+// UTF-16 units of one text a renderer lays out and draws; the rest is not drawn. Text from files can be any
+// length, and laying it out takes time and memory in proportion to it.
+inline constexpr std::size_t MaximumDrawnTextUnits = 1000;
+
+[[nodiscard]] bool IsHighSurrogate(wchar_t unit) noexcept;
+[[nodiscard]] bool IsLowSurrogate(wchar_t unit) noexcept;
+// The code point that starts at index (a lone surrogate stands for itself).
+[[nodiscard]] char32_t CodePointAt(std::wstring_view text, std::size_t index) noexcept;
+// The code point boundary after index (at most text.size()) and before it (at least 0).
+[[nodiscard]] std::size_t NextCodePointBoundary(std::wstring_view text, std::size_t index) noexcept;
+[[nodiscard]] std::size_t PreviousCodePointBoundary(std::wstring_view text, std::size_t index) noexcept;
+// The longest start of text no more than limit units long that does not split a surrogate pair.
+[[nodiscard]] std::size_t FitCodePoints(std::wstring_view text, std::size_t limit) noexcept;
+
+// The caret boundary after and before index: a stop of stops when they match text, else a code point boundary.
+[[nodiscard]] std::size_t NextCaretBoundary(std::wstring_view text, std::span<const CaretStop> stops,
+                                            std::size_t index) noexcept;
+[[nodiscard]] std::size_t PreviousCaretBoundary(std::wstring_view text, std::span<const CaretStop> stops,
+                                                std::size_t index) noexcept;
+
+// What a character counts as for word movement. Letters and digits of every script (Hangul, kana and Han
+// included) are Word; white space is Space; ASCII, Latin-1, general, CJK and full-width punctuation and
+// symbols are Punctuation.
+enum class TextCharacterClass : std::uint8_t
+{
+    Word,
+    Space,
+    Punctuation,
+};
+[[nodiscard]] TextCharacterClass ClassifyCharacter(char32_t codePoint) noexcept;
+
+// Ctrl+Right: past any white space, then to the end of the run of one class.
+[[nodiscard]] std::size_t NextWordStop(std::wstring_view text, std::size_t index) noexcept;
+// Ctrl+Left: back over any white space, then to the start of the run of one class.
+[[nodiscard]] std::size_t PreviousWordStop(std::wstring_view text, std::size_t index) noexcept;
+// [begin, end) of the run of one class holding the character at index (the one before it at the end of text).
+[[nodiscard]] std::pair<std::size_t, std::size_t> WordAt(std::wstring_view text, std::size_t index) noexcept;
+
+} // namespace PhantomCore
+// ===== END Engine\Core\Text\TextBoundaries.h =====
+
+// ===== BEGIN Engine\Core\Text\TextEditBuffer.h =====
+
+// The state and edits of one single-line text field: committed text, caret and selection, the IME's composition
+// and the field's rules. Pure: the clipboard is read through the context and written through the result.
+
+
+#include <cstddef>
+#include <functional>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+
+
+namespace PhantomCore
+{
+// The IME's composition shown at the caret. cursor and the target (the part being converted, empty when
+// targetBegin == targetEnd) are UTF-16 indices into text.
+struct TextComposition
+{
+    std::wstring text;
+    std::size_t cursor{};
+    std::size_t targetBegin{};
+    std::size_t targetEnd{};
+};
+
+struct TextFieldRules
+{
+    // UTF-16 units the committed text may hold; a text field allows no more than a renderer draws.
+    std::size_t maxLength{MaximumDrawnTextUnits};
+    // The only characters text may contain (a number field passes its digits); empty allows all.
+    std::optional<std::u32string> allowedCharacters;
+};
+
+// What one edit did. The field turns it into actions, a clipboard write and caret blinking.
+struct TextEditResult
+{
+    bool textChanged{};
+    // The caret, the selection or the composition moved.
+    bool caretMoved{};
+    bool submitted{};
+    bool canceled{};
+    // Text a copy or cut puts on the clipboard.
+    std::optional<std::wstring> clipboardWrite;
+
+    // This result followed by next.
+    void Merge(TextEditResult next);
+};
+
+// What a key command may consult. caretStops are the renderer's stops for the shown text (or none yet); the
+// reader gives the clipboard's text or empty when it cannot.
+struct TextEditContext
+{
+    std::span<const CaretStop> caretStops;
+    std::function<std::optional<std::wstring>()> readClipboard;
+};
+
+class TextEditBuffer final
+{
+public:
+    explicit TextEditBuffer(TextFieldRules rules = {});
+
+    [[nodiscard]] const std::wstring& Text() const noexcept;
+    [[nodiscard]] std::size_t Caret() const noexcept;
+    [[nodiscard]] std::size_t Anchor() const noexcept;
+    [[nodiscard]] bool HasSelection() const noexcept;
+    [[nodiscard]] std::size_t SelectionStart() const noexcept;
+    [[nodiscard]] std::size_t SelectionEnd() const noexcept;
+    [[nodiscard]] const std::optional<TextComposition>& Composition() const noexcept;
+    [[nodiscard]] const TextFieldRules& Rules() const noexcept;
+    // The text as shown: the committed text with the composition at the caret. Reuses shown's capacity.
+    void BuildShownText(std::wstring& shown) const;
+    // The caret in the shown text: inside the composition while there is one.
+    [[nodiscard]] std::size_t ShownCaret() const noexcept;
+
+    // Replaces the text, dropping control characters and what passes maxLength (not checked against the allowed
+    // characters: the owner gives what it wants shown). The caret goes to the end; a composition is dropped.
+    bool SetText(std::wstring_view text);
+    // New rules cut the text to the new maxLength.
+    void SetRules(TextFieldRules rules);
+
+    // Mouse placement; index is in the committed text and snaps to a code point boundary.
+    bool PlaceCaret(std::size_t index, bool extendSelection) noexcept;
+    bool Select(std::size_t anchor, std::size_t caret) noexcept;
+
+    // A typed character replaces the selection; it is refused when it is not allowed or the field is full.
+    TextEditResult InsertCharacter(char32_t codePoint);
+    // Starting a composition deletes the selection first. Empty text ends the composition. What passes maxLength
+    // with the committed text is not shown (a full field shows no composition).
+    TextEditResult UpdateComposition(TextComposition composition);
+    // The IME's result replaces the composition; what passes maxLength is dropped, a disallowed result entirely.
+    TextEditResult CommitComposition(std::wstring_view text);
+    // Commits the field's own copy of the composition (focus lost, a click, the window left the front).
+    TextEditResult CommitPendingComposition();
+    TextEditResult CancelComposition() noexcept;
+    // Drops line breaks, tabs and other control characters, refuses the whole text when a character is not
+    // allowed, and keeps what fits maxLength.
+    TextEditResult Paste(std::wstring_view text);
+
+    // Key commands (see FindTextEditOperation). Each assumes no composition; the field commits it first.
+    TextEditResult MoveLeft(const TextEditContext& context);
+    TextEditResult SelectLeft(const TextEditContext& context);
+    TextEditResult MoveRight(const TextEditContext& context);
+    TextEditResult SelectRight(const TextEditContext& context);
+    TextEditResult MoveWordLeft(const TextEditContext& context);
+    TextEditResult SelectWordLeft(const TextEditContext& context);
+    TextEditResult MoveWordRight(const TextEditContext& context);
+    TextEditResult SelectWordRight(const TextEditContext& context);
+    TextEditResult MoveHome(const TextEditContext& context);
+    TextEditResult SelectHome(const TextEditContext& context);
+    TextEditResult MoveEnd(const TextEditContext& context);
+    TextEditResult SelectEnd(const TextEditContext& context);
+    TextEditResult SelectAll(const TextEditContext& context);
+    TextEditResult DeleteBackward(const TextEditContext& context);
+    TextEditResult DeleteForward(const TextEditContext& context);
+    TextEditResult DeleteWordBackward(const TextEditContext& context);
+    TextEditResult DeleteWordForward(const TextEditContext& context);
+    TextEditResult Copy(const TextEditContext& context);
+    TextEditResult Cut(const TextEditContext& context);
+    TextEditResult PasteClipboard(const TextEditContext& context);
+    TextEditResult Submit(const TextEditContext& context);
+    TextEditResult Cancel(const TextEditContext& context);
+
+private:
+    // Moves the caret to caret; keeps the anchor when extending, else collapses the selection there.
+    [[nodiscard]] TextEditResult MoveTo(std::size_t caret, bool extendSelection) noexcept;
+    // Deletes the selection, or else [from, to) around the caret.
+    [[nodiscard]] TextEditResult Erase(std::size_t from, std::size_t to);
+    // Replaces the selection with clean text. Too long text is cut when cut is set and else refused.
+    [[nodiscard]] TextEditResult Replace(std::wstring_view clean, bool cut);
+    [[nodiscard]] bool Allowed(std::wstring_view text) const;
+    [[nodiscard]] std::wstring_view Selected() const noexcept;
+
+    std::wstring text_;
+    std::size_t caret_{};
+    std::size_t anchor_{};
+    std::optional<TextComposition> composition_;
+    TextFieldRules rules_;
+};
+
+// A key command of TextEditBuffer.
+using TextEditOperation = TextEditResult (TextEditBuffer::*)(const TextEditContext&);
+
+} // namespace PhantomCore
+// ===== END Engine\Core\Text\TextEditBuffer.h =====
+
+// ===== BEGIN Engine\Core\Text\TextEditCommands.h =====
+
+// Which edit a key does in a single-line field. A table lookup, so a new key is a new row.
+
+
+#include <cstdint>
+#include <optional>
+
+
+namespace PhantomCore
+{
+// A key-down with the modifiers held. Keys are Win32 Virtual-Key values.
+struct TextEditKey
+{
+    std::uint16_t virtualKey{};
+    bool control{};
+    bool shift{};
+};
+
+// The command of key; empty for a key that edits nothing (letters arrive as characters, Tab does nothing).
+[[nodiscard]] std::optional<TextEditOperation> FindTextEditOperation(TextEditKey key) noexcept;
+
+} // namespace PhantomCore
+// ===== END Engine\Core\Text\TextEditCommands.h =====
+
 // ===== BEGIN Engine\Core\Visual2D\Visual2DNode.h =====
 
 // Backend-neutral 2D visual tree. A Visual2DNode is a concrete component host;
@@ -2333,11 +2786,13 @@ private:
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -2471,6 +2926,11 @@ struct TextFont
     }
 };
 
+// Picks the font for a text, for a game whose fonts cover different scripts (for example a Latin font for
+// Latin text and a CJK one once Hangul, kana or Han appear). A control style that takes one calls it again
+// whenever its text changes.
+using TextFontChoice = std::function<TextFont(std::wstring_view text)>;
+
 // Immutable content/style shared by draw packets.
 struct TextContent
 {
@@ -2488,6 +2948,10 @@ using TextContentHandle = std::shared_ptr<const TextContent>;
 struct TextMeasurement
 {
     std::optional<Size> size;
+    // Set by the asker before the first draw: the renderer then also publishes where the caret may stand, in
+    // logical units from the start of the laid-out line (see TextVisualComponent::SetCaretStopsRequested).
+    bool caretStopsRequested{};
+    std::vector<CaretStop> caretStops;
 };
 using TextMeasurementHandle = std::shared_ptr<TextMeasurement>;
 
@@ -2664,6 +3128,10 @@ enum class ActionType : std::uint8_t
     Clicked,
     ValueChanged,
     SelectionChanged,
+    TextChanged,
+    TextSubmitted,
+    TextCanceled,
+    FocusChanged,
 };
 
 // What a behavior component reports, with the data only that kind carries.
@@ -2680,7 +3148,24 @@ struct Action
     {
         std::size_t index{};
     };
-    using Change = std::variant<Clicked, ValueChanged, SelectionChanged>;
+    // The committed text of a text field changed (typing, a commit, a paste, a cut).
+    struct TextChanged
+    {
+    };
+    // Enter in a text field; the field keeps the keyboard focus.
+    struct TextSubmitted
+    {
+    };
+    // Escape in a text field that had no composition; the field then lost the keyboard focus.
+    struct TextCanceled
+    {
+    };
+    struct FocusChanged
+    {
+        bool gained{};
+    };
+    using Change = std::variant<Clicked, ValueChanged, SelectionChanged, TextChanged, TextSubmitted, TextCanceled,
+                                FocusChanged>;
 
     NodeId source{};
     Change change;
@@ -2702,12 +3187,48 @@ struct Action
         const auto* selected = std::get_if<SelectionChanged>(&change);
         return selected != nullptr ? std::optional<std::size_t>{selected->index} : std::nullopt;
     }
+    // Whether a FocusChanged action gained the focus; empty for another kind.
+    [[nodiscard]] std::optional<bool> FocusGained() const noexcept
+    {
+        const auto* focus = std::get_if<FocusChanged>(&change);
+        return focus != nullptr ? std::optional<bool>{focus->gained} : std::nullopt;
+    }
 };
-static_assert(std::variant_size_v<Action::Change> == static_cast<std::size_t>(ActionType::SelectionChanged) + 1);
+static_assert(std::variant_size_v<Action::Change> == static_cast<std::size_t>(ActionType::FocusChanged) + 1);
+
+// Where a Canvas lies in the window: maps its centered, Y-up logical points to top-left client pixels.
+struct CanvasScreenPlacement
+{
+    Size logicalSize{};
+    float pixelScale{1.0F};
+    Point screenOrigin{};
+
+    [[nodiscard]] Point ToScreen(const Point canvasPoint) const noexcept
+    {
+        return {screenOrigin.x + (canvasPoint.x + logicalSize.width * 0.5F) * pixelScale,
+                screenOrigin.y + (logicalSize.height * 0.5F - canvasPoint.y) * pixelScale};
+    }
+};
+
+// What the focused component may use during one Visual2DKeyboardRouter::Process. It lives on the stack of that
+// call; a component never keeps it or the host.
+struct KeyboardContext
+{
+    // The window's text input host; null without a window (offscreen runs and tests).
+    ITextInputHost* host{};
+    // The placement of the focused node's Canvas.
+    CanvasScreenPlacement placement{};
+    // Set by the component to give up the focus after the event it handles (Escape).
+    bool releaseFocus{};
+    // Set by the component when it commits its own copy of a composition and cancels the IME's; the router then
+    // drops a result the IME still sends for it.
+    bool committedComposition{};
+};
 
 class Visual2DNode;
 class Visual2DCanvas;
 class Visual2DInputRouter;
+class Visual2DKeyboardRouter;
 
 class Visual2DComponent
 {
@@ -2732,6 +3253,15 @@ public:
     virtual void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions);
     virtual void OnPointerRelease(const PointerEvent& event, std::vector<Action>& actions);
     virtual void OnPointerClick(const PointerEvent& event, std::vector<Action>& actions);
+    // Keyboard focus (see Visual2DKeyboardRouter). A component that accepts it makes its node focusable; the
+    // router calls the others only on the focused node. Each does nothing unless a component overrides it.
+    [[nodiscard]] virtual bool AcceptsKeyboardFocus() const noexcept;
+    virtual void OnKeyboardFocusGained(KeyboardContext& context, std::vector<Action>& actions);
+    // commitComposition: keep the composition as text (a click elsewhere, Blur), or drop it (the node was hidden).
+    virtual void OnKeyboardFocusLost(bool commitComposition, KeyboardContext& context, std::vector<Action>& actions);
+    // Once in each Process while focused, before this Update's text events.
+    virtual void OnKeyboardTurn(KeyboardContext& context, std::vector<Action>& actions);
+    virtual void OnTextInput(const TextInputEvent& event, KeyboardContext& context, std::vector<Action>& actions);
 
 protected:
     Visual2DComponent() = default;
@@ -2779,6 +3309,8 @@ public:
     [[nodiscard]] Rect Bounds() const noexcept;
     void SetBounds(Rect bounds);
     [[nodiscard]] Rect BoundsInCanvas() const;
+    // A node-local rectangle in Canvas coordinates (its bounding box when the node is rotated).
+    [[nodiscard]] Rect MapLocalRectToCanvas(Rect localRect) const;
 
     [[nodiscard]] std::int32_t ZIndex() const noexcept;
     void SetZIndex(std::int32_t zIndex) noexcept;
@@ -2863,6 +3395,7 @@ public:
 private:
     friend class Visual2DCanvas;
     friend class Visual2DInputRouter;
+    friend class Visual2DKeyboardRouter;
 
     struct HitResult
     {
@@ -3023,6 +3556,10 @@ public:
     [[nodiscard]] CanvasScaleMode ScaleMode() const noexcept;
     void SetViewportSize(Size viewportSize);
     void SetFixedLogicalSize(Size logicalSize);
+    // Where this Canvas lies in the window when its top-left is at screenOrigin client pixels.
+    [[nodiscard]] CanvasScreenPlacement ScreenPlacement(Point screenOrigin = {}) const noexcept;
+    // A Canvas point in top-left client pixels: the inverse of MapScreenPointer.
+    [[nodiscard]] Point MapToScreen(Point canvasPosition, Point screenOrigin = {}) const noexcept;
 
     [[nodiscard]] Visual2DNode& Root() noexcept;
     [[nodiscard]] const Visual2DNode& Root() const noexcept;
@@ -3045,6 +3582,7 @@ public:
 
 private:
     friend class Visual2DInputRouter;
+    friend class Visual2DKeyboardRouter;
 
     [[nodiscard]] Visual2DNode::HitResult HitTest(Point position);
     void CreateAnchors();
@@ -3240,6 +3778,7 @@ private:
 #include <array>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string_view>
 
 
@@ -3296,6 +3835,11 @@ public:
     [[nodiscard]] Rect ContentBounds() const noexcept;
     void SetContentBounds(Rect bounds);
     [[nodiscard]] std::optional<Size> MeasuredSize() const noexcept;
+    // Asks the renderer to publish caret stops with the size; a text field's label does. Off by default, so
+    // other labels cost nothing.
+    void SetCaretStopsRequested(bool requested);
+    // The stops the renderer measured for the current text; empty until it drew it (see TextMeasurement).
+    [[nodiscard]] std::span<const CaretStop> CaretStops() const noexcept;
     // Moves glyphs inside the unchanged layout/clip rectangle.
     void SetTextOffset(Point offset);
     // Optional second copy shares the same shaping result; its displacement
@@ -3314,6 +3858,7 @@ private:
     std::uint16_t fontWeight_{400};
     Color textColor_{1.0F, 1.0F, 1.0F, 1.0F};
     TextAlignment alignment_{TextAlignment::Leading};
+    bool caretStopsRequested_{};
     std::optional<Rect> contentBounds_;
     Point textOffset_{};
     std::optional<Point> repeatOffset_;
@@ -3544,6 +4089,172 @@ private:
 } // namespace PhantomCore
 // ===== END Engine\Core\Visual2D\Visual2DComponents.h =====
 
+// ===== BEGIN Engine\Core\Visual2D\Visual2DTextField.h =====
+
+// A single-line text field drawn by the engine: the Windows IME composes into it, and it takes the keyboard focus
+// from Visual2DKeyboardRouter.
+
+
+#include <optional>
+#include <string>
+#include <string_view>
+
+
+namespace PhantomCore
+{
+// How a text field looks. The engine gives defaults only; a game fills it from its skin.
+struct TextFieldStyle
+{
+    TextFont font{};
+    // When set, picks the font of the shown text (composition included) and of the placeholder instead of font.
+    TextFontChoice fontChoice;
+    float fontSize{18.0F};
+    std::uint16_t fontWeight{400};
+    Color textColor{1.0F, 1.0F, 1.0F, 1.0F};
+    Color placeholderColor{1.0F, 1.0F, 1.0F, 0.45F};
+    Color caretColor{1.0F, 1.0F, 1.0F, 1.0F};
+    float caretWidth{2.0F};
+    Color selectionColor{0.26F, 0.47F, 0.86F, 0.55F};
+    Color compositionUnderlineColor{1.0F, 1.0F, 1.0F, 0.9F};
+    // The whole composition gets the thin line, the part being converted the thick one.
+    float compositionUnderlineThickness{1.0F};
+    float targetUnderlineThickness{2.0F};
+    // The frame while not focused (normal, hovered, disabled); focusedColor while focused.
+    VisualStyle frame{};
+    Color focusedColor{0.24F, 0.28F, 0.36F, 1.0F};
+    float cornerRadius{6.0F};
+    // Room between the frame and the text on the left and the right.
+    float horizontalPadding{10.0F};
+};
+
+// Edits the text of its node. CreateTextField assembles the node: a Sprite frame, a rectangle collider and this
+// component, which keeps its parts (text, placeholder, selection, underlines, caret) in one clipped child.
+// Reports TextChanged, TextSubmitted (Enter) and TextCanceled (Escape, which also gives up the focus) actions.
+// Clicks place the caret, a drag selects, a double click selects a word. Ctrl+A/C/X/V, Shift+Delete,
+// Ctrl+Insert, Shift+Insert, arrows, Home and End edit as in a Windows edit box; Tab does nothing.
+class TextFieldComponent final : public Visual2DComponent
+{
+public:
+    // maxLength above MaximumDrawnTextUnits is lowered to it.
+    explicit TextFieldComponent(TextFieldStyle style = {}, TextFieldRules rules = {});
+
+    // The committed text (without a composition).
+    [[nodiscard]] std::wstring_view Text() const noexcept;
+    // Replaces the text without an action; drops a composition and puts the caret at the end.
+    void SetText(std::wstring_view text);
+    [[nodiscard]] std::wstring_view Placeholder() const noexcept;
+    // Shown while the field is empty and not focused.
+    void SetPlaceholder(std::wstring placeholder);
+    [[nodiscard]] const TextFieldStyle& Style() const noexcept;
+    void SetStyle(TextFieldStyle style);
+    [[nodiscard]] const TextFieldRules& Rules() const noexcept;
+    void SetRules(TextFieldRules rules);
+    void SelectAll();
+
+    [[nodiscard]] bool HasKeyboardFocus() const noexcept;
+    [[nodiscard]] bool IsComposing() const noexcept;
+    [[nodiscard]] std::size_t Caret() const noexcept;
+    [[nodiscard]] std::size_t SelectionStart() const noexcept;
+    [[nodiscard]] std::size_t SelectionEnd() const noexcept;
+    // Whether the caret is drawn now: focused, the window in front, the blink on, and the renderer's caret
+    // stops known for the shown text (they are not in the frame right after an edit).
+    [[nodiscard]] bool IsCaretShown() const noexcept;
+
+    void Update(double elapsedSeconds) override;
+    void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPointerMove(const PointerEvent& event, std::vector<Action>& actions) override;
+    [[nodiscard]] bool AcceptsKeyboardFocus() const noexcept override;
+    void OnKeyboardFocusGained(KeyboardContext& context, std::vector<Action>& actions) override;
+    void OnKeyboardFocusLost(bool commitComposition, KeyboardContext& context, std::vector<Action>& actions) override;
+    void OnKeyboardTurn(KeyboardContext& context, std::vector<Action>& actions) override;
+    void OnTextInput(const TextInputEvent& event, KeyboardContext& context, std::vector<Action>& actions) override;
+
+private:
+    // The child nodes that draw the field, found again by id (a game may remove them; they are then rebuilt).
+    struct Parts
+    {
+        Visual2DNode& content;
+        Visual2DNode& selection;
+        TextVisualComponent& text;
+        TextVisualComponent& placeholder;
+        Visual2DNode& compositionLine;
+        Visual2DNode& targetLine;
+        Visual2DNode& caret;
+    };
+    struct PartIds
+    {
+        NodeId content{};
+        NodeId selection{};
+        NodeId text{};
+        NodeId placeholder{};
+        NodeId compositionLine{};
+        NodeId targetLine{};
+        NodeId caret{};
+    };
+    struct PressRecord
+    {
+        double time{};
+        Point position{};
+    };
+
+    [[nodiscard]] TextFont FontFor(std::wstring_view text) const;
+    [[nodiscard]] Parts EnsureParts();
+    [[nodiscard]] std::optional<Parts> FindParts();
+    void ApplyStyle(Parts& parts);
+    // Turns an edit into actions and the clipboard write, restarts the blink and shows the new text.
+    void Finish(TextEditResult result, ITextInputHost* host, std::vector<Action>& actions);
+    void ShowText();
+    // Places the caret, selection and underlines from the renderer's stops; hides them while the stops do not
+    // match the shown text.
+    void Layout();
+    [[nodiscard]] std::span<const CaretStop> ShownStops();
+    // The stops when they match the shown text; an empty text has the single stop 0.
+    [[nodiscard]] std::optional<std::span<const CaretStop>> MatchingStops();
+    [[nodiscard]] float StopX(std::span<const CaretStop> stops, std::size_t index) const noexcept;
+    [[nodiscard]] float CaretHeight(const Visual2DNode& content) const noexcept;
+    [[nodiscard]] std::optional<std::size_t> IndexAt(Point localPosition);
+    // A second press close enough in time and place to the first (the user's double-click settings).
+    [[nodiscard]] bool IsDoubleClick(const PressRecord& first, Point position) const noexcept;
+    [[nodiscard]] bool BlinkOn() const noexcept;
+    void RestartBlink() noexcept;
+    // The caret in window pixels for the IME; empty while it is not placed.
+    [[nodiscard]] std::optional<TextInputArea> CaretArea(const KeyboardContext& context);
+    void HandleEditKey(const TextInputEvent::EditKey& key, KeyboardContext& context, std::vector<Action>& actions);
+    // Commits this field's own copy of the composition and cancels the IME's, telling the router (whose late-result
+    // guard keeps the text from going in twice). Nothing without a composition.
+    [[nodiscard]] TextEditResult CommitOwnComposition(KeyboardContext& context);
+    // Moves a caret or anchor that stands inside a cluster (placed by code point before the stops were known) to
+    // the cluster's start.
+    void SnapToStops(std::span<const CaretStop> stops);
+
+    TextEditBuffer buffer_;
+    TextFieldStyle style_;
+    std::wstring placeholder_;
+    // The committed text with the composition, as last given to the text part.
+    std::wstring shown_;
+    std::optional<PartIds> parts_;
+    // How far the text is moved left so the caret stays in view.
+    float scroll_{};
+    // Seconds of Update; the blink and double clicks are timed by it.
+    double clock_{};
+    double blinkStart_{};
+    std::optional<double> blinkSeconds_{DefaultCaretBlinkSeconds};
+    DoubleClickSettings doubleClick_{};
+    // Client pixels per logical unit of the focused Canvas, for the double-click distance.
+    float pixelScale_{1.0F};
+    std::optional<PressRecord> lastPress_;
+    // The caret area last given to the IME.
+    std::optional<TextInputArea> imeArea_;
+    bool focused_{};
+    bool windowActive_{true};
+    // A click committed the composition; the IME's own copy is cancelled in the next keyboard turn.
+    bool imeCancelPending_{};
+    bool caretShown_{};
+};
+
+} // namespace PhantomCore
+// ===== END Engine\Core\Visual2D\Visual2DTextField.h =====
+
 // ===== BEGIN Engine\Core\Visual2D\Visual2DInputRouter.h =====
 
 
@@ -3576,6 +4287,10 @@ public:
     // The node under the pointer and the node a press captured; empty when there is none.
     [[nodiscard]] std::optional<NodeId> HoveredNode() const noexcept;
     [[nodiscard]] std::optional<NodeId> CapturedNode() const noexcept;
+    // Whether the last Process saw a left press, and the node that press hit (empty when it hit none). The
+    // keyboard router moves the focus by them.
+    [[nodiscard]] bool PressedInLastProcess() const noexcept;
+    [[nodiscard]] std::optional<NodeId> LastPressedNode() const noexcept;
 
 private:
     struct PointerSnapshot
@@ -3613,10 +4328,118 @@ private:
     // The pointer of the last Process; empty before the first one and after Reset.
     std::optional<PointerSnapshot> previousPointer_;
     bool hitTestInvalidated_{true};
+    bool pressedInLastProcess_{};
+    std::optional<NodeId> lastPressedNode_;
 };
 
 } // namespace PhantomCore
 // ===== END Engine\Core\Visual2D\Visual2DInputRouter.h =====
+
+// ===== BEGIN Engine\Core\Visual2D\Visual2DKeyboardRouter.h =====
+
+
+#include <functional>
+#include <optional>
+#include <span>
+
+
+namespace PhantomCore
+{
+// One Canvas a Scene shows: its pointer router after this Update's Process (null when the Canvas takes no
+// pointer input) and where its top-left lies in the window, for MapScreenPointer and IME placement.
+struct KeyboardCanvas
+{
+    Visual2DCanvas* canvas{}; // Borrowed for the Process call.
+    const Visual2DInputRouter* pointer{}; // Borrowed for the Process call; null when none.
+    Point screenOrigin{};
+};
+
+struct KeyboardInput
+{
+    // InputState::TextEvents of this Update.
+    std::span<const TextInputEvent> events;
+    // EngineServices::textInput; null without a window.
+    ITextInputHost* host{};
+};
+
+struct KeyboardResult
+{
+    // A text field had the keyboard focus during this Update (at its start or from a press in it). The Scene
+    // then skips its own keyboard shortcuts, so one Escape is not both "leave the field" and "close the panel".
+    bool captured{};
+
+    // Whether the text field took key this Update. A field edits with characters and editing keys, never with
+    // the function keys F1-F24, which stay the Scene's even while a field has the focus. The one rule every
+    // Scene asks instead of reading captured.
+    [[nodiscard]] bool Captures(std::uint16_t virtualKey) const noexcept;
+};
+
+// Owns the keyboard focus of a Scene: one node, in one of its canvases, whose components accept it (a text
+// field). A press on a focusable node focuses it, a press anywhere else blurs it (the press still reaches the
+// control under it), and the focused node gets the window's text events. The Scene owns one as a value member
+// and calls Process once in each Update after its pointer routers. A play Scene has none, so the IME stays
+// detached and no text events are recorded.
+class Visual2DKeyboardRouter final
+{
+public:
+    Visual2DKeyboardRouter() = default;
+    // Detaches the IME when a node still has the focus. It never touches the Canvas, which may be gone.
+    ~Visual2DKeyboardRouter();
+    Visual2DKeyboardRouter(const Visual2DKeyboardRouter&) = delete;
+    Visual2DKeyboardRouter& operator=(const Visual2DKeyboardRouter&) = delete;
+
+    [[nodiscard]] KeyboardResult Process(std::span<const KeyboardCanvas> canvases, const KeyboardInput& input);
+    // Gives node the focus as a press would; false when it does not accept the focus (or is hidden or disabled).
+    bool Focus(Visual2DCanvas& canvas, NodeId node, ITextInputHost* host, Point screenOrigin = {});
+    // Takes the focus away; a composition becomes text.
+    void Blur();
+    // Takes the focus away, dropping a composition. Call before removing the focused node's Canvas.
+    void Reset();
+
+    [[nodiscard]] bool HasFocus() const noexcept;
+    [[nodiscard]] std::optional<NodeId> FocusedNode() const noexcept;
+    // The Canvas of the focused node; null without focus.
+    [[nodiscard]] const Visual2DCanvas* FocusedCanvas() const noexcept;
+
+private:
+    struct Focused
+    {
+        // Borrowed: the Scene keeps the Canvas alive while it has the focus and calls Reset before removing it.
+        Visual2DCanvas* canvas{};
+        NodeId node{};
+        Point screenOrigin{};
+    };
+
+    void HandlePress(std::span<const KeyboardCanvas> canvases, ITextInputHost* host);
+    // Drops the focus of a node that was removed, hidden or disabled since the last Process.
+    void CheckFocusedNode();
+    void Deliver(std::span<const TextInputEvent> events);
+    void MoveFocus(const Focused& next, ITextInputHost* host);
+    // Ends the focus; commitComposition as for Visual2DComponent::OnKeyboardFocusLost.
+    void Release(bool commitComposition);
+    [[nodiscard]] KeyboardContext MakeContext() const noexcept;
+    void Announce(const Focused& focused, bool gained);
+    // Calls call with each component of the node with id, finding the node again after each call (a component
+    // may change the tree). False when the node is gone.
+    static bool VisitComponents(Visual2DCanvas& canvas, NodeId id, const std::function<void(Visual2DComponent&)>& call);
+    // The node with id when it is shown and enabled and a component of it accepts the focus; else null.
+    [[nodiscard]] static Visual2DNode* Focusable(Visual2DCanvas& canvas, NodeId id) noexcept;
+
+    // Records a field committing its own copy of a composition (KeyboardContext::committedComposition).
+    void NoteOwnCommit(KeyboardContext& context) noexcept;
+    // Whether event is a result the IME sent late for a composition a field already committed itself.
+    [[nodiscard]] bool IsLateCommit(const TextInputEvent& event) noexcept;
+
+    std::optional<Focused> focus_;
+    // A field committed its own composition and asked the IME to cancel; a result that still comes before the
+    // next composition starts is that same text and is dropped, so it never goes in twice.
+    bool dropLateCommit_{};
+    // The host the focus activated. EngineServices lends it for longer than any Scene lives.
+    ITextInputHost* host_{};
+};
+
+} // namespace PhantomCore
+// ===== END Engine\Core\Visual2D\Visual2DKeyboardRouter.h =====
 
 // ===== BEGIN Engine\Core\Visual2D\Visual2DSurface.h =====
 
@@ -3806,6 +4629,13 @@ namespace PhantomCore
     Rect bounds,
     std::vector<std::wstring> items,
     std::string name = "ComboBox");
+// A frame (Sprite), a rectangle collider and a TextFieldComponent; give the focus with Visual2DKeyboardRouter.
+[[nodiscard]] Visual2DNode& CreateTextField(
+    Visual2DNode& parent,
+    Rect bounds,
+    TextFieldStyle style = {},
+    TextFieldRules rules = {},
+    std::string name = "TextField");
 
 } // namespace PhantomCore
 // ===== END Engine\Core\Visual2D\Visual2DWidgets.h =====
@@ -3866,6 +4696,13 @@ private:
 // every TextLayout made with the font.
 using FontHandle = std::shared_ptr<const Font>;
 
+// A place a caret may stand in a laid-out line: before the UTF-16 unit index, x pixels from the layout's left.
+struct TextCaretStop
+{
+    std::uint32_t index{};
+    float x{};
+};
+
 // Immutable shaping/placement result. Atlas locations are resolved only
 // when visible glyphs are submitted, so eviction never invalidates it.
 class TextLayout final
@@ -3873,6 +4710,9 @@ class TextLayout final
   public:
     ~TextLayout();
     [[nodiscard]] Float2 SizePixels() const noexcept;
+    // One stop at each cluster boundary, the start and the end included, left to right; empty unless the
+    // layout was made with TextDrawCommand::measureCaretStops.
+    [[nodiscard]] std::span<const TextCaretStop> CaretStopsPixels() const noexcept;
 
   private:
     friend class TextRenderSystem;
@@ -3933,6 +4773,8 @@ struct TextDrawCommand
     // inside the current render target.
     std::optional<Float4> clipRectPixels;
     TextStyle style{};
+    // Also measures the layout's caret stops (TextLayout::CaretStopsPixels). Part of the layout's identity.
+    bool measureCaretStops{};
 };
 
 // Text is submitted while a RenderContext is open. Prepared layouts retain
@@ -5065,6 +5907,7 @@ struct EngineServices
     std::uint32_t windowHeight{};
     IWindowControl *windowControl{}; // Nullable in offscreen/test contexts.
     IRenderRateControl *renderRateControl{}; // Nullable in offscreen/test contexts.
+    ITextInputHost *textInput{}; // Nullable in offscreen/test contexts.
 };
 
 // One Update invocation. deltaSeconds is QPC-derived and clamped by
