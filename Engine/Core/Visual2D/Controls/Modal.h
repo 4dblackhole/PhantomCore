@@ -1,27 +1,31 @@
 #pragma once
 
 // A dialog's frame: a scrim over the whole Canvas that takes every press behind the dialog, and a panel centred on
-// the Canvas, scaled down on a Canvas narrower than the panel's reference width. It sits in the overlay layer's
-// Modal tier, so lists and menus opened from it and hints show above it, and a dialog opened later sits above an
-// earlier one. While open the keyboard focus stays inside it. The game builds the panel's content once and keeps
-// it: closing hides the dialog (ending every press in it), it is not destroyed until the Modal is.
+// the Canvas, scaled down only when it does not fit. It sits in the overlay layer's Modal tier, so lists and menus
+// opened from it and hints show above it, and a dialog opened later sits above an earlier one. While open the
+// keyboard focus stays inside it, and Enter and Escape choose the buttons the game named. The game builds the panel's
+// content once and keeps it: closing hides the dialog (ending every press in it), it is not destroyed until the
+// Modal is.
 
 #include "Visual2D/Controls/ControlStyle.h"
 #include "Visual2D/Visual2DOverlayLayer.h"
 
+#include <memory>
 #include <optional>
 #include <string>
 
 
 namespace PhantomCore
 {
+class InputState;
 class Visual2DCanvas;
+struct KeyboardResult;
 
 struct ModalStyle
 {
     Color scrim{0.0F, 0.0F, 0.0F, 0.45F};
-    // A Canvas narrower than this scales the panel by its width over this (never above 1).
-    float referenceWidth{1280.0F};
+    // Room kept free around the panel on each side; a panel larger than the Canvas less this room scales down.
+    float margin{0.0F};
     float minimumScale{0.1F};
 };
 
@@ -37,11 +41,11 @@ public:
 
     // The scrim over the Canvas (visible exactly while the dialog is open) and the panel the game fills (its own
     // coordinates, origin at its bottom left).
-    [[nodiscard]] Visual2DNode& Scrim();
-    [[nodiscard]] Visual2DNode& Panel();
-    // The panel's unscaled size; the panel is centred and scaled at once.
+    [[nodiscard]] Visual2DNode& Scrim() noexcept;
+    [[nodiscard]] Visual2DNode& Panel() noexcept;
+    // The panel's unscaled size; the panel is centred and scaled at once, and again after each Canvas resize.
     void SetPanelSize(Size size);
-    // Centres and scales the panel for the Canvas's size now (after a resize).
+    // Centres and scales the panel for the Canvas's size now.
     void Layout();
     // Opens the dialog above every other dialog; an open one comes to the top.
     void Open();
@@ -49,15 +53,29 @@ public:
     // Process.
     void Close() noexcept;
     [[nodiscard]] bool IsOpen() const noexcept;
+    // Whether action reports that the layer closed the dialog on its own (CloseAll, CloseTier): the game drops what
+    // it was waiting for in the dialog.
+    [[nodiscard]] bool WasDismissed(const Action& action) const noexcept;
     // The panel's scale on this Canvas.
     [[nodiscard]] float Scale() const noexcept;
+
+    // The buttons (nodes inside the panel) that Enter and Escape choose; none for a key without one.
+    void SetKeyButtons(std::optional<NodeId> enter, std::optional<NodeId> escape) noexcept;
+    // The button chosen by a key of this Update: Enter or Escape that no focused control took (a focused text field
+    // reports its own submit and cancel), while this dialog holds the keyboard (no list, menu or later dialog above
+    // it) and the button is enabled. The game handles it as that button's click.
+    [[nodiscard]] std::optional<NodeId> KeyChoice(const InputState& input, const KeyboardResult& keys) const noexcept;
 
 private:
     Visual2DCanvas& canvas_;
     ModalStyle style_;
+    // The scrim: owned by the overlay layer once opened there, else (a layer of no Canvas) by unplaced_.
+    Visual2DNode* scrim_{};
+    std::unique_ptr<Visual2DNode> unplaced_;
     std::optional<OverlayId> overlay_;
     Size panelSize_{};
     float scale_{1.0F};
+    std::optional<NodeId> enter_, escape_;
 };
 
 } // namespace PhantomCore
