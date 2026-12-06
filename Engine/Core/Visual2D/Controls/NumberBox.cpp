@@ -4,6 +4,7 @@
 #include "Visual2D/Visual2DWidgets.h"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <format>
@@ -22,18 +23,31 @@ namespace
     // The longest text a number takes: sign, 15 significant digits, point and places, with room to spare.
     constexpr std::size_t MaximumNumberLength = 32;
 
-    // Digits, then '-' for a range below 0 and '.' for places.
-    TextFieldRules NumberRules(const NumberBoxRange& range)
+    // Digits, '-' and '.' in every box: the commit rounds and keeps the number within the range, so a typed sign or
+    // point never changes what the other digits mean, and typing and pasting take the same characters.
+    TextFieldRules NumberRules()
     {
         TextFieldRules rules;
         rules.maxLength = MaximumNumberLength;
-        std::u32string characters = U"0123456789";
-        if (range.minimum < 0.0)
-            characters += U'-';
-        if (range.decimals > 0)
-            characters += U'.';
-        rules.allowedCharacters = std::move(characters);
+        rules.allowedCharacters = std::u32string(U"0123456789-.");
         return rules;
+    }
+
+    // Adds one to the decimal digits (no sign), carrying to the left ("9.99" is "10.00").
+    void AddOneToLastDigit(std::string& digits)
+    {
+        for (auto place = digits.rbegin(); place != digits.rend(); ++place)
+        {
+            if (*place == '.')
+                continue;
+            if (*place != '9')
+            {
+                ++*place;
+                return;
+            }
+            *place = '0';
+        }
+        digits.insert(digits.begin(), '1');
     }
 
     // Children() hands out its nodes, so a const parent still finds a node the component may change.
@@ -77,6 +91,30 @@ std::wstring FormatNumber(const double value, const int decimals)
     if (zero && text.starts_with(L'-'))
         text.erase(0, 1);
     return text;
+}
+
+double RoundToPlaces(const double value, const int decimals)
+{
+    if (!std::isfinite(value))
+        return value;
+    // The shortest text that reads back as value is the decimal number it stands for.
+    std::array<char, 400> buffer{};
+    const auto [end, error] = std::to_chars(buffer.data(), buffer.data() + buffer.size(), std::abs(value),
+                                            std::chars_format::fixed);
+    if (error != std::errc{})
+        return value;
+    std::string digits(buffer.data(), end);
+    const std::size_t point = digits.find('.');
+    const std::size_t places = static_cast<std::size_t>(Places(decimals));
+    if (point == std::string::npos || digits.size() - point - 1 <= places)
+        return value;
+    const bool up = digits[point + 1 + places] >= '5';
+    digits.resize(places == 0 ? point : point + 1 + places);
+    if (up)
+        AddOneToLastDigit(digits);
+    double rounded{};
+    static_cast<void>(std::from_chars(digits.data(), digits.data() + digits.size(), rounded));
+    return value < 0.0 ? -rounded : rounded;
 }
 
 std::optional<double> ParseNumber(const std::wstring_view text)
@@ -177,12 +215,15 @@ void NumberBoxComponent::ReleaseFocus() noexcept
         releasePending_ = true;
 }
 
-double NumberBoxComponent::Fit(const double value) const noexcept
+double NumberBoxComponent::Fit(const double value) const
 {
-    const double scale = std::pow(10.0, Places(range_.decimals));
-    const double low = std::min(range_.minimum, range_.maximum), high = std::max(range_.minimum, range_.maximum);
-    const double kept = std::isfinite(value) ? std::clamp(value, low, high) : low;
-    const double rounded = std::clamp(std::round(kept * scale) / scale, low, high);
+    // The ends are rounded like the value, so the value always shows as it is.
+    constexpr double Limit = NumberBoxRange::MaximumMagnitude;
+    const double first = RoundToPlaces(std::clamp(range_.minimum, -Limit, Limit), range_.decimals);
+    const double second = RoundToPlaces(std::clamp(range_.maximum, -Limit, Limit), range_.decimals);
+    const double low = std::min(first, second), high = std::max(first, second);
+    const double kept = std::isfinite(value) ? value : low;
+    const double rounded = std::clamp(RoundToPlaces(std::clamp(kept, -Limit, Limit), range_.decimals), low, high);
     // No negative zero: it would show as "-0".
     return rounded == 0.0 ? 0.0 : rounded;
 }
@@ -210,7 +251,7 @@ TextFieldComponent& NumberBoxComponent::Field()
             return *field;
     static_cast<void>(Frame());
     Visual2DNode& node = CreatePanel(Owner(), BoxBounds(), FieldName);
-    auto& field = node.AddComponent<TextFieldComponent>(FieldStyle(), NumberRules(range_));
+    auto& field = node.AddComponent<TextFieldComponent>(FieldStyle(), NumberRules());
     field_ = node.Id();
     field.SetText(FormatNumber(value_, range_.decimals));
     return field;
@@ -265,7 +306,7 @@ void NumberBoxComponent::Layout()
     const Rect box = BoxBounds();
     TextFieldComponent& field = Field();
     field.SetStyle(FieldStyle());
-    field.SetRules(NumberRules(range_));
+    field.SetRules(NumberRules());
     if (Visual2DNode* fieldNode = FindChild(owner, field_))
         fieldNode->SetBounds(box);
     Frame().SetBounds(box);
@@ -327,10 +368,10 @@ bool NumberBoxComponent::CancelDrag() noexcept
     if (!std::exchange(dragging_, false) || !press.has_value())
         return false;
     value_ = press->value;
-    // Shown at once, so a screen that reads right after sees the value put back.
+    // Shown at once, so a screen that reads right after sees them put back: a number being typed stays typed.
     if (Visual2DNode* fieldNode = FindChild(Owner(), field_))
         if (auto* field = fieldNode->GetComponent<TextFieldComponent>())
-            field->SetText(FormatNumber(value_, range_.decimals));
+            field->SetText(press->text);
     return true;
 }
 
@@ -355,8 +396,9 @@ void NumberBoxComponent::OnPointerPress(const PointerEvent& event, std::vector<A
 {
     if (event.Button() != PointerButton::Left || !Owner().IsEnabled())
         return;
-    const std::optional<double> typed = ParseNumber(Field().Text());
-    press_ = Press{event.canvasPosition.x, typed.has_value() ? Fit(*typed) : value_};
+    const std::wstring text(Field().Text());
+    const std::optional<double> typed = ParseNumber(text);
+    press_ = Press{event.canvasPosition.x, value_, text, typed.has_value() ? Fit(*typed) : value_};
     dragging_ = false;
     // A click places the caret (and a double click selects) as in a text field, in the box's own coordinates.
     PointerEvent inField = event;
@@ -376,7 +418,7 @@ void NumberBoxComponent::OnPointerMove(const PointerEvent& event, std::vector<Ac
     dragging_ = true;
     const float pixelsPerStep = std::max(style_.pixelsPerStep, 1.0F);
     const auto ticks = static_cast<double>(std::lround(moved / pixelsPerStep));
-    const double next = Fit(press_->value + ticks * range_.step);
+    const double next = Fit(press_->from + ticks * range_.step);
     if (next == value_ && Field().Text() == FormatNumber(value_, range_.decimals))
         return;
     value_ = next;
@@ -413,7 +455,7 @@ void NumberBoxComponent::OnPressEnded() noexcept
 
 bool NumberBoxComponent::UsesWheel() const noexcept
 {
-    return focused_;
+    return focused_ && Owner().IsEnabled();
 }
 
 bool NumberBoxComponent::AcceptsKeyboardFocus() const noexcept
@@ -442,9 +484,9 @@ void NumberBoxComponent::OnKeyboardFocusLost(const bool commitComposition, Keybo
     Field().OnKeyboardFocusLost(commitComposition, context, inside);
     focused_ = false;
     releasePending_ = false;
-    // A drag the focus leaves (Escape) ends here and commits nothing; otherwise the typed text is taken.
-    if (!CancelDrag())
-        static_cast<void>(TakeText(actions, 0));
+    // A drag the focus leaves ends here as cancelled; the text typed before it (or the shown value) is taken.
+    CancelDrag();
+    static_cast<void>(TakeText(actions, 0));
 }
 
 void NumberBoxComponent::OnKeyboardTurn(KeyboardContext& context, std::vector<Action>&)
@@ -464,16 +506,17 @@ void NumberBoxComponent::OnTextInput(const TextInputEvent& event, KeyboardContex
     const bool plain = key != nullptr && !key->alt && !key->control;
     if (plain && key->virtualKey == KeyEscape)
     {
-        // Escape shows the value again (a drag's press value) and gives the keyboard up; nothing is reported.
-        if (!CancelDrag())
-            ShowValue();
+        // Escape drops the typed text (a drag's too) and gives the keyboard up; nothing is reported.
+        CancelDrag();
+        ShowValue();
         context.releaseFocus = true;
         return;
     }
     if (plain && key->virtualKey == KeyReturn)
     {
-        if (!dragging_)
-            static_cast<void>(TakeText(actions, 0));
+        // In a drag, Enter cancels it and takes the text typed before it.
+        CancelDrag();
+        static_cast<void>(TakeText(actions, 0));
         context.releaseFocus = true;
         return;
     }
