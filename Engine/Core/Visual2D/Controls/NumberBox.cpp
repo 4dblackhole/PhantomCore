@@ -22,6 +22,9 @@ namespace
     constexpr Color Clear{0.0F, 0.0F, 0.0F, 0.0F};
     // The longest text a number takes: sign, 15 significant digits, point and places, with room to spare.
     constexpr std::size_t MaximumNumberLength = 32;
+    // Room for the shortest fixed-point text of any double: the smallest subnormal (4.9e-324) takes 326 characters,
+    // the largest double 309.
+    constexpr std::size_t FixedTextCapacity = 400;
 
     // Digits, '-' and '.' in every box: the commit rounds and keeps the number within the range, so a typed sign or
     // point never changes what the other digits mean, and typing and pasting take the same characters.
@@ -98,7 +101,7 @@ double RoundToPlaces(const double value, const int decimals)
     if (!std::isfinite(value))
         return value;
     // The shortest text that reads back as value is the decimal number it stands for.
-    std::array<char, 400> buffer{};
+    std::array<char, FixedTextCapacity> buffer{};
     const auto [end, error] = std::to_chars(buffer.data(), buffer.data() + buffer.size(), std::abs(value),
                                             std::chars_format::fixed);
     if (error != std::errc{})
@@ -215,15 +218,21 @@ void NumberBoxComponent::ReleaseFocus() noexcept
         releasePending_ = true;
 }
 
+double NumberBoxRange::Limit(const int decimals) noexcept
+{
+    constexpr double DecimalBase = 10.0;
+    return std::pow(DecimalBase, MaximumDigits - Places(decimals));
+}
+
 double NumberBoxComponent::Fit(const double value) const
 {
     // The ends are rounded like the value, so the value always shows as it is.
-    constexpr double Limit = NumberBoxRange::MaximumMagnitude;
-    const double first = RoundToPlaces(std::clamp(range_.minimum, -Limit, Limit), range_.decimals);
-    const double second = RoundToPlaces(std::clamp(range_.maximum, -Limit, Limit), range_.decimals);
+    const double limit = NumberBoxRange::Limit(range_.decimals);
+    const double first = RoundToPlaces(std::clamp(range_.minimum, -limit, limit), range_.decimals);
+    const double second = RoundToPlaces(std::clamp(range_.maximum, -limit, limit), range_.decimals);
     const double low = std::min(first, second), high = std::max(first, second);
     const double kept = std::isfinite(value) ? value : low;
-    const double rounded = std::clamp(RoundToPlaces(std::clamp(kept, -Limit, Limit), range_.decimals), low, high);
+    const double rounded = std::clamp(RoundToPlaces(std::clamp(kept, -limit, limit), range_.decimals), low, high);
     // No negative zero: it would show as "-0".
     return rounded == 0.0 ? 0.0 : rounded;
 }

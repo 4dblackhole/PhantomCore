@@ -16,8 +16,9 @@ namespace PhantomCore
 {
 struct NumberBoxRange
 {
-    // The ends, rounded to the places like the value; at most MaximumMagnitude from 0 (a whole number up to it is
-    // exact, and its text with the places fits the box).
+    // The ends, rounded to the places like the value; within Limit(decimals) of 0, so the value has at most
+    // MaximumDigits digits with its places: a double holds them exactly, the box shows them as they are and its text
+    // fits.
     double minimum{0.0};
     double maximum{100.0};
     // What one tick adds or takes: a drag of NumberBoxStyle::pixelsPerStep, one wheel notch, one Up or Down. It moves
@@ -27,7 +28,9 @@ struct NumberBoxRange
     // Places after the point the value keeps and the box shows; 0 for whole numbers. At most MaximumDecimals.
     int decimals{0};
     static constexpr int MaximumDecimals{6};
-    static constexpr double MaximumMagnitude{1e15};
+    static constexpr int MaximumDigits{15};
+    // 10^(MaximumDigits - decimals): 1e15 for whole numbers, 1e9 with 6 places.
+    [[nodiscard]] static double Limit(int decimals) noexcept;
 };
 
 struct NumberBoxStyle

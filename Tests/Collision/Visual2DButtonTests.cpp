@@ -854,14 +854,21 @@ namespace
         Check(RoundToPlaces(0.125, 2) == 0.13 && RoundToPlaces(1.5, 0) == 2.0 && RoundToPlaces(1.004, 2) == 1.0,
               "Below a half rounds down");
 
-        // The range's ends are rounded to the places, and its size stays within MaximumMagnitude.
+        // The range's ends are rounded to the places, and its size stays within NumberBoxRange::Limit.
         box.SetRange({0.123, 1.0, 0.01, 2});
         box.SetValue(0.0);
         Check(box.Value() == 0.12 && box.Text() == L"0.12", "A range end off the places is rounded like the value");
         box.SetRange({-1e20, 1e20, 1.0, 6});
         box.SetValue(1e20);
-        Check(box.Value() == NumberBoxRange::MaximumMagnitude && box.Text().size() <= 32,
-              "A huge range is kept within MaximumMagnitude and its text fits");
+        Check(box.Value() == 1e9 && box.Text() == L"1000000000.000000",
+              "A huge range with 6 places is kept within 1e9 and its text fits");
+        box.SetRange({-1e20, 1e20, 1.0, 2});
+        box.SetValue(12345678901.12);
+        Check(box.Value() == 12345678901.12 && box.Text() == L"12345678901.12",
+              "Within the limit a value with places shows as it is");
+        box.SetRange({-1e20, 1e20, 1.0, 0});
+        box.SetValue(-1e20);
+        Check(box.Value() == -1e15, "A whole-number range is kept within 1e15");
 
         Check(ParseNumber(L"-12.5") == -12.5 && !ParseNumber(L"").has_value() && !ParseNumber(L"1e5").has_value() &&
                   !ParseNumber(L"-").has_value(),
