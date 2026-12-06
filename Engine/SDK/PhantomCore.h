@@ -6948,13 +6948,15 @@ public:
     {
         return ImagePreparation::Ready;
     }
-    // Each file at its own size, as requests (kept between calls: a Scene polls this every frame).
+    // Each file at its own size, as requests. Copying the paths costs what the requests' own path copies would;
+    // the interface keeps no state for it (its fakes live on test stacks).
     [[nodiscard]] ImagePreparationStatus PrepareImages(const std::span<const std::filesystem::path> paths)
     {
-        pathRequests_.resize(paths.size());
-        for (std::size_t index = 0; index < paths.size(); ++index)
-            pathRequests_[index] = ImageRequest{paths[index], {}};
-        return PrepareImages(std::span<const ImageRequest>(pathRequests_));
+        std::vector<ImageRequest> requests;
+        requests.reserve(paths.size());
+        for (const auto& path : paths)
+            requests.push_back({path, {}});
+        return PrepareImages(std::span<const ImageRequest>(requests));
     }
     // Drops prepared images nobody registered, for example when the Scene that asked for them ends. Each request
     // gets its own failures, so a broken image of one Scene never reaches the next one. Drops only each request's
@@ -7031,10 +7033,6 @@ public:
 
 protected:
     Visual2DRenderSystem() = default;
-
-private:
-    // The path form of PrepareImages as requests at each file's size; its first paths.size() elements are a call's.
-    std::vector<ImageRequest> pathRequests_;
 };
 
 } // namespace PhantomCore
