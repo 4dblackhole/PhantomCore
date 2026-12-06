@@ -5,6 +5,17 @@
 
 namespace PhantomCore
 {
+namespace
+{
+    [[nodiscard]] bool AnyMouseButtonDown(const InputState& input) noexcept
+    {
+        for (std::size_t button = 0; button < static_cast<std::size_t>(MouseButton::Count); ++button)
+            if (input.IsMouseButtonDown(static_cast<MouseButton>(button)))
+                return true;
+        return false;
+    }
+} // namespace
+
 SceneGameClient::~SceneGameClient() = default;
 
 void SceneGameClient::Initialize(const EngineServices& services)
@@ -48,7 +59,19 @@ bool SceneGameClient::Update(const UpdateContext& context)
     }
 
     screenVisuals_.Update(context.deltaSeconds);
-    const bool keepRunning = scenes_.Update(context);
+    bool keepRunning = false;
+    const bool claimed = !scenesHoldPointer_ && ClaimsPointer(context);
+    scenesHoldPointer_ = !claimed && AnyMouseButtonDown(context.input);
+    if (claimed)
+    {
+        // A copy only on the Updates an overlay holds the pointer; the Scenes see the keys alone.
+        const InputState withoutPointer = context.input.WithoutPointer();
+        const UpdateContext sceneContext{context.deltaSeconds, context.totalSeconds, context.updateIndex,
+                                         withoutPointer, context.audio, context.performance};
+        keepRunning = scenes_.Update(sceneContext);
+    }
+    else
+        keepRunning = scenes_.Update(context);
     OnClientUpdated(context);
     playbackMaintenanceSeconds_ += context.deltaSeconds;
     if (playbackMaintenanceSeconds_ >= 0.002)
@@ -88,6 +111,7 @@ void SceneGameClient::Shutdown() noexcept
     screenVisuals_.Shutdown();
     audioPlayback_.StopAll();
     initialized_ = false;
+    scenesHoldPointer_ = false;
     playbackMaintenanceSeconds_ = 0;
 }
 
@@ -124,6 +148,11 @@ const SceneManager& SceneGameClient::Scenes() const noexcept
 
 void SceneGameClient::OnClientInitialized(const EngineServices&)
 {
+}
+
+bool SceneGameClient::ClaimsPointer(const UpdateContext&)
+{
+    return false;
 }
 
 void SceneGameClient::OnClientUpdated(const UpdateContext&)

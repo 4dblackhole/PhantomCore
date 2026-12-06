@@ -1572,6 +1572,10 @@ public:
     // (Visual2DOverlayLayer::KeyboardScope): the input routers give those to the content, the screen behind keeps
     // updating without them.
     [[nodiscard]] InputState WithoutKeysOrWheel() const;
+    // This Update without the pointer: no mouse button state, press, release, movement or wheel, and the pointer
+    // outside the window; keys and text stay. What the Scenes see while a game-wide overlay above them holds the
+    // pointer (SceneGameClient::ClaimsPointer), so a click on the overlay never also reaches the screen behind it.
+    [[nodiscard]] InputState WithoutPointer() const;
 
 private:
     friend class Win32Window;
@@ -6967,11 +6971,86 @@ struct RgbaImage final
 } // namespace PhantomCore
 // ===== END Engine\Core\Rendering\ImageReadback.h =====
 
+// ===== BEGIN Engine\Core\Rendering\ImageFile.h =====
+
+
+#include <atomic>
+#include <cstdint>
+#include <filesystem>
+#include <string_view>
+#include <utility>
+
+// Image files the engine writes: PNG, colour without alpha. A file is written under a temporary name in the same
+// folder and then renamed, so the final path never holds a half-written file and an existing file is never replaced.
+namespace PhantomCore
+{
+enum class ImageFileOutcome : std::uint8_t
+{
+    Saved,
+    // The file was not written; errorCode and step say why.
+    Failed,
+    // The frame was not submitted (resize, lost device, a failed Render), so there was nothing to write.
+    Cancelled,
+    // Too many frame image files were still being written (MaxPendingFrameImageFiles); nothing was read.
+    Busy,
+};
+
+struct ImageFileResult final
+{
+    ImageFileOutcome outcome{ImageFileOutcome::Failed};
+    // The HRESULT of the step that failed (examples in the engine's Docs/ImageReadback.md); 0 unless outcome is
+    // Failed.
+    std::int32_t errorCode{};
+    // What failed, in English, for logs; empty unless outcome is Failed. It views static text, so a result is made
+    // without allocating, even when a failure comes from running out of memory.
+    std::string_view step;
+};
+
+// Frame image files being written at one time, from the request to the end of writing. A request past it ends Busy.
+inline constexpr std::uint32_t MaxPendingFrameImageFiles = 4;
+
+// How one requested frame image file ended. The engine fills it on its writer thread; the caller polls Finished.
+class ImageFileSave final
+{
+public:
+    // True once the save has ended, whatever the outcome.
+    [[nodiscard]] bool Finished() const noexcept
+    {
+        return finished_.load(std::memory_order_acquire);
+    }
+    // Valid only after Finished.
+    [[nodiscard]] const ImageFileResult& Result() const noexcept
+    {
+        return result_;
+    }
+
+private:
+    friend class FrameImageReadbackQueue;
+    friend class FrameImageFileWriter;
+    void Finish(ImageFileResult result) noexcept
+    {
+        result_ = std::move(result);
+        finished_.store(true, std::memory_order_release);
+    }
+
+    ImageFileResult result_;
+    std::atomic<bool> finished_{};
+};
+
+// Writes image as a PNG at path on the calling thread, creating missing parent folders. The alpha channel is dropped.
+// Expected failures (disk full, no permission, the file exists) are returned, not thrown.
+[[nodiscard]] ImageFileResult SaveImageFile(const RgbaImage& image, const std::filesystem::path& path);
+
+} // namespace PhantomCore
+// ===== END Engine\Core\Rendering\ImageFile.h =====
+
 // ===== BEGIN Engine\Core\Rendering\RenderContext.h =====
 
 
 #include <cstdint>
+#include <filesystem>
 #include <future>
+#include <memory>
 
 namespace PhantomCore
 {
@@ -7005,6 +7084,10 @@ struct RenderContext
     // Completion uses an existing frame-resource or shutdown wait, and the
     // completed CPU image remains usable after the engine is destroyed.
     [[nodiscard]] std::shared_future<RgbaImage> ReadImage() const;
+    // Request this frame's final image written as a PNG at path (ImageFile.h) on the engine's writer thread, so
+    // the render loop neither copies nor encodes it. The returned save is shared with that thread: poll Finished
+    // without blocking. Past MaxPendingFrameImageFiles saves it is returned finished as Busy.
+    [[nodiscard]] std::shared_ptr<const ImageFileSave> SaveImageFile(std::filesystem::path path) const;
 
 private:
     friend struct RenderFrameContext;
@@ -8197,6 +8280,12 @@ protected:
     // while allowing a root Client to add game-wide behavior such as a
     // performance overlay after Scene rendering.
     virtual void OnClientInitialized(const EngineServices& services);
+    // Asked before the Scenes update. True when a game-wide overlay drawn above every Scene holds the pointer this
+    // Update (it lies under the pointer, or a press that began on it is held): the Scenes then get the input without
+    // the pointer (InputState::WithoutPointer), and OnClientUpdated still gets all of it. A press the Scenes got stays
+    // theirs: while any mouse button they saw pressed is held, this is not asked, so a drag that began on a Scene keeps
+    // going over the overlay. The default claims nothing.
+    [[nodiscard]] virtual bool ClaimsPointer(const UpdateContext& context);
     virtual void OnClientUpdated(const UpdateContext& context);
     virtual void OnClientRendered(const RenderContext& context);
     virtual void OnClientShuttingDown() noexcept;
@@ -8208,6 +8297,8 @@ private:
     ScreenVisual2DManager screenVisuals_;
     SceneManager scenes_;
     bool initialized_{};
+    // A mouse button is held since a press the Scenes got (an unclaimed Update); ClaimsPointer waits for its release.
+    bool scenesHoldPointer_{};
     double playbackMaintenanceSeconds_{};
 };
 

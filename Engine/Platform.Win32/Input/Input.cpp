@@ -116,6 +116,24 @@ InputState InputState::WithoutKeysOrWheel() const
     return rest;
 }
 
+InputState InputState::WithoutPointer() const
+{
+    InputState rest = *this;
+    std::ranges::fill(rest.mouseButtonsDown_, false);
+    std::ranges::fill(rest.mouseButtonsPressed_, false);
+    std::ranges::fill(rest.mouseButtonsReleased_, false);
+    // Every event that is not a key edge comes from the mouse.
+    std::erase_if(rest.events_, [](const InputEvent& event) {
+        const InputEventType type = event.Type();
+        return type != InputEventType::KeyPressed && type != InputEventType::KeyReleased;
+    });
+    rest.mouseDeltaX_ = 0;
+    rest.mouseDeltaY_ = 0;
+    rest.mouseInsideWindow_ = false;
+    rest.mouseWheelDelta_ = 0.0F;
+    return rest;
+}
+
 void InputState::BeginUpdate() noexcept
 {
     std::ranges::fill(keysPressed_, false);

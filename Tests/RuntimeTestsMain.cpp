@@ -10,6 +10,8 @@
 #include "App/ThrownExceptionWatchTests.h"
 #include "App/BackgroundWorkTests.h"
 #include "App/MainLoopWatchTests.h"
+#include "App/ImageFileSaveTests.h"
+#include "App/PointerClaimTests.h"
 #include "App/ImageReadbackTests.h"
 #include "App/SceneManagerTests.h"
 #include "App/Visual2DPixelTests.h"
@@ -31,10 +33,13 @@
 #include "App/TextureAssetTests.h"
 #include "Collision/CollisionTests.h"
 #include "Audio/ManagedPlaybackTests.h"
+#include "TestFailureReporting.h"
+#include <string>
 #include <string_view>
 
 int main(int argc, char** argv)
 {
+    ReportTestFailuresWithoutWindows();
     if (argc == 3 && std::string_view(argv[1]) == "--texture-assets")
         return TestTextureAssets(argv[2]);
     if (argc == 2 && std::string_view(argv[1]) == "--texture-lifetime")
@@ -85,6 +90,12 @@ int main(int argc, char** argv)
         return TestWindowWidthPixels();
     if (argc == 2 && std::string_view(argv[1]) == "--image-readback")
         return TestImageReadback();
+    if (argc == 2 && std::string_view(argv[1]) == "--image-files")
+        return TestImageFileSaves();
+    if (argc == 2 && std::string_view(argv[1]) == "--pointer-claim")
+        return TestPointerClaim();
+    if (argc == 4 && std::string_view(argv[1]) == "--image-file-timing")
+        return MeasureFrameImageStall(static_cast<unsigned>(std::stoul(argv[2])), static_cast<unsigned>(std::stoul(argv[3])));
     if (argc == 2 && std::string_view(argv[1]) == "--scene-manager")
         return TestSceneManager();
     if (argc == 2 && std::string_view(argv[1]) == "--pixel-images")

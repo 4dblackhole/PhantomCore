@@ -151,7 +151,9 @@
     <ClInclude Include="..\Core\Rendering\ImageMipChain.h"><Filter>Core\Rendering</Filter></ClInclude>
     <ClInclude Include="..\Core\Rendering\ImageFit.h"><Filter>Core\Rendering</Filter></ClInclude>
     <ClInclude Include="..\Core\Rendering\ImageReadback.h"><Filter>Core\Rendering</Filter></ClInclude>
+    <ClInclude Include="..\Core\Rendering\ImageFile.h"><Filter>Core\Rendering</Filter></ClInclude>
     <ClInclude Include="..\Graphics.D3D12\Renderer\FrameImageReadbackQueue.h"><Filter>Graphics.D3D12\Renderer</Filter></ClInclude>
+    <ClInclude Include="..\Graphics.D3D12\Renderer\FrameImageFileWriter.h"><Filter>Graphics.D3D12\Renderer</Filter></ClInclude>
     <ClInclude Include="..\Graphics.D3D12\Renderer\GpuCrashDumps.h"><Filter>Graphics.D3D12\Renderer</Filter></ClInclude>
     <ClInclude Include="..\Graphics.D3D12\Renderer\FrameDrawRecord.h"><Filter>Graphics.D3D12\Renderer</Filter></ClInclude>
     <ClInclude Include="..\Graphics.D3D12\Renderer\GpuHangTest.h"><Filter>Graphics.D3D12\Renderer</Filter></ClInclude>
@@ -164,6 +166,7 @@
     <ClInclude Include="..\Graphics.D3D12\Text\D3D12TextRendering.h"><Filter>Graphics.D3D12\Text</Filter></ClInclude>
     <ClInclude Include="..\Graphics.D3D12\Mesh\D3D12MeshRendering.h"><Filter>Graphics.D3D12\Mesh</Filter></ClInclude>
     <ClInclude Include="..\Graphics.D3D12\Texture\ImageFileDecoding.h"><Filter>Graphics.D3D12\Texture</Filter></ClInclude>
+    <ClInclude Include="..\Graphics.D3D12\Texture\ImageFileEncoding.h"><Filter>Graphics.D3D12\Texture</Filter></ClInclude>
     <ClInclude Include="..\Graphics.D3D12\Texture\TextureManager.h"><Filter>Graphics.D3D12\Texture</Filter></ClInclude>
     <ClInclude Include="..\Graphics.D3D12\Text\TextRendering.h"><Filter>Graphics.D3D12\Text</Filter></ClInclude>
     <ClInclude Include="..\Graphics.D3D12\Shader\ShaderCompiler.h"><Filter>Graphics.D3D12\Shader</Filter></ClInclude>
@@ -236,6 +239,7 @@
     <ClCompile Include="..\Core\Visual2D\Visual2DWidgets.cpp"><Filter>Core\Visual2D</Filter></ClCompile>
     <ClCompile Include="..\Graphics.D3D12\Renderer\D3D12Renderer.cpp"><Filter>Graphics.D3D12\Renderer</Filter></ClCompile>
     <ClCompile Include="..\Graphics.D3D12\Renderer\FrameImageReadbackQueue.cpp"><Filter>Graphics.D3D12\Renderer</Filter></ClCompile>
+    <ClCompile Include="..\Graphics.D3D12\Renderer\FrameImageFileWriter.cpp"><Filter>Graphics.D3D12\Renderer</Filter></ClCompile>
     <ClCompile Include="..\Core\Rendering\ImageMipChain.cpp"><Filter>Core\Rendering</Filter></ClCompile>
     <ClCompile Include="..\Core\Rendering\ImageFit.cpp"><Filter>Core\Rendering</Filter></ClCompile>
     <ClCompile Include="..\Graphics.D3D12\Renderer\GpuCrashDumps.cpp"><Filter>Graphics.D3D12\Renderer</Filter></ClCompile>
@@ -245,6 +249,7 @@
     <ClCompile Include="..\Graphics.D3D12\Renderer\GraphicsValidation.cpp"><Filter>Graphics.D3D12\Renderer</Filter></ClCompile>
     <ClCompile Include="..\Graphics.D3D12\Mesh\MeshRendering.cpp"><Filter>Graphics.D3D12\Mesh</Filter></ClCompile>
     <ClCompile Include="..\Graphics.D3D12\Texture\ImageFileDecoding.cpp"><Filter>Graphics.D3D12\Texture</Filter></ClCompile>
+    <ClCompile Include="..\Graphics.D3D12\Texture\ImageFileEncoding.cpp"><Filter>Graphics.D3D12\Texture</Filter></ClCompile>
     <ClCompile Include="..\Graphics.D3D12\Texture\TextureManager.cpp"><Filter>Graphics.D3D12\Texture</Filter></ClCompile>
     <ClCompile Include="..\Graphics.D3D12\Text\TextRendering.cpp"><Filter>Graphics.D3D12\Text</Filter></ClCompile>
     <ClCompile Include="..\Graphics.D3D12\Shader\ShaderCompiler.cpp"><Filter>Graphics.D3D12\Shader</Filter></ClCompile>
