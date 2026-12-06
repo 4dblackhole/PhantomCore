@@ -2,12 +2,14 @@
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
     <ClInclude Include="Renderer\FrameImageReadbackQueue.h"><Filter>Renderer</Filter></ClInclude>
+    <ClInclude Include="Renderer\FrameImageFileWriter.h"><Filter>Renderer</Filter></ClInclude>
     <ClInclude Include="Renderer\GpuCrashDumps.h"><Filter>Renderer</Filter></ClInclude>
     <ClInclude Include="Renderer\FrameDrawRecord.h"><Filter>Renderer</Filter></ClInclude>
     <ClInclude Include="Renderer\GpuHangTest.h"><Filter>Renderer</Filter></ClInclude>
     <ClInclude Include="Renderer\GraphicsDeviceDiagnostics.h"><Filter>Renderer</Filter></ClInclude>
     <ClInclude Include="Renderer\GraphicsValidation.h"><Filter>Renderer</Filter></ClInclude>
     <ClCompile Include="Renderer\FrameImageReadbackQueue.cpp"><Filter>Renderer</Filter></ClCompile>
+    <ClCompile Include="Renderer\FrameImageFileWriter.cpp"><Filter>Renderer</Filter></ClCompile>
     <ClCompile Include="Renderer\GpuCrashDumps.cpp"><Filter>Renderer</Filter></ClCompile>
     <ClCompile Include="Renderer\FrameDrawRecord.cpp"><Filter>Renderer</Filter></ClCompile>
     <ClCompile Include="Renderer\GpuHangTest.cpp"><Filter>Renderer</Filter></ClCompile>
@@ -45,6 +47,9 @@
     <ClInclude Include="Texture\ImageFileDecoding.h">
       <Filter>Texture</Filter>
     </ClInclude>
+    <ClInclude Include="Texture\ImageFileEncoding.h">
+      <Filter>Texture</Filter>
+    </ClInclude>
     <ClInclude Include="Texture\TextureManager.h">
       <Filter>Texture</Filter>
     </ClInclude>
@@ -67,6 +72,9 @@
       <Filter>Mesh</Filter>
     </ClCompile>
     <ClCompile Include="Texture\ImageFileDecoding.cpp">
+      <Filter>Texture</Filter>
+    </ClCompile>
+    <ClCompile Include="Texture\ImageFileEncoding.cpp">
       <Filter>Texture</Filter>
     </ClCompile>
     <ClCompile Include="Texture\TextureManager.cpp">

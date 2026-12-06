@@ -48,7 +48,17 @@ bool SceneGameClient::Update(const UpdateContext& context)
     }
 
     screenVisuals_.Update(context.deltaSeconds);
-    const bool keepRunning = scenes_.Update(context);
+    bool keepRunning = false;
+    if (ClaimsPointer(context))
+    {
+        // A copy only on the Updates an overlay holds the pointer; the Scenes see the keys alone.
+        const InputState withoutPointer = context.input.WithoutPointer();
+        const UpdateContext sceneContext{context.deltaSeconds, context.totalSeconds, context.updateIndex,
+                                         withoutPointer, context.audio, context.performance};
+        keepRunning = scenes_.Update(sceneContext);
+    }
+    else
+        keepRunning = scenes_.Update(context);
     OnClientUpdated(context);
     playbackMaintenanceSeconds_ += context.deltaSeconds;
     if (playbackMaintenanceSeconds_ >= 0.002)
@@ -124,6 +134,11 @@ const SceneManager& SceneGameClient::Scenes() const noexcept
 
 void SceneGameClient::OnClientInitialized(const EngineServices&)
 {
+}
+
+bool SceneGameClient::ClaimsPointer(const UpdateContext&)
+{
+    return false;
 }
 
 void SceneGameClient::OnClientUpdated(const UpdateContext&)

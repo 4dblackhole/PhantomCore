@@ -1,4 +1,5 @@
 #include "App/ImageFileDecodingTests.h"
+#include "App/ImageFileEncodingTests.h"
 #include "App/ImageFitTests.h"
 #include "App/ImageLeaseTests.h"
 #include "App/ImageMipChainTests.h"
@@ -19,6 +20,7 @@ int main()
     const int cpuResult = TestCollisionAndVisual2D();
     const int audioClockResult = TestAudioMixerClockEstimator();
     const int renderingResult = TestRenderSchedule() + TestImageMipChain() + TestImageFit() + TestImageFileDecoding() +
+                                TestImageFileEncoding() +
                                 TestImageLeases();
     const int textResult = TestCaretGeometry() + TestTextEditBoundaries() + TestTextEditBuffer() + TestTextMessages() +
                            TestVisual2DTextField() + TestVisual2DControls() + TestVisual2DDropdown() +

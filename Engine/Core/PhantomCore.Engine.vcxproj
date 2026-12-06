@@ -65,6 +65,7 @@
     <ClInclude Include="Rendering\ImageMipChain.h" />
     <ClInclude Include="Rendering\ImageFit.h" />
     <ClInclude Include="Rendering\ImageReadback.h" />
+    <ClInclude Include="Rendering\ImageFile.h" />
     <ClInclude Include="Client\IGameClient.h" />
     <ClInclude Include="Client\SceneGameClient.h" />
     <ClInclude Include="Scene\GameScene.h" />

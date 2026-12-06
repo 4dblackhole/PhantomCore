@@ -60,6 +60,7 @@
   <ItemGroup>
     <ClInclude Include="Renderer\D3D12Renderer.h" />
     <ClInclude Include="Renderer\FrameImageReadbackQueue.h" />
+    <ClInclude Include="Renderer\FrameImageFileWriter.h" />
     <ClInclude Include="Renderer\GpuCrashDumps.h" />
     <ClInclude Include="Renderer\FrameDrawRecord.h" />
     <ClInclude Include="Renderer\GpuHangTest.h" />
@@ -67,6 +68,7 @@
     <ClInclude Include="Renderer\GraphicsValidation.h" />
     <ClInclude Include="Mesh\MeshRendering.h" />
     <ClInclude Include="Texture\ImageFileDecoding.h" />
+    <ClInclude Include="Texture\ImageFileEncoding.h" />
     <ClInclude Include="Texture\TextureManager.h" />
     <ClInclude Include="Text\TextRendering.h" />
     <ClInclude Include="Shader\ShaderCompiler.h" />
@@ -76,6 +78,7 @@
   <ItemGroup>
     <ClCompile Include="Renderer\D3D12Renderer.cpp" />
     <ClCompile Include="Renderer\FrameImageReadbackQueue.cpp" />
+    <ClCompile Include="Renderer\FrameImageFileWriter.cpp" />
     <ClCompile Include="Renderer\GpuCrashDumps.cpp" />
     <ClCompile Include="Renderer\FrameDrawRecord.cpp" />
     <ClCompile Include="Renderer\GpuHangTest.cpp" />
@@ -83,6 +86,7 @@
     <ClCompile Include="Renderer\GraphicsValidation.cpp" />
     <ClCompile Include="Mesh\MeshRendering.cpp" />
     <ClCompile Include="Texture\ImageFileDecoding.cpp" />
+    <ClCompile Include="Texture\ImageFileEncoding.cpp" />
     <ClCompile Include="Texture\TextureManager.cpp" />
     <ClCompile Include="Text\TextRendering.cpp" />
     <ClCompile Include="Shader\ShaderCompiler.cpp" />

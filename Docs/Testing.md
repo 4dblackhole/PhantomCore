@@ -13,7 +13,8 @@
 - 검사: Camera·충돌·입력·Visual2D 트리/위젯/표면·화면 관리자, 오디오 clock 추정기(모의 mixer), `RenderSchedule`,
   그림 밉 사슬(단계 크기·바이트, 면적 평균, 홀수 변, 알파 가중 색, 투명 가장자리, 알파 0 칸의 색 유지, 반올림, 작은 버퍼 거부), 필요 크기로 읽기(크기 단계,
   디코드 크기, 단계를 맡는 그림), 그림 파일 디코드(`ImageFileDecodingTests`: 단계별 크기와 줄임 표시, 알파 8 색조 유지,
-  투명 가장자리 색, 없는 파일), 화면 관리자 별칭(모든 단계, 단계로만 등록한 경로 거부),
+  투명 가장자리 색, 없는 파일), PNG 쓰기(`ImageFileEncodingTests`: 왕복 픽셀·알파 버림, 홀수 크기, 덮어쓰지 않음,
+  임시 파일 없음, 새 폴더, 크기가 맞지 않는 픽셀, 새 파일을 막은 폴더의 접근 거부, 200번 저장), 화면 관리자 별칭(모든 단계, 단계로만 등록한 경로 거부),
   글자 편집(`Tests/Text`: 버퍼·키 표·경계·caret 위치), Win32 글자 메시지 변환(가짜 IMM), 입력칸·키보드 포커스(가짜 호스트),
   컨트롤 공통·스크롤 영역·스크롤바·겹침 층과 짧은 스트레스(`Visual2DControlsTests`), 목록·드롭다운·검색(부분 일치·낱말·전각 공백·악센트·키릴·전각 대문자·한글 자모·조합 중 거르기·결과 없음·Esc 두 번·목록 안 누르기·칸 이동)과 짧은 스트레스(항목 1만 개 검색 포함, `Visual2DDropdownTests`), 버튼·그림 조각·스위치·탭(꺼진 탭·채운 탭·테두리)·슬라이더(그림·손잡이 크기·상태)·숫자 끌기와 짧은 스트레스(`Visual2DButtonTests`), 툴팁·팝업 메뉴(오른쪽 글·체크·꺼진 항목, 열고 닫기 100회)·흐르는 글자·줄바꿈과 힌트 1,000개 스트레스(`Visual2DHintTests`), 대화상자 틀·맞춤 배율·크기 변경·Enter/Esc 버튼·겹침 순서·닫을 때 정리·층이 닫을 때 `Dismissed`·주인 제거와 열고 닫기 1만 회, 노드 2,000개 위 프레임 1만 회(`Visual2DModalTests`).
 - SDK 프로젝트를 참조하지 않고 엔진 CPU 소스를 직접 빌드한다. FMOD와 장치를 쓰지 않는다. 본문은 통합 테스트와 공유한다.
@@ -32,7 +33,7 @@ msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=Debug
 
 | 옵션 | 검사 |
 | --- | --- |
-| `--input-state` | Raw Input 이벤트 순서·키 전이·버퍼 재사용 |
+| `--input-state` | Raw Input 이벤트 순서·키 전이·버퍼 재사용, 키·휠을 뺀 복사본과 포인터를 뺀 복사본 |
 | `--texture-lifetime` | 텍스처 변경 권한, descriptor 상한·재사용, 세대 격리, fence 수명 |
 | `--texture-assets <자산 루트>` | 그 폴더의 WIC 이미지 전체 등록·handle 재사용·Canvas 렌더링 |
 | `--text-rendering` | 글꼴·배치 캐시·아틀라스 회수, GPU 진단 |
@@ -46,6 +47,9 @@ msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=Debug
 | `--image-leases` | `ImageLease`로 descriptor가 찰 때까지 채우기·모두 놓기·다시 채우기(같은 수), 받기·끝내기 1만 회(프레임마다 sprite가 짝의 한쪽 그림을 그리고 다른 쪽 `ImageLease`는 끝남), 원본 읽기의 칸을 함께 쓰는 작은 단계가 원본의 `ImageLease`가 끝나고 프레임 링이 지나도 그려짐·그 뒤 다시 채우기(같은 수), 놓은 그림을 그린 수 0(남겨 둔 sprite는 셈) |
 | `--image-mipmaps` | 파일 텍스처의 밉 단계 수(홀수 크기 포함, 픽셀 그림·렌더 타깃은 1), 8배 줄여 그린 줄무늬 평균·투명 가장자리 색, 40×40 반 픽셀에 그린 줄무늬 회색·알파 블리드 가장자리(두 단계 사이), 1×1·1×300·300×1·257×129 단색을 작게 그린 색, 4096²을 256 단계로 읽은 256² 칸에 1×1, 그 칸에 256² 체크무늬(작은 단계로 그려 보라색, 단계 수가 바뀌는 칸 재사용), 필요 크기로 읽은 크기·단계마다 handle·놓은 뒤 남은 그림, 키우며 앞 handle을 놓는 흐름과 전체 크기 뒤 썸네일(스트레스 뒤에도 칸 유지), 짧은 변이 단계인 파일은 텍스처 하나(파일을 지운 뒤에도 등록), 읽은 쪽을 놓은 뒤 빌린 칸이 자기 읽기 단계를 맡음, 경로로 놓은 준비는 모든 단계를 버림, 1/8로 읽은 투명 가장자리 색(바로 읽기 = 준비, 준비 취소 10회 뒤), 사슬 생성 시간(홀수 크기 포함)·등록 시간(4096²을 256으로 읽기 포함), 300장과 한 파일 6단계 등록·해제 20회 |
 | `--image-readback` | 완료 프레임 RGBA 읽기와 취소 |
+| `--image-files` | 프레임 PNG 저장: 세 프레임의 픽셀, 창 크기 변경 뒤 크기, 한도(`MaxPendingFrameImageFiles`)를 넘은 요청은 `Busy`, 제출되지 않은 프레임은 `Cancelled`, `Run`이 돌아올 때 모두 끝남, 임시 파일 없음 |
+| `--image-file-timing <폭> <높이>` | 측정(실패 조건 아님): `ReadImage`와 `SaveImageFile` 요청이 렌더 루프를 더 붙잡는 시간 표. Release로 돌린다 |
+| `--pointer-claim` | `SceneGameClient::ClaimsPointer`: 잡은 Update의 Scene은 키만, 잡지 않은 Update는 전부, `OnClientUpdated`는 늘 전부 |
 | `--draw-statistics` | 성능 표본의 프레임당 draw 수 |
 | `--heap-binds` | 이미지·글자를 번갈아 그려도 프레임당 `SetDescriptorHeaps` 한 번 |
 | `--render-rate` | 실행 중 렌더 속도 모드 전환(1배·2배·무제한) |
