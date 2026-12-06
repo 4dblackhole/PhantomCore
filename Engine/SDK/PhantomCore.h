@@ -1811,7 +1811,8 @@ class FixedWindowSize final : public IWindowSize
             throw std::invalid_argument("A window client size is never empty.");
     }
     [[nodiscard]] WindowResolution ClientSize() const noexcept override { return size_; }
-    // Keeps the last size and returns false for an empty one, as a window keeps it.
+    // Keeps the last size and returns false for an empty one, as a window keeps it. Unlike the constructor it does
+    // not throw: a resize to nothing is what a window can be asked for (see Win32Window), a size to start from is not.
     bool SetClientSize(const WindowResolution size) noexcept
     {
         if (IsEmpty(size))
