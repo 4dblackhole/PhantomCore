@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <thread>
 
 // Writes completed frame readbacks as image files on its own thread, so the PNG encoding and the read of the
@@ -51,6 +52,10 @@ public:
 
 private:
     void Run(std::stop_token stop);
+    // The next queued job, waiting for one; empty once a stop was requested and the queue is empty.
+    [[nodiscard]] std::optional<FrameImageFileJob> TakeJob(const std::stop_token& stop);
+    // Writes job and finishes its save; a thrown exception fails the file instead of ending the thread.
+    void WriteJob(FrameImageFileJob& job, HRESULT apartment) noexcept;
     // Ends a counted file: its buffer may be kept for the next one, then save is finished.
     void Finish(ImageFileSave& save, ImageFileResult result, Microsoft::WRL::ComPtr<ID3D12Resource> buffer) noexcept;
 
