@@ -157,6 +157,20 @@ namespace
         Require(scenes.ChangeScene("A") && scenes.Update(context), "Return to the first Scene.");
         Require(made[0] == WindowResolution{1280, 720} && entered[0] == WindowResolution{1600, 900},
                 "A Scene entered again is told the window's size now, even without a resize notice.");
+        // Like a window's, the size is never empty (a Canvas cannot take one): an empty size is refused.
+        Require(!size.SetClientSize({1600, 0}) && !size.SetClientSize({0, 900}) &&
+                    size.ClientSize() == WindowResolution{1600, 900},
+                "An empty size is refused and the last one kept.");
+        bool emptyRefused = false;
+        try
+        {
+            static_cast<void>(FixedWindowSize{{0, 720}});
+        }
+        catch (const std::invalid_argument&)
+        {
+            emptyRefused = true;
+        }
+        Require(emptyRefused, "A fixed window size cannot start empty.");
         scenes.Shutdown();
     }
 
