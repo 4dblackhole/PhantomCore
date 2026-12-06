@@ -1404,13 +1404,15 @@ struct D3D12Visual2DRenderer::Impl
             CornerRadius(rectangle.cornerRadius, bounds)});
     }
 
-    // An image whose handle is unknown or released draws nothing.
+    // An image whose handle is unknown or released draws nothing; such a draw is counted (UnknownImageDraws).
     void AddImage(const CanvasTarget& target, const DrawPacket& packet, const ImagePacket& image,
                   const PrimitivePlacement& placed)
     {
         const auto found = imagesByHandle.find(image.image.value);
         if (found == imagesByHandle.end())
         {
+            if (image.image)
+                ++unknownImageDraws;
             return;
         }
         const Rect bounds = packet.bounds;
@@ -1564,6 +1566,7 @@ struct D3D12Visual2DRenderer::Impl
     // Released slots of the file pages, which a later LoadImageFile fills before it appends.
     ImageSlotPool fileSlots;
     std::uint64_t nextImageHandle{1};
+    std::uint64_t unknownImageDraws{};
     // Reused by D3D12Visual2DRenderer::PrepareImages: the requests not yet loaded.
     std::vector<ImageRequest> missingImagesScratch;
     // Drawn with screenTextRendering.
@@ -1637,6 +1640,11 @@ std::variant<ImageHandle, std::string> D3D12Visual2DRenderer::CreatePixelImage(
 void D3D12Visual2DRenderer::ReleaseImage(const ImageHandle image) noexcept
 {
     implementation_->ReleaseImage(image);
+}
+
+std::uint64_t D3D12Visual2DRenderer::UnknownImageDraws() const noexcept
+{
+    return implementation_->unknownImageDraws;
 }
 
 std::optional<Size> D3D12Visual2DRenderer::GetImageSize(

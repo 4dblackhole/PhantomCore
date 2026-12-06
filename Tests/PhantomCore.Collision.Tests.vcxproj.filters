@@ -10,6 +10,7 @@
     <ClCompile Include="App\InputStateTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\RenderScheduleTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\ImageFitTests.cpp"><Filter>App</Filter></ClCompile>
+    <ClCompile Include="App\ImageLeaseTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\ImageMipChainTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\ImageMipmapTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\TestPng.cpp"><Filter>App</Filter></ClCompile>
@@ -19,6 +20,7 @@
     <ClInclude Include="App\InputStateTestAccess.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\RenderScheduleTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\ImageFitTests.h"><Filter>App</Filter></ClInclude>
+    <ClInclude Include="App\ImageLeaseTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\ImageMipChainTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\ImageMipmapTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\TestPng.h"><Filter>App</Filter></ClInclude>
@@ -43,6 +45,8 @@
     <ClCompile Include="App\PixelImageTests.cpp"><Filter>App</Filter></ClCompile>
     <ClInclude Include="App\PixelImageTests.h"><Filter>App</Filter></ClInclude>
     <ClCompile Include="App\FileImageTests.cpp"><Filter>App</Filter></ClCompile>
+    <ClCompile Include="App\ImageLeaseDeviceTests.cpp"><Filter>App</Filter></ClCompile>
+    <ClInclude Include="App\ImageLeaseDeviceTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\FileImageTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\ImageReadbackTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\HeadlessRunTests.h"><Filter>App</Filter></ClInclude>

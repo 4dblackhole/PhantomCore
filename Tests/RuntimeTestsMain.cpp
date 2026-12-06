@@ -15,6 +15,7 @@
 #include "App/Visual2DPixelTests.h"
 #include "App/PixelImageTests.h"
 #include "App/FileImageTests.h"
+#include "App/ImageLeaseDeviceTests.h"
 #include "App/TextBoundaryTests.h"
 #include "App/TextCaretTests.h"
 #include "App/TextPixelTests.h"
@@ -22,6 +23,7 @@
 #include "App/WindowControlTests.h"
 #include "App/InputStateTests.h"
 #include "App/ImageFitTests.h"
+#include "App/ImageLeaseTests.h"
 #include "App/ImageMipChainTests.h"
 #include "App/ImageMipmapTests.h"
 #include "App/RenderScheduleTests.h"
@@ -89,6 +91,8 @@ int main(int argc, char** argv)
         return TestPixelImages();
     if (argc == 2 && std::string_view(argv[1]) == "--file-images")
         return TestFileImages();
+    if (argc == 2 && std::string_view(argv[1]) == "--image-leases")
+        return TestImageLeaseDevice();
     if (argc == 2 && std::string_view(argv[1]) == "--image-mipmaps")
         return TestImageMipmaps();
     if (argc == 2 && std::string_view(argv[1]) == "--visual2d-pixels")
@@ -96,7 +100,7 @@ int main(int argc, char** argv)
     const int cpuResult = TestCollisionAndVisual2D();
     const int audioResult = TestManagedPlayback();
     const int audioClockResult = TestAudioMixerClockEstimator();
-    const int renderingResult = TestRenderSchedule() + TestImageMipChain() + TestImageFit();
+    const int renderingResult = TestRenderSchedule() + TestImageMipChain() + TestImageFit() + TestImageLeases();
     const bool failed = cpuResult != 0 || audioResult != 0;
     return failed || audioClockResult != 0 || renderingResult != 0 ? 1 : 0;
 }

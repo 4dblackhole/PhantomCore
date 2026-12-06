@@ -4026,6 +4026,60 @@ private:
     ScreenCanvasId id_{InvalidScreenCanvasId};
 };
 
+// Move-only ownership of one image for ScreenVisual2DManager: each lease of an image counts once, and the image is
+// released when its last lease ends. Sprites take the handle (Get) as a borrowed value, so the owner of a lease keeps
+// it until no node draws the image any more (declare the lease before the Canvas handle whose nodes draw it). A lease
+// must not outlive its manager; leases ended after the manager's Shutdown do nothing.
+class ImageLease final
+{
+public:
+    ImageLease() = default;
+    ~ImageLease();
+
+    ImageLease(const ImageLease&) = delete;
+    ImageLease& operator=(const ImageLease&) = delete;
+    ImageLease(ImageLease&& other) noexcept;
+    ImageLease& operator=(ImageLease&& other) noexcept;
+
+    // The leased image, to set on sprites; empty for an empty lease.
+    [[nodiscard]] ImageHandle Get() const noexcept { return image_; }
+    [[nodiscard]] explicit operator bool() const noexcept { return static_cast<bool>(image_); }
+    // Ends this lease (the image is released if it was the last one); the lease is empty after.
+    void Reset() noexcept;
+
+private:
+    friend class ScreenVisual2DManager;
+    ImageLease(ScreenVisual2DManager& manager, ImageHandle image) noexcept;
+
+    ScreenVisual2DManager* manager_{};
+    ImageHandle image_{};
+};
+
+// Move-only ownership of a path alias (ScreenVisual2DManager::LeaseAlias): while it lives the path registers as its
+// target image, which it keeps leased. Ending it forgets the alias, so the path opens its own file again.
+class ImageAliasLease final
+{
+public:
+    ImageAliasLease() = default;
+    ~ImageAliasLease();
+
+    ImageAliasLease(const ImageAliasLease&) = delete;
+    ImageAliasLease& operator=(const ImageAliasLease&) = delete;
+    ImageAliasLease(ImageAliasLease&& other) noexcept;
+    ImageAliasLease& operator=(ImageAliasLease&& other) noexcept;
+
+    [[nodiscard]] explicit operator bool() const noexcept { return manager_ != nullptr; }
+    void Reset() noexcept;
+
+private:
+    friend class ScreenVisual2DManager;
+    ImageAliasLease(ScreenVisual2DManager& manager, std::wstring pathKey, ImageHandle target) noexcept;
+
+    ScreenVisual2DManager* manager_{};
+    std::wstring pathKey_;
+    ImageHandle target_{};
+};
+
 // Owns game-wide screen Canvas trees and their image registrations.
 // SceneGameClient drives this service, so Scenes only mutate presentation
 // state and never submit a Canvas through a render backend themselves.
@@ -4058,6 +4112,27 @@ public:
         Point screenOrigin,
         std::uint32_t zOrder) noexcept;
 
+    // Leased images (ImageLease). A path and fit step is one image: every lease of it gets the same handle and
+    // counts once, and the last lease to end releases it. A live image of the path that covers the step may lend
+    // its picture (Visual2DRenderSystem::LoadImageFile). A file that is missing or does not decode returns the
+    // decoder's reason and leases nothing; LeaseImage throws it, for built-in files that must exist.
+    [[nodiscard]] std::variant<ImageLease, std::string> TryLeaseImage(const std::filesystem::path& path,
+                                                                      ImageFit fit = {});
+    [[nodiscard]] ImageLease LeaseImage(const std::filesystem::path& path, ImageFit fit = {});
+    // A pixel image (see Visual2DRenderSystem::CreatePixelImage) owned by the returned lease. A backend without
+    // textures returns an empty lease.
+    [[nodiscard]] std::variant<ImageLease, std::string> LeasePixelImage(std::uint32_t width, std::uint32_t height,
+                                                                        std::span<const std::uint8_t> rgba8);
+    // Makes the path register as target's image at every fit (a fallback for a file that does not decode) while the
+    // returned lease lives; target stays leased by it. Empty when the path is already registered or aliased: it keeps
+    // its own image.
+    [[nodiscard]] std::optional<ImageAliasLease> LeaseAlias(const std::filesystem::path& path, const ImageLease& target);
+    // Live leases of an image (0 for one that is not leased) and of all images, for diagnostics and tests.
+    [[nodiscard]] std::size_t LeaseCount(ImageHandle image) const noexcept;
+    [[nodiscard]] std::size_t LiveLeases() const noexcept;
+
+    // Frozen registration API, kept until every caller holds leases. A registered image is pinned: its leases ending
+    // do not release it, only ReleaseImage or the end of this Client lifetime.
     // Paths are cached until ReleaseImage or the end of this Client lifetime: every RegisterImage of
     // one path returns the same handle. The backend still owns the GPU texture while this manager owns
     // the game-facing registry. A file that is missing or does not decode is expected for user content:
@@ -4079,9 +4154,10 @@ public:
     // Pixel images through the renderer (see Visual2DRenderSystem::CreatePixelImage).
     [[nodiscard]] std::variant<ImageHandle, std::string> CreatePixelImage(std::uint32_t width, std::uint32_t height,
                                                                           std::span<const std::uint8_t> rgba8);
-    // Releases a pixel image or a registered file image (see Visual2DRenderSystem::ReleaseImage). A file
-    // image is shared by every holder of its handle, so release it only when none of them draws it any
-    // more; its path then registers again as a new image.
+    // Releases a pixel image or a registered file image (see Visual2DRenderSystem::ReleaseImage) at once, whoever
+    // leases it (their leases then do nothing). A file image is shared by every holder of its handle, so release it
+    // only when none of them draws it any more; its path then registers again as a new image. Frozen: leases release
+    // their own images.
     void ReleaseImage(ImageHandle image) noexcept;
 
     void Update(double elapsedSeconds);
@@ -4091,6 +4167,23 @@ public:
     [[nodiscard]] std::size_t ImageCount() const noexcept;
 
 private:
+    friend class ImageLease;
+    friend class ImageAliasLease;
+    // How an image is held: by leases, and pinned by the frozen RegisterImage.
+    struct ImageUse
+    {
+        std::size_t leases{};
+        bool pinned{};
+    };
+    [[nodiscard]] ImageLease AddLease(ImageHandle image);
+    void EndLease(ImageHandle image) noexcept;
+    void EndAlias(std::wstring_view pathKey, ImageHandle target) noexcept;
+    // Forgets every key of the image and releases it in the renderer.
+    void Forget(ImageHandle image) noexcept;
+    // The image a registration of path and fit finds or loads, before it is leased or pinned.
+    [[nodiscard]] std::variant<ImageHandle, std::string> FindOrLoad(const std::filesystem::path& path, ImageFit fit,
+                                                                    bool& aliased);
+
     // Built in place in canvases_, whose map node keeps the Canvas address stable for FindCanvas.
     struct ScreenCanvas
     {
@@ -4116,6 +4209,9 @@ private:
     // Registered images by path and fit step (ImageCacheKey(path, step)); aliases by path alone, checked first.
     std::map<std::wstring, ImageHandle, std::less<>> images_;
     std::map<std::wstring, ImageHandle, std::less<>> aliases_;
+    // Leased or pinned images by handle value; an image in neither (a frozen pixel image) is released only by
+    // ReleaseImage.
+    std::map<std::uint64_t, ImageUse> uses_;
     ScreenCanvasId nextCanvasId_{1};
 };
 
@@ -6994,6 +7090,13 @@ public:
     // that still name it after release draw nothing. A released file path loads again as a new handle.
     virtual void ReleaseImage(ImageHandle) noexcept
     {
+    }
+    // Image packets drawn so far that named a handle this renderer does not have: released, or never made. Each is a
+    // lifetime bug in the caller (a sprite outlived the lease of its image), so tests expect 0. A backend without
+    // textures counts nothing.
+    [[nodiscard]] virtual std::uint64_t UnknownImageDraws() const noexcept
+    {
+        return 0;
     }
 
     // Renders a centered, Y-up Canvas at pixel size. screenOrigin remains
