@@ -139,9 +139,11 @@ FPS/UPS·draw 수 통계는 [PerformanceStatistics](PerformanceStatistics.md).
 - 전환은 `SceneManager::ChangeScene`으로 요청한다. 활성 Scene의 `Update`가 돌아온 뒤 적용되므로 Scene이 실행 중에 자신을 지우지 않는다.
 - Scene ID와 어느 Scene으로 갈지의 정책은 Client가 소유한다. Scene 생성자에 "다음 Scene ID" 하나를 넣지 않는다.
 - 일회성 리소스는 `Initialize`/`Shutdown`, 활성화마다 바뀌는 상태는 `BeginScene`/`EndScene`에 둔다.
-- 모든 Scene 위에 그리는 게임 전체 오버레이(알림 등)가 포인터 아래에 있으면 `SceneGameClient::ClaimsPointer`가 참을 돌려준다.
-  그 Update에서 Scene은 `InputState::WithoutPointer()`(마우스 버튼·이동·휠을 빼고 포인터가 창 밖인 복사본)를 받고,
-  `OnClientUpdated`는 원래 입력을 받는다. 오버레이를 누른 것이 그 밑 화면에 가지 않는다(검증: `--pointer-claim`).
+- 모든 Scene 위에 그리는 게임 전체 오버레이(알림 등)가 포인터를 잡으면(그 위에 있거나, 그 위에서 시작한 누름이 눌려 있음)
+  `SceneGameClient::ClaimsPointer`가 참을 돌려준다. 그 Update에서 Scene은 `InputState::WithoutPointer()`(마우스 버튼·이동·휠을
+  빼고 포인터가 창 밖인 복사본)를 받고, `OnClientUpdated`는 원래 입력을 받는다. 오버레이를 누른 것이 그 밑 화면에 가지 않는다.
+- Scene이 받은 누름은 Scene의 것이다. 잡지 않은 Update에서 눌린 마우스 버튼이 모두 떼어질 때까지 엔진은 `ClaimsPointer`를
+  묻지 않는다. Scene에서 시작한 끌기(슬라이더 등)는 오버레이 위를 지나도 이어진다(검증: `--pointer-claim`).
 
 검증: `--scene-manager`(지연 전환, 보존 정책, 종료 순서).
 

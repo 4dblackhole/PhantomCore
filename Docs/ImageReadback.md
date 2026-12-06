@@ -27,7 +27,8 @@ if (capture.valid() && capture.wait_for(std::chrono::seconds(0)) == std::future_
 - `Render`/`Update`에서는 future를 기다리지 말고 준비 여부만 본다(기다리면 렌더 루프가 멈춰 완료되지 않는다).
 - 정상 종료에서는 `Client::Shutdown` 전에 완료된다.
 - 열린 프레임이 아닌 context의 요청과 자원 할당 실패는 호출할 때 예외를 던진다.
-- 요청 뒤 프레임 제출이 취소되거나 CPU 읽기가 실패하면 future의 `get()`이 예외를 던진다.
+- 요청 뒤 프레임 제출이 취소되거나, 복사가 끝나기 전에 장치를 잃거나, CPU 읽기가 실패하면 future의 `get()`이 예외를 던진다.
+  장치를 잃으면 fence 대기가 GPU가 끝난 것처럼 돌아오므로 그때 끝나는 프레임은 그리지 않은 것으로 본다.
 
 ## 검증(프레임 읽기)
 

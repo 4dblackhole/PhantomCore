@@ -217,6 +217,77 @@ namespace
         bool resized_{};
     };
 
+    // Frames a lost device leaves behind: the engine removes the device after DeviceLostAfterFrames; every frame
+    // asks for a file and an image. Fence waits then end as if the GPU had finished, so nothing of the frames still in
+    // flight may be saved or read.
+    constexpr std::uint64_t DeviceLostAfterFrames = 6;
+    struct DeviceLostRecord final
+    {
+        std::vector<std::shared_ptr<const ImageFileSave>> saves; // Shared with the engine's writer thread.
+        std::vector<std::filesystem::path> paths;
+        std::vector<std::shared_future<RgbaImage>> images;
+    };
+    class DeviceLostClient final : public IGameClient
+    {
+    public:
+        DeviceLostClient(std::filesystem::path folder, DeviceLostRecord& record)
+            : folder_(std::move(folder)), record_(record)
+        {
+        }
+        EngineConfig GetEngineConfig() const override
+        {
+            EngineConfig config;
+            config.showWindow = false;
+            config.windowWidth = FirstSize.width;
+            config.windowHeight = FirstSize.height;
+            config.audio.preferredBackend = AudioOutputBackend::NoSound;
+            config.diagnostics.removeGraphicsDeviceAfterRenderedFrames = DeviceLostAfterFrames;
+            config.autoExitAfterRenderedFrames = FrameLimit;
+            return config;
+        }
+        void Initialize(const EngineServices&) override {}
+        bool Update(const UpdateContext&) override { return true; }
+        void Render(const RenderContext& context) override
+        {
+            fill_.Draw(context, Colors[record_.paths.size() % Colors.size()]);
+            const auto path = folder_ / (L"lost" + std::to_wstring(record_.paths.size()) + L".png");
+            record_.saves.push_back(context.SaveImageFile(path));
+            record_.paths.push_back(path);
+            record_.images.push_back(context.ReadImage());
+        }
+        void OnResize(std::uint32_t, std::uint32_t) override {}
+        void Shutdown() noexcept override {}
+
+    private:
+        const std::filesystem::path folder_;
+        DeviceLostRecord& record_;
+        ColorFill fill_;
+    };
+
+    // After the run: a saved file exists and decodes, anything else left no file, and the frames still in flight
+    // when the device was lost ended Cancelled (their images report failure).
+    void RequireDeviceLostOutcomes(const DeviceLostRecord& record, const std::filesystem::path& folder)
+    {
+        Require(record.saves.size() >= DeviceLostAfterFrames, "The device-lost run did not draw its frames.");
+        std::size_t cancelled = 0;
+        for (std::size_t index = 0; index < record.saves.size(); ++index)
+        {
+            Require(record.saves[index]->Finished(), "A save had not finished when the device-lost run returned.");
+            const auto outcome = record.saves[index]->Result().outcome;
+            const bool saved = outcome == ImageFileOutcome::Saved;
+            Require(std::filesystem::exists(record.paths[index]) == saved, "Only a saved frame may leave a file.");
+            if (saved)
+                Require(ReadPng(record.paths[index]).has_value(), "A frame saved before the loss must decode.");
+            cancelled += outcome == ImageFileOutcome::Cancelled ? 1 : 0;
+        }
+        Require(cancelled > 0, "The frames in flight when the device was lost must end Cancelled.");
+        bool lastImageFailed = false;
+        try { (void)record.images.back().get(); }
+        catch (const std::exception&) { lastImageFailed = true; }
+        Require(lastImageFailed, "The image of the last frame before the loss must report failure, not pixels.");
+        Require(NoTemporaryFile(folder), "A device-lost save left a temporary file.");
+    }
+
     // Asks for a file and then fails the frame before it is submitted.
     class CancelClient final : public IGameClient
     {
@@ -422,10 +493,16 @@ int TestImageFileSaves()
                 "A save of an unsubmitted frame must end Cancelled by the time Run returns.");
         Require(!std::filesystem::exists(cancelledPath) && NoTemporaryFile(folder),
                 "A cancelled save left a file.");
+
+        DeviceLostRecord lost;
+        const auto lostFolder = folder / L"lost";
+        static_cast<void>(RunOnOwnThread([&] { return Run(std::make_unique<DeviceLostClient>(lostFolder, lost)); }));
+        std::filesystem::create_directories(lostFolder);
+        RequireDeviceLostOutcomes(lost, lostFolder);
         std::error_code ignored;
         std::filesystem::remove_all(folder, ignored);
-        std::cout << "Frame image files: three frames, size change, Busy past the limit, cancellation and no temporary "
-                     "file passed.\n";
+        std::cout << "Frame image files: three frames, size change, Busy past the limit, cancellation, a lost device "
+                     "and no temporary file passed.\n";
         return 0;
     }
     catch (const std::exception& error)

@@ -52,14 +52,22 @@ ComPtr<ID3D12Resource> FrameImageFileWriter::TakeIdleBuffer(const std::uint64_t 
     return std::exchange(idle_, nullptr);
 }
 
-void FrameImageFileWriter::Enqueue(FrameImageFileJob job)
+void FrameImageFileWriter::Enqueue(FrameImageFileJob job) noexcept
 {
+    // A save that cannot be queued (no thread, no memory) still ends: it fails instead of staying counted forever.
+    try
     {
+        if (!thread_.joinable())
+            thread_ = std::jthread([this](const std::stop_token stop) { Run(stop); });
         const std::scoped_lock lock(mutex_);
         jobs_.push_back(std::move(job));
     }
-    if (!thread_.joinable())
-        thread_ = std::jthread([this](const std::stop_token stop) { Run(stop); });
+    catch (const std::exception&) // style-allow(catch): the failed queueing is the save's outcome, not the frame's.
+    {
+        Finish(*job.save, {ImageFileOutcome::Failed, static_cast<std::int32_t>(E_OUTOFMEMORY), "Queue the frame image"},
+               std::move(job.buffer));
+        return;
+    }
     wake_.notify_one();
 }
 

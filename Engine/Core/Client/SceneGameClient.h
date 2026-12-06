@@ -47,8 +47,10 @@ protected:
     // performance overlay after Scene rendering.
     virtual void OnClientInitialized(const EngineServices& services);
     // Asked before the Scenes update. True when a game-wide overlay drawn above every Scene holds the pointer this
-    // Update (it lies under the pointer, or a press on it is held): the Scenes then get the input without the pointer
-    // (InputState::WithoutPointer), and OnClientUpdated still gets all of it. The default claims nothing.
+    // Update (it lies under the pointer, or a press that began on it is held): the Scenes then get the input without
+    // the pointer (InputState::WithoutPointer), and OnClientUpdated still gets all of it. A press the Scenes got stays
+    // theirs: while any mouse button they saw pressed is held, this is not asked, so a drag that began on a Scene keeps
+    // going over the overlay. The default claims nothing.
     [[nodiscard]] virtual bool ClaimsPointer(const UpdateContext& context);
     virtual void OnClientUpdated(const UpdateContext& context);
     virtual void OnClientRendered(const RenderContext& context);
@@ -61,6 +63,8 @@ private:
     ScreenVisual2DManager screenVisuals_;
     SceneManager scenes_;
     bool initialized_{};
+    // A mouse button is held since a press the Scenes got (an unclaimed Update); ClaimsPointer waits for its release.
+    bool scenesHoldPointer_{};
     double playbackMaintenanceSeconds_{};
 };
 

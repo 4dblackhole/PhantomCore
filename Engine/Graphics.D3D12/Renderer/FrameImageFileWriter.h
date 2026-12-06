@@ -47,8 +47,9 @@ public:
     void Abandon(ImageFileSave& save, ImageFileResult result, Microsoft::WRL::ComPtr<ID3D12Resource> buffer) noexcept;
     // The readback buffer a finished job left behind when it has bufferSize bytes; null otherwise.
     [[nodiscard]] Microsoft::WRL::ComPtr<ID3D12Resource> TakeIdleBuffer(std::uint64_t bufferSize) noexcept;
-    // Queues a counted file for the writer thread, which starts with the first job.
-    void Enqueue(FrameImageFileJob job);
+    // Queues a counted file for the writer thread, which starts with the first job. When the thread cannot start or
+    // the queue cannot grow, the save ends Failed at once.
+    void Enqueue(FrameImageFileJob job) noexcept;
 
 private:
     void Run(std::stop_token stop);

@@ -7,18 +7,22 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <thread>
+#include <vector>
 
 using namespace PhantomCore;
 
 namespace
 {
-    // What one Update showed the Scene and the client's own update.
+    // What one fed Update showed the Scene and the client.
     struct Seen final
     {
         bool sceneClicked{};
+        bool sceneButtonDown{};
         bool scenePointerInside{};
         bool sceneKey{};
         bool clientClicked{};
+        bool asked{};
         int sceneUpdates{};
     };
 
@@ -37,6 +41,7 @@ namespace
             Seen& seen = slot_.current.get();
             ++seen.sceneUpdates;
             seen.sceneClicked = context.input.WasMouseButtonPressed(MouseButton::Left);
+            seen.sceneButtonDown = context.input.IsMouseButtonDown(MouseButton::Left);
             seen.scenePointerInside = context.input.IsMouseInsideWindow();
             seen.sceneKey = context.input.WasKeyPressed('F');
         }
@@ -47,11 +52,27 @@ namespace
         SeenSlot& slot_;
     };
 
-    // Feeds two made-up Updates (a click and a key) from its first Render: one claimed, one not.
+    // The left button in one fed Update.
+    enum class Button
+    {
+        Up,
+        Pressed,  // pressed in this Update
+        Held,     // down since an earlier Update
+        Released, // released in this Update
+    };
+
+    // One fed Update: whether the overlay wants the pointer, and the button.
+    struct Step final
+    {
+        bool overlayWants{};
+        Button button{};
+    };
+
+    // Feeds made-up Updates from its first Render, each with a key press and the pointer inside the window.
     class ClaimClient final : public SceneGameClient
     {
     public:
-        ClaimClient(Seen& claimed, Seen& unclaimed) : claimed_(claimed), unclaimed_(unclaimed) {}
+        ClaimClient(std::vector<Step> steps, std::vector<Seen>& seen) : steps_(std::move(steps)), seen_(seen) {}
         EngineConfig GetEngineConfig() const override
         {
             EngineConfig config;
@@ -70,7 +91,11 @@ namespace
                 throw std::runtime_error("The recording Scene was not registered.");
         }
         [[nodiscard]] std::string_view InitialSceneId() const noexcept override { return "Recording"; }
-        [[nodiscard]] bool ClaimsPointer(const UpdateContext&) override { return claim_; }
+        [[nodiscard]] bool ClaimsPointer(const UpdateContext&) override
+        {
+            slot_.current.get().asked = true;
+            return wants_;
+        }
         void OnClientUpdated(const UpdateContext& context) override
         {
             slot_.current.get().clientClicked = context.input.WasMouseButtonPressed(MouseButton::Left);
@@ -80,58 +105,95 @@ namespace
             if (fed_)
                 return;
             fed_ = true;
-            Feed(true, claimed_);
-            Feed(false, unclaimed_);
-        }
-
-    private:
-        void Feed(const bool claim, Seen& seen)
-        {
+            seen_.resize(steps_.size());
             InputState input;
-            InputStateTestAccess::Begin(input);
-            InputStateTestAccess::Key(input, true, 1);
-            InputStateTestAccess::Press(input, 2);
-            InputStateTestAccess::Point(input, 10, 10);
-            AudioSystem* const audio = audio_;
-            if (audio == nullptr)
-                throw std::runtime_error("The test client has no audio system.");
-            claim_ = claim;
-            slot_.current = std::ref(seen);
-            const UpdateContext context{0.001, 1.0, 1, input, *audio, std::nullopt};
-            static_cast<void>(Update(context));
-            claim_ = false;
+            for (std::size_t index = 0; index < steps_.size(); ++index)
+                Feed(input, steps_[index], seen_[index]);
             slot_.current = std::ref(scratch_);
         }
         void OnClientInitialized(const EngineServices& services) override { audio_ = &services.audio; }
 
-        Seen& claimed_;
-        Seen& unclaimed_;
+    private:
+        void Feed(InputState& input, const Step& step, Seen& seen)
+        {
+            // Held state carries over from the last fed Update; edges are this Update's only.
+            InputStateTestAccess::Begin(input);
+            InputStateTestAccess::Key(input, false, 1);
+            InputStateTestAccess::Key(input, true, 2);
+            if (step.button == Button::Pressed)
+                InputStateTestAccess::Press(input, 3);
+            if (step.button == Button::Released)
+                InputStateTestAccess::Release(input, 3);
+            InputStateTestAccess::Point(input, 10, 10);
+            AudioSystem* const audio = audio_;
+            if (audio == nullptr)
+                throw std::runtime_error("The test client has no audio system.");
+            wants_ = step.overlayWants;
+            slot_.current = std::ref(seen);
+            const UpdateContext context{0.001, 1.0, 1, input, *audio, std::nullopt};
+            static_cast<void>(Update(context));
+            wants_ = false;
+        }
+
+        const std::vector<Step> steps_;
+        std::vector<Seen>& seen_;
         Seen scratch_;
-        // Where the Scene and the client's update record the Update being fed; scratch for the engine's own.
+        // Where the Scene and the client record the Update being fed; scratch for the engine's own.
         SeenSlot slot_{std::ref(scratch_)};
         AudioSystem* audio_{}; // The engine's, for the run.
-        bool claim_{};
+        bool wants_{};
         bool fed_{};
     };
+
+    [[nodiscard]] std::vector<Seen> Feed(std::vector<Step> steps)
+    {
+        std::vector<Seen> seen;
+        // Each engine run gets its own thread and so a fresh Win32 message queue, like the other device tests.
+        int result = 1;
+        std::jthread engine([&] { result = Run(std::make_unique<ClaimClient>(std::move(steps), seen)); });
+        engine.join();
+        if (result != 0)
+            throw std::runtime_error("The pointer claim run failed.");
+        for (const Seen& update : seen)
+            if (update.sceneUpdates != 1)
+                throw std::runtime_error("Every fed Update must reach the Scene once.");
+        return seen;
+    }
+
+    void Require(const bool condition, const char* const message)
+    {
+        if (!condition)
+            throw std::runtime_error(message);
+    }
+
+    [[nodiscard]] bool Shielded(const Seen& seen) noexcept
+    {
+        return !seen.sceneClicked && !seen.sceneButtonDown && !seen.scenePointerInside;
+    }
 } // namespace
 
 int TestPointerClaim()
 {
     try
     {
-        Seen claimed;
-        Seen unclaimed;
-        if (Run(std::make_unique<ClaimClient>(claimed, unclaimed)) != 0)
-            throw std::runtime_error("The pointer claim run failed.");
-        if (claimed.sceneUpdates != 1 || unclaimed.sceneUpdates != 1)
-            throw std::runtime_error("The fed Updates did not reach the Scene once each (" + std::to_string(claimed.sceneUpdates) + ", " + std::to_string(unclaimed.sceneUpdates) + ").");
-        const bool shielded = !claimed.sceneClicked && !claimed.scenePointerInside;
-        if (!shielded || !claimed.sceneKey || !claimed.clientClicked)
-            throw std::runtime_error("A claimed Update must give the Scene the keys only and the client everything.");
-        const bool passed = unclaimed.sceneClicked && unclaimed.scenePointerInside;
-        if (!passed || !unclaimed.sceneKey || !unclaimed.clientClicked)
-            throw std::runtime_error("An unclaimed Update must give the Scene the whole input.");
-        std::cout << "Pointer claim: a claimed Update reaches the Scene without the pointer; an unclaimed one whole.\n";
+        // A press on the overlay: claimed, held while dragged off it, then released.
+        const auto onOverlay = Feed({{true, Button::Pressed}, {true, Button::Held}, {true, Button::Released}});
+        Require(Shielded(onOverlay[0]) && onOverlay[0].sceneKey && onOverlay[0].clientClicked,
+                "A claimed Update gives the Scene the keys only and the client everything.");
+        Require(Shielded(onOverlay[1]) && Shielded(onOverlay[2]), "A claimed press stays away from the Scene.");
+
+        // A press the Scene got, dragged over the overlay: the Scene keeps it until the release; then the overlay may
+        // claim again.
+        const auto drag = Feed({{false, Button::Pressed}, {true, Button::Held}, {true, Button::Held},
+                                {true, Button::Released}, {true, Button::Up}});
+        Require(drag[0].sceneClicked && drag[0].scenePointerInside, "An unclaimed press reaches the Scene.");
+        Require(!drag[1].asked && !drag[2].asked, "The overlay is not asked while the Scene's press is held.");
+        Require(drag[1].sceneButtonDown && drag[2].sceneButtonDown && drag[2].scenePointerInside,
+                "The Scene's drag keeps going over the overlay.");
+        Require(!drag[3].asked && drag[3].scenePointerInside, "The release of the Scene's press is the Scene's.");
+        Require(drag[4].asked && Shielded(drag[4]) && drag[4].sceneKey, "After the release the overlay claims again.");
+        std::cout << "Pointer claim: a claimed Update reaches the Scene without the pointer, a press that began on the "
+                     "Scene stays the Scene's until released.\n";
         return 0;
     }
     catch (const std::exception& error)

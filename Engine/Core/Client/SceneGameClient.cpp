@@ -5,6 +5,17 @@
 
 namespace PhantomCore
 {
+namespace
+{
+    [[nodiscard]] bool AnyMouseButtonDown(const InputState& input) noexcept
+    {
+        for (std::size_t button = 0; button < static_cast<std::size_t>(MouseButton::Count); ++button)
+            if (input.IsMouseButtonDown(static_cast<MouseButton>(button)))
+                return true;
+        return false;
+    }
+} // namespace
+
 SceneGameClient::~SceneGameClient() = default;
 
 void SceneGameClient::Initialize(const EngineServices& services)
@@ -49,7 +60,9 @@ bool SceneGameClient::Update(const UpdateContext& context)
 
     screenVisuals_.Update(context.deltaSeconds);
     bool keepRunning = false;
-    if (ClaimsPointer(context))
+    const bool claimed = !scenesHoldPointer_ && ClaimsPointer(context);
+    scenesHoldPointer_ = !claimed && AnyMouseButtonDown(context.input);
+    if (claimed)
     {
         // A copy only on the Updates an overlay holds the pointer; the Scenes see the keys alone.
         const InputState withoutPointer = context.input.WithoutPointer();
@@ -98,6 +111,7 @@ void SceneGameClient::Shutdown() noexcept
     screenVisuals_.Shutdown();
     audioPlayback_.StopAll();
     initialized_ = false;
+    scenesHoldPointer_ = false;
     playbackMaintenanceSeconds_ = 0;
 }
 
