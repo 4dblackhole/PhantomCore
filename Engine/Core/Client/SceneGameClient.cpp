@@ -16,8 +16,8 @@ void SceneGameClient::Initialize(const EngineServices& services)
 
     screenVisuals_.Initialize(
         services.visual2DRendering,
-        {static_cast<float>(services.windowWidth),
-            static_cast<float>(services.windowHeight)});
+        {static_cast<float>(services.window.ClientSize().width),
+            static_cast<float>(services.window.ClientSize().height)});
     scenes_.Initialize(services);
     try
     {

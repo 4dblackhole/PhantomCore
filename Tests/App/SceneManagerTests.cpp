@@ -9,6 +9,12 @@
 
 using namespace PhantomCore;
 
+// The services carry the live size query, never a copy of the size taken at Initialize.
+template <typename Services>
+constexpr bool HoldsSizeCopy = requires(const Services &services) { services.windowWidth; } ||
+                               requires(const Services &services) { services.windowHeight; };
+static_assert(!HoldsSizeCopy<EngineServices>);
+
 namespace
 {
     enum class Phase { Initialize, Begin, Resize, UpdateReturned, End, Shutdown, Destroy };
@@ -101,6 +107,59 @@ namespace
         trace.Expect({{'A', End}, {'A', Shutdown}, {'A', Destroy}}, "Shutdown releases the retained Scene once.");
     }
 
+    // Records the window size a Scene sees when it is made and when it is entered.
+    class SizeScene final : public GameScene
+    {
+    public:
+        explicit SizeScene(WindowResolution& made, WindowResolution& entered) : made_(made), entered_(entered) {}
+        void Initialize(const EngineServices& services) override { made_ = services.window.ClientSize(); }
+        void OnResize(std::uint32_t width, std::uint32_t height) override { entered_ = {width, height}; }
+        void Update(const UpdateContext&, SceneManager&) override {}
+        void Render(const RenderContext&) override {}
+
+    private:
+        WindowResolution& made_;
+        WindowResolution& entered_;
+    };
+
+    // A resolution change while one Scene is active: a Scene made or entered later sees the new size from the live
+    // query, both a DestroyOnExit Scene and a KeepAlive Scene made for the first time.
+    void CheckLiveWindowSize(const EngineServices& services)
+    {
+        FixedWindowSize size{{1280, 720}};
+        const EngineServices sized{services.meshRendering, services.textRendering, services.visual2DRendering,
+                                   services.audio, size};
+        std::array<WindowResolution, 3> made{}, entered{};
+        SceneManager scenes;
+        scenes.Initialize(sized);
+        Require(scenes.RegisterScene("A", SceneRetention::KeepAlive,
+                    [&] { return std::make_unique<SizeScene>(made[0], entered[0]); }), "Register the first Scene.");
+        Require(scenes.RegisterScene("B", SceneRetention::DestroyOnExit,
+                    [&] { return std::make_unique<SizeScene>(made[1], entered[1]); }), "Register a transient Scene.");
+        Require(scenes.RegisterScene("C", SceneRetention::KeepAlive,
+                    [&] { return std::make_unique<SizeScene>(made[2], entered[2]); }), "Register a later Scene.");
+        Require(scenes.Start("A"), "Start the first Scene.");
+        Require(made[0] == WindowResolution{1280, 720} && entered[0] == WindowResolution{1280, 720},
+                "The first Scene sees the start size.");
+        const InputState input;
+        const UpdateContext context{0, 0, 0, input, services.audio, {}};
+        size.SetClientSize({1920, 1080});
+        scenes.OnResize(1920, 1080);
+        Require(scenes.ChangeScene("B") && scenes.Update(context), "Enter the transient Scene.");
+        Require(made[1] == WindowResolution{1920, 1080} && entered[1] == WindowResolution{1920, 1080},
+                "A Scene made after a resolution change sees the new size at Initialize and on entry.");
+        size.SetClientSize({800, 600});
+        scenes.OnResize(800, 600);
+        Require(scenes.ChangeScene("C") && scenes.Update(context), "Enter the later KeepAlive Scene.");
+        Require(made[2] == WindowResolution{800, 600} && entered[2] == WindowResolution{800, 600},
+                "A KeepAlive Scene made for the first time sees the size of its entry.");
+        size.SetClientSize({1600, 900});
+        Require(scenes.ChangeScene("A") && scenes.Update(context), "Return to the first Scene.");
+        Require(made[0] == WindowResolution{1280, 720} && entered[0] == WindowResolution{1600, 900},
+                "A Scene entered again is told the window's size now, even without a resize notice.");
+        scenes.Shutdown();
+    }
+
     class SceneTestClient final : public IGameClient
     {
     public:
@@ -116,6 +175,7 @@ namespace
             try
             {
                 CheckSceneLifecycle(services);
+                CheckLiveWindowSize(services);
             }
             catch (const std::exception& error)
             {
