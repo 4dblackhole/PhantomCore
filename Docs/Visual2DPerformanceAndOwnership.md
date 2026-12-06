@@ -43,9 +43,9 @@ Update와 Router의 `Process`는 순회마다 할당하지 않고, 삭제 경로
 `Visual2DRenderSystem::PrepareImages(requests)`는 파일 디코드를 worker로 보내고 기다리지 않는다.
 
 - 요청은 `ImageRequest{path, fit}`이다. 경로만 받는 형태는 파일 크기(`fit` 없음)로 준비한다.
-- 준비한 픽셀은 경로 + 크기 단계로 찾는다. 같은 경로와 같은 단계의 `LoadImageFile(path, fit)`/`RegisterImage(path, fit)`만
+- 준비한 픽셀은 경로 + 크기 단계로 찾는다. 같은 경로와 같은 단계의 `LoadImageFile(path, fit)`/`LeaseImage(path, fit)`만
   가져간다. 살아 있는 그림이 그 단계를 맡으면 준비하지 않는다([필요 크기로 읽기](Visual2DRendererLifecycle.md#이미지-캐시)).
-- `ImagePreparation::Pending`, `Ready` 또는 실패 이유를 돌려준다. `Ready` 뒤 `LoadImageFile`/`RegisterImage`로 등록한다.
+- `ImagePreparation::Pending`, `Ready` 또는 실패 이유를 돌려준다. `Ready` 뒤 `LoadImageFile`/`LeaseImage`로 등록한다.
 - 실패는 그 그림을 이름 댄 요청만 받는다. worker는 한 번에 하나이고, 그동안 온 다른 요청은 `Pending`이다.
 - `ReleasePreparedImages(requests)`는 준비만 하고 등록하지 않은 픽셀을 버린다. Scene이 끝날 때 자기 요청을 놓는다.
   요청마다 자기 단계만 버린다. `ReleasePreparedFiles(paths)`는 그 파일의 모든 단계를 버린다.
@@ -60,7 +60,7 @@ Update와 Router의 `Process`는 순회마다 할당하지 않고, 삭제 경로
 - 축소기가 내주는 형식은 입력과 다를 수 있다(부동소수·BGRA). 마지막 변환이 늘 업로드할 RGBA8로 맞춘다.
 - 동기 등록(준비 없이 `LoadImageFile`)은 디코드·줄이기·사슬·업로드를 그 프레임에 한다. 화면을 채우는 큰 그림은 준비를 거치거나
   필요 크기로 읽는다.
-- `ScreenVisual2DManager::LeaseAlias(path, target)`(옛 `AliasImage(path, image)`)는 그 경로의 등록을 이미 있는 그림으로 대신한다
+- `ScreenVisual2DManager::LeaseAlias(path, target)`는 그 경로의 등록을 이미 있는 그림으로 대신한다
   (디코드되지 않는 파일의 대체 그림). 모든 `fit`의 등록이 별칭을 받는다. 어떤 단계로든 이미 등록되었거나 별칭이 있는 경로면
   비어 있다(옛 API는 false). 소유는 [이미지 캐시](Visual2DRendererLifecycle.md#이미지-캐시)의 임대다.
 

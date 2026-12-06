@@ -4157,10 +4157,12 @@ public:
         std::uint32_t zOrder) noexcept;
 
     // Leased images (ImageLease). A path and fit step is one image: every lease of it gets the same handle and
-    // counts once, and the last lease to end releases it. A live image of the path that covers the step may lend
-    // its picture (Visual2DRenderSystem::LoadImageFile). A file that is missing or does not decode returns the
-    // decoder's reason and leases nothing; LeaseImage throws it, for built-in files that must exist. A path that
-    // registers as no image (a frozen alias to an empty handle) gives an empty lease, which counts nothing.
+    // counts once, and the last lease to end releases it (its path then reads the file again). A fit reads the file
+    // just large enough to cover its screen pixels, and a live image of the path that covers the step may lend its
+    // picture (Visual2DRenderSystem::LoadImageFile). The backend owns the GPU texture; this manager owns the
+    // game-facing registry. A file that is missing or does not decode is expected for user content: TryLeaseImage
+    // returns the decoder's reason and leases nothing, so the caller can show a fallback (LeaseAlias). LeaseImage
+    // throws it, for built-in files that must exist.
     [[nodiscard]] std::variant<ImageLease, std::string> TryLeaseImage(const std::filesystem::path& path,
                                                                       ImageFit fit = {});
     [[nodiscard]] ImageLease LeaseImage(const std::filesystem::path& path, ImageFit fit = {});
@@ -4175,38 +4177,11 @@ public:
     // Live leases of an image (0 for one that is not leased) and of all images, for diagnostics and tests.
     [[nodiscard]] std::size_t LeaseCount(ImageHandle image) const noexcept;
     [[nodiscard]] std::size_t LiveLeases() const noexcept;
-    // Leases still live when Shutdown last ran: their owners outlived the run (a lifetime bug the caller can report).
+    // Leases still live when the last run's Shutdown ran: their owners outlived the run (a lifetime bug the caller
+    // can report). A Shutdown of a manager that is not running (the destructor's) keeps it.
     [[nodiscard]] std::size_t LeasesLeftAtShutdown() const noexcept { return leasesLeftAtShutdown_; }
-
-    // Frozen registration API, kept until every caller holds leases. A registered image is pinned: its leases ending
-    // do not release it, only ReleaseImage or the end of this Client lifetime.
-    // Paths are cached until ReleaseImage or the end of this Client lifetime: every RegisterImage of
-    // one path returns the same handle. The backend still owns the GPU texture while this manager owns
-    // the game-facing registry. A file that is missing or does not decode is expected for user content:
-    // TryRegisterImage returns the decoder's reason and registers nothing, so the caller can show a fallback.
-    // RegisterImage throws that reason as std::runtime_error, for files that must exist (a built-in skin's);
-    // for files that may be absent, use TryRegisterImage, or ask Visual2DRenderSystem::PrepareImages first
-    // and AliasImage a fallback for a path that failed.
-    // A fit reads the file just large enough to cover its screen pixels (Visual2DRenderSystem::LoadImageFile);
-    // each path and fit step is cached apart, and a live image of the path that covers the step may be returned.
-    [[nodiscard]] std::variant<ImageHandle, std::string> TryRegisterImage(const std::filesystem::path& path,
-                                                                          ImageFit fit = {});
-    [[nodiscard]] ImageHandle RegisterImage(const std::filesystem::path& path, ImageFit fit = {});
-    // Makes RegisterImage(path) return an image this manager already has, for every fit, for example a fallback
-    // for a file that does not decode, without opening the file. The path keeps it until ReleaseImage of that
-    // image, which this pins: leases of the path never release it. A path that is already registered (at any fit)
-    // or aliased keeps its own image and false is returned.
-    bool AliasImage(const std::filesystem::path& path, ImageHandle image);
     // Empty for an image this manager's renderer does not have.
     [[nodiscard]] std::optional<Size> GetImageSize(ImageHandle image) const noexcept;
-    // Pixel images through the renderer (see Visual2DRenderSystem::CreatePixelImage).
-    [[nodiscard]] std::variant<ImageHandle, std::string> CreatePixelImage(std::uint32_t width, std::uint32_t height,
-                                                                          std::span<const std::uint8_t> rgba8);
-    // Releases a pixel image or a registered file image (see Visual2DRenderSystem::ReleaseImage) at once, whoever
-    // leases it (their leases then do nothing). A file image is shared by every holder of its handle, so release it
-    // only when none of them draws it any more; its path then registers again as a new image. Frozen: leases release
-    // their own images.
-    void ReleaseImage(ImageHandle image) noexcept;
 
     void Update(double elapsedSeconds);
     void Render(const RenderContext& context);
@@ -4217,12 +4192,6 @@ public:
 private:
     friend class ImageLease;
     friend class ImageAliasLease;
-    // How an image is held: by leases, and pinned by the frozen RegisterImage.
-    struct ImageUse
-    {
-        std::size_t leases{};
-        bool pinned{};
-    };
     // A lease of a registered image; an empty one for an empty handle.
     [[nodiscard]] ImageLease AddLease(ImageHandle image);
     [[nodiscard]] bool Owns(const ImageLease& lease) const noexcept;
@@ -4230,9 +4199,8 @@ private:
     void EndAlias(std::wstring_view pathKey, ImageHandle target, std::uint64_t generation) noexcept;
     // Forgets every key of the image and releases it in the renderer.
     void Forget(ImageHandle image) noexcept;
-    // The image a registration of path and fit finds or loads, before it is leased or pinned.
-    [[nodiscard]] std::variant<ImageHandle, std::string> FindOrLoad(const std::filesystem::path& path, ImageFit fit,
-                                                                    bool& aliased);
+    // The image a lease of path and fit finds or loads, before it is counted.
+    [[nodiscard]] std::variant<ImageHandle, std::string> FindOrLoad(const std::filesystem::path& path, ImageFit fit);
 
     // Built in place in canvases_, whose map node keeps the Canvas address stable for FindCanvas.
     struct ScreenCanvas
@@ -4259,9 +4227,8 @@ private:
     // Registered images by path and fit step (ImageCacheKey(path, step)); aliases by path alone, checked first.
     std::map<std::wstring, ImageHandle, std::less<>> images_;
     std::map<std::wstring, ImageHandle, std::less<>> aliases_;
-    // Leased or pinned images by handle value; an image in neither (a frozen pixel image) is released only by
-    // ReleaseImage.
-    std::map<std::uint64_t, ImageUse> uses_;
+    // Live leases by image handle value; an image leaves with its last lease.
+    std::map<std::uint64_t, std::size_t> leases_;
     // Counts the runs (Shutdown starts a new one): a renderer may hand out the same handle values again after it.
     std::uint64_t generation_{1};
     std::size_t leasesLeftAtShutdown_{};

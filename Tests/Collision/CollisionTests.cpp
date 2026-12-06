@@ -134,52 +134,55 @@ namespace
             return;
         }
 
-        const ImageHandle first = manager.RegisterImage("images/test.png");
-        const ImageHandle duplicate = manager.RegisterImage(
+        const ImageLease first = manager.LeaseImage("images/test.png");
+        const ImageLease duplicate = manager.LeaseImage(
             "IMAGES/folder/../TEST.PNG");
-        Check(first.value == duplicate.value && renderer.imageLoads == 1 &&
+        Check(first.Get().value == duplicate.Get().value && renderer.imageLoads == 1 &&
             manager.ImageCount() == 1,
             "screen presentation manager caches normalized image paths");
-        Check(NearlyEqual(manager.GetImageSize(first).value().width, 64.0F),
+        Check(NearlyEqual(manager.GetImageSize(first.Get()).value().width, 64.0F),
             "screen presentation manager exposes registered image metadata");
-        const std::variant<ImageHandle, std::string> missing = manager.TryRegisterImage("images/missing.png");
+        const std::variant<ImageLease, std::string> missing = manager.TryLeaseImage("images/missing.png");
         Check(std::holds_alternative<std::string>(missing) && manager.ImageCount() == 1,
             "a file that does not load is a reason and registers nothing");
         bool missingThrows = false;
         try
         {
-            static_cast<void>(manager.RegisterImage("images/missing.png"));
+            static_cast<void>(manager.LeaseImage("images/missing.png"));
         }
         catch (const std::runtime_error&)
         {
             missingThrows = true;
         }
         Check(missingThrows && manager.ImageCount() == 1,
-            "RegisterImage throws the reason of a file that does not load");
+            "LeaseImage throws the reason of a file that does not load");
 
-        // An alias answers every fit of its path without opening the file, until its image is released.
-        const ImageHandle fallback = manager.RegisterImage("images/fallback.png");
+        // An alias answers every fit of its path without opening the file, while its lease lives.
+        const ImageLease fallback = manager.LeaseImage("images/fallback.png");
         const int loadsBeforeAlias = renderer.imageLoads;
-        Check(manager.AliasImage("images/missing.png", fallback),
-            "a path that is not registered takes an alias");
-        const std::variant<ImageHandle, std::string> fitted = manager.TryRegisterImage("images/missing.png", {100, 100});
-        const ImageHandle* const aliased = std::get_if<ImageHandle>(&fitted);
-        Check(aliased != nullptr && aliased->value == fallback.value && renderer.imageLoads == loadsBeforeAlias,
-            "an aliased path returns its alias for a fit without opening the file");
-        Check(manager.RegisterImage("IMAGES/MISSING.PNG").value == fallback.value,
-            "an aliased path returns its alias at its own size");
-        static_cast<void>(manager.RegisterImage("images/stepped.png", {100, 100}));
-        Check(!manager.AliasImage("images/stepped.png", fallback),
+        ImageAliasLease alias = manager.LeaseAlias("images/missing.png", fallback);
+        Check(static_cast<bool>(alias), "a path that is not registered takes an alias");
+        {
+            const std::variant<ImageLease, std::string> fitted = manager.TryLeaseImage("images/missing.png", {100, 100});
+            const ImageLease* const aliased = std::get_if<ImageLease>(&fitted);
+            Check(aliased != nullptr && aliased->Get().value == fallback.Get().value &&
+                renderer.imageLoads == loadsBeforeAlias,
+                "an aliased path returns its alias for a fit without opening the file");
+            Check(manager.LeaseImage("IMAGES/MISSING.PNG").Get().value == fallback.Get().value,
+                "an aliased path returns its alias at its own size");
+        }
+        const ImageLease stepped = manager.LeaseImage("images/stepped.png", {100, 100});
+        Check(!manager.LeaseAlias("images/stepped.png", fallback),
             "a path registered only at a fit step keeps its own image");
-        Check(!manager.AliasImage("images/test.png", fallback),
+        Check(!manager.LeaseAlias("images/test.png", fallback),
             "a path registered at its own size keeps its own image");
-        Check(!manager.AliasImage("images/missing.png", first),
+        Check(!manager.LeaseAlias("images/missing.png", first),
             "an aliased path keeps its first alias");
-        Check(manager.AliasImage("images/stepped.png2", fallback),
+        Check(static_cast<bool>(manager.LeaseAlias("images/stepped.png2", fallback)),
             "a path that only starts like a registered one takes an alias");
-        manager.ReleaseImage(fallback);
-        Check(std::holds_alternative<std::string>(manager.TryRegisterImage("images/missing.png", {100, 100})),
-            "releasing the aliased image forgets the alias");
+        alias.Reset();
+        Check(std::holds_alternative<std::string>(manager.TryLeaseImage("images/missing.png", {100, 100})),
+            "ending the alias lease forgets the alias");
 
         RenderContext context;
         manager.Render(context);
