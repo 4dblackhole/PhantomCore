@@ -551,7 +551,7 @@ namespace
         const auto found = std::ranges::find_if(actions, [](const Action& action) {
             return action.Type() == ActionType::ValueCommitted;
         });
-        const double none = std::numeric_limits<double>::quiet_NaN();
+        constexpr double none = std::numeric_limits<double>::quiet_NaN();
         return found != actions.end() ? found->Value().value_or(none) : none;
     }
 
