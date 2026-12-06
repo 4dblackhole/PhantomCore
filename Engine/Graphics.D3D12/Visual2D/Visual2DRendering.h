@@ -100,6 +100,13 @@ public:
     virtual void ReleaseImage(ImageHandle) noexcept
     {
     }
+    // Image packets drawn so far that named a handle this renderer does not have: released, or never made. Each is a
+    // lifetime bug in the caller (a sprite outlived the lease of its image), so tests expect 0. A backend without
+    // textures counts nothing.
+    [[nodiscard]] virtual std::uint64_t UnknownImageDraws() const noexcept
+    {
+        return 0;
+    }
 
     // Renders a centered, Y-up Canvas at pixel size. screenOrigin remains
     // the Canvas panel's top-left point in Win32 screen pixels. A larger

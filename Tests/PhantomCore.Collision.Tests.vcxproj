@@ -76,6 +76,7 @@
     <ClCompile Include="App\InputStateTests.cpp" />
     <ClCompile Include="App\RenderScheduleTests.cpp" />
     <ClCompile Include="App\ImageFitTests.cpp" />
+    <ClCompile Include="App\ImageLeaseTests.cpp" />
     <ClCompile Include="App\ImageMipChainTests.cpp" />
     <ClCompile Include="App\ImageMipmapTests.cpp" />
     <ClCompile Include="App\TestPng.cpp" />
@@ -85,6 +86,7 @@
     <ClInclude Include="App\InputStateTestAccess.h" />
     <ClInclude Include="App\RenderScheduleTests.h" />
     <ClInclude Include="App\ImageFitTests.h" />
+    <ClInclude Include="App\ImageLeaseTests.h" />
     <ClInclude Include="App\ImageMipChainTests.h" />
     <ClInclude Include="App\ImageMipmapTests.h" />
     <ClInclude Include="App\TestPng.h" />
@@ -109,6 +111,8 @@
     <ClCompile Include="App\PixelImageTests.cpp" />
     <ClInclude Include="App\PixelImageTests.h" />
     <ClCompile Include="App\FileImageTests.cpp" />
+    <ClCompile Include="App\ImageLeaseDeviceTests.cpp" />
+    <ClInclude Include="App\ImageLeaseDeviceTests.h" />
     <ClInclude Include="App\FileImageTests.h" />
     <ClInclude Include="App\ImageReadbackTests.h" />
     <ClInclude Include="App\HeadlessRunTests.h" />

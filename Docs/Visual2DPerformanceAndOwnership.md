@@ -60,9 +60,9 @@ Update와 Router의 `Process`는 순회마다 할당하지 않고, 삭제 경로
 - 축소기가 내주는 형식은 입력과 다를 수 있다(부동소수·BGRA). 마지막 변환이 늘 업로드할 RGBA8로 맞춘다.
 - 동기 등록(준비 없이 `LoadImageFile`)은 디코드·줄이기·사슬·업로드를 그 프레임에 한다. 화면을 채우는 큰 그림은 준비를 거치거나
   필요 크기로 읽는다.
-- `ScreenVisual2DManager::AliasImage(path, image)`는 그 경로의 등록을 이미 있는 그림으로 대신한다
+- `ScreenVisual2DManager::LeaseAlias(path, target)`(옛 `AliasImage(path, image)`)는 그 경로의 등록을 이미 있는 그림으로 대신한다
   (디코드되지 않는 파일의 대체 그림). 모든 `fit`의 등록이 별칭을 받는다. 어떤 단계로든 이미 등록되었거나 별칭이 있는 경로면
-  false다. 그 그림의 `ReleaseImage`가 별칭도 지운다.
+  비어 있다(옛 API는 false). 소유는 [이미지 캐시](Visual2DRendererLifecycle.md#이미지-캐시)의 임대다.
 
 ### 스레드
 
