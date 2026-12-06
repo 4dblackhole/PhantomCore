@@ -105,8 +105,9 @@ struct EngineServices
     TextRenderSystem& textRendering;
     Visual2DRenderSystem& visual2DRendering;
     AudioSystem& audio;
-    std::uint32_t windowWidth{};
-    std::uint32_t windowHeight{};
+    // The window's client size now. Read it where the size is needed; a copy taken at Initialize goes stale after a
+    // resolution change (OnResize also reports each new size). Run lends its window; tests lend a FixedWindowSize.
+    const IWindowSize& window;
     IWindowControl *windowControl{}; // Nullable in offscreen/test contexts.
     IRenderRateControl *renderRateControl{}; // Nullable in offscreen/test contexts.
     ITextInputHost *textInput{}; // Nullable in offscreen/test contexts.

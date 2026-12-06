@@ -1,12 +1,18 @@
 # 실행 중 창 크기 제어
 
+`EngineServices::window`는 창의 지금 client 크기를 돌려주는 `IWindowSize`(`ClientSize()`)다. 크기가 필요한 곳은 그때 조회하고
+사본을 두지 않는다(Initialize 때 사본은 해상도를 바꾼 뒤 낡는다). `OnResize`는 새 크기를 알린다. `SceneManager`는 Scene에
+들어갈 때마다 `BeginScene` 다음에 지금 크기로 `OnResize`를 부른다. `Run`은 자기 창(`IWindowControl`이 `IWindowSize`를 상속)을
+빌려 준다. 창 없는 실행과 시험은 `FixedWindowSize`를 쓴다: `SetClientSize(size)`로 바꾸고, 창처럼 이어서 `OnResize`를 부른다.
+빈 크기는 시작할 때 `std::invalid_argument`, `SetClientSize`에서는 false이고 앞 크기를 지킨다.
+
 `EngineServices::windowControl`은 `Run`이 소유하는 `IWindowControl`(`Engine/Platform.Win32/Window/WindowControl.h`)의
 비소유 포인터다. Initialize부터 Shutdown 시작까지 게임 루프 스레드에서만 쓴다. 창이 없는 offscreen/test context에서는 nullptr일 수 있다.
 게임별 옵션·파일 저장·복구 정책은 Client 소유다.
 
 | 함수 | 계약 |
 | --- | --- |
-| `ClientSize()` | 게임 화면의 픽셀 크기(테두리 제외) |
+| `ClientSize()` | 게임 화면의 픽셀 크기(테두리 제외). 비지 않는다: 최소화되거나 client 영역이 0이 되면(아래 테두리를 제목 표시줄까지 끌어올림) 마지막 크기를 지키고 `OnResize`도 보내지 않는다 |
 | `DisplayResolutions()` | 창이 있는 모니터가 지원하는 크기(주사율만 다른 것은 합침). 장치 조회 오류는 예외 |
 | `SetClientSize(size, error)` | 1~16,384px(D3D12 texture 한도). 최대화된 창은 복원, Z 순서 유지, 숨김 실행을 보이게 하지 않음. 실패하면 false와 문구 |
 | `Mode()` / `SetMode` | `WindowMode`. 바꿔도 client 크기는 그대로. 시작 값 `EngineConfig::windowMode` |

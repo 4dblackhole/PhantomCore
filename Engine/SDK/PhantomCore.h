@@ -1755,6 +1755,7 @@ private:
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -1787,13 +1788,48 @@ enum class WindowMode : std::uint8_t
     Borderless,
 };
 
-// Run owns this service. Calls belong to the game-loop thread; resize
-// notifications reach the renderer and Client on the next loop iteration.
-class IWindowControl
+// The window's client size (the game picture) now: a live query, so code laying out for the window reads it when
+// it lays out instead of keeping a copy that a resolution change makes stale. EngineServices::window lends it.
+// Never empty: a minimized window, or one whose client area is dragged down to nothing, keeps its last size.
+class IWindowSize
 {
   public:
-    virtual ~IWindowControl() = default;
+    virtual ~IWindowSize() = default;
     [[nodiscard]] virtual WindowResolution ClientSize() const noexcept = 0;
+};
+
+// A client size that changes only when told: for runs without a window and for tests, which call SetClientSize
+// where a window would be resized (and then OnResize, as Run does). Like a window it is never empty.
+class FixedWindowSize final : public IWindowSize
+{
+  public:
+    // Throws std::invalid_argument for an empty size: a caller's mistake, not a window state.
+    explicit FixedWindowSize(const WindowResolution size) : size_(size)
+    {
+        if (IsEmpty(size))
+            // style-allow(throw): a fixture or headless run asked for an empty window, which no window reports
+            throw std::invalid_argument("A window client size is never empty.");
+    }
+    [[nodiscard]] WindowResolution ClientSize() const noexcept override { return size_; }
+    // Keeps the last size and returns false for an empty one, as a window keeps it.
+    bool SetClientSize(const WindowResolution size) noexcept
+    {
+        if (IsEmpty(size))
+            return false;
+        size_ = size;
+        return true;
+    }
+
+  private:
+    [[nodiscard]] static bool IsEmpty(const WindowResolution size) noexcept { return size.width == 0 || size.height == 0; }
+    WindowResolution size_;
+};
+
+// Run owns this service. Calls belong to the game-loop thread; resize
+// notifications reach the renderer and Client on the next loop iteration.
+class IWindowControl : public IWindowSize
+{
+  public:
     [[nodiscard]] virtual std::vector<WindowResolution> DisplayResolutions() const = 0;
     [[nodiscard]] virtual bool SetClientSize(WindowResolution size, std::string &error) = 0;
     // Optional for offscreen/test implementations, which stay Windowed.
@@ -7646,8 +7682,9 @@ struct EngineServices
     TextRenderSystem& textRendering;
     Visual2DRenderSystem& visual2DRendering;
     AudioSystem& audio;
-    std::uint32_t windowWidth{};
-    std::uint32_t windowHeight{};
+    // The window's client size now. Read it where the size is needed; a copy taken at Initialize goes stale after a
+    // resolution change (OnResize also reports each new size). Run lends its window; tests lend a FixedWindowSize.
+    const IWindowSize& window;
     IWindowControl *windowControl{}; // Nullable in offscreen/test contexts.
     IRenderRateControl *renderRateControl{}; // Nullable in offscreen/test contexts.
     ITextInputHost *textInput{}; // Nullable in offscreen/test contexts.
@@ -8133,7 +8170,7 @@ private:
     void DestroyActiveTransientScene() noexcept;
 
     // Borrowed from Run, which keeps the services valid from Initialize through the start of Shutdown
-    // (EngineServices contract). Only CreateScene reads it; Shutdown clears it.
+    // (EngineServices contract). CreateScene and ActivateScene (the window size) read it; Shutdown clears it.
     const EngineServices* services_{};
     std::unordered_map<std::string, RegisteredScene, SceneIdHash, std::equal_to<>> registrations_;
     std::unique_ptr<GameScene> transientScene_;
@@ -8141,8 +8178,6 @@ private:
     GameScene* currentScene_{};
     std::string currentSceneId_;
     std::optional<PendingAction> pendingAction_;
-    std::uint32_t width_{};
-    std::uint32_t height_{};
     bool initialized_{};
     bool started_{};
 };
