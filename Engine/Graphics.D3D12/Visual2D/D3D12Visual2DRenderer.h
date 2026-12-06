@@ -50,6 +50,7 @@ public:
     [[nodiscard]] std::variant<ImageHandle, std::string> CreatePixelImage(
         std::uint32_t width, std::uint32_t height, std::span<const std::uint8_t> rgba8) override;
     void ReleaseImage(ImageHandle image) noexcept override;
+    [[nodiscard]] std::uint64_t UnknownImageDraws() const noexcept override;
     void SubmitScreen(
         const Visual2DCanvas& canvas,
         const RenderContext& context,
