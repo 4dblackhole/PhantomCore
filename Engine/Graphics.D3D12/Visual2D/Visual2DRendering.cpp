@@ -313,6 +313,13 @@ struct D3D12Visual2DRenderer::Impl
         std::uint32_t step{};
     };
 
+    // A file slot's users and the size step its texture was read at (a borrower's own step may be smaller).
+    struct FileSlotUse
+    {
+        std::uint32_t users{};
+        std::uint32_t readStep{};
+    };
+
     // A live image: its slot and, for a file image, its key. A pixel image has no key.
     struct LiveImage
     {
@@ -652,7 +659,7 @@ struct D3D12Visual2DRenderer::Impl
         screenText.defaultFont.reset();
         imagesByHandle.clear();
         imageHandlesByPath.clear();
-        fileSlotUsers.clear();
+        fileSlotUses.clear();
         imagePages.clear();
         fileImagePage.reset();
         pixelSlots.Clear();
@@ -776,7 +783,11 @@ struct D3D12Visual2DRenderer::Impl
         const std::uint64_t handleValue = nextImageHandle++;
         imageHandlesByPath[cacheKey.path].emplace(cacheKey.step, handleValue);
         imagesByHandle.emplace(handleValue, LiveImage{resource, cacheKey});
-        ++fileSlotUsers[SlotKey(resource)];
+        // The first handle of a slot is the read that filled it; later ones borrow it (CoveringSlot).
+        FileSlotUse& use = fileSlotUses[SlotKey(resource)];
+        if (use.users == 0)
+            use.readStep = cacheKey.step;
+        ++use.users;
         return ImageHandle{handleValue};
     }
 
@@ -797,40 +808,51 @@ struct D3D12Visual2DRenderer::Impl
         return exact->second;
     }
 
-    // The slot of a live image of the path that serves the step (ImageStepCovers), preferring the smallest step
-    // and the file-size read (step 0) last, so the slot kept alive for the request is no larger than it needs.
-    // Empty when the file has to be read.
+    // The slot of a live image of the path that serves the step (ImageStepCovers), judged by the step the slot was
+    // read at, whichever handle (its reader's or a borrower's) still holds it. Prefers the smallest read step and the
+    // file-size read (step 0) last, so the slot kept alive for the request is no larger than it needs. Empty when
+    // the file has to be read.
     [[nodiscard]] std::optional<ImageResource> CoveringSlot(const FileImageKey& key) const
     {
         const auto path = imageHandlesByPath.find(key.path);
         if (path == imageHandlesByPath.end())
             return std::nullopt;
+        std::optional<ImageResource> smallest;
+        std::uint32_t smallestStep = 0;
         std::optional<ImageResource> fileSize;
-        for (const auto& [step, handle] : path->second)
+        for (const auto& entry : path->second)
         {
-            const auto live = imagesByHandle.find(handle);
+            const auto live = imagesByHandle.find(entry.second);
             if (live == imagesByHandle.end())
                 continue;
             const ImageResource slot = live->second.slot;
-            const bool reduced = imagePages[slot.pageIndex].textures->Info(slot.textureIndex).reduced;
-            if (!ImageStepCovers(step, reduced, key.step))
+            const auto use = fileSlotUses.find(SlotKey(slot));
+            if (use == fileSlotUses.end())
                 continue;
-            if (step != 0)
-                return slot;
-            fileSize = slot;
+            const std::uint32_t readStep = use->second.readStep;
+            const bool reduced = imagePages[slot.pageIndex].textures->Info(slot.textureIndex).reduced;
+            if (!ImageStepCovers(readStep, reduced, key.step))
+                continue;
+            if (readStep == 0)
+                fileSize = slot;
+            else if (!smallest || readStep < smallestStep)
+            {
+                smallest = slot;
+                smallestStep = readStep;
+            }
         }
-        return fileSize;
+        return smallest ? smallest : fileSize;
     }
 
     // Drops one file handle's use of its slot: true when no handle uses the slot any more (it is retired then).
     [[nodiscard]] bool DropFileSlotUser(const ImageResource resource) noexcept
     {
-        const auto users = fileSlotUsers.find(SlotKey(resource));
-        if (users == fileSlotUsers.end())
+        const auto use = fileSlotUses.find(SlotKey(resource));
+        if (use == fileSlotUses.end())
             return true;
-        if (--users->second != 0)
+        if (--use->second.users != 0)
             return false;
-        fileSlotUsers.erase(users);
+        fileSlotUses.erase(use);
         return true;
     }
 
@@ -1533,8 +1555,9 @@ struct D3D12Visual2DRenderer::Impl
     std::unordered_map<std::uint64_t, LiveImage> imagesByHandle;
     // Live file images by path key, then by the size step each was read at.
     std::unordered_map<std::wstring, std::map<std::uint32_t, std::uint64_t>> imageHandlesByPath;
-    // How many live file handles use each file slot (SlotKey): steps served by one image share its slot.
-    std::unordered_map<std::uint64_t, std::uint32_t> fileSlotUsers;
+    // Each file slot in use (SlotKey): the live file handles that use it (steps served by one image share its slot)
+    // and the size step it was read at.
+    std::unordered_map<std::uint64_t, FileSlotUse> fileSlotUses;
     std::vector<ImagePage> imagePages;
     std::optional<std::size_t> fileImagePage;
     ImageSlotPool pixelSlots;

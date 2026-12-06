@@ -182,6 +182,7 @@ namespace
             CheckFitSizes();
             CheckSharedSlots();
             CheckOneTexturePerFile();
+            CheckBorrowedStep();
             CheckPathRelease();
             Time();
             const auto stripes = Load(directory_ / "stripes.png");
@@ -400,6 +401,26 @@ namespace
             Expect(textures_->DescriptorUsage().blocksInUse == blocks, "Sharing one texture takes no descriptor block.");
             for (const ImageHandle image : {first, larger, whole})
                 rendering_->ReleaseImage(image);
+        }
+
+        // A slot read at step 256 and lent to a step-128 request keeps serving step 256 after its reader is released:
+        // covering is judged by the step the slot was read at, not the borrower's (song select: read for a large
+        // window, shown again after shrinking, then grown). The file is deleted after the read, so a second read fails.
+        void CheckBorrowedStep()
+        {
+            const auto path = directory_ / "borrowed-1200x600.png";
+            TestPng::Write(path, 1200, 600, [](std::uint32_t, std::uint32_t) { return Rgba{70, 70, 140, 255}; });
+            const auto reader = Load(path, {256, 256});
+            const auto borrower = Load(path, {128, 128});
+            std::filesystem::remove(path);
+            rendering_->ReleaseImage(reader);
+            auto again = rendering_->LoadImageFile(path, {256, 256});
+            const auto *const image = std::get_if<ImageHandle>(&again);
+            Expect(image != nullptr && HasSize(*image, 512, 256),
+                   "Step 256 is served by the slot read at 256 that a step-128 handle still borrows.");
+            if (image != nullptr)
+                rendering_->ReleaseImage(*image);
+            rendering_->ReleaseImage(borrower);
         }
 
         // Releasing prepared images by path drops every step of that file: a fit prepared and released by its path
