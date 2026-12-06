@@ -62,6 +62,7 @@
     <ClInclude Include="App\RenderSchedule.h" />
     <ClInclude Include="App\MainLoopWatch.h" />
     <ClInclude Include="Diagnostics\EngineDiagnostics.h" />
+    <ClInclude Include="Rendering\ImageMipChain.h" />
     <ClInclude Include="Rendering\ImageReadback.h" />
     <ClInclude Include="Client\IGameClient.h" />
     <ClInclude Include="Client\SceneGameClient.h" />
@@ -119,6 +120,7 @@
     <ClCompile Include="Text\TextBoundaries.cpp" />
     <ClCompile Include="Text\TextEditBuffer.cpp" />
     <ClCompile Include="Text\TextWrap.cpp" />
+    <ClCompile Include="Rendering\ImageMipChain.cpp" />
     <ClCompile Include="Text\SearchText.cpp" />
     <ClCompile Include="Text\TextEditCommands.cpp" />
     <ClCompile Include="Visual2D\Visual2DKeyboardRouter.cpp" />

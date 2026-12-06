@@ -148,6 +148,7 @@
     <ClInclude Include="..\Core\Rendering\RenderContext.h"><Filter>Core\Rendering</Filter></ClInclude>
     <ClInclude Include="..\Graphics.D3D12\Renderer\RenderFrameContext.h"><Filter>Graphics.D3D12\Renderer</Filter></ClInclude>
     <ClInclude Include="..\Graphics.D3D12\Renderer\GraphicsBindings.h"><Filter>Graphics.D3D12\Renderer</Filter></ClInclude>
+    <ClInclude Include="..\Core\Rendering\ImageMipChain.h"><Filter>Core\Rendering</Filter></ClInclude>
     <ClInclude Include="..\Core\Rendering\ImageReadback.h"><Filter>Core\Rendering</Filter></ClInclude>
     <ClInclude Include="..\Graphics.D3D12\Renderer\FrameImageReadbackQueue.h"><Filter>Graphics.D3D12\Renderer</Filter></ClInclude>
     <ClInclude Include="..\Graphics.D3D12\Renderer\GpuCrashDumps.h"><Filter>Graphics.D3D12\Renderer</Filter></ClInclude>
@@ -233,6 +234,7 @@
     <ClCompile Include="..\Core\Visual2D\Visual2DWidgets.cpp"><Filter>Core\Visual2D</Filter></ClCompile>
     <ClCompile Include="..\Graphics.D3D12\Renderer\D3D12Renderer.cpp"><Filter>Graphics.D3D12\Renderer</Filter></ClCompile>
     <ClCompile Include="..\Graphics.D3D12\Renderer\FrameImageReadbackQueue.cpp"><Filter>Graphics.D3D12\Renderer</Filter></ClCompile>
+    <ClCompile Include="..\Core\Rendering\ImageMipChain.cpp"><Filter>Core\Rendering</Filter></ClCompile>
     <ClCompile Include="..\Graphics.D3D12\Renderer\GpuCrashDumps.cpp"><Filter>Graphics.D3D12\Renderer</Filter></ClCompile>
     <ClCompile Include="..\Graphics.D3D12\Renderer\FrameDrawRecord.cpp"><Filter>Graphics.D3D12\Renderer</Filter></ClCompile>
     <ClCompile Include="..\Graphics.D3D12\Renderer\GpuHangTest.cpp"><Filter>Graphics.D3D12\Renderer</Filter></ClCompile>
