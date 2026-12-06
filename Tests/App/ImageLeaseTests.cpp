@@ -201,7 +201,9 @@ namespace
         visuals.Initialize(restarted, {1280, 720});
         ImageLease fresh = Lease(visuals, L"fresh.png");
         Check(fresh.Get().value == old.Get().value, "The new run hands out the old lease's handle value again.");
-        Check(!visuals.LeaseAlias(L"skin/x.png", old), "A lease of an earlier run is no alias target.");
+        // Kept while the count is checked: a refused alias that still held a reference would hold it only while it lives.
+        const ImageAliasLease refused = visuals.LeaseAlias(L"skin/x.png", old);
+        Check(!refused, "A lease of an earlier run is no alias target.");
         Check(visuals.LeaseCount(fresh.Get()) == 1, "The refused alias counts nothing on the new run's image.");
         ImageLease x = Lease(visuals, L"skin/x.png");
         Check(x.Get().value != fresh.Get().value && restarted.reads[L"skin/x.png"] == 1,

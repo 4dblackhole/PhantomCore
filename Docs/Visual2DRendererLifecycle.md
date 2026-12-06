@@ -94,7 +94,7 @@ context.visual2DRendering->RenderToTexture(curvedCanvas_, panelTarget_, context)
 | 줄지 않음(단계 0, 또는 파일이 단계를 넘지 않음) | 모든 단계 |
 | 단계 s로 줄여 읽음 | s 이하의 단계(0 제외) |
 
-- 맡는지는 칸을 읽은 단계로 본다(빌린 handle의 단계가 아님). 읽은 handle을 놓아도 빌린 handle이 남으면 그 칸은 읽은 단계를 계속 맡는다.
+- 맡는지는 칸을 읽은 단계로 본다(칸을 함께 쓰는 handle의 단계가 아님). 읽은 handle을 놓아도 칸을 함께 쓰는 handle이 남으면 그 칸은 읽은 단계를 계속 맡는다.
 - 맡는 그림이 여럿이면 가장 작은 읽기 단계를 쓰고 파일 크기(단계 0)는 마지막에 쓴다.
 - 단계는 상자의 긴 변으로 정하고 그림의 짧은 변에 적용한다. 1920×1080 상자를 덮는 16:9 그림은 짧은 변 2048(3641×2048)로 읽는다.
 - backend는 `LoadImageFile(path, fit)` 하나만 재정의한다(경로만 받는 형태는 `fit = {}`의 wrapper). 시험 가짜는 fit을 무시하고 파일 크기로 읽어도 된다.
@@ -106,23 +106,24 @@ context.visual2DRendering->RenderToTexture(curvedCanvas_, panelTarget_, context)
 - 렌더 타깃은 따로 둔 256칸에서 한 칸씩 쓴다(다 차면 블록 하나).
 - 렌더러에서 놓지 않은 이미지는 엔진 종료까지 남는다. `ScreenVisual2DManager`의 그림은 마지막 `ImageLease`(참조 수를 세는 RAII image handle)가 끝날 때 놓인다. 쓰는 양은 [PerformanceStatistics.md](PerformanceStatistics.md)의 블록·렌더 타깃 칸에 나온다.
 
-임대(`ScreenVisual2DManager`의 `ImageLease`):
+`ImageLease`(`ScreenVisual2DManager`가 참조 카운트를 세는 RAII 이미지 핸들):
 
 - `TryLeaseImage(path, fit)`·`LeaseImage(path, fit)`·`LeasePixelImage(w, h, rgba8)`은 이동 전용 `ImageLease`를 돌려준다.
-  같은 경로와 단계의 임대는 같은 handle이고 임대마다 하나씩 센다. 마지막 임대가 끝나면(소멸·`Reset`·이동 대입) 그림을 놓는다.
-- 복사할 수 없다. 그래서 한 임대를 두 번 놓을 수 없다. 이동한 쪽은 비고 아무것도 놓지 않는다.
-- sprite는 `Get()`의 handle 값을 빌린다. 그 그림을 그리는 노드는 임대보다 먼저 사라지거나 그림을 바꾼다
-  (임대 멤버를 Canvas handle보다 먼저 선언하면 Canvas가 먼저 소멸한다). 어기면 그 packet은 그리지 않고
+  같은 경로와 단계의 `ImageLease`는 같은 handle이고 하나마다 참조 카운트를 하나 센다. 마지막 `ImageLease`가 끝나면
+  (소멸·`Reset`·이동 대입) 그림을 놓는다.
+- 복사할 수 없다. 그래서 한 참조를 두 번 놓을 수 없다. 이동한 쪽은 비고 아무것도 놓지 않는다.
+- sprite는 `Get()`의 handle 값만 가진다. 그 그림을 그리는 노드는 `ImageLease`보다 먼저 사라지거나 그림을 바꾼다
+  (`ImageLease` 멤버를 Canvas handle보다 먼저 선언하면 Canvas가 먼저 소멸한다). 어기면 그 packet은 그리지 않고
   `Visual2DRenderSystem::UnknownImageDraws()`가 센다. 시험은 0을 기대한다.
 - 빈 handle에는 `ImageLease`를 만들지 않는다(빈 `ImageLease`가 된다).
 - `LeaseAlias(path, target)`는 이동 전용 `ImageAliasLease`를 돌려준다. 살아 있는 동안 그 경로의 모든 단계 등록이 target이고
-  target 임대를 하나 쥔다. 끝나면 별칭이 지워져 경로가 다시 자기 파일을 연다. 이미 등록·별칭이 있는 경로이거나 target이
-  이 관리자의 살아 있는 임대가 아니면 빈 별칭이다.
-- 임대는 관리자를 움직이는 스레드(Scene 스레드)에서만 만들고 옮기고 끝낸다. 관리자보다 먼저 끝난다(`ScreenCanvasHandle`과 같다).
-- `Shutdown`은 그때 살아 있던 임대 수를 `LeasesLeftAtShutdown()`에 남긴다(임대가 관리자보다 오래 산 수명 오류).
+  target의 참조를 하나 갖는다. 끝나면 별칭이 지워져 경로가 다시 자기 파일을 연다. 이미 등록·별칭이 있는 경로이거나 target이
+  이 관리자의 살아 있는 `ImageLease`가 아니면 빈 별칭이다.
+- `ImageLease`는 관리자를 움직이는 스레드(Scene 스레드)에서만 만들고 옮기고 끝낸다. 관리자보다 먼저 끝난다(`ScreenCanvasHandle`과 같다).
+- `Shutdown`은 그때 살아 있던 `ImageLease` 수를 `LeasesLeftAtShutdown()`에 남긴다(관리자보다 오래 산 수명 오류).
   실행 중이 아닌 관리자의 `Shutdown`(두 번째 호출, 소멸자)은 그 값을 지우지 않는다.
-  `Shutdown` 뒤에 끝난 임대는 다시 `Initialize`한 뒤에도 아무것도 하지 않는다. 임대마다 만든 실행(세대)을 기억하고
-  렌더러가 같은 handle 값을 다시 내줘도 새 그림의 수를 건드리지 않는다.
+  `Shutdown` 뒤에 끝난 `ImageLease`는 다시 `Initialize`한 뒤에도 아무것도 하지 않는다. 만든 실행(세대)을 기억하고
+  렌더러가 같은 handle 값을 다시 내줘도 새 그림의 참조 카운트를 건드리지 않는다.
 - `LeaseCount(handle)`·`LiveLeases()`는 진단과 시험용이다.
 
 놓기:
