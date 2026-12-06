@@ -157,7 +157,7 @@ private:
     void DestroyActiveTransientScene() noexcept;
 
     // Borrowed from Run, which keeps the services valid from Initialize through the start of Shutdown
-    // (EngineServices contract). Only CreateScene reads it; Shutdown clears it.
+    // (EngineServices contract). CreateScene and ActivateScene (the window size) read it; Shutdown clears it.
     const EngineServices* services_{};
     std::unordered_map<std::string, RegisteredScene, SceneIdHash, std::equal_to<>> registrations_;
     std::unique_ptr<GameScene> transientScene_;
@@ -165,8 +165,6 @@ private:
     GameScene* currentScene_{};
     std::string currentSceneId_;
     std::optional<PendingAction> pendingAction_;
-    std::uint32_t width_{};
-    std::uint32_t height_{};
     bool initialized_{};
     bool started_{};
 };

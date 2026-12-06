@@ -34,6 +34,7 @@ namespace
         void Initialize(const EngineServices &services) override
         {
             window_ = services.windowControl;
+            size_ = &services.window;
             if (window_ == nullptr)
                 throw std::runtime_error("Run provides window control.");
             const auto initial = window_->ClientSize();
@@ -61,6 +62,7 @@ namespace
             Check(report_.resized && window_->ClientSize() == WindowResolution{960, 540},
                   "Renderer receives native size before rendering.");
             Check(context.width == 960 && context.height == 540, "Swap chain matches client size.");
+            Check(size_->ClientSize() == WindowResolution{960, 540}, "The services' window size follows the resize.");
             report_.rendered = true;
         }
         void OnResize(std::uint32_t width, std::uint32_t height) override
@@ -195,6 +197,8 @@ namespace
         }
         ResizeReport &report_;
         IWindowControl *window_{};
+        // The services' live size, lent by Run until Shutdown.
+        const IWindowSize *size_{};
     };
 } // namespace
 int TestWindowControl()

@@ -17,8 +17,6 @@ void SceneManager::Initialize(const EngineServices& services)
     }
 
     services_ = &services;
-    width_ = services.windowWidth;
-    height_ = services.windowHeight;
     initialized_ = true;
 }
 
@@ -137,11 +135,9 @@ void SceneManager::OnResize(
     const std::uint32_t width,
     const std::uint32_t height)
 {
-    width_ = width;
-    height_ = height;
     if (started_ && currentScene_ != nullptr)
     {
-        currentScene_->OnResize(width_, height_);
+        currentScene_->OnResize(width, height);
     }
 }
 
@@ -179,8 +175,6 @@ void SceneManager::Shutdown() noexcept
     registrations_.clear();
 
     services_ = nullptr;
-    width_ = 0;
-    height_ = 0;
     initialized_ = false;
 }
 
@@ -330,7 +324,9 @@ void SceneManager::ActivateScene(
     currentScene_ = &scene;
     currentSceneId_ = std::move(sceneId);
     currentScene_->BeginScene();
-    currentScene_->OnResize(width_, height_);
+    // The window's size now, also when it changed while another Scene was active.
+    const WindowResolution size = services_->window.ClientSize();
+    currentScene_->OnResize(size.width, size.height);
 }
 
 void SceneManager::EndCurrentScene()

@@ -1,5 +1,9 @@
 # 실행 중 창 크기 제어
 
+`EngineServices::window`는 창의 지금 client 크기를 돌려주는 `IWindowSize`(`ClientSize()`)다. 크기가 필요한 곳은 그때 조회하고
+사본을 두지 않는다. `Run`은 자기 창(`IWindowControl`이 `IWindowSize`를 상속)을 빌려 준다. 창 없는 실행과 시험은 `FixedWindowSize`를
+쓴다: `SetClientSize(size)`로 바꾸고, 창처럼 이어서 `OnResize`를 부른다.
+
 `EngineServices::windowControl`은 `Run`이 소유하는 `IWindowControl`(`Engine/Platform.Win32/Window/WindowControl.h`)의
 비소유 포인터다. Initialize부터 Shutdown 시작까지 게임 루프 스레드에서만 쓴다. 창이 없는 offscreen/test context에서는 nullptr일 수 있다.
 게임별 옵션·파일 저장·복구 정책은 Client 소유다.

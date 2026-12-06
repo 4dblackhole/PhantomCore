@@ -35,13 +35,33 @@ enum class WindowMode : std::uint8_t
     Borderless,
 };
 
-// Run owns this service. Calls belong to the game-loop thread; resize
-// notifications reach the renderer and Client on the next loop iteration.
-class IWindowControl
+// The window's client size (the game picture) now: a live query, so code laying out for the window reads it when
+// it lays out instead of keeping a copy that a resolution change makes stale. EngineServices::window lends it.
+class IWindowSize
 {
   public:
-    virtual ~IWindowControl() = default;
+    virtual ~IWindowSize() = default;
     [[nodiscard]] virtual WindowResolution ClientSize() const noexcept = 0;
+};
+
+// A client size that changes only when told: for runs without a window and for tests, which call SetClientSize
+// where a window would be resized (and then OnResize, as Run does).
+class FixedWindowSize final : public IWindowSize
+{
+  public:
+    explicit FixedWindowSize(const WindowResolution size) noexcept : size_(size) {}
+    [[nodiscard]] WindowResolution ClientSize() const noexcept override { return size_; }
+    void SetClientSize(const WindowResolution size) noexcept { size_ = size; }
+
+  private:
+    WindowResolution size_;
+};
+
+// Run owns this service. Calls belong to the game-loop thread; resize
+// notifications reach the renderer and Client on the next loop iteration.
+class IWindowControl : public IWindowSize
+{
+  public:
     [[nodiscard]] virtual std::vector<WindowResolution> DisplayResolutions() const = 0;
     [[nodiscard]] virtual bool SetClientSize(WindowResolution size, std::string &error) = 0;
     // Optional for offscreen/test implementations, which stay Windowed.
