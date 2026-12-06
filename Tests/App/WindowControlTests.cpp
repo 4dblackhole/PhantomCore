@@ -14,6 +14,19 @@ namespace
         if (!value)
             throw std::runtime_error(message);
     }
+    // This process's top-level window of the class; another program running the engine has one of the same class.
+    [[nodiscard]] HWND FindOwnWindow(const wchar_t *className)
+    {
+        for (HWND window = FindWindowExW(nullptr, nullptr, className, nullptr); window != nullptr;
+             window = FindWindowExW(nullptr, window, className, nullptr))
+        {
+            DWORD process{};
+            GetWindowThreadProcessId(window, &process);
+            if (process == GetCurrentProcessId())
+                return window;
+        }
+        return nullptr;
+    }
     struct ResizeReport
     {
         bool resized{}, rendered{}, shutdown{};
@@ -81,7 +94,7 @@ namespace
       private:
         [[nodiscard]] static HWND NativeWindow()
         {
-            const HWND native = FindWindowW(L"PhantomCore.D3D12.Window", nullptr);
+            const HWND native = FindOwnWindow(L"PhantomCore.D3D12.Window");
             Check(native != nullptr, "The engine window exists.");
             return native;
         }
@@ -110,7 +123,7 @@ namespace
         // Runs on the hidden 960x540 window and leaves it Windowed at that size.
         void TestWindowModes()
         {
-            HWND native = FindWindowW(L"PhantomCore.D3D12.Window", nullptr);
+            HWND native = FindOwnWindow(L"PhantomCore.D3D12.Window");
             MONITORINFO monitor{};
             monitor.cbSize = sizeof(monitor);
             Check(GetMonitorInfoW(MonitorFromWindow(native, MONITOR_DEFAULTTONEAREST), &monitor) != FALSE,
@@ -136,7 +149,7 @@ namespace
             Check(outer().left - screen.left == (screenWidth - 960) / 2 &&
                       outer().top - screen.top == (screenHeight - 540) / 2,
                   "Borderless centres the picture on its monitor.");
-            Check(FindWindowW(L"PhantomCore.D3D12.Backdrop", nullptr) == nullptr,
+            Check(FindOwnWindow(L"PhantomCore.D3D12.Backdrop") == nullptr,
                   "A hidden window shows no backdrop.");
 
             Check(window_->SetMode(WindowMode::Windowed, error) && framed(), "Windowed mode restores the frame.");
@@ -172,7 +185,7 @@ namespace
         // Runs on the hidden, framed 960x540 window and leaves it that way with no remembered position.
         void TestWindowPosition()
         {
-            HWND native = FindWindowW(L"PhantomCore.D3D12.Window", nullptr);
+            HWND native = FindOwnWindow(L"PhantomCore.D3D12.Window");
             MONITORINFO monitor{};
             monitor.cbSize = sizeof(monitor);
             Check(GetMonitorInfoW(MonitorFromWindow(native, MONITOR_DEFAULTTONEAREST), &monitor) != FALSE,
