@@ -66,6 +66,7 @@
     <ClCompile Include="App\InputStateTests.cpp" />
     <ClCompile Include="App\RenderScheduleTests.cpp" />
     <ClCompile Include="App\ImageFitTests.cpp" />
+    <ClCompile Include="App\ImageLeaseTests.cpp" />
     <ClCompile Include="App\ImageFileDecodingTests.cpp" />
     <ClCompile Include="App\TestPng.cpp" />
     <ClCompile Include="App\ImageMipChainTests.cpp" />
@@ -76,6 +77,7 @@
     <ClInclude Include="App\InputStateTestAccess.h" />
     <ClInclude Include="App\RenderScheduleTests.h" />
     <ClInclude Include="App\ImageFitTests.h" />
+    <ClInclude Include="App\ImageLeaseTests.h" />
     <ClInclude Include="App\ImageFileDecodingTests.h" />
     <ClInclude Include="App\TestPng.h" />
     <ClInclude Include="App\ImageMipChainTests.h" />
