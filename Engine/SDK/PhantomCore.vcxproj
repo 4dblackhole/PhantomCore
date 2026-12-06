@@ -119,6 +119,7 @@
     <ClInclude Include="..\Graphics.D3D12\Renderer\RenderFrameContext.h" />
     <ClInclude Include="..\Graphics.D3D12\Renderer\GraphicsBindings.h" />
     <ClInclude Include="..\Core\Rendering\ImageMipChain.h" />
+    <ClInclude Include="..\Core\Rendering\ImageFit.h" />
     <ClInclude Include="..\Core\Rendering\ImageReadback.h" />
     <ClInclude Include="..\Graphics.D3D12\Renderer\FrameImageReadbackQueue.h" />
     <ClInclude Include="..\Graphics.D3D12\Renderer\GpuCrashDumps.h" />
@@ -132,6 +133,7 @@
     <ClInclude Include="..\Graphics.D3D12\Renderer\MappedBuffer.h" />
     <ClInclude Include="..\Graphics.D3D12\Text\D3D12TextRendering.h" />
     <ClInclude Include="..\Graphics.D3D12\Mesh\D3D12MeshRendering.h" />
+    <ClInclude Include="..\Graphics.D3D12\Texture\ImageFileDecoding.h" />
     <ClInclude Include="..\Graphics.D3D12\Texture\TextureManager.h" />
     <ClInclude Include="..\Graphics.D3D12\Text\TextRendering.h" />
     <ClInclude Include="..\Graphics.D3D12\Shader\ShaderCompiler.h" />
@@ -190,6 +192,7 @@
     <ClCompile Include="..\Core\Text\TextEditBuffer.cpp" />
     <ClCompile Include="..\Core\Text\TextWrap.cpp" />
     <ClCompile Include="..\Core\Rendering\ImageMipChain.cpp" />
+    <ClCompile Include="..\Core\Rendering\ImageFit.cpp" />
     <ClCompile Include="..\Core\Text\SearchText.cpp" />
     <ClCompile Include="..\Core\Text\TextEditCommands.cpp" />
     <ClCompile Include="..\Core\Visual2D\Visual2DKeyboardRouter.cpp" />
@@ -218,6 +221,7 @@
     <ClCompile Include="..\Graphics.D3D12\Renderer\GraphicsDeviceDiagnostics.cpp" />
     <ClCompile Include="..\Graphics.D3D12\Renderer\GraphicsValidation.cpp" />
     <ClCompile Include="..\Graphics.D3D12\Mesh\MeshRendering.cpp" />
+    <ClCompile Include="..\Graphics.D3D12\Texture\ImageFileDecoding.cpp" />
     <ClCompile Include="..\Graphics.D3D12\Texture\TextureManager.cpp" />
     <ClCompile Include="..\Graphics.D3D12\Text\TextRendering.cpp" />
     <ClCompile Include="..\Graphics.D3D12\Shader\ShaderCompiler.cpp" />

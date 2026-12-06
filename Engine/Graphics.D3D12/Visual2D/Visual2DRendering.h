@@ -15,6 +15,7 @@
 #include <span>
 #include <string>
 #include <variant>
+#include <vector>
 
 
 namespace PhantomCore
@@ -30,22 +31,46 @@ public:
     Visual2DRenderSystem(const Visual2DRenderSystem&) = delete;
     Visual2DRenderSystem& operator=(const Visual2DRenderSystem&) = delete;
 
-    // Loads a PNG/WIC-supported image once and returns an opaque handle
-    // that can be assigned to a SpriteVisualComponent or widget style.
-    // The same path returns the same handle until ReleaseImage releases it.
+    // Loads a PNG/WIC-supported image once and returns an opaque handle that can be assigned to a
+    // SpriteVisualComponent or widget style, read just large enough to cover fit's screen pixels (ImageFitStep,
+    // ImageFitExtent; {} keeps the file's size); its mip levels draw it smaller. The same path and step returns the
+    // same handle until ReleaseImage releases it. A live image of the path that covers the step lends its texture
+    // instead of reading again (ImageStepCovers); the step still gets its own handle, released on its own.
     // A file that is missing or does not decode is expected (user content): the decoder's reason is returned
     // and nothing is loaded or used up. A failing device or WIC itself still throws.
+    // One virtual per operation: the path forms below are wrappers, so a backend overrides only these.
     [[nodiscard]] virtual std::variant<ImageHandle, std::string> LoadImageFile(
-        const std::filesystem::path& path) = 0;
+        const std::filesystem::path& path, ImageFit fit) = 0;
+    // The file at its own size.
+    [[nodiscard]] std::variant<ImageHandle, std::string> LoadImageFile(const std::filesystem::path& path)
+    {
+        return LoadImageFile(path, ImageFit{});
+    }
     // Start/poll CPU decoding without waiting: pending, ready (the images can then be registered on the render
-    // thread) or why one of them failed.
-    [[nodiscard]] virtual ImagePreparationStatus PrepareImages(std::span<const std::filesystem::path>)
+    // thread) or why one of them failed. A request is prepared at its fit's step and taken by LoadImageFile of
+    // the same path and fit. A backend without a worker (a test fake) is always ready.
+    [[nodiscard]] virtual ImagePreparationStatus PrepareImages(std::span<const ImageRequest>)
     {
         return ImagePreparation::Ready;
     }
+    // Each file at its own size, as requests. Copying the paths costs what the requests' own path copies would;
+    // the interface keeps no state for it (its fakes live on test stacks).
+    [[nodiscard]] ImagePreparationStatus PrepareImages(const std::span<const std::filesystem::path> paths)
+    {
+        std::vector<ImageRequest> requests;
+        requests.reserve(paths.size());
+        for (const auto& path : paths)
+            requests.push_back({path, {}});
+        return PrepareImages(std::span<const ImageRequest>(requests));
+    }
     // Drops prepared images nobody registered, for example when the Scene that asked for them ends. Each request
-    // gets its own failures, so a broken image of one Scene never reaches the next one.
-    virtual void ReleasePreparedImages(std::span<const std::filesystem::path>)
+    // gets its own failures, so a broken image of one Scene never reaches the next one. Drops only each request's
+    // own step.
+    virtual void ReleasePreparedImages(std::span<const ImageRequest>)
+    {
+    }
+    // The same for every step of each file, whatever fit it was prepared at.
+    virtual void ReleasePreparedFiles(std::span<const std::filesystem::path>)
     {
     }
 

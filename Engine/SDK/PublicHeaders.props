@@ -39,6 +39,7 @@
     <CorePublicHeader Include="Engine\Core\Visual2D\Visual2DNode.h" />
     <CorePublicHeader Include="Engine\Core\Visual2D\Visual2DOverlayLayer.h" />
     <CorePublicHeader Include="Engine\Core\Visual2D\Visual2DCanvas.h" />
+    <CorePublicHeader Include="Engine\Core\Rendering\ImageFit.h" />
     <CorePublicHeader Include="Engine\Core\Visual2D\ScreenVisual2DManager.h" />
     <CorePublicHeader Include="Engine\Core\Visual2D\Visual2DComponents.h" />
     <CorePublicHeader Include="Engine\Core\Visual2D\Controls\ControlStyle.h" />

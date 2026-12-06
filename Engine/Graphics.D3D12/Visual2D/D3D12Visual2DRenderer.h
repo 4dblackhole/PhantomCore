@@ -37,10 +37,14 @@ public:
     void DrawScreen(D3D12Detail::GraphicsBindings& bindings, std::uint32_t frameIndex,
                     std::uint32_t width, std::uint32_t height);
 
+    // The path forms stay visible beside the overrides.
+    using Visual2DRenderSystem::LoadImageFile;
+    using Visual2DRenderSystem::PrepareImages;
     [[nodiscard]] std::variant<ImageHandle, std::string> LoadImageFile(
-        const std::filesystem::path& path) override;
-    [[nodiscard]] ImagePreparationStatus PrepareImages(std::span<const std::filesystem::path> paths) override;
-    void ReleasePreparedImages(std::span<const std::filesystem::path> paths) override;
+        const std::filesystem::path& path, ImageFit fit) override;
+    [[nodiscard]] ImagePreparationStatus PrepareImages(std::span<const ImageRequest> requests) override;
+    void ReleasePreparedImages(std::span<const ImageRequest> requests) override;
+    void ReleasePreparedFiles(std::span<const std::filesystem::path> paths) override;
     [[nodiscard]] std::optional<Size> GetImageSize(
         ImageHandle image) const noexcept override;
     [[nodiscard]] std::variant<ImageHandle, std::string> CreatePixelImage(

@@ -54,7 +54,7 @@ namespace
     {
     public:
         [[nodiscard]] std::variant<ImageHandle, std::string> LoadImageFile(
-            const std::filesystem::path& path) override
+            const std::filesystem::path& path, ImageFit) override
         {
             if (path.filename() == "missing.png")
             {
@@ -156,6 +156,30 @@ namespace
         }
         Check(missingThrows && manager.ImageCount() == 1,
             "RegisterImage throws the reason of a file that does not load");
+
+        // An alias answers every fit of its path without opening the file, until its image is released.
+        const ImageHandle fallback = manager.RegisterImage("images/fallback.png");
+        const int loadsBeforeAlias = renderer.imageLoads;
+        Check(manager.AliasImage("images/missing.png", fallback),
+            "a path that is not registered takes an alias");
+        const std::variant<ImageHandle, std::string> fitted = manager.TryRegisterImage("images/missing.png", {100, 100});
+        const ImageHandle* const aliased = std::get_if<ImageHandle>(&fitted);
+        Check(aliased != nullptr && aliased->value == fallback.value && renderer.imageLoads == loadsBeforeAlias,
+            "an aliased path returns its alias for a fit without opening the file");
+        Check(manager.RegisterImage("IMAGES/MISSING.PNG").value == fallback.value,
+            "an aliased path returns its alias at its own size");
+        static_cast<void>(manager.RegisterImage("images/stepped.png", {100, 100}));
+        Check(!manager.AliasImage("images/stepped.png", fallback),
+            "a path registered only at a fit step keeps its own image");
+        Check(!manager.AliasImage("images/test.png", fallback),
+            "a path registered at its own size keeps its own image");
+        Check(!manager.AliasImage("images/missing.png", first),
+            "an aliased path keeps its first alias");
+        Check(manager.AliasImage("images/stepped.png2", fallback),
+            "a path that only starts like a registered one takes an alias");
+        manager.ReleaseImage(fallback);
+        Check(std::holds_alternative<std::string>(manager.TryRegisterImage("images/missing.png", {100, 100})),
+            "releasing the aliased image forgets the alias");
 
         RenderContext context;
         manager.Render(context);
