@@ -250,16 +250,18 @@ namespace
         void CheckSharedSlot()
         {
             // Another file read now takes a free slot: had the full lease's end released the shared slot, it would
-            // be this one, and the borrowing step would report the new file's size (read from its slot).
+            // be this one, and the step sharing it would report the new file's size (read from its slot). This relies
+            // on the renderer handing out the slot freed last first (its free list is LIFO); with another order an early
+            // release would go unseen here, though the draw count below still catches a slot that stopped drawing.
             ImageLease probe = screen_.LeaseImage(paths_[ProbePath]);
             const auto probeSize = rendering_->GetImageSize(probe.Get());
             const auto smallSize = rendering_->GetImageSize(small_.Get());
             if (!probeSize || probeSize->width != static_cast<float>(WidthOf(ProbePath)))
                 failures_.push_back("The probe file must load at its own size.");
             if (!smallSize || smallSize->width != static_cast<float>(WidthOf(SharedPath)))
-                failures_.push_back("A step borrowing a slot must stay after the lease that read it ends.");
+                failures_.push_back("A step sharing a slot must stay after the lease that read it ends.");
             if (rendering_->UnknownImageDraws() != unknownBeforeShared_)
-                failures_.push_back("A step borrowing a slot must keep drawing after the lease that read it ends.");
+                failures_.push_back("A step sharing a slot must keep drawing after the lease that read it ends.");
             sprite_->GetComponent<SpriteVisualComponent>()->SetImage({});
             small_.Reset();
             probe.Reset();

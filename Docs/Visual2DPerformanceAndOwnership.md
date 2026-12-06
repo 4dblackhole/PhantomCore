@@ -62,7 +62,7 @@ Update와 Router의 `Process`는 순회마다 할당하지 않고, 삭제 경로
   필요 크기로 읽는다.
 - `ScreenVisual2DManager::LeaseAlias(path, target)`는 그 경로의 등록을 이미 있는 그림으로 대신한다
   (디코드되지 않는 파일의 대체 그림). 모든 `fit`의 등록이 별칭을 받는다. 어떤 단계로든 이미 등록되었거나 별칭이 있는 경로면
-  비어 있다(옛 API는 false). 소유는 [이미지 캐시](Visual2DRendererLifecycle.md#이미지-캐시)의 임대다.
+  비어 있다. 소유는 [이미지 캐시](Visual2DRendererLifecycle.md#이미지-캐시)의 `ImageAliasLease`다.
 
 ### 스레드
 
