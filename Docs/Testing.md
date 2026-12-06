@@ -47,9 +47,9 @@ msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=Debug
 | `--image-leases` | `ImageLease`로 descriptor가 찰 때까지 채우기·모두 놓기·다시 채우기(같은 수), 받기·끝내기 1만 회(프레임마다 sprite가 짝의 한쪽 그림을 그리고 다른 쪽 `ImageLease`는 끝남), 원본 읽기의 칸을 함께 쓰는 작은 단계가 원본의 `ImageLease`가 끝나고 프레임 링이 지나도 그려짐·그 뒤 다시 채우기(같은 수), 놓은 그림을 그린 수 0(남겨 둔 sprite는 셈) |
 | `--image-mipmaps` | 파일 텍스처의 밉 단계 수(홀수 크기 포함, 픽셀 그림·렌더 타깃은 1), 8배 줄여 그린 줄무늬 평균·투명 가장자리 색, 40×40 반 픽셀에 그린 줄무늬 회색·알파 블리드 가장자리(두 단계 사이), 1×1·1×300·300×1·257×129 단색을 작게 그린 색, 4096²을 256 단계로 읽은 256² 칸에 1×1, 그 칸에 256² 체크무늬(작은 단계로 그려 보라색, 단계 수가 바뀌는 칸 재사용), 필요 크기로 읽은 크기·단계마다 handle·놓은 뒤 남은 그림, 키우며 앞 handle을 놓는 흐름과 전체 크기 뒤 썸네일(스트레스 뒤에도 칸 유지), 짧은 변이 단계인 파일은 텍스처 하나(파일을 지운 뒤에도 등록), 읽은 쪽을 놓은 뒤 빌린 칸이 자기 읽기 단계를 맡음, 경로로 놓은 준비는 모든 단계를 버림, 1/8로 읽은 투명 가장자리 색(바로 읽기 = 준비, 준비 취소 10회 뒤), 사슬 생성 시간(홀수 크기 포함)·등록 시간(4096²을 256으로 읽기 포함), 300장과 한 파일 6단계 등록·해제 20회 |
 | `--image-readback` | 완료 프레임 RGBA 읽기와 취소 |
-| `--image-files` | 프레임 PNG 저장: 세 프레임의 픽셀, 창 크기 변경 뒤 크기, 한도(`MaxPendingFrameImageFiles`)를 넘은 요청은 `Busy`, 제출되지 않은 프레임은 `Cancelled`, `Run`이 돌아올 때 모두 끝남, 임시 파일 없음 |
+| `--image-files` | 프레임 PNG 저장: 세 프레임의 픽셀, 창 크기 변경 뒤 크기, 한도(`MaxPendingFrameImageFiles`)를 넘은 요청은 `Busy`, 제출되지 않은 프레임은 `Cancelled`, 장치를 일부러 없앤 뒤 남은 프레임은 `Cancelled`이고 파일 없음(`ReadImage`도 실패), `Run`이 돌아올 때 모두 끝남, 임시 파일 없음 |
 | `--image-file-timing <폭> <높이>` | 측정(실패 조건 아님): `ReadImage`와 `SaveImageFile` 요청이 렌더 루프를 더 붙잡는 시간 표. Release로 돌린다 |
-| `--pointer-claim` | `SceneGameClient::ClaimsPointer`: 잡은 Update의 Scene은 키만, 잡지 않은 Update는 전부, `OnClientUpdated`는 늘 전부 |
+| `--pointer-claim` | `SceneGameClient::ClaimsPointer`: 잡은 Update의 Scene은 키만(누른 채 끌어도), `OnClientUpdated`는 늘 전부. Scene이 받은 누름은 뗄 때까지 묻지 않아 Scene의 끌기가 이어지고, 뗀 뒤에는 다시 잡음 |
 | `--draw-statistics` | 성능 표본의 프레임당 draw 수 |
 | `--heap-binds` | 이미지·글자를 번갈아 그려도 프레임당 `SetDescriptorHeaps` 한 번 |
 | `--render-rate` | 실행 중 렌더 속도 모드 전환(1배·2배·무제한) |

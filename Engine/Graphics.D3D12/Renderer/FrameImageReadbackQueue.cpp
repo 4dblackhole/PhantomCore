@@ -168,10 +168,12 @@ bool FrameImageReadbackQueue::CopyPixels(PendingImage& pending)
 void FrameImageReadbackQueue::CompleteFrame(std::uint32_t frameIndex)
 {
     FrameRequests frame = std::exchange(frames_.at(frameIndex), FrameRequests{});
-    // A cancelled or unreadable frame is an outcome of the request, not an error of the renderer.
+    // A lost device ends every fence wait as if the GPU had finished, so its copies may never have run: the frame
+    // counts as not drawn. A cancelled or unreadable frame is an outcome of the request, not an error of the renderer.
+    const bool drawn = frame.submitted && SUCCEEDED(device_.GetDeviceRemovedReason());
     for (auto& file : frame.files)
     {
-        if (!frame.submitted)
+        if (!drawn)
         {
             writer_.Abandon(*file.save, {ImageFileOutcome::Cancelled, 0, {}}, std::move(file.readback.buffer));
             continue;
@@ -183,10 +185,10 @@ void FrameImageReadbackQueue::CompleteFrame(std::uint32_t frameIndex)
     if (!frame.image)
         return;
     PendingImage& pending = *frame.image;
-    if (!frame.submitted)
+    if (!drawn)
     {
         pending.promise.set_exception(std::make_exception_ptr(
-            std::runtime_error("Frame image readback was cancelled before frame submission.")));
+            std::runtime_error("Frame image readback was cancelled: the frame was not submitted or the device was lost.")));
         return;
     }
     if (!CopyPixels(pending))

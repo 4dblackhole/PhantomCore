@@ -26,8 +26,8 @@ enum class ImageFileOutcome : std::uint8_t
 struct ImageFileResult final
 {
     ImageFileOutcome outcome{ImageFileOutcome::Failed};
-    // The HRESULT of the step that failed (for example 0x80070070 disk full, 0x80070005 access denied,
-    // 0x80070050 the file exists); 0 unless outcome is Failed.
+    // The HRESULT of the step that failed (examples in the engine's Docs/ImageReadback.md); 0 unless outcome is
+    // Failed.
     std::int32_t errorCode{};
     // What failed, in English, for logs; empty unless outcome is Failed.
     std::string step;
