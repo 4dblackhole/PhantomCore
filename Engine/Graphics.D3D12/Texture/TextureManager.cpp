@@ -2,16 +2,17 @@
 #include <atomic>
 #include <unordered_map>
 #include "Texture/D3D12TextureRendering.h"
+#include "Texture/ImageFileDecoding.h"
 #include "Renderer/D3D12Error.h"
 #include "Renderer/FenceWait.h"
 #include "Renderer/MappedBuffer.h"
 #include "Renderer/FrameDrawRecord.h"
 #include "Renderer/D3D12ResourceDescriptions.h"
+#include "Rendering/ImageFit.h"
 #include "Rendering/ImageMipChain.h"
 #include "System/BackgroundWork.h"
 
 #include <Windows.h>
-#include <wincodec.h>
 #include <wrl/client.h>
 
 #include <deque>
@@ -31,7 +32,6 @@
 #include <utility>
 #include <variant>
 
-#pragma comment(lib, "windowscodecs.lib")
 
 namespace PhantomCore
 {
@@ -53,28 +53,14 @@ namespace
     constexpr std::uint32_t DescriptorHeapCapacity =
         DescriptorBlockRegion + SingleDescriptorCapacity + MaxTexturesPerSet - 1;
 
-    // Decoded images fit a D3D12 texture side and a budget of 64 million pixels (256 MB of RGBA8, about 341 MB with
-    // the mip chain, and as much again in the upload buffer): larger files are scaled down to fit, keeping their
-    // aspect ratio.
-    constexpr std::uint64_t DecodedPixelBudget = 8192ULL * 8192ULL;
-
-    struct DecodedImageSize
+    // The requests of the path forms of the API: each file at its own size.
+    [[nodiscard]] std::vector<ImageRequest> RequestsAtFileSize(const std::span<const std::filesystem::path> paths)
     {
-        UINT width{};
-        UINT height{};
-    };
-
-    [[nodiscard]] DecodedImageSize FitDecodedImage(const UINT width, const UINT height) noexcept
-    {
-        constexpr double side = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
-        const double pixels = static_cast<double>(width) * static_cast<double>(height);
-        double scale = std::min({1.0, side / width, side / height});
-        scale = std::min(scale, std::sqrt(static_cast<double>(DecodedPixelBudget) / pixels));
-        if (scale >= 1.0)
-            return {width, height};
-        const auto scaled = [scale](const UINT value)
-        { return static_cast<UINT>(std::clamp(std::floor(value * scale), 1.0, side)); };
-        return {scaled(width), scaled(height)};
+        std::vector<ImageRequest> requests;
+        requests.reserve(paths.size());
+        for (const auto& path : paths)
+            requests.push_back({path, {}});
+        return requests;
     }
 
     void WriteNullShaderView(ID3D12Device& device, const D3D12_CPU_DESCRIPTOR_HANDLE descriptor) noexcept
@@ -227,16 +213,8 @@ namespace
 
 struct TextureManager::Impl final
 {
-    // An image file's pixels and its smaller levels (ImageMipChain), in one buffer, level 0 first.
-    struct DecodedImage final
-    {
-        std::uint32_t width{};
-        std::uint32_t height{};
-        std::vector<MipLevel> levels;
-        std::vector<std::byte> pixels;
-    };
-    // The pixels of an image file, or why the file could not be read or decoded.
-    using DecodeResult = std::variant<DecodedImage, std::string>;
+    using DecodedImage = D3D12Detail::DecodedImage;
+    using DecodeResult = D3D12Detail::DecodeResult;
     // Tightly packed RGBA8 rows, top row first, borrowed for one upload: one level (pixel images), or a file's chain
     // whose levels say where each starts.
     struct PixelView final
@@ -245,6 +223,7 @@ struct TextureManager::Impl final
         std::uint32_t height{};
         std::span<const std::byte> pixels;
         std::span<const MipLevel> levels;
+        bool reduced{};
         [[nodiscard]] std::uint16_t MipCount() const noexcept
         {
             return static_cast<std::uint16_t>(levels.empty() ? 1 : levels.size());
@@ -252,7 +231,7 @@ struct TextureManager::Impl final
     };
     [[nodiscard]] static PixelView View(const DecodedImage& image) noexcept
     {
-        return {image.width, image.height, image.pixels, image.levels};
+        return {image.width, image.height, image.pixels, image.levels, image.reduced};
     }
     // An upload buffer that holds each level's rows at the texture's copy footprint for that level.
     struct FilledUpload final
@@ -269,18 +248,31 @@ struct TextureManager::Impl final
         ID3D12CommandQueue& commandQueue,
         D3D12Detail::FrameDrawRecorder* frameDraws);
     void Shutdown() noexcept;
-    [[nodiscard]] ImagePreparationStatus PrepareImages(std::span<const std::filesystem::path> paths);
+    [[nodiscard]] ImagePreparationStatus PrepareImages(std::span<const ImageRequest> requests);
     void CollectCompletedUploads();
 
+    // A file read at a size step (ImageFitStep; 0 keeps its size). Prepared pixels are found by the normalized
+    // path and the step, so a load takes only pixels prepared for the same fit.
+    struct ImageKey final
+    {
+        std::filesystem::path path;
+        std::uint32_t step{};
+        friend auto operator<=>(const ImageKey &, const ImageKey &) = default;
+    };
+    [[nodiscard]] static ImageKey KeyOf(const ImageRequest &request)
+    {
+        return {request.path.lexically_normal(), ImageFitStep(request.fit)};
+    }
+
     [[nodiscard]] std::variant<TextureSetHandle, std::string> LoadTextureSet(
-        std::span<const std::filesystem::path> paths);
+        std::span<const ImageRequest> requests);
     // Adds one independently sized texture to an existing descriptor
     // table without allocating another 64-entry block. The returned
     // handle aliases the same TextureSet and remains valid for materials
     // that already reference it.
     [[nodiscard]] std::variant<TextureSetHandle, std::string> AppendTexture(
         const TextureSetHandle& textureSet,
-        const std::filesystem::path& path);
+        const ImageRequest& request);
     [[nodiscard]] RenderTargetTextureHandle CreateRenderTargetTexture(
         std::uint32_t width,
         std::uint32_t height);
@@ -295,7 +287,7 @@ struct TextureManager::Impl final
     [[nodiscard]] std::optional<std::string> ReplaceTexture(
         const TextureSetHandle& textureSet,
         std::size_t index,
-        const std::filesystem::path& path);
+        const ImageRequest& request);
 
     [[nodiscard]] ID3D12DescriptorHeap* DescriptorHeap() const noexcept;
     [[nodiscard]] D3D12_GPU_DESCRIPTOR_HANDLE GpuDescriptorStart(
@@ -321,19 +313,17 @@ struct TextureManager::Impl final
 
     struct DescriptorBlockPool;
 
-    void ValidateTextureSetRequest(
-        std::span<const std::filesystem::path> paths) const;
-    // A file that is missing or does not decode is a result; only a failing WIC factory throws.
-    [[nodiscard]] static DecodeResult DecodeImage(
-        const std::filesystem::path& path);
-    [[nodiscard]] DecodeResult TakePreparedImage(const std::filesystem::path &path);
+    void ValidateTextureSetRequest(std::size_t imageCount) const;
+    [[nodiscard]] DecodeResult TakePreparedImage(const ImageKey& key);
     void PollPreparation();
-    // The steps of PrepareImages: the first reported failure of the requested paths, the
-    // paths with nothing prepared yet, and the worker that decodes them.
-    [[nodiscard]] std::optional<std::string> TakeReportedFailure(std::span<const std::filesystem::path> paths);
-    [[nodiscard]] std::vector<std::filesystem::path> MissingPaths(std::span<const std::filesystem::path> paths) const;
-    void StartPreparation(std::vector<std::filesystem::path> paths);
-    void ReleasePreparedImages(std::span<const std::filesystem::path> paths);
+    // The steps of PrepareImages: the first reported failure of the requested images, the
+    // images with nothing prepared yet, and the worker that decodes them.
+    [[nodiscard]] std::optional<std::string> TakeReportedFailure(std::span<const ImageRequest> requests);
+    [[nodiscard]] std::vector<ImageKey> MissingImages(std::span<const ImageRequest> requests) const;
+    void StartPreparation(std::vector<ImageKey> keys);
+    void ReleasePreparedImages(std::span<const ImageRequest> requests);
+    // Drops the prepared pixels of every step of the paths.
+    void ReleasePreparedPaths(std::span<const std::filesystem::path> paths);
     void BeginUploadCommands();
     // Opens the upload list, records into it and closes it (closeOperation names a failed Close). A failure while
     // recording closes the list too: it was never submitted, so the next Reset is legal without a fence.
@@ -391,14 +381,14 @@ struct TextureManager::Impl final
         TextureSetHandle target;
     };
     std::deque<PendingUpload> pendingUploads_;
-    // A prepared path holds its pixels or the reason it did not decode. Each request reads only the paths it
+    // A prepared image holds its pixels or the reason it did not decode. Each request reads only the images it
     // asked for, so a failure reaches the caller that asked for that image and no other one.
     using PreparedImage = DecodeResult;
-    std::map<std::filesystem::path, PreparedImage> preparedImages_;
+    std::map<ImageKey, PreparedImage> preparedImages_;
     std::future<decltype(preparedImages_)> preparation_;
-    std::vector<std::filesystem::path> preparingPaths_;
+    std::vector<ImageKey> preparingImages_;
     // Released while their decoding was still running: dropped when it arrives.
-    std::vector<std::filesystem::path> releasedWhilePreparing_;
+    std::vector<ImageKey> releasedWhilePreparing_;
 
     // Borrowed from D3D12Renderer, which owns the device and queue and releases this manager (through its
     // MeshRenderSystem) before either of them; Shutdown clears both.
@@ -561,33 +551,33 @@ void TextureManager::Impl::PollPreparation()
 {
     if (!preparation_.valid() || preparation_.wait_for(std::chrono::seconds{0}) != std::future_status::ready)
         return;
-    std::map<std::filesystem::path, PreparedImage> finished;
+    std::map<ImageKey, PreparedImage> finished;
     try
     {
         finished = preparation_.get();
     }
     catch (const std::exception &error)
     {
-        // The whole job failed (its COM apartment, the WIC factory, memory): every path it held reports that.
-        for (const auto &path : preparingPaths_)
-            finished.insert_or_assign(path, PreparedImage{std::in_place_type<std::string>, error.what()});
+        // The whole job failed (its COM apartment, the WIC factory, memory): every image it held reports that.
+        for (const auto &key : preparingImages_)
+            finished.insert_or_assign(key, PreparedImage{std::in_place_type<std::string>, error.what()});
     }
-    for (auto &[path, prepared] : finished)
-        if (std::ranges::find(releasedWhilePreparing_, path) == releasedWhilePreparing_.end())
-            preparedImages_.insert_or_assign(path, std::move(prepared));
-    preparingPaths_.clear();
+    for (auto &[key, prepared] : finished)
+        if (std::ranges::find(releasedWhilePreparing_, key) == releasedWhilePreparing_.end())
+            preparedImages_.insert_or_assign(key, std::move(prepared));
+    preparingImages_.clear();
     releasedWhilePreparing_.clear();
 }
 
-ImagePreparationStatus TextureManager::Impl::PrepareImages(const std::span<const std::filesystem::path> paths)
+ImagePreparationStatus TextureManager::Impl::PrepareImages(const std::span<const ImageRequest> requests)
 {
     RequireOwnerThread();
     if (!initialized_)
         throw std::logic_error("Image preparation requires an initialized texture manager.");
     PollPreparation();
-    if (auto failure = TakeReportedFailure(paths))
+    if (auto failure = TakeReportedFailure(requests))
         return std::move(*failure);
-    std::vector<std::filesystem::path> missing = MissingPaths(paths);
+    std::vector<ImageKey> missing = MissingImages(requests);
     if (missing.empty())
         return ImagePreparation::Ready;
     // One preparation runs at a time; a request made meanwhile starts when it is done.
@@ -596,13 +586,13 @@ ImagePreparationStatus TextureManager::Impl::PrepareImages(const std::span<const
     return ImagePreparation::Pending;
 }
 
-std::optional<std::string> TextureManager::Impl::TakeReportedFailure(const std::span<const std::filesystem::path> paths)
+std::optional<std::string> TextureManager::Impl::TakeReportedFailure(const std::span<const ImageRequest> requests)
 {
-    // A failure of a requested path is reported once and forgotten, like a taken image.
+    // A failure of a requested image is reported once and forgotten, like a taken image.
     std::optional<std::string> first;
-    for (const auto &path : paths)
+    for (const auto &request : requests)
     {
-        const auto failed = preparedImages_.find(path.lexically_normal());
+        const auto failed = preparedImages_.find(KeyOf(request));
         if (failed == preparedImages_.end())
             continue;
         std::string *const failure = std::get_if<std::string>(&failed->second);
@@ -615,21 +605,25 @@ std::optional<std::string> TextureManager::Impl::TakeReportedFailure(const std::
     return first;
 }
 
-std::vector<std::filesystem::path> TextureManager::Impl::MissingPaths(
-    const std::span<const std::filesystem::path> paths) const
+std::vector<TextureManager::Impl::ImageKey> TextureManager::Impl::MissingImages(
+    const std::span<const ImageRequest> requests) const
 {
-    std::vector<std::filesystem::path> missing;
-    for (const auto &path : paths)
-        if (!preparedImages_.contains(path.lexically_normal()))
-            missing.push_back(path.lexically_normal());
+    // Requests of one step (100x100 and 120x90 both read at 128) are one image, decoded once.
+    std::vector<ImageKey> missing;
+    for (const auto &request : requests)
+    {
+        ImageKey key = KeyOf(request);
+        if (!preparedImages_.contains(key) && std::ranges::find(missing, key) == missing.end())
+            missing.push_back(std::move(key));
+    }
     return missing;
 }
 
-void TextureManager::Impl::StartPreparation(std::vector<std::filesystem::path> paths)
+void TextureManager::Impl::StartPreparation(std::vector<ImageKey> keys)
 {
-    preparingPaths_ = paths;
+    preparingImages_ = keys;
     preparation_ = std::async(std::launch::async,
-                              [paths = std::move(paths)]
+                              [keys = std::move(keys)]
                               {
                                   const BackgroundWork work("prepare images");
                                   const auto result = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -643,36 +637,54 @@ void TextureManager::Impl::StartPreparation(std::vector<std::filesystem::path> p
                                   } apartment;
                                   // A file that does not decode keeps its reason; anything that throws fails the
                                   // whole job (PollPreparation).
-                                  std::map<std::filesystem::path, PreparedImage> decoded;
-                                  for (const auto &path : paths)
-                                      decoded.emplace(path, DecodeImage(path));
+                                  std::map<ImageKey, PreparedImage> decoded;
+                                  for (const auto &key : keys)
+                                      decoded.emplace(key, D3D12Detail::DecodeImageFile(key.path, key.step));
                                   return decoded;
                               });
 }
 
-void TextureManager::Impl::ReleasePreparedImages(const std::span<const std::filesystem::path> paths)
+void TextureManager::Impl::ReleasePreparedImages(const std::span<const ImageRequest> requests)
+{
+    RequireOwnerThread();
+    for (const auto &request : requests)
+    {
+        ImageKey key = KeyOf(request);
+        preparedImages_.erase(key);
+        if (std::ranges::find(preparingImages_, key) != preparingImages_.end())
+            releasedWhilePreparing_.push_back(std::move(key));
+    }
+}
+
+void TextureManager::Impl::ReleasePreparedPaths(const std::span<const std::filesystem::path> paths)
 {
     RequireOwnerThread();
     for (const auto &path : paths)
     {
-        const auto normal = path.lexically_normal();
-        preparedImages_.erase(normal);
-        if (std::ranges::find(preparingPaths_, normal) != preparingPaths_.end())
-            releasedWhilePreparing_.push_back(normal);
+        const std::filesystem::path normalized = path.lexically_normal();
+        // Keys order by path, then step: the path's steps are one range from step 0.
+        auto first = preparedImages_.lower_bound(ImageKey{normalized, 0});
+        auto last = first;
+        while (last != preparedImages_.end() && last->first.path == normalized)
+            ++last;
+        preparedImages_.erase(first, last);
+        for (const auto &key : preparingImages_)
+            if (key.path == normalized)
+                releasedWhilePreparing_.push_back(key);
     }
 }
 
-TextureManager::Impl::DecodeResult TextureManager::Impl::TakePreparedImage(const std::filesystem::path &path)
+TextureManager::Impl::DecodeResult TextureManager::Impl::TakePreparedImage(const ImageKey &key)
 {
     PollPreparation();
-    // A prepared path gives its pixels, or the reason it did not decode, to this caller.
-    if (auto cached = preparedImages_.find(path.lexically_normal()); cached != preparedImages_.end())
+    // A prepared image gives its pixels, or the reason it did not decode, to this caller.
+    if (auto cached = preparedImages_.find(key); cached != preparedImages_.end())
     {
         DecodeResult prepared = std::move(cached->second);
         preparedImages_.erase(cached);
         return prepared;
     }
-    return DecodeImage(path);
+    return D3D12Detail::DecodeImageFile(key.path, key.step);
 }
 
 void TextureManager::Impl::RequireOwnerThread() const
@@ -820,7 +832,7 @@ void TextureManager::Impl::Shutdown() noexcept
     }
     pendingUploads_.clear();
     preparedImages_.clear();
-    preparingPaths_.clear();
+    preparingImages_.clear();
     releasedWhilePreparing_.clear();
     uploadFenceEvent_.Reset();
 
@@ -840,18 +852,18 @@ void TextureManager::Impl::Shutdown() noexcept
 }
 
 std::variant<TextureSetHandle, std::string> TextureManager::Impl::LoadTextureSet(
-    const std::span<const std::filesystem::path> paths)
+    const std::span<const ImageRequest> requests)
 {
     RequireOwnerThread();
-    ValidateTextureSetRequest(paths);
+    ValidateTextureSetRequest(requests.size());
 
     // Decode first so a bad file cannot leave an open D3D12 upload list. The first file that does not decode
-    // ends the request; the paths after it are not taken.
+    // ends the request; the images after it are not taken.
     std::vector<DecodedImage> decodedImages;
-    decodedImages.reserve(paths.size());
-    for (const std::filesystem::path& path : paths)
+    decodedImages.reserve(requests.size());
+    for (const ImageRequest& request : requests)
     {
-        DecodeResult decoded = TakePreparedImage(path);
+        DecodeResult decoded = TakePreparedImage(KeyOf(request));
         if (std::string* const failure = std::get_if<std::string>(&decoded))
             return std::move(*failure);
         decodedImages.push_back(std::get<DecodedImage>(std::move(decoded)));
@@ -885,7 +897,7 @@ std::variant<TextureSetHandle, std::string> TextureManager::Impl::LoadTextureSet
 
 std::variant<TextureSetHandle, std::string> TextureManager::Impl::AppendTexture(
     const TextureSetHandle& textureSet,
-    const std::filesystem::path& path)
+    const ImageRequest& request)
 {
     RequireOwnerThread();
     if (!initialized_ || device_ == nullptr || commandQueue_ == nullptr)
@@ -893,7 +905,7 @@ std::variant<TextureSetHandle, std::string> TextureManager::Impl::AppendTexture(
         throw std::logic_error(
             "TextureManager must be initialized before appending images.");
     }
-    if (textureSet == nullptr || path.empty())
+    if (textureSet == nullptr || request.path.empty())
     {
         throw std::invalid_argument(
             "Appending a texture requires an existing set and path.");
@@ -907,7 +919,7 @@ std::variant<TextureSetHandle, std::string> TextureManager::Impl::AppendTexture(
 
     // Decode before opening the upload list so invalid user assets cannot
     // leave the reusable allocator in a recording state.
-    DecodeResult decoded = TakePreparedImage(path);
+    DecodeResult decoded = TakePreparedImage(KeyOf(request));
     if (std::string* const failure = std::get_if<std::string>(&decoded))
         return std::move(*failure);
     const DecodedImage& decodedImage = std::get<DecodedImage>(decoded);
@@ -953,7 +965,7 @@ TextureSetHandle TextureManager::Impl::UploadPixels(
 std::optional<std::string> TextureManager::Impl::ReplaceTexture(
     const TextureSetHandle& textureSet,
     const std::size_t index,
-    const std::filesystem::path& path)
+    const ImageRequest& request)
 {
     RequireOwnerThread();
     if (!initialized_ || device_ == nullptr || commandQueue_ == nullptr)
@@ -961,13 +973,13 @@ std::optional<std::string> TextureManager::Impl::ReplaceTexture(
         throw std::logic_error(
             "TextureManager must be initialized before replacing a texture.");
     }
-    if (textureSet == nullptr || path.empty())
+    if (textureSet == nullptr || request.path.empty())
     {
         throw std::invalid_argument(
             "Replacing a texture requires an existing set and path.");
     }
     // Decode first, as for appended files, so a bad file leaves the slot and the upload list untouched.
-    DecodeResult decoded = TakePreparedImage(path);
+    DecodeResult decoded = TakePreparedImage(KeyOf(request));
     if (std::string* const failure = std::get_if<std::string>(&decoded))
         return std::move(*failure);
     static_cast<void>(UploadImage(textureSet, index, View(std::get<DecodedImage>(decoded))));
@@ -1080,123 +1092,18 @@ RenderTargetTextureHandle TextureManager::Impl::CreateRenderTargetTexture(
     return target;
 }
 
-void TextureManager::Impl::ValidateTextureSetRequest(
-    const std::span<const std::filesystem::path> paths) const
+void TextureManager::Impl::ValidateTextureSetRequest(const std::size_t imageCount) const
 {
     if (!initialized_ || device_ == nullptr || commandQueue_ == nullptr)
     {
         throw std::logic_error(
             "TextureManager must be initialized before loading images.");
     }
-    if (paths.empty() || paths.size() > MaxTexturesPerSet)
+    if (imageCount == 0 || imageCount > MaxTexturesPerSet)
     {
         throw std::invalid_argument(
             "A texture set must contain between 1 and 64 images.");
     }
-}
-
-TextureManager::Impl::DecodeResult TextureManager::Impl::DecodeImage(
-    const std::filesystem::path& path)
-{
-    // Creating WIC objects does not depend on the file, so it still throws. Every step that reads the file returns
-    // its failure, with the text ThrowIfFailed would report.
-    ComPtr<IWICImagingFactory> factory;
-    D3D12Detail::ThrowIfFailed(
-        CoCreateInstance(
-            CLSID_WICImagingFactory2,
-            nullptr,
-            CLSCTX_INPROC_SERVER,
-            IID_PPV_ARGS(factory.ReleaseAndGetAddressOf())),
-        "Create WIC imaging factory");
-
-    ComPtr<IWICBitmapDecoder> decoder;
-    if (const HRESULT opened = factory->CreateDecoderFromFilename(
-            path.c_str(),
-            nullptr,
-            GENERIC_READ,
-            WICDecodeMetadataCacheOnLoad,
-            decoder.ReleaseAndGetAddressOf());
-        FAILED(opened))
-    {
-        return D3D12Detail::FailureMessage(opened, "Open texture image");
-    }
-
-    ComPtr<IWICBitmapFrameDecode> frame;
-    if (const HRESULT read = decoder->GetFrame(0, frame.ReleaseAndGetAddressOf()); FAILED(read))
-        return D3D12Detail::FailureMessage(read, "Read texture frame");
-
-    UINT sourceWidth = 0;
-    UINT sourceHeight = 0;
-    if (const HRESULT measured = frame->GetSize(&sourceWidth, &sourceHeight); FAILED(measured))
-        return D3D12Detail::FailureMessage(measured, "Read texture dimensions");
-    if (sourceWidth == 0 || sourceHeight == 0)
-    {
-        return std::string("The texture dimensions are empty.");
-    }
-
-    // The size is known before any pixel is decoded. An image larger than a D3D12 texture side or the pixel
-    // budget is scaled down, keeping its aspect ratio, while WIC decodes it: the full-size pixels are never held.
-    const DecodedImageSize size = FitDecodedImage(sourceWidth, sourceHeight);
-    const UINT width = size.width;
-    const UINT height = size.height;
-    ComPtr<IWICBitmapSource> source = frame;
-    if (width != sourceWidth || height != sourceHeight)
-    {
-        ComPtr<IWICBitmapScaler> scaler;
-        D3D12Detail::ThrowIfFailed(factory->CreateBitmapScaler(scaler.ReleaseAndGetAddressOf()),
-                                   "Create WIC bitmap scaler");
-        if (const HRESULT scaled = scaler->Initialize(frame.Get(), width, height, WICBitmapInterpolationModeFant);
-            FAILED(scaled))
-        {
-            return D3D12Detail::FailureMessage(scaled, "Scale texture image");
-        }
-        source = scaler;
-    }
-
-    ComPtr<IWICFormatConverter> converter;
-    D3D12Detail::ThrowIfFailed(
-        factory->CreateFormatConverter(
-            converter.ReleaseAndGetAddressOf()),
-        "Create WIC format converter");
-    if (const HRESULT converted = converter->Initialize(
-            source.Get(),
-            GUID_WICPixelFormat32bppRGBA,
-            WICBitmapDitherTypeNone,
-            nullptr,
-            0.0,
-            WICBitmapPaletteTypeCustom);
-        FAILED(converted))
-    {
-        return D3D12Detail::FailureMessage(converted, "Convert texture to RGBA8");
-    }
-
-    const UINT stride = width * 4;
-    const std::uint64_t pixelByteCount =
-        static_cast<std::uint64_t>(stride) * height;
-    if (pixelByteCount > std::numeric_limits<UINT>::max() ||
-        pixelByteCount > std::numeric_limits<std::size_t>::max())
-    {
-        return std::string("The decoded texture exceeds WIC buffer limits.");
-    }
-
-    // The file's pixels go to the front of one buffer that also holds its smaller levels.
-    DecodedImage image{};
-    image.width = width;
-    image.height = height;
-    image.levels = MipLevelsOf(width, height);
-    image.pixels.resize(MipChainBytes(image.levels));
-    if (const HRESULT copied = converter->CopyPixels(
-            nullptr,
-            stride,
-            static_cast<UINT>(pixelByteCount),
-            reinterpret_cast<BYTE*>(image.pixels.data()));
-        FAILED(copied))
-    {
-        return D3D12Detail::FailureMessage(copied, "Copy decoded texture pixels");
-    }
-    if (!FillMipChain(image.pixels, image.levels))
-        return std::string("The decoded texture's mip chain does not fit its buffer.");
-    return image;
 }
 
 void TextureManager::Impl::BeginUploadCommands()
@@ -1296,7 +1203,7 @@ void TextureManager::Impl::RecordTextureUpload(
     // The replaced texture leaves with this upload: its fence is signalled on the render queue after every
     // frame submitted so far, so no queued draw can still read it. Counting frames is the caller's first
     // guard (Visual2D retires the slot through the frame ring); this one does not depend on that count.
-    const TextureInfo info{image.width, image.height, image.MipCount()};
+    const TextureInfo info{image.width, image.height, image.MipCount(), image.reduced};
     if (descriptorIndex < target.Size())
         uploadBuffers.push_back(target.Replace(descriptorIndex, info, std::move(texture)));
     else
@@ -1580,27 +1487,45 @@ TextureManager::TextureManager()
 }
 TextureManager::~TextureManager() = default;
 
-void TextureManager::ReleasePreparedImages(const std::span<const std::filesystem::path> paths)
+void TextureManager::ReleasePreparedImages(const std::span<const ImageRequest> requests)
 {
-    implementation_->ReleasePreparedImages(paths);
+    implementation_->ReleasePreparedImages(requests);
+}
+
+void TextureManager::ReleasePreparedFiles(const std::span<const std::filesystem::path> paths)
+{
+    implementation_->ReleasePreparedPaths(paths);
+}
+
+ImagePreparationStatus TextureManager::PrepareImages(const std::span<const ImageRequest> requests)
+{
+    return implementation_->PrepareImages(requests);
 }
 
 ImagePreparationStatus TextureManager::PrepareImages(
     const std::span<const std::filesystem::path> paths)
 {
-    return implementation_->PrepareImages(paths);
+    const std::vector<ImageRequest> requests = RequestsAtFileSize(paths);
+    return implementation_->PrepareImages(requests);
+}
+
+std::variant<TextureSetHandle, std::string> TextureManager::TryLoadTextureSet(
+    const std::span<const ImageRequest> requests)
+{
+    return implementation_->LoadTextureSet(requests);
 }
 
 std::variant<TextureSetHandle, std::string> TextureManager::TryLoadTextureSet(
     const std::span<const std::filesystem::path> paths)
 {
-    return implementation_->LoadTextureSet(paths);
+    const std::vector<ImageRequest> requests = RequestsAtFileSize(paths);
+    return implementation_->LoadTextureSet(requests);
 }
 
 std::variant<TextureSetHandle, std::string> TextureManager::TryAppendTexture(
-    const TextureSetHandle& textureSet, const std::filesystem::path& path)
+    const TextureSetHandle& textureSet, const std::filesystem::path& path, const ImageFit fit)
 {
-    return implementation_->AppendTexture(textureSet, path);
+    return implementation_->AppendTexture(textureSet, ImageRequest{path, fit});
 }
 
 TextureSetHandle TextureManager::CreateTextureSet(
@@ -1626,9 +1551,9 @@ void TextureManager::ReplaceTexture(const TextureSetHandle& textureSet, const st
 }
 
 std::optional<std::string> TextureManager::TryReplaceTexture(const TextureSetHandle& textureSet,
-    const std::size_t index, const std::filesystem::path& path)
+    const std::size_t index, const std::filesystem::path& path, const ImageFit fit)
 {
-    return implementation_->ReplaceTexture(textureSet, index, path);
+    return implementation_->ReplaceTexture(textureSet, index, ImageRequest{path, fit});
 }
 
 RenderTargetTextureHandle TextureManager::CreateRenderTargetTexture(

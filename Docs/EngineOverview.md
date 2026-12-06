@@ -159,7 +159,7 @@ FPS/UPS·draw 수 통계는 [PerformanceStatistics](PerformanceStatistics.md).
 - D3D12·DXGI·DirectWrite·WIC 실패는 `<작업> failed with HRESULT 0x8007000E.` 형식의 예외다(`Renderer/D3D12Error.h`).
 - 크기가 다른 이미지는 각각 독립 `Texture2D`다. `TextureSet`은 그 SRV descriptor 묶음이며 `Texture2DArray`가 아니다.
   인스턴스마다 texture index와 UV transform을 바꾼다. `MakeCoverUvTransform`은 비율이 다른 표면을 빈 곳 없이 중앙 crop한다.
-- 이미지는 `LoadImageFile`(파일)이나 `CreatePixelImage`(CPU RGBA8)로 만들고 `ReleaseImage`로 놓는다
+- 이미지는 `LoadImageFile`(파일, `ImageFit`이면 그릴 크기만큼 읽음)이나 `CreatePixelImage`(CPU RGBA8)로 만들고 `ReleaseImage`로 놓는다
   ([이미지 캐시](Visual2DRendererLifecycle.md#이미지-캐시), [픽셀 이미지](Visual2DRendererLifecycle.md#픽셀-이미지)).
 - 파일 그림은 1×1까지 밉 단계를 갖는다(`TextureInfo::mipLevels`). 단계 크기·사슬 채우기는 공개 헤더
   `Rendering/ImageMipChain.h`(`MipLevelsOf`, `MipChainBytes`, `FillMipChain`)다

@@ -3,6 +3,7 @@
 // Texture feature: WIC decoding, uploads, and SRV descriptor sets.
 
 #include "../../Math/Math.h"
+#include "Rendering/ImageFit.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -28,6 +29,9 @@ struct TextureInfo final
     // A texture decoded from a file keeps its smaller levels down to 1x1 (ImageMipChain); pixel textures and render
     // targets have one.
     std::uint16_t mipLevels{1};
+    // A file read at a size step (ImageFit) that came out smaller than the file's own size read; it serves only
+    // steps up to its own (ImageStepCovers). False for every other texture.
+    bool reduced{};
 };
 
 struct UvTransform final
@@ -121,17 +125,25 @@ public:
     TextureManager(const TextureManager&) = delete;
     TextureManager& operator=(const TextureManager&) = delete;
 
-    // Starts or polls decoding on a worker. A failure reaches only a request that names that path, once.
+    // Starts or polls decoding on a worker. A failure reaches only a request that names that image, once. A
+    // request's fit picks its size step (ImageFitStep): the pixels are taken by a load of the same path and step.
+    // The path forms read each file at its own size.
+    [[nodiscard]] ImagePreparationStatus PrepareImages(std::span<const ImageRequest> requests);
     [[nodiscard]] ImagePreparationStatus PrepareImages(std::span<const std::filesystem::path> paths);
     // Drops prepared pixels nobody took, also of a decoding still running (its result is dropped on arrival).
-    void ReleasePreparedImages(std::span<const std::filesystem::path> paths);
+    // A request drops its own step; ReleasePreparedFiles drops every step of each file.
+    void ReleasePreparedImages(std::span<const ImageRequest> requests);
+    void ReleasePreparedFiles(std::span<const std::filesystem::path> paths);
     // An image file that is missing or does not decode is expected (user content): the Try calls return the
     // reason, the text of the first such file, and change nothing. A failing device or WIC itself still throws.
+    // A fit reads the file just large enough to cover it (ImageFitExtent of its step); the default keeps its size.
+    [[nodiscard]] std::variant<TextureSetHandle, std::string> TryLoadTextureSet(
+        std::span<const ImageRequest> requests);
     [[nodiscard]] std::variant<TextureSetHandle, std::string> TryLoadTextureSet(
         std::span<const std::filesystem::path> paths);
     // Append into the same descriptor table while retaining existing slots.
     [[nodiscard]] std::variant<TextureSetHandle, std::string> TryAppendTexture(
-        const TextureSetHandle& textureSet, const std::filesystem::path& path);
+        const TextureSetHandle& textureSet, const std::filesystem::path& path, ImageFit fit = {});
     // Pixel textures: tightly packed RGBA8 rows, top row first, exactly width * height * 4 bytes.
     // The pixels are copied. Like files, they must be created on the render thread; a wrong size
     // throws std::invalid_argument before any upload is recorded.
@@ -146,7 +158,7 @@ public:
     // The same for an image file, decoded like TryLoadTextureSet (prepared pixels are used when present).
     // A file that cannot be decoded leaves the slot as it was and its reason is returned.
     [[nodiscard]] std::optional<std::string> TryReplaceTexture(const TextureSetHandle& textureSet,
-        std::size_t index, const std::filesystem::path& path);
+        std::size_t index, const std::filesystem::path& path, ImageFit fit = {});
     [[nodiscard]] RenderTargetTextureHandle CreateRenderTargetTexture(
         std::uint32_t width, std::uint32_t height);
     // Zero before initialization.

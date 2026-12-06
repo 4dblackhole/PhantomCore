@@ -74,6 +74,30 @@ context.visual2DRendering->RenderToTexture(curvedCanvas_, panelTarget_, context)
   `ScreenVisual2DManager::RegisterImage`는 같은 이유를 `std::runtime_error`로 던진다(반드시 있어야 하는 파일용).
   장치나 WIC 자체의 실패는 모두 던진다.
 - 비동기 디코드는 [이미지 준비](Visual2DPerformanceAndOwnership.md#이미지-준비)에 있다.
+- 파일 디코드는 장치 없이 `Texture/ImageFileDecoding`(`DecodeImageFile(path, step)`)이 한다. 준비 worker와 CPU 테스트가 같은 함수를 쓴다.
+
+필요 크기로 읽기(`Rendering/ImageFit.h`):
+
+- `LoadImageFile(path, ImageFit)`·`TryRegisterImage(path, fit)`·`RegisterImage(path, fit)`은 그림이 화면 픽셀
+  `coverWidth`×`coverHeight` 상자를 덮을 만큼만 읽는다. 기본값 `{0, 0}`은 파일 크기 그대로다. 키우지 않는다.
+- 단위는 화면 픽셀이다. 논리 크기 × 배율은 호출자가 계산한다.
+- 상자는 크기 단계로 바꾼다(`ImageFitStep`): 긴 변을 2의 거듭제곱으로 올림, 최소 64.
+- 디코드 크기(`ImageFitExtent`)는 비율을 지켜 짧은 변이 단계가 되는 크기다(올림). 짧은 변이 단계 이하면 파일 크기다.
+  상자 비율과 무관하게 단계×단계 정사각형을 덮으므로 한 단계가 그 단계의 모든 상자를 맡는다.
+- 캐시 키는 경로 + 단계다. 다른 단계는 다른 handle이고 각각 놓는다. 같은 경로와 단계는 같은 handle이다.
+- 살아 있는 그림이 요청 단계를 맡으면(`ImageStepCovers`) 다시 읽지 않는다. 요청은 자기 handle을 받고 텍스처 칸만 함께 쓴다.
+  칸은 그것을 쓰는 handle이 모두 놓일 때 놓인다. 그래서 큰 단계를 등록한 뒤 앞 handle을 놓아도 새 handle은 그대로 그린다.
+- 줄였는지는 디코드할 때 기록한다(`TextureInfo::reduced`: 파일 크기로 읽은 것보다 작게 나옴).
+
+| 가진 그림 | 맡는 요청 |
+| --- | --- |
+| 줄지 않음(단계 0, 또는 파일이 단계를 넘지 않음) | 모든 단계 |
+| 단계 s로 줄여 읽음 | s 이하의 단계(0 제외) |
+
+- 맡는지는 칸을 읽은 단계로 본다(빌린 handle의 단계가 아님). 읽은 handle을 놓아도 빌린 handle이 남으면 그 칸은 읽은 단계를 계속 맡는다.
+- 맡는 그림이 여럿이면 가장 작은 읽기 단계를 쓰고 파일 크기(단계 0)는 마지막에 쓴다.
+- 단계는 상자의 긴 변으로 정하고 그림의 짧은 변에 적용한다. 1920×1080 상자를 덮는 16:9 그림은 짧은 변 2048(3641×2048)로 읽는다.
+- backend는 `LoadImageFile(path, fit)` 하나만 재정의한다(경로만 받는 형태는 `fit = {}`의 wrapper). 시험 가짜는 fit을 무시하고 파일 크기로 읽어도 된다.
 
 용량:
 

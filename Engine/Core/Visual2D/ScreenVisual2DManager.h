@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Visual2D/Visual2DCanvas.h"
+#include "Rendering/ImageFit.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -9,6 +10,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <variant>
 
 
@@ -106,11 +108,14 @@ public:
     // RegisterImage throws that reason as std::runtime_error, for files that must exist (a built-in skin's);
     // for files that may be absent, use TryRegisterImage, or ask Visual2DRenderSystem::PrepareImages first
     // and AliasImage a fallback for a path that failed.
-    [[nodiscard]] std::variant<ImageHandle, std::string> TryRegisterImage(const std::filesystem::path& path);
-    [[nodiscard]] ImageHandle RegisterImage(const std::filesystem::path& path);
-    // Makes RegisterImage(path) return an image this manager already has, for example a fallback for a file
-    // that does not decode, without opening the file. The path keeps it until ReleaseImage of that image. A
-    // path that is already registered keeps its own image and false is returned.
+    // A fit reads the file just large enough to cover its screen pixels (Visual2DRenderSystem::LoadImageFile);
+    // each path and fit step is cached apart, and a live image of the path that covers the step may be returned.
+    [[nodiscard]] std::variant<ImageHandle, std::string> TryRegisterImage(const std::filesystem::path& path,
+                                                                          ImageFit fit = {});
+    [[nodiscard]] ImageHandle RegisterImage(const std::filesystem::path& path, ImageFit fit = {});
+    // Makes RegisterImage(path) return an image this manager already has, for every fit, for example a fallback
+    // for a file that does not decode, without opening the file. The path keeps it until ReleaseImage of that
+    // image. A path that is already registered (at any fit) or aliased keeps its own image and false is returned.
     bool AliasImage(const std::filesystem::path& path, ImageHandle image);
     // Empty for an image this manager's renderer does not have.
     [[nodiscard]] std::optional<Size> GetImageSize(ImageHandle image) const noexcept;
@@ -148,7 +153,12 @@ private:
     // their nodes.
     NodeIdSource nodeIds_;
     std::map<ScreenCanvasId, ScreenCanvas> canvases_;
+    // Whether the path's key (ImageCacheKey(path)) is registered at any fit step.
+    [[nodiscard]] bool IsRegistered(std::wstring_view pathKey) const;
+
+    // Registered images by path and fit step (ImageCacheKey(path, step)); aliases by path alone, checked first.
     std::map<std::wstring, ImageHandle, std::less<>> images_;
+    std::map<std::wstring, ImageHandle, std::less<>> aliases_;
     ScreenCanvasId nextCanvasId_{1};
 };
 

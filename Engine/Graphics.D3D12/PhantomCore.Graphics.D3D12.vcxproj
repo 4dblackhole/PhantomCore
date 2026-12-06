@@ -66,6 +66,7 @@
     <ClInclude Include="Renderer\GraphicsDeviceDiagnostics.h" />
     <ClInclude Include="Renderer\GraphicsValidation.h" />
     <ClInclude Include="Mesh\MeshRendering.h" />
+    <ClInclude Include="Texture\ImageFileDecoding.h" />
     <ClInclude Include="Texture\TextureManager.h" />
     <ClInclude Include="Text\TextRendering.h" />
     <ClInclude Include="Shader\ShaderCompiler.h" />
@@ -81,6 +82,7 @@
     <ClCompile Include="Renderer\GraphicsDeviceDiagnostics.cpp" />
     <ClCompile Include="Renderer\GraphicsValidation.cpp" />
     <ClCompile Include="Mesh\MeshRendering.cpp" />
+    <ClCompile Include="Texture\ImageFileDecoding.cpp" />
     <ClCompile Include="Texture\TextureManager.cpp" />
     <ClCompile Include="Text\TextRendering.cpp" />
     <ClCompile Include="Shader\ShaderCompiler.cpp" />
