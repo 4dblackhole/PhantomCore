@@ -328,8 +328,8 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
 - 탭 묶음은 가로 `ScrollView`다. 탭 너비는 주는 값이고 넘치면 휠로 스크롤한다. 새 탭 목록은 고른 번호가 남아 있으면 지킨다.
 - 숫자 상자(`NumberBoxComponent`): 값은 double이고 `decimals` 자리로 반올림해(0이면 정수, 최대 6자리) `[minimum, maximum]`
   안에 둔다. 반올림은 값의 가장 짧은 십진 글로 0에서 먼 쪽 반값을 올린다(`RoundToPlaces`: 2자리에서 1.005는 1.01).
-  범위 양 끝도 같은 자리로 반올림하므로 값은 늘 보이는 그대로다. 양 끝은 0에서 `MaximumMagnitude`(1e15) 안이다.
-  정수는 그 안에서 정확하다.
+  범위 양 끝도 같은 자리로 반올림한다. 양 끝은 0에서 `NumberBoxRange::Limit(decimals)` = 10^(15 − decimals) 안이다
+  (정수 1e15, 6자리 1e9). 그래서 값은 자리까지 15자리 이하이고, double이 정확히 담아 보이는 그대로다.
   - 한 틱(끌기 `pixelsPerStep`, 휠 한 칸, ↑·↓ 한 번)은 지금 값에서 `step`을 더하거나 뺀다. 슬라이더와 달리 step의 배수로
     맞추지 않는다(2.33에서 0.05 한 틱은 2.38). `step`은 마지막 자리의 배수로 준다(0.05와 2자리).
   - 끌기: 상자를 누른 채 가로로 `dragThreshold` 이상 움직이면 누를 때 수(치던 글이 숫자면 그 수)에서 `pixelsPerStep`마다
