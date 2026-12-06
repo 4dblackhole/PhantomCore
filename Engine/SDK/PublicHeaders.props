@@ -65,6 +65,7 @@
     <CorePublicHeader Include="Engine\Graphics.D3D12\Mesh\MeshRendering.h" />
     <CorePublicHeader Include="Engine\Core\Rendering\ImageMipChain.h" />
     <CorePublicHeader Include="Engine\Core\Rendering\ImageReadback.h" />
+    <CorePublicHeader Include="Engine\Core\Rendering\ImageFile.h" />
     <CorePublicHeader Include="Engine\Core\Rendering\RenderContext.h" />
     <CorePublicHeader Include="Engine\Graphics.D3D12\Visual2D\Visual2DRendering.h" />
     <CorePublicHeader Include="Engine\Core\App\RenderSchedule.h" />

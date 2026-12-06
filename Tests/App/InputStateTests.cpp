@@ -88,7 +88,31 @@ int TestInputState()
         return 1;
     if (!input.WasKeyPressed('F'))
         return 1;
+
+    // The screens behind a game-wide overlay that holds the pointer see the keys and nothing of the pointer.
+    // 'F' is still held from above: release it first, so this Update has a new press.
+    InputStateTestAccess::Begin(input);
+    InputStateTestAccess::Key(input, false, 1);
+    InputStateTestAccess::Begin(input);
+    InputStateTestAccess::Key(input, true, 2);
+    InputStateTestAccess::Press(input, 3);
+    InputStateTestAccess::Move(input, 4);
+    InputStateTestAccess::Wheel(input, 5);
+    InputStateTestAccess::Point(input, 10, 20);
+    const InputState shielded = input.WithoutPointer();
+    const auto events = shielded.Events();
+    const bool onlyKeys = events.size() == 1 && events[0].Type() == InputEventType::KeyPressed;
+    const bool keysKept = onlyKeys && shielded.WasKeyPressed('F') && shielded.IsKeyDown('F');
+    const bool buttonsGone = !shielded.IsMouseButtonDown(MouseButton::Left) &&
+                             !shielded.WasMouseButtonPressed(MouseButton::Left);
+    const bool motionGone = shielded.MouseDeltaX() == 0 && shielded.MouseWheelDelta() == 0.0F;
+    const bool pointerGone = buttonsGone && motionGone && !shielded.IsMouseInsideWindow();
+    if (!keysKept || !pointerGone)
+        return 1;
+    const bool originalKept = input.WasMouseButtonPressed(MouseButton::Left) && input.IsMouseInsideWindow();
+    if (!originalKept || input.Events().size() != 4)
+        return 1;
     std::cout << "Timestamped input: 4096 mixed events, ordered key edges, "
-                 "snapshot, capacity reuse, a separate text stream and the key-free copy passed.\n";
+                 "snapshot, capacity reuse, a separate text stream, the key-free and the pointer-free copies passed.\n";
     return 0;
 }

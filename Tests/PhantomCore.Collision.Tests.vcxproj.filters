@@ -38,6 +38,8 @@
     <ClCompile Include="App\TextRenderingTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\TextPixelTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\ImageReadbackTests.cpp"><Filter>App</Filter></ClCompile>
+    <ClCompile Include="App\ImageFileSaveTests.cpp"><Filter>App</Filter></ClCompile>
+    <ClCompile Include="App\PointerClaimTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\SceneManagerTests.cpp"><Filter>App</Filter></ClCompile>
     <ClInclude Include="App\SceneManagerTests.h"><Filter>App</Filter></ClInclude>
     <ClCompile Include="App\Visual2DPixelTests.cpp"><Filter>App</Filter></ClCompile>
@@ -49,6 +51,8 @@
     <ClInclude Include="App\ImageLeaseDeviceTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\FileImageTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\ImageReadbackTests.h"><Filter>App</Filter></ClInclude>
+    <ClInclude Include="App\ImageFileSaveTests.h"><Filter>App</Filter></ClInclude>
+    <ClInclude Include="App\PointerClaimTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\HeadlessRunTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\DeviceLossTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\GraphicsOptionsTests.h"><Filter>App</Filter></ClInclude>
@@ -69,6 +73,7 @@
   <ItemGroup><Filter Include="Audio" /><ClInclude Include="Audio\AudioPcmTests.h"><Filter>Audio</Filter></ClInclude><ClCompile Include="Audio\AudioPcmTests.cpp"><Filter>Audio</Filter></ClCompile><ClInclude Include="Audio\PcmBlockTests.h"><Filter>Audio</Filter></ClInclude><ClCompile Include="Audio\PcmBlockTests.cpp"><Filter>Audio</Filter></ClCompile><ClInclude Include="Audio\LongMp3.h"><Filter>Audio</Filter></ClInclude><ClInclude Include="Audio\BlockPlaybackTests.h"><Filter>Audio</Filter></ClInclude><ClCompile Include="Audio\BlockPlaybackTests.cpp"><Filter>Audio</Filter></ClCompile></ItemGroup>
   <ItemGroup>
     <ClCompile Include="RuntimeTestsMain.cpp" />
+    <ClInclude Include="TestFailureReporting.h" />
     <ClCompile Include="Audio\ManagedPlaybackTests.cpp"><Filter>Audio</Filter></ClCompile>
     <ClCompile Include="Audio\AudioMixerClockTests.cpp"><Filter>Audio</Filter></ClCompile>
     <ClCompile Include="Audio\AudioClockSnapshotTests.cpp"><Filter>Audio</Filter></ClCompile>

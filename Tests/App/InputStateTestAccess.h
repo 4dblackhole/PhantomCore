@@ -39,6 +39,14 @@ struct InputStateTestAccess final
     {
         input.SetMouseButton(MouseButton::Left, true, time);
     }
+    static void Release(InputState &input, std::int64_t time)
+    {
+        input.SetMouseButton(MouseButton::Left, false, time);
+    }
+    static void Point(InputState &input, std::int32_t x, std::int32_t y)
+    {
+        input.SetMousePosition(x, y, true);
+    }
     static void RecordText(InputState &input, bool recording)
     {
         input.SetTextRecording(recording);
