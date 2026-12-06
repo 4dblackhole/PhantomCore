@@ -68,6 +68,7 @@
     <ClCompile Include="App\ImageFitTests.cpp" />
     <ClCompile Include="App\ImageLeaseTests.cpp" />
     <ClCompile Include="App\ImageFileDecodingTests.cpp" />
+    <ClCompile Include="App\ImageFileEncodingTests.cpp" />
     <ClCompile Include="App\TestPng.cpp" />
     <ClCompile Include="App\ImageMipChainTests.cpp" />
     <ClCompile Include="Audio\AudioMixerClockTests.cpp" />
@@ -79,6 +80,7 @@
     <ClInclude Include="App\ImageFitTests.h" />
     <ClInclude Include="App\ImageLeaseTests.h" />
     <ClInclude Include="App\ImageFileDecodingTests.h" />
+    <ClInclude Include="App\ImageFileEncodingTests.h" />
     <ClInclude Include="App\TestPng.h" />
     <ClInclude Include="App\ImageMipChainTests.h" />
     <ClCompile Include="..\Engine\Core\System\Camera.cpp" />
@@ -105,6 +107,7 @@
     <ClCompile Include="..\Engine\Core\Rendering\ImageMipChain.cpp" />
     <ClCompile Include="..\Engine\Core\Rendering\ImageFit.cpp" />
     <ClCompile Include="..\Engine\Graphics.D3D12\Texture\ImageFileDecoding.cpp" />
+    <ClCompile Include="..\Engine\Graphics.D3D12\Texture\ImageFileEncoding.cpp" />
     <ClCompile Include="..\Engine\Core\Text\SearchText.cpp" />
     <ClCompile Include="..\Engine\Core\Text\TextEditCommands.cpp" />
     <ClCompile Include="..\Engine\Core\Visual2D\Visual2DKeyboardRouter.cpp" />

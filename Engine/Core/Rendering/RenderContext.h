@@ -1,9 +1,12 @@
 #pragma once
 
+#include "Rendering/ImageFile.h"
 #include "Rendering/ImageReadback.h"
 
 #include <cstdint>
+#include <filesystem>
 #include <future>
+#include <memory>
 
 namespace PhantomCore
 {
@@ -37,6 +40,10 @@ struct RenderContext
     // Completion uses an existing frame-resource or shutdown wait, and the
     // completed CPU image remains usable after the engine is destroyed.
     [[nodiscard]] std::shared_future<RgbaImage> ReadImage() const;
+    // Request this frame's final image written as a PNG at path (ImageFile.h) on the engine's writer thread, so
+    // the render loop neither copies nor encodes it. The returned save is shared with that thread: poll Finished
+    // without blocking. Past MaxPendingFrameImageFiles saves it is returned finished as Busy.
+    [[nodiscard]] std::shared_ptr<const ImageFileSave> SaveImageFile(std::filesystem::path path) const;
 
 private:
     friend struct RenderFrameContext;

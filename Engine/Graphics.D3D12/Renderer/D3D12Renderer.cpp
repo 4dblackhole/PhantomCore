@@ -160,12 +160,26 @@ namespace
     }
 }
 
+namespace
+{
+    // The frame image requests of the open frame context belongs to.
+    [[nodiscard]] FrameImageReadbackQueue& ActiveImageReadbacks(const RenderContext& context)
+    {
+        const auto* frame = RenderFrameContext::Find(context);
+        if (frame == nullptr || frame->imageReadbacks == nullptr)
+            throw std::logic_error("A frame image request requires an active engine RenderContext.");
+        return *frame->imageReadbacks;
+    }
+} // namespace
+
 std::shared_future<RgbaImage> RenderContext::ReadImage() const
 {
-    const auto* frame = RenderFrameContext::Find(*this);
-    if (frame == nullptr || frame->imageReadbacks == nullptr)
-        throw std::logic_error("ReadImage requires an active engine RenderContext.");
-    return frame->imageReadbacks->Request(renderIndex);
+    return ActiveImageReadbacks(*this).Request(renderIndex);
+}
+
+std::shared_ptr<const ImageFileSave> RenderContext::SaveImageFile(std::filesystem::path path) const
+{
+    return ActiveImageReadbacks(*this).RequestFile(renderIndex, std::move(path));
 }
 
 D3D12Renderer::D3D12Renderer() = default;

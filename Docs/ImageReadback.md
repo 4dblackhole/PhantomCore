@@ -1,4 +1,4 @@
-# 프레임 이미지 읽기
+# 프레임 이미지 읽기와 저장
 
 `RenderContext::ReadImage()`는 현재 프레임의 최종 렌더링 결과를 `std::shared_future<RgbaImage>`로 요청한다.
 
@@ -29,7 +29,37 @@ if (capture.valid() && capture.wait_for(std::chrono::seconds(0)) == std::future_
 - 열린 프레임이 아닌 context의 요청과 자원 할당 실패는 호출할 때 예외를 던진다.
 - 요청 뒤 프레임 제출이 취소되거나 CPU 읽기가 실패하면 future의 `get()`이 예외를 던진다.
 
-## 검증
+## 검증(프레임 읽기)
 
 `PhantomCore.Collision.Tests`의 `--image-readback`. `--text-pixels`와 `--texture-lifetime`도 이 API로 픽셀을 확인한다
 ([Testing.md](Testing.md)).
+
+## 프레임을 PNG 파일로 저장
+
+`RenderContext::SaveImageFile(path)`는 그 프레임의 최종 결과를 PNG로 쓰라고 요청하고 `std::shared_ptr<const ImageFileSave>`를
+돌려준다. 공유 소유는 엔진의 쓰기 스레드가 결과를 채우고 호출자가 읽기 때문이다.
+
+- `Render`에서 부른다. `ReadImage`와 같은 복사 시점(프레임 끝)과 같은 fence를 쓰고 GPU 대기를 더하지 않는다.
+- 렌더 루프는 복사 명령만 기록한다. readback 메모리 읽기와 PNG 인코딩은 엔진의 쓰기 스레드 하나가 한다.
+  readback 버퍼는 하나를 남겨 두었다가 같은 크기의 다음 요청에 다시 쓴다. 크기가 바뀌면 새로 만든다.
+- 요청부터 쓰기 끝까지 `MaxPendingFrameImageFiles`(4)개까지 받는다. 넘으면 아무것도 읽지 않고 바로 `Busy`로 끝난 결과를 준다.
+- `Finished()`를 막지 않고 확인한 뒤 `Result()`를 읽는다.
+
+| `ImageFileOutcome` | 뜻 |
+| --- | --- |
+| `Saved` | 파일을 썼다 |
+| `Failed` | 쓰지 못했다. `errorCode`는 실패한 단계의 HRESULT(예: `0x80070070` 디스크 가득 참, `0x80070005` 접근 거부, `0x800700B7` 파일이 이미 있음), `step`은 그 단계(영어, 로그용) |
+| `Cancelled` | 요청한 프레임이 제출되지 않았다(크기 변경, 장치 손실, `Render` 실패) |
+| `Busy` | 한도를 넘었다 |
+
+파일 쓰기(`SaveImageFile(const RgbaImage&, path)`도 같다):
+
+- 24비트 PNG다. 알파는 버린다(WIC, 색 공간 변환 없음).
+- 없는 부모 폴더를 만든다. 같은 폴더의 `.<파일 이름>.tmp`에 다 쓴 뒤 이름을 바꾼다. 경로에 파일이 있으면 바꾸지 않고
+  `Failed`(`0x800700B7`)다. 실패하면 임시 파일을 지운다.
+- 예상할 수 있는 실패(디스크 가득 참, 권한 없음, 파일 있음)는 결과 값이다. 예외를 던지지 않는다.
+- 쓰기 스레드는 엔진이 끝날 때 남은 파일을 다 쓰고 끝난다. 아직 제출되지 않은 요청은 `Cancelled`로 끝난다.
+  `Run`이 돌아오면 모든 결과가 끝나 있다.
+- 열린 프레임이 아닌 context의 요청은 `ReadImage`처럼 `std::logic_error`를 던진다.
+
+검증: `--image-files`, CPU 테스트의 `ImageFileEncodingTests`. 렌더 루프 비용은 `--image-file-timing <폭> <높이>`로 잰다.

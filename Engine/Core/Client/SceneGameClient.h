@@ -46,6 +46,10 @@ protected:
     // while allowing a root Client to add game-wide behavior such as a
     // performance overlay after Scene rendering.
     virtual void OnClientInitialized(const EngineServices& services);
+    // Asked before the Scenes update. True when a game-wide overlay drawn above every Scene holds the pointer this
+    // Update (it lies under the pointer, or a press on it is held): the Scenes then get the input without the pointer
+    // (InputState::WithoutPointer), and OnClientUpdated still gets all of it. The default claims nothing.
+    [[nodiscard]] virtual bool ClaimsPointer(const UpdateContext& context);
     virtual void OnClientUpdated(const UpdateContext& context);
     virtual void OnClientRendered(const RenderContext& context);
     virtual void OnClientShuttingDown() noexcept;

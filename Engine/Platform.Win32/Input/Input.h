@@ -200,6 +200,10 @@ public:
     // (Visual2DOverlayLayer::KeyboardScope): the input routers give those to the content, the screen behind keeps
     // updating without them.
     [[nodiscard]] InputState WithoutKeysOrWheel() const;
+    // This Update without the pointer: no mouse button state, press, release, movement or wheel, and the pointer
+    // outside the window; keys and text stay. What the Scenes see while a game-wide overlay above them holds the
+    // pointer (SceneGameClient::ClaimsPointer), so a click on the overlay never also reaches the screen behind it.
+    [[nodiscard]] InputState WithoutPointer() const;
 
 private:
     friend class Win32Window;

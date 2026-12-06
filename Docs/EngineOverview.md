@@ -36,7 +36,7 @@
 | 애플리케이션 | `Engine/Core/App` | `Run`, subsystem 생성·메인 루프·종료 순서, `RenderSchedule`, 멈춤 감시(`MainLoopWatch`) |
 | Client 계약 | `Engine/Core/Client` | `IGameClient`, `SceneGameClient`, `EngineConfig`, `EngineServices`, `UpdateContext` |
 | 진단 | `Engine/Core/Diagnostics`, `Engine/Platform.Win32/System` | `IEngineDiagnosticSink`, 장치 끊김 보고서, `CrashDumpService`, `BackgroundWork`, `ThrownExceptionWatch`; [엔진 진단 기록](EngineDiagnostics.md) |
-| 렌더 프레임 계약 | `Engine/Core/Rendering` | `RenderContext`(크기·프레임 번호·렌더 서비스·`ReadImage`), `ClearColor`, `RgbaImage` |
+| 렌더 프레임 계약 | `Engine/Core/Rendering` | `RenderContext`(크기·프레임 번호·렌더 서비스·`ReadImage`·`SaveImageFile`), `ClearColor`, `RgbaImage`, `ImageFileSave`·`SaveImageFile`(PNG 쓰기) |
 | Scene | `Engine/Core/Scene` | `GameScene`, `SceneManager`, factory, 지연 전환, 수명 정책 |
 | 공통 시스템 | `Engine/Core/System` | `Camera`, `TransformNode`, `MeshInstance`, `HighResolutionClock` |
 | Visual2D Core | `Engine/Core/Visual2D` | backend-neutral Node·component·Canvas·입력 라우팅·키보드 포커스·입력칸·겹침 층·Surface, `ScreenVisual2DManager`. 컨트롤은 `Controls/`(공통 스타일, 스크롤 영역, 스크롤바, 목록, 드롭다운, 버튼 스타일, 스위치, 탭 묶음, 슬라이더, 팝업 메뉴, 툴팁, 흐르는 글자, 대화상자 틀 `Modal`). 글 폭 추정·줄바꿈은 `Text/TextWrap`, 검색 비교(소문자·한글 자모·낱말)는 `Text/SearchText` |
@@ -139,6 +139,9 @@ FPS/UPS·draw 수 통계는 [PerformanceStatistics](PerformanceStatistics.md).
 - 전환은 `SceneManager::ChangeScene`으로 요청한다. 활성 Scene의 `Update`가 돌아온 뒤 적용되므로 Scene이 실행 중에 자신을 지우지 않는다.
 - Scene ID와 어느 Scene으로 갈지의 정책은 Client가 소유한다. Scene 생성자에 "다음 Scene ID" 하나를 넣지 않는다.
 - 일회성 리소스는 `Initialize`/`Shutdown`, 활성화마다 바뀌는 상태는 `BeginScene`/`EndScene`에 둔다.
+- 모든 Scene 위에 그리는 게임 전체 오버레이(알림 등)가 포인터 아래에 있으면 `SceneGameClient::ClaimsPointer`가 참을 돌려준다.
+  그 Update에서 Scene은 `InputState::WithoutPointer()`(마우스 버튼·이동·휠을 빼고 포인터가 창 밖인 복사본)를 받고,
+  `OnClientUpdated`는 원래 입력을 받는다. 오버레이를 누른 것이 그 밑 화면에 가지 않는다(검증: `--pointer-claim`).
 
 검증: `--scene-manager`(지연 전환, 보존 정책, 종료 순서).
 
@@ -167,7 +170,7 @@ FPS/UPS·draw 수 통계는 [PerformanceStatistics](PerformanceStatistics.md).
 - 파일 그림은 1×1까지 밉 단계를 갖는다(`TextureInfo::mipLevels`). 단계 크기·사슬 채우기는 공개 헤더
   `Rendering/ImageMipChain.h`(`MipLevelsOf`, `MipChainBytes`, `FillMipChain`)다
   ([밉맵](Visual2DPerformanceAndOwnership.md)).
-- 공개 수학 값은 [Math](Math.md), 완료된 화면 프레임 읽기는 [ImageReadback](ImageReadback.md).
+- 공개 수학 값은 [Math](Math.md), 완료된 화면 프레임 읽기와 PNG 저장은 [ImageReadback](ImageReadback.md).
 
 ## 8. Visual2D·Sprite·위젯·곡면
 
@@ -232,7 +235,7 @@ API별 구현은 그 backend 프로젝트에 둔다.
 | [AudioPlayback](AudioPlayback.md) | DSP 예약 재생, bus, voice, effect |
 | [Collision](Collision.md) | 충돌 타입과 질의 계약 |
 | [TextRendering](TextRendering.md) | 글꼴·글자·glyph atlas 수명 |
-| [ImageReadback](ImageReadback.md) | 완료된 화면 프레임을 CPU 이미지로 읽기 |
+| [ImageReadback](ImageReadback.md) | 완료된 화면 프레임을 CPU 이미지로 읽기, PNG 파일로 저장 |
 | [Visual2DArchitecture](Visual2DArchitecture.md) | Sprite·위젯·Canvas·입력 구조 |
 | [Visual2DRendererLifecycle](Visual2DRendererLifecycle.md) | Visual2D renderer 소유와 Scene 경계 |
 | [Visual2DPerformanceAndOwnership](Visual2DPerformanceAndOwnership.md) | BVH, 최소 Canvas, Z-Order, GPU 소유 |

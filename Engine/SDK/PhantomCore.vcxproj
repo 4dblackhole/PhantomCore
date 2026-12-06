@@ -121,7 +121,9 @@
     <ClInclude Include="..\Core\Rendering\ImageMipChain.h" />
     <ClInclude Include="..\Core\Rendering\ImageFit.h" />
     <ClInclude Include="..\Core\Rendering\ImageReadback.h" />
+    <ClInclude Include="..\Core\Rendering\ImageFile.h" />
     <ClInclude Include="..\Graphics.D3D12\Renderer\FrameImageReadbackQueue.h" />
+    <ClInclude Include="..\Graphics.D3D12\Renderer\FrameImageFileWriter.h" />
     <ClInclude Include="..\Graphics.D3D12\Renderer\GpuCrashDumps.h" />
     <ClInclude Include="..\Graphics.D3D12\Renderer\FrameDrawRecord.h" />
     <ClInclude Include="..\Graphics.D3D12\Renderer\GpuHangTest.h" />
@@ -134,6 +136,7 @@
     <ClInclude Include="..\Graphics.D3D12\Text\D3D12TextRendering.h" />
     <ClInclude Include="..\Graphics.D3D12\Mesh\D3D12MeshRendering.h" />
     <ClInclude Include="..\Graphics.D3D12\Texture\ImageFileDecoding.h" />
+    <ClInclude Include="..\Graphics.D3D12\Texture\ImageFileEncoding.h" />
     <ClInclude Include="..\Graphics.D3D12\Texture\TextureManager.h" />
     <ClInclude Include="..\Graphics.D3D12\Text\TextRendering.h" />
     <ClInclude Include="..\Graphics.D3D12\Shader\ShaderCompiler.h" />
@@ -215,6 +218,7 @@
     <ClCompile Include="..\Core\Visual2D\Visual2DWidgets.cpp" />
     <ClCompile Include="..\Graphics.D3D12\Renderer\D3D12Renderer.cpp" />
     <ClCompile Include="..\Graphics.D3D12\Renderer\FrameImageReadbackQueue.cpp" />
+    <ClCompile Include="..\Graphics.D3D12\Renderer\FrameImageFileWriter.cpp" />
     <ClCompile Include="..\Graphics.D3D12\Renderer\GpuCrashDumps.cpp" />
     <ClCompile Include="..\Graphics.D3D12\Renderer\FrameDrawRecord.cpp" />
     <ClCompile Include="..\Graphics.D3D12\Renderer\GpuHangTest.cpp" />
@@ -222,6 +226,7 @@
     <ClCompile Include="..\Graphics.D3D12\Renderer\GraphicsValidation.cpp" />
     <ClCompile Include="..\Graphics.D3D12\Mesh\MeshRendering.cpp" />
     <ClCompile Include="..\Graphics.D3D12\Texture\ImageFileDecoding.cpp" />
+    <ClCompile Include="..\Graphics.D3D12\Texture\ImageFileEncoding.cpp" />
     <ClCompile Include="..\Graphics.D3D12\Texture\TextureManager.cpp" />
     <ClCompile Include="..\Graphics.D3D12\Text\TextRendering.cpp" />
     <ClCompile Include="..\Graphics.D3D12\Shader\ShaderCompiler.cpp" />
