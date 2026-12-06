@@ -84,6 +84,7 @@
     <ClInclude Include="Visual2D\Controls\Button.h"><Filter>Visual2D\Controls</Filter></ClInclude>
     <ClInclude Include="Visual2D\Controls\Switch.h"><Filter>Visual2D\Controls</Filter></ClInclude>
     <ClInclude Include="Visual2D\Controls\TabGroup.h"><Filter>Visual2D\Controls</Filter></ClInclude>
+    <ClInclude Include="Visual2D\Controls\NumberBox.h"><Filter>Visual2D\Controls</Filter></ClInclude>
     <ClInclude Include="Visual2D\Controls\Slider.h"><Filter>Visual2D\Controls</Filter></ClInclude>
     <ClInclude Include="Visual2D\Controls\Tooltip.h"><Filter>Visual2D\Controls</Filter></ClInclude>
     <ClInclude Include="Visual2D\Controls\PopupMenu.h"><Filter>Visual2D\Controls</Filter></ClInclude>
@@ -144,6 +145,7 @@
     <ClCompile Include="Visual2D\Controls\Button.cpp"><Filter>Visual2D\Controls</Filter></ClCompile>
     <ClCompile Include="Visual2D\Controls\Switch.cpp"><Filter>Visual2D\Controls</Filter></ClCompile>
     <ClCompile Include="Visual2D\Controls\TabGroup.cpp"><Filter>Visual2D\Controls</Filter></ClCompile>
+    <ClCompile Include="Visual2D\Controls\NumberBox.cpp"><Filter>Visual2D\Controls</Filter></ClCompile>
     <ClCompile Include="Visual2D\Controls\Slider.cpp"><Filter>Visual2D\Controls</Filter></ClCompile>
     <ClCompile Include="Visual2D\Controls\Tooltip.cpp"><Filter>Visual2D\Controls</Filter></ClCompile>
     <ClCompile Include="Visual2D\Controls\PopupMenu.cpp"><Filter>Visual2D\Controls</Filter></ClCompile>

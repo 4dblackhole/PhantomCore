@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -536,94 +537,262 @@ namespace
         static_cast<void>(screen.canvas.TakeActions());
     }
 
-    // A number field that a drag changes: below the threshold a press is a click; past it the number follows.
-    void TestNumberScrub()
+    TextInputEvent Key(const std::uint16_t virtualKey, const bool control = false)
+    {
+        return TextInputEvent{TextInputEvent::EditKey{virtualKey, control, false, false}};
+    }
+    TextInputEvent Typed(const char32_t character)
+    {
+        return TextInputEvent{TextInputEvent::Character{character}};
+    }
+    // The value of the first ValueCommitted, or NaN without one.
+    double CommittedValue(const std::vector<Action>& actions)
+    {
+        const auto found = std::ranges::find_if(actions, [](const Action& action) {
+            return action.Type() == ActionType::ValueCommitted;
+        });
+        const double none = std::numeric_limits<double>::quiet_NaN();
+        return found != actions.end() ? found->Value().value_or(none) : none;
+    }
+
+    // A whole-number box: below the threshold a press is a click that opens it for typing; past it a drag moves the
+    // value a step per pixelsPerStep within the range. A drag cut off or escaped puts the value back.
+    void TestNumberBoxWholeNumbers()
     {
         Screen screen;
-        Visual2DNode& node = CreateTextField(screen.canvas.Root(), {0, 0, 120, 30}, {}, {}, "Offset");
-        auto& field = *node.GetComponent<TextFieldComponent>();
-        field.SetScrub(NumberScrub{1.0, -50, 50, 4.0F});
-        field.SetText(L"10");
+        NumberBoxStyle style;
+        style.pixelsPerStep = 1.0F;
+        Visual2DNode& node = CreateNumberBox(screen.canvas.Root(), {0, 0, 120, 30}, {-50, 50, 1, 0}, 10, style, "Offset");
+        auto& box = *node.GetComponent<NumberBoxComponent>();
+        Check(box.Text() == L"10" && box.Value() == 10.0, "A whole-number box shows its value without a point");
         const Point start = CenterOf(node);
         screen.Pointer(start, true, true, false);
         screen.Pointer({start.x + 3.0F, start.y}, true, false, false);
         screen.Pointer({start.x + 3.0F, start.y}, false, false, true);
-        Check(field.Text() == L"10" && field.HasKeyboardFocus() && screen.canvas.TakeActions().size() <= 1,
-              "A press that hardly moves is a click: the field takes the focus for typing");
-        screen.Keys({TextInputEvent{TextInputEvent::EditKey{0x24, false, true, false}}});
+        Check(box.Value() == 10.0 && box.IsEditing() && CountType(screen.canvas.TakeActions(), ActionType::ValueCommitted) == 0,
+              "A press that hardly moves is a click: the box takes the keyboard for typing");
         screen.keyboard.Blur();
         static_cast<void>(screen.canvas.TakeActions());
 
         screen.Pointer(start, true, true, false);
         screen.Pointer({start.x + 20.0F, start.y}, true, false, false);
-        Check(field.IsScrubbing() && field.Text() == L"30", "A drag right raises the number a unit per Canvas unit");
+        Check(box.IsDragging() && box.Value() == 30.0 && box.Text() == L"30", "A drag right adds a step per pixelsPerStep");
         screen.Pointer({start.x + 200.0F, start.y}, true, false, false);
-        Check(field.Text() == L"50", "The number stops at the range's end");
+        Check(box.Value() == 50.0, "The value stops at the range's top");
         screen.Pointer({start.x + 200.0F, start.y}, false, false, true);
         auto actions = screen.canvas.TakeActions();
-        Check(CountType(actions, ActionType::ValueChanged) == 2 && CountType(actions, ActionType::ValueCommitted) == 1,
+        Check(CountType(actions, ActionType::ValueChanged) == 2 && CountType(actions, ActionType::ValueCommitted) == 1 &&
+                  CommittedValue(actions) == 50.0,
               "The drag reports its changes and commits once at the release");
         screen.Keys({});
-        Check(!field.HasKeyboardFocus(), "After a drag the field gives up the focus");
+        Check(!box.IsEditing(), "After a drag the box gives the keyboard up");
 
-        static_cast<void>(screen.canvas.TakeActions());
         screen.Pointer(start, true, true, false);
-        screen.Pointer({start.x - 30.0F, start.y}, true, false, false);
+        screen.Pointer({start.x - 300.0F, start.y}, true, false, false);
+        Check(box.Value() == -50.0, "The value stops at the range's bottom");
         screen.pointer.Reset(screen.canvas);
         screen.canvas.Update(0.0);
-        Check(field.Text() == L"50" && CountType(screen.canvas.TakeActions(), ActionType::ValueCommitted) == 0,
-              "A drag cut off puts the number back and commits nothing");
+        Check(box.Value() == 50.0 && box.Text() == L"50" && CountType(screen.canvas.TakeActions(), ActionType::ValueCommitted) == 0,
+              "A drag cut off puts the value back and commits nothing");
 
-        // Escape in a drag: the number goes back, the focus goes, the release commits nothing, and the next focus
-        // stays.
         constexpr std::uint16_t KeyEscape = 0x1B;
         screen.Pointer(start, true, true, false);
         screen.Pointer({start.x - 20.0F, start.y}, true, false, false);
-        screen.Keys({TextInputEvent{TextInputEvent::EditKey{KeyEscape, false, false, false}}});
-        const bool reverted = field.Text() == L"50" && !field.IsScrubbing() && !field.HasKeyboardFocus();
+        screen.Keys({Key(KeyEscape)});
+        const bool reverted = box.Value() == 50.0 && !box.IsDragging() && !box.IsEditing();
         screen.Pointer({start.x - 20.0F, start.y}, false, false, true);
-        auto canceled = screen.canvas.TakeActions();
-        Check(reverted && CountType(canceled, ActionType::ValueCommitted) == 0,
-              "Escape in a drag puts the number back and the release commits nothing");
-        screen.Click(start);
-        screen.Keys({});
-        Check(field.HasKeyboardFocus(), "The next click keeps the focus");
+        Check(reverted && CountType(screen.canvas.TakeActions(), ActionType::ValueCommitted) == 0,
+              "Escape in a drag puts the value back and the release commits nothing");
 
-        // Hiding a parent in a drag puts the number back at once, before any Update.
-        Visual2DNode& box = CreatePanel(screen.canvas.Root(), {0, 100, 200, 40}, "Box");
-        Visual2DNode& inner = CreateTextField(box, {0, 0, 120, 30}, {}, {}, "Inner");
-        auto& innerField = *inner.GetComponent<TextFieldComponent>();
-        innerField.SetScrub(NumberScrub{1.0, -50, 50, 4.0F});
-        innerField.SetText(L"5");
+        // Hiding a parent in a drag puts the value back at once, before any Update.
+        Visual2DNode& panel = CreatePanel(screen.canvas.Root(), {0, 100, 200, 40}, "Box");
+        Visual2DNode& inner = CreateNumberBox(panel, {0, 0, 120, 30}, {-50, 50, 1, 0}, 5, style, "Inner");
+        auto& innerBox = *inner.GetComponent<NumberBoxComponent>();
         const Point innerStart = CenterOf(inner);
         screen.Pointer(innerStart, true, true, false);
         screen.Pointer({innerStart.x + 20.0F, innerStart.y}, true, false, false);
-        box.SetVisible(false);
-        Check(innerField.Text() == L"5" && !innerField.IsScrubbing(), "Hiding a parent puts the number back at once");
-        box.SetVisible(true);
+        panel.SetVisible(false);
+        Check(innerBox.Value() == 5.0 && innerBox.Text() == L"5" && !innerBox.IsDragging(),
+              "Hiding a parent puts the value back at once");
+        panel.SetVisible(true);
         screen.Pointer({innerStart.x + 20.0F, innerStart.y}, false, false, true);
         Check(CountType(screen.canvas.TakeActions(), ActionType::ValueCommitted) == 0, "and nothing is committed");
 
-        // An integer far past float precision arrives whole.
-        innerField.SetScrub(NumberScrub{1000000.0, 0, 4000000000, 4.0F});
-        innerField.SetText(L"1");
+        // A whole number far past float precision arrives exact.
+        innerBox.SetRange({0, 4000000000.0, 1000000.0, 0});
+        innerBox.SetValue(1);
         screen.Pointer(innerStart, true, true, false);
         screen.Pointer({innerStart.x + 30.0F, innerStart.y}, true, false, false);
         screen.Pointer({innerStart.x + 30.0F, innerStart.y}, false, false, true);
-        const auto big = screen.canvas.TakeActions();
-        const auto committed = std::ranges::find_if(big, [](const Action& action) {
-            return action.Type() == ActionType::ValueCommitted;
-        });
-        Check(committed != big.end() && committed->Value() == 30000001.0,
-              "A number field's value arrives as an exact integer");
+        Check(CommittedValue(screen.canvas.TakeActions()) == 30000001.0, "A whole number arrives exact");
 
-        // ReleaseFocus: the field gives the focus up in the next keyboard turn.
-        screen.Click(innerStart);
+        // A disabled box takes no drag and no typing.
+        node.SetEnabled(false);
+        screen.Pointer(start, true, true, false);
+        screen.Pointer({start.x + 20.0F, start.y}, true, false, false);
+        screen.Pointer({start.x + 20.0F, start.y}, false, false, true);
+        Check(box.Value() == 50.0 && !box.IsEditing() && screen.canvas.TakeActions().empty(),
+              "A disabled box takes no input");
+        node.SetEnabled(true);
         screen.Keys({});
-        const bool focused = innerField.HasKeyboardFocus();
-        innerField.ReleaseFocus();
+    }
+
+    // A real-number box: the developer's step per tick for a drag, a wheel notch and Up/Down; typed text is kept
+    // within the range and rounded to the places; Escape and text that is no number show the value again.
+    void TestNumberBoxRealNumbers()
+    {
+        Screen screen;
+        NumberBoxStyle style;
+        style.pixelsPerStep = 4.0F;
+        const NumberBoxRange speed{0.5, 4.0, 0.05, 2};
+        Visual2DNode& node = CreateNumberBox(screen.canvas.Root(), {0, 0, 120, 30}, speed, 1.0, style, "Speed");
+        auto& box = *node.GetComponent<NumberBoxComponent>();
+        Check(box.Text() == L"1.00", "A real-number box shows its places");
+        const Point start = CenterOf(node);
+        screen.Pointer(start, true, true, false);
+        screen.Pointer({start.x + 40.0F, start.y}, true, false, false);
+        screen.Pointer({start.x + 40.0F, start.y}, false, false, true);
+        Check(box.Value() == 1.5 && box.Text() == L"1.50" && CommittedValue(screen.canvas.TakeActions()) == 1.5,
+              "Ten ticks of 0.05 add 0.50 without drift");
         screen.Keys({});
-        Check(focused && !innerField.HasKeyboardFocus(), "ReleaseFocus gives the focus up in the next turn");
+
+        // The wheel steps only while the box has the keyboard: elsewhere it is the list's to scroll.
+        screen.Pointer(start, false, false, false, 1.0F);
+        Check(box.Value() == 1.5 && !node.GetComponent<NumberBoxComponent>()->UsesWheel(),
+              "A wheel over a box without the keyboard does not change it");
+        screen.Click(start);
+        screen.Pointer(start, false, false, false, 1.0F);
+        Check(box.Value() == 1.55, "A wheel notch adds a step");
+        screen.Pointer(start, false, false, false, -2.0F);
+        Check(box.Value() == 1.45, "Two notches down take two steps");
+        screen.Pointer(start, false, false, false, 0.5F);
+        screen.Pointer(start, false, false, false, 0.5F);
+        Check(box.Value() == 1.5, "Half notches add up to a step");
+        constexpr std::uint16_t KeyUp = 0x26, KeyDown = 0x28, KeyReturn = 0x0D, KeyEscape = 0x1B;
+        screen.Keys({Key(KeyUp), Key(KeyUp)});
+        screen.Keys({Key(KeyDown)});
+        auto steps = screen.canvas.TakeActions();
+        Check(box.Value() == 1.55 && CountType(steps, ActionType::ValueCommitted) == 6,
+              "Up and Down step and commit each tick, like each wheel notch");
+
+        // Typing: Enter takes the text within the range and rounded to the places.
+        const auto type = [&](const std::u32string_view text) {
+            std::vector<TextInputEvent> events{Key(0x41, true)};
+            for (const char32_t character : text)
+                events.push_back(Typed(character));
+            screen.Keys(events);
+        };
+        type(U"2.346");
+        Check(box.Value() == 1.55 && box.Text() == L"2.346", "Typed text waits for Enter");
+        screen.Keys({Key(KeyReturn)});
+        Check(box.Value() == 2.35 && box.Text() == L"2.35" && CommittedValue(screen.canvas.TakeActions()) == 2.35,
+              "Enter rounds the typed number to the places and commits it");
+        screen.Keys({});
+        Check(!box.IsEditing(), "Enter gives the keyboard up");
+        screen.Click(start);
+        type(U"9");
+        screen.Keys({Key(KeyReturn)});
+        Check(box.Value() == 4.0 && box.Text() == L"4.00", "A typed number past the top is kept at it");
+        screen.Keys({});
+        screen.Click(start);
+        type(U"-1");
+        Check(box.Text() == L"1", "'-' is not typed when the range does not go below 0");
+        screen.Keys({Key(KeyReturn)});
+        Check(box.Value() == 1.0, "and the rest is taken");
+        screen.Keys({});
+        static_cast<void>(screen.canvas.TakeActions());
+        screen.Click(start);
+        type(U"1..2");
+        screen.Keys({Key(KeyReturn)});
+        Check(box.Value() == 1.0 && box.Text() == L"1.00" &&
+                  CountType(screen.canvas.TakeActions(), ActionType::ValueCommitted) == 0,
+              "Text that is no number shows the value again and commits nothing");
+        screen.Keys({});
+        screen.Click(start);
+        type(U"3");
+        screen.Keys({Key(KeyEscape)});
+        Check(box.Value() == 1.0 && box.Text() == L"1.00" && !box.IsEditing() &&
+                  CountType(screen.canvas.TakeActions(), ActionType::ValueCommitted) == 0,
+              "Escape shows the value again, gives the keyboard up and commits nothing");
+        screen.Click(start);
+        type(U"2.5");
+        screen.keyboard.Blur();
+        Check(box.Value() == 2.5 && CommittedValue(screen.canvas.TakeActions()) == 2.5,
+              "A lost focus takes the typed text like Enter");
+
+        // SetValue and SetRange keep the value within the range and its places, and report nothing.
+        box.SetValue(-3.0);
+        Check(box.Value() == 0.5 && box.Text() == L"0.50", "SetValue keeps the value at the range's bottom");
+        box.SetRange({0, 10, 0.1, 1});
+        box.SetValue(2.26);
+        Check(box.Value() == 2.3 && box.Text() == L"2.3" && screen.canvas.TakeActions().empty(),
+              "SetRange's places round the value and nothing is reported");
+    }
+
+    // The caption and the unit stand beside the box and take no press; the text helpers.
+    void TestNumberBoxParts()
+    {
+        Screen screen;
+        NumberBoxStyle style;
+        style.captionWidth = 60.0F;
+        style.boxWidth = 80.0F;
+        style.unit = L"ms";
+        constexpr Color Normal{0.2F, 0.2F, 0.2F, 1.0F}, Hovered{0.3F, 0.3F, 0.3F, 1.0F}, Focused{0.4F, 0.4F, 0.4F, 1.0F};
+        style.frame = ControlFill::Solid(Normal);
+        style.frame.states.hovered = Hovered;
+        style.frame.states.focused = Focused;
+        Visual2DNode& node = CreateNumberBox(screen.canvas.Root(), {0, 0, 200, 30}, {-100, 100, 1, 0}, 0, style, "Row");
+        auto& box = *node.GetComponent<NumberBoxComponent>();
+        box.SetCaption(L"Offset");
+        screen.canvas.Update(0.0);
+        const Rect bounds = node.BoundsInCanvas();
+        screen.Click({bounds.x + 20.0F, bounds.y + 15.0F});
+        Check(!box.IsEditing(), "A press on the caption does not open the box");
+        screen.Click({bounds.x + 190.0F, bounds.y + 15.0F});
+        Check(!box.IsEditing(), "A press on the unit does not open the box");
+        const auto frameColour = [&node] {
+            for (const auto& child : node.Children())
+                if (child->Name() == "NumberBox.Frame")
+                    return child->GetComponent<SpriteVisualComponent>()->Style().normal;
+            return Color{};
+        };
+        const auto same = [](const Color a, const Color b) { return a.red == b.red && a.alpha == b.alpha; };
+        Check(same(frameColour(), Normal), "The box's frame shows its normal colour");
+        screen.Pointer({bounds.x + 100.0F, bounds.y + 15.0F}, false, false, false);
+        Check(same(frameColour(), Hovered), "The pointer over the box shows its hovered frame");
+        screen.Click({bounds.x + 100.0F, bounds.y + 15.0F});
+        Check(box.IsEditing(), "A press on the box opens it");
+        Check(same(frameColour(), Focused), "A box with the keyboard shows its focused frame");
+        screen.keyboard.Blur();
+        bool caption = false, unit = false;
+        for (const auto& child : node.Children())
+        {
+            const auto* text = child->GetComponent<TextVisualComponent>();
+            caption = caption || (child->Name() == "NumberBox.Caption" && text->Text() == L"Offset");
+            unit = unit || (child->Name() == "NumberBox.Unit" && text->Text() == L"ms");
+        }
+        Check(caption && unit, "The caption and the unit show their text");
+
+        Check(FormatNumber(-0.001, 2) == L"0.00" && FormatNumber(12.0, 0) == L"12" && FormatNumber(1.5, 3) == L"1.500",
+              "Numbers show their places and never as -0");
+        Check(ParseNumber(L"-12.5") == -12.5 && !ParseNumber(L"").has_value() && !ParseNumber(L"1e5").has_value() &&
+                  !ParseNumber(L"-").has_value(),
+              "Only plain decimal numbers parse");
+    }
+
+    // ReleaseFocus and Enter on a plain text field.
+    void TestTextFieldFocusRelease()
+    {
+        Screen screen;
+        Visual2DNode& node = CreateTextField(screen.canvas.Root(), {0, 0, 120, 30}, {}, {}, "Field");
+        auto& field = *node.GetComponent<TextFieldComponent>();
+        const Point start = CenterOf(node);
+        screen.Click(start);
+        screen.Keys({});
+        const bool focused = field.HasKeyboardFocus();
+        field.ReleaseFocus();
+        screen.Keys({});
+        Check(focused && !field.HasKeyboardFocus(), "ReleaseFocus gives the focus up in the next turn");
 
         // Enter keeps the focus by default; a form's number box gives it up after its TextSubmitted.
         constexpr std::uint16_t KeyReturn = 0x0D;
@@ -676,9 +845,12 @@ int TestVisual2DButtons()
     TestSwitch();
     TestTabs();
     TestSlider();
-    TestNumberScrub();
+    TestNumberBoxWholeNumbers();
+    TestNumberBoxRealNumbers();
+    TestNumberBoxParts();
+    TestTextFieldFocusRelease();
     TestStress();
     if (failures == 0)
-        std::cout << "Visual2D buttons: button look, slices, switch, tabs, slider, number drag and stress passed." << std::endl;
+        std::cout << "Visual2D buttons: button look, slices, switch, tabs, slider, number box and stress passed." << std::endl;
     return failures;
 }
