@@ -104,7 +104,7 @@ context.visual2DRendering->RenderToTexture(curvedCanvas_, panelTarget_, context)
 - 페이지(descriptor 블록) 하나에 이미지 64개다. 넘으면 새 페이지를 만든다.
 - 텍스처 descriptor 힙의 블록 영역은 4,096칸(64칸 블록 64개)이다. 파일 이미지, 픽셀 이미지, 메시 재질, 글자 아틀라스가 함께 쓴다.
 - 렌더 타깃은 따로 둔 256칸에서 한 칸씩 쓴다(다 차면 블록 하나).
-- 렌더러에서 놓지 않은 이미지는 엔진 종료까지 남는다. `ScreenVisual2DManager`의 그림은 마지막 임대가 끝날 때 놓인다. 쓰는 양은 [PerformanceStatistics.md](PerformanceStatistics.md)의 블록·렌더 타깃 칸에 나온다.
+- 렌더러에서 놓지 않은 이미지는 엔진 종료까지 남는다. `ScreenVisual2DManager`의 그림은 마지막 `ImageLease`(참조 수를 세는 RAII image handle)가 끝날 때 놓인다. 쓰는 양은 [PerformanceStatistics.md](PerformanceStatistics.md)의 블록·렌더 타깃 칸에 나온다.
 
 임대(`ScreenVisual2DManager`의 `ImageLease`):
 
@@ -114,7 +114,7 @@ context.visual2DRendering->RenderToTexture(curvedCanvas_, panelTarget_, context)
 - sprite는 `Get()`의 handle 값을 빌린다. 그 그림을 그리는 노드는 임대보다 먼저 사라지거나 그림을 바꾼다
   (임대 멤버를 Canvas handle보다 먼저 선언하면 Canvas가 먼저 소멸한다). 어기면 그 packet은 그리지 않고
   `Visual2DRenderSystem::UnknownImageDraws()`가 센다. 시험은 0을 기대한다.
-- 빈 handle은 임대가 되지 않는다.
+- 빈 handle에는 `ImageLease`를 만들지 않는다(빈 `ImageLease`가 된다).
 - `LeaseAlias(path, target)`는 이동 전용 `ImageAliasLease`를 돌려준다. 살아 있는 동안 그 경로의 모든 단계 등록이 target이고
   target 임대를 하나 쥔다. 끝나면 별칭이 지워져 경로가 다시 자기 파일을 연다. 이미 등록·별칭이 있는 경로이거나 target이
   이 관리자의 살아 있는 임대가 아니면 빈 별칭이다.
@@ -128,7 +128,7 @@ context.visual2DRendering->RenderToTexture(curvedCanvas_, panelTarget_, context)
 놓기:
 
 - `Visual2DRenderSystem::ReleaseImage(handle)`는 파일 이미지와 픽셀 이미지를 놓는다. 알 수 없는 handle은 무시한다.
-  `ScreenVisual2DManager`에는 놓는 함수가 없다. 마지막 임대가 끝날 때 경로 등록을 지우고 렌더러에서 놓는다.
+  `ScreenVisual2DManager`에는 놓는 함수가 없다. 마지막 `ImageLease`가 끝날 때(참조 수 0) 경로 cache 항목을 지우고 렌더러에서 놓는다.
 - 놓은 경로의 다음 로드는 새 handle이다. handle 값은 다시 쓰지 않는다.
 - 놓은 handle을 가리키는 packet은 아무것도 그리지 않는다.
 - 놓은 칸은 프레임 링을 지난 뒤(놓은 렌더 인덱스 + `FrameCount` + 1)에만 다시 쓴다. 빈 칸이 있으면 새 블록을 잡지 않으므로
@@ -140,7 +140,7 @@ context.visual2DRendering->RenderToTexture(curvedCanvas_, panelTarget_, context)
 ## 픽셀 이미지
 
 `Visual2DRenderSystem::CreatePixelImage(width, height, rgba8)`는 CPU가 만든 RGBA8 픽셀로 이미지를 만든다.
-`ScreenVisual2DManager::LeasePixelImage`는 그 임대를 돌려준다. 많은 사각형으로 그리던 그림을 텍스처 한 장으로 바꿀 때 쓴다.
+`ScreenVisual2DManager::LeasePixelImage`는 그 이미지의 `ImageLease`를 돌려준다. 많은 사각형으로 그리던 그림을 텍스처 한 장으로 바꿀 때 쓴다.
 
 - 입력은 위 행부터 정확히 `width * height * 4`바이트이고 복사한다. 크기가 0이거나 바이트 수가 다르면 `std::invalid_argument`다.
 - 결과는 `std::variant<ImageHandle, std::string>`이다. handle은 파일 이미지와 똑같이 쓴다.
