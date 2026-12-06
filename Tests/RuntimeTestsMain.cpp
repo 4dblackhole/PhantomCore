@@ -33,11 +33,13 @@
 #include "App/TextureAssetTests.h"
 #include "Collision/CollisionTests.h"
 #include "Audio/ManagedPlaybackTests.h"
+#include "TestFailureReporting.h"
 #include <string>
 #include <string_view>
 
 int main(int argc, char** argv)
 {
+    ReportTestFailuresWithoutWindows();
     if (argc == 3 && std::string_view(argv[1]) == "--texture-assets")
         return TestTextureAssets(argv[2]);
     if (argc == 2 && std::string_view(argv[1]) == "--texture-lifetime")

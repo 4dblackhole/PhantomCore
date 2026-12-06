@@ -26,6 +26,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="CpuTestsMain.cpp"></ClCompile>
+    <ClInclude Include="TestFailureReporting.h"></ClInclude>
     <ClCompile Include="Collision\CollisionTests.cpp"><Filter>Collision</Filter></ClCompile>
     <ClCompile Include="App\InputStateTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\RenderScheduleTests.cpp"><Filter>App</Filter></ClCompile>

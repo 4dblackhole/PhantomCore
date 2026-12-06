@@ -217,10 +217,13 @@ namespace
         bool resized_{};
     };
 
-    // Frames a lost device leaves behind: the engine removes the device after DeviceLostAfterFrames; every frame
-    // asks for a file and an image. Fence waits then end as if the GPU had finished, so nothing of the frames still in
-    // flight may be saved or read.
+    // Frames a lost device leaves behind: the engine removes the device after DeviceLostAfterFrames; the frames still
+    // in the ring then and the ones after ask for a file and an image. Fence waits end as if the GPU had finished, so
+    // none of them may be saved or read.
     constexpr std::uint64_t DeviceLostAfterFrames = 6;
+    // The renderer's frame ring (FrameCount in the internal Renderer/FrameResources.h): a frame's requests complete
+    // when its slot is reused this many frames later, or at the full GPU wait.
+    constexpr std::uint64_t FramesInFlight = 2;
     struct DeviceLostRecord final
     {
         std::vector<std::shared_ptr<const ImageFileSave>> saves; // Shared with the engine's writer thread.
@@ -249,11 +252,18 @@ namespace
         bool Update(const UpdateContext&) override { return true; }
         void Render(const RenderContext& context) override
         {
-            fill_.Draw(context, Colors[record_.paths.size() % Colors.size()]);
-            const auto path = folder_ / (L"lost" + std::to_wstring(record_.paths.size()) + L".png");
+            fill_.Draw(context, Colors[frame_ % Colors.size()]);
+            // Only the frames still in the ring when the device goes, and the ones after, ask: at most
+            // FramesInFlight + 1 saves are pending, below the writer's limit, so none ends Busy however slow it is.
+            if (frame_++ + FramesInFlight < DeviceLostAfterFrames)
+                return;
+            // The image first: after the loss it cannot make its buffer and throws (the frame fails), and then the
+            // frame records nothing.
+            auto image = context.ReadImage();
+            const auto path = folder_ / (L"lost" + std::to_wstring(frame_) + L".png");
             record_.saves.push_back(context.SaveImageFile(path));
             record_.paths.push_back(path);
-            record_.images.push_back(context.ReadImage());
+            record_.images.push_back(std::move(image));
         }
         void OnResize(std::uint32_t, std::uint32_t) override {}
         void Shutdown() noexcept override {}
@@ -262,29 +272,35 @@ namespace
         const std::filesystem::path folder_;
         DeviceLostRecord& record_;
         ColorFill fill_;
+        std::uint64_t frame_{};
     };
 
     // After the run: a saved file exists and decodes, anything else left no file, and the frames still in flight
     // when the device was lost ended Cancelled (their images report failure).
     void RequireDeviceLostOutcomes(const DeviceLostRecord& record, const std::filesystem::path& folder)
     {
-        Require(record.saves.size() >= DeviceLostAfterFrames, "The device-lost run did not draw its frames.");
-        std::size_t cancelled = 0;
+        // The last FramesInFlight frames before the loss, and the one after it when its requests could still be made.
+        Require(record.saves.size() >= FramesInFlight, "The device-lost run did not draw its frames.");
+        Require(record.images.size() == record.saves.size(), "Every recorded frame has its image request.");
+        std::string outcomes;
+        for (const auto& save : record.saves)
+            outcomes += std::to_string(static_cast<int>(save->Result().outcome)) + ' ';
         for (std::size_t index = 0; index < record.saves.size(); ++index)
         {
-            Require(record.saves[index]->Finished(), "A save had not finished when the device-lost run returned.");
-            const auto outcome = record.saves[index]->Result().outcome;
-            const bool saved = outcome == ImageFileOutcome::Saved;
-            Require(std::filesystem::exists(record.paths[index]) == saved, "Only a saved frame may leave a file.");
-            if (saved)
-                Require(ReadPng(record.paths[index]).has_value(), "A frame saved before the loss must decode.");
-            cancelled += outcome == ImageFileOutcome::Cancelled ? 1 : 0;
+            Require(record.saves.at(index)->Finished(), "A save had not finished when the device-lost run returned.");
+            Require(!std::filesystem::exists(record.paths.at(index)), "A frame completed after the loss left a file.");
+            // They complete only through the lost device's fence, so none of them may be saved or read.
+            const auto outcome = record.saves.at(index)->Result().outcome;
+            Require(outcome == ImageFileOutcome::Cancelled,
+                    "Save " + std::to_string(index) + " completed after the loss must end Cancelled (outcomes: " +
+                        outcomes + ").");
+            Require(record.images.at(index).wait_for(std::chrono::seconds(0)) == std::future_status::ready,
+                    "Image " + std::to_string(index) + " had not completed when the device-lost run returned.");
+            bool imageFailed = false;
+            try { (void)record.images.at(index).get(); }
+            catch (const std::exception&) { imageFailed = true; }
+            Require(imageFailed, "Image " + std::to_string(index) + " completed after the loss must report failure.");
         }
-        Require(cancelled > 0, "The frames in flight when the device was lost must end Cancelled.");
-        bool lastImageFailed = false;
-        try { (void)record.images.back().get(); }
-        catch (const std::exception&) { lastImageFailed = true; }
-        Require(lastImageFailed, "The image of the last frame before the loss must report failure, not pixels.");
         Require(NoTemporaryFile(folder), "A device-lost save left a temporary file.");
     }
 
@@ -476,7 +492,7 @@ int TestImageFileSaves()
             Require(record.save->Finished(), "A frame image file save had not finished when Run returned.");
             const auto& result = record.save->Result();
             Require((result.outcome == ImageFileOutcome::Saved) == record.expectSaved,
-                    "A frame image file save has an unexpected outcome (" + result.step + ", " + std::to_string(static_cast<std::uint32_t>(result.errorCode)) + ").");
+                    "A frame image file save has an unexpected outcome (" + std::string(result.step) + ", " + std::to_string(static_cast<std::uint32_t>(result.errorCode)) + ").");
             Require(std::filesystem::exists(record.path) == record.expectSaved,
                     "A saved frame image file is missing, or a Busy one exists.");
             if (record.expectSaved)

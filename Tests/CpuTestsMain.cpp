@@ -14,9 +14,11 @@
 #include "Collision/Visual2DModalTests.h"
 #include "Collision/Visual2DTextFieldTests.h"
 #include "Text/TextEditTests.h"
+#include "TestFailureReporting.h"
 
 int main()
 {
+    ReportTestFailuresWithoutWindows();
     const int cpuResult = TestCollisionAndVisual2D();
     const int audioClockResult = TestAudioMixerClockEstimator();
     const int renderingResult = TestRenderSchedule() + TestImageMipChain() + TestImageFit() + TestImageFileDecoding() +

@@ -73,6 +73,7 @@
   <ItemGroup><Filter Include="Audio" /><ClInclude Include="Audio\AudioPcmTests.h"><Filter>Audio</Filter></ClInclude><ClCompile Include="Audio\AudioPcmTests.cpp"><Filter>Audio</Filter></ClCompile><ClInclude Include="Audio\PcmBlockTests.h"><Filter>Audio</Filter></ClInclude><ClCompile Include="Audio\PcmBlockTests.cpp"><Filter>Audio</Filter></ClCompile><ClInclude Include="Audio\LongMp3.h"><Filter>Audio</Filter></ClInclude><ClInclude Include="Audio\BlockPlaybackTests.h"><Filter>Audio</Filter></ClInclude><ClCompile Include="Audio\BlockPlaybackTests.cpp"><Filter>Audio</Filter></ClCompile></ItemGroup>
   <ItemGroup>
     <ClCompile Include="RuntimeTestsMain.cpp" />
+    <ClInclude Include="TestFailureReporting.h" />
     <ClCompile Include="Audio\ManagedPlaybackTests.cpp"><Filter>Audio</Filter></ClCompile>
     <ClCompile Include="Audio\AudioMixerClockTests.cpp"><Filter>Audio</Filter></ClCompile>
     <ClCompile Include="Audio\AudioClockSnapshotTests.cpp"><Filter>Audio</Filter></ClCompile>

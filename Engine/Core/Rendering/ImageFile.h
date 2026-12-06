@@ -5,7 +5,7 @@
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
-#include <string>
+#include <string_view>
 #include <utility>
 
 // Image files the engine writes: PNG, colour without alpha. A file is written under a temporary name in the same
@@ -29,8 +29,9 @@ struct ImageFileResult final
     // The HRESULT of the step that failed (examples in the engine's Docs/ImageReadback.md); 0 unless outcome is
     // Failed.
     std::int32_t errorCode{};
-    // What failed, in English, for logs; empty unless outcome is Failed.
-    std::string step;
+    // What failed, in English, for logs; empty unless outcome is Failed. It views static text, so a result is made
+    // without allocating, even when a failure comes from running out of memory.
+    std::string_view step;
 };
 
 // Frame image files being written at one time, from the request to the end of writing. A request past it ends Busy.
