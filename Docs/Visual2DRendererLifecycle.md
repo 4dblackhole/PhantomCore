@@ -70,15 +70,15 @@ context.visual2DRendering->RenderToTexture(curvedCanvas_, panelTarget_, context)
 
 - 경로는 정규화하고 대소문자를 무시해 키로 쓴다. 같은 경로는 놓기 전까지 같은 handle이다.
 - 없거나 디코드할 수 없는 파일은 예상할 수 있는 실패다. `Visual2DRenderSystem::LoadImageFile`과
-  `ScreenVisual2DManager::TryRegisterImage`는 이유를 `std::variant<ImageHandle, std::string>`으로 돌려주고 아무것도 쓰지 않는다.
-  `ScreenVisual2DManager::RegisterImage`는 같은 이유를 `std::runtime_error`로 던진다(반드시 있어야 하는 파일용).
+  `ScreenVisual2DManager::TryLeaseImage`는 이유를 `std::variant`의 문자열로 돌려주고 아무것도 쓰지 않는다.
+  `ScreenVisual2DManager::LeaseImage`는 같은 이유를 `std::runtime_error`로 던진다(반드시 있어야 하는 파일용).
   장치나 WIC 자체의 실패는 모두 던진다.
 - 비동기 디코드는 [이미지 준비](Visual2DPerformanceAndOwnership.md#이미지-준비)에 있다.
 - 파일 디코드는 장치 없이 `Texture/ImageFileDecoding`(`DecodeImageFile(path, step)`)이 한다. 준비 worker와 CPU 테스트가 같은 함수를 쓴다.
 
 필요 크기로 읽기(`Rendering/ImageFit.h`):
 
-- `LoadImageFile(path, ImageFit)`·`TryRegisterImage(path, fit)`·`RegisterImage(path, fit)`은 그림이 화면 픽셀
+- `LoadImageFile(path, ImageFit)`·`TryLeaseImage(path, fit)`·`LeaseImage(path, fit)`은 그림이 화면 픽셀
   `coverWidth`×`coverHeight` 상자를 덮을 만큼만 읽는다. 기본값 `{0, 0}`은 파일 크기 그대로다. 키우지 않는다.
 - 단위는 화면 픽셀이다. 논리 크기 × 배율은 호출자가 계산한다.
 - 상자는 크기 단계로 바꾼다(`ImageFitStep`): 긴 변을 2의 거듭제곱으로 올림, 최소 64.
@@ -94,7 +94,7 @@ context.visual2DRendering->RenderToTexture(curvedCanvas_, panelTarget_, context)
 | 줄지 않음(단계 0, 또는 파일이 단계를 넘지 않음) | 모든 단계 |
 | 단계 s로 줄여 읽음 | s 이하의 단계(0 제외) |
 
-- 맡는지는 칸을 읽은 단계로 본다(빌린 handle의 단계가 아님). 읽은 handle을 놓아도 빌린 handle이 남으면 그 칸은 읽은 단계를 계속 맡는다.
+- 맡는지는 칸을 읽은 단계로 본다(칸을 함께 쓰는 handle의 단계가 아님). 읽은 handle을 놓아도 칸을 함께 쓰는 handle이 남으면 그 칸은 읽은 단계를 계속 맡는다.
 - 맡는 그림이 여럿이면 가장 작은 읽기 단계를 쓰고 파일 크기(단계 0)는 마지막에 쓴다.
 - 단계는 상자의 긴 변으로 정하고 그림의 짧은 변에 적용한다. 1920×1080 상자를 덮는 16:9 그림은 짧은 변 2048(3641×2048)로 읽는다.
 - backend는 `LoadImageFile(path, fit)` 하나만 재정의한다(경로만 받는 형태는 `fit = {}`의 wrapper). 시험 가짜는 fit을 무시하고 파일 크기로 읽어도 된다.
@@ -104,38 +104,33 @@ context.visual2DRendering->RenderToTexture(curvedCanvas_, panelTarget_, context)
 - 페이지(descriptor 블록) 하나에 이미지 64개다. 넘으면 새 페이지를 만든다.
 - 텍스처 descriptor 힙의 블록 영역은 4,096칸(64칸 블록 64개)이다. 파일 이미지, 픽셀 이미지, 메시 재질, 글자 아틀라스가 함께 쓴다.
 - 렌더 타깃은 따로 둔 256칸에서 한 칸씩 쓴다(다 차면 블록 하나).
-- 놓지 않은 이미지는 엔진 종료까지 캐시된다. 서로 다른 파일을 계속 로드하는 소비자(곡마다 다른 배경 등)는
-  다 쓴 이미지를 놓아야 한다. 쓰는 양은 [PerformanceStatistics.md](PerformanceStatistics.md)의 블록·렌더 타깃 칸에 나온다.
+- 렌더러에서 놓지 않은 이미지는 엔진 종료까지 남는다. `ScreenVisual2DManager`의 그림은 마지막 `ImageLease`(참조 수를 세는 RAII image handle)가 끝날 때 놓인다. 쓰는 양은 [PerformanceStatistics.md](PerformanceStatistics.md)의 블록·렌더 타깃 칸에 나온다.
 
-임대(`ScreenVisual2DManager`의 `ImageLease`):
+`ImageLease`(`ScreenVisual2DManager`가 참조 카운트를 세는 RAII 이미지 핸들):
 
 - `TryLeaseImage(path, fit)`·`LeaseImage(path, fit)`·`LeasePixelImage(w, h, rgba8)`은 이동 전용 `ImageLease`를 돌려준다.
-  같은 경로와 단계의 임대는 같은 handle이고 임대마다 하나씩 센다. 마지막 임대가 끝나면(소멸·`Reset`·이동 대입) 그림을 놓는다.
-- 복사할 수 없다. 그래서 한 임대를 두 번 놓을 수 없다. 이동한 쪽은 비고 아무것도 놓지 않는다.
-- sprite는 `Get()`의 handle 값을 빌린다. 그 그림을 그리는 노드는 임대보다 먼저 사라지거나 그림을 바꾼다
-  (임대 멤버를 Canvas handle보다 먼저 선언하면 Canvas가 먼저 소멸한다). 어기면 그 packet은 그리지 않고
+  같은 경로와 단계의 `ImageLease`는 같은 handle이고 하나마다 참조 카운트를 하나 센다. 마지막 `ImageLease`가 끝나면
+  (소멸·`Reset`·이동 대입) 그림을 놓는다.
+- 복사할 수 없다. 그래서 한 참조를 두 번 놓을 수 없다. 이동한 쪽은 비고 아무것도 놓지 않는다.
+- sprite는 `Get()`의 handle 값만 가진다. 그 그림을 그리는 노드는 `ImageLease`보다 먼저 사라지거나 그림을 바꾼다
+  (`ImageLease` 멤버를 Canvas handle보다 먼저 선언하면 Canvas가 먼저 소멸한다). 어기면 그 packet은 그리지 않고
   `Visual2DRenderSystem::UnknownImageDraws()`가 센다. 시험은 0을 기대한다.
-- 빈 handle은 임대가 되지 않는다. 빈 그림으로 등록되는 경로(옛 `AliasImage(path, {})`)는 빈 임대를 받고 아무것도 세지 않는다.
+- 빈 handle에는 `ImageLease`를 만들지 않는다(빈 `ImageLease`가 된다).
 - `LeaseAlias(path, target)`는 이동 전용 `ImageAliasLease`를 돌려준다. 살아 있는 동안 그 경로의 모든 단계 등록이 target이고
-  target 임대를 하나 쥔다. 끝나면 별칭이 지워져 경로가 다시 자기 파일을 연다. 이미 등록·별칭이 있는 경로이거나 target이
-  이 관리자의 살아 있는 임대가 아니면 빈 별칭이다.
-- 임대는 관리자를 움직이는 스레드(Scene 스레드)에서만 만들고 옮기고 끝낸다. 관리자보다 먼저 끝난다(`ScreenCanvasHandle`과 같다).
-- `Shutdown`은 그때 살아 있던 임대 수를 `LeasesLeftAtShutdown()`에 남긴다(임대가 관리자보다 오래 산 수명 오류).
-  `Shutdown` 뒤에 끝난 임대는 다시 `Initialize`한 뒤에도 아무것도 하지 않는다. 임대마다 만든 실행(세대)을 기억하고
-  렌더러가 같은 handle 값을 다시 내줘도 새 그림의 수를 건드리지 않는다.
+  target의 참조를 하나 갖는다. 끝나면 별칭이 지워져 경로가 다시 자기 파일을 연다. 이미 등록·별칭이 있는 경로이거나 target이
+  이 관리자의 살아 있는 `ImageLease`가 아니면 빈 별칭이다.
+- `ImageLease`는 관리자를 움직이는 스레드(Scene 스레드)에서만 만들고 옮기고 끝낸다. 관리자보다 먼저 끝난다(`ScreenCanvasHandle`과 같다).
+- `Shutdown`은 그때 살아 있던 `ImageLease` 수를 `LeasesLeftAtShutdown()`에 남긴다(관리자보다 오래 산 수명 오류).
+  실행 중이 아닌 관리자의 `Shutdown`(두 번째 호출, 소멸자)은 그 값을 지우지 않는다.
+  `Shutdown` 뒤에 끝난 `ImageLease`는 다시 `Initialize`한 뒤에도 아무것도 하지 않는다. 만든 실행(세대)을 기억하고
+  렌더러가 같은 handle 값을 다시 내줘도 새 그림의 참조 카운트를 건드리지 않는다.
 - `LeaseCount(handle)`·`LiveLeases()`는 진단과 시험용이다.
-
-옛 등록(바뀌지 않음, 모든 호출부가 임대로 옮긴 뒤 지움):
-
-- `RegisterImage`/`TryRegisterImage`로 등록한 파일 그림은 고정된다. 임대가 모두 끝나도 놓이지 않고 `ReleaseImage`나 종료 때 놓인다.
-- `AliasImage`로 만든 별칭은 대상 그림을 고정한다. 그 경로의 임대는 대상을 빌릴 뿐 놓지 않고, 대상의 `ReleaseImage`가 별칭을 지운다.
 
 놓기:
 
-- `ReleaseImage(handle)`는 파일 이미지와 픽셀 이미지를 놓는다. 알 수 없는 handle은 무시한다.
-  `ScreenVisual2DManager::ReleaseImage`는 자기 경로 등록도 지운다. 누가 임대하든 바로 놓고, 그 임대들은 끝날 때 아무것도 하지 않는다.
+- `Visual2DRenderSystem::ReleaseImage(handle)`는 파일 이미지와 픽셀 이미지를 놓는다. 알 수 없는 handle은 무시한다.
+  `ScreenVisual2DManager`에는 놓는 함수가 없다. 마지막 `ImageLease`가 끝날 때(참조 수 0) 경로 cache 항목을 지우고 렌더러에서 놓는다.
 - 놓은 경로의 다음 로드는 새 handle이다. handle 값은 다시 쓰지 않는다.
-- 한 경로의 handle은 그 경로를 등록한 모든 곳이 함께 쓴다. 아무도 그리지 않을 때만 놓는다.
 - 놓은 handle을 가리키는 packet은 아무것도 그리지 않는다.
 - 놓은 칸은 프레임 링을 지난 뒤(놓은 렌더 인덱스 + `FrameCount` + 1)에만 다시 쓴다. 빈 칸이 있으면 새 블록을 잡지 않으므로
   블록 수는 동시에 살아 있는 이미지 수를 따른다. 깨진 파일은 칸을 바꾸지 않는다.
@@ -146,7 +141,7 @@ context.visual2DRendering->RenderToTexture(curvedCanvas_, panelTarget_, context)
 ## 픽셀 이미지
 
 `Visual2DRenderSystem::CreatePixelImage(width, height, rgba8)`는 CPU가 만든 RGBA8 픽셀로 이미지를 만든다.
-`ScreenVisual2DManager`에도 같은 함수가 있다. 많은 사각형으로 그리던 그림을 텍스처 한 장으로 바꿀 때 쓴다.
+`ScreenVisual2DManager::LeasePixelImage`는 그 이미지의 `ImageLease`를 돌려준다. 많은 사각형으로 그리던 그림을 텍스처 한 장으로 바꿀 때 쓴다.
 
 - 입력은 위 행부터 정확히 `width * height * 4`바이트이고 복사한다. 크기가 0이거나 바이트 수가 다르면 `std::invalid_argument`다.
 - 결과는 `std::variant<ImageHandle, std::string>`이다. handle은 파일 이미지와 똑같이 쓴다.

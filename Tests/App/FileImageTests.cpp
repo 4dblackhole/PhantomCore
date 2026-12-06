@@ -205,13 +205,14 @@ namespace
             if (!again || rendering_->GetImageSize(again).value_or(Size{}).width != WidthOf(0))
                 failures_.push_back("A released path must load again.");
             live_.push_back({again, frame_});
-            // The screen registry forgets a released path too.
-            const auto registered = screen_.RegisterImage(paths_[1]);
-            screen_.ReleaseImage(registered);
-            const auto reregistered = screen_.RegisterImage(paths_[1]);
-            if (reregistered.value == registered.value || screen_.GetImageSize(reregistered).value_or(Size{}).width != WidthOf(1))
-                failures_.push_back("RegisterImage after ReleaseImage must load a new image.");
-            screen_.ReleaseImage(reregistered);
+            // The screen registry forgets a path whose last lease ended too.
+            ImageLease leased = screen_.LeaseImage(paths_[1]);
+            const ImageHandle registered = leased.Get();
+            leased.Reset();
+            const ImageLease releasedAgain = screen_.LeaseImage(paths_[1]);
+            const float againWidth = screen_.GetImageSize(releasedAgain.Get()).value_or(Size{}).width;
+            if (releasedAgain.Get().value == registered.value || againWidth != WidthOf(1))
+                failures_.push_back("A path leased again after its last lease ended must load a new image.");
             // A file that cannot be decoded is refused and leaves the free slots usable (the next loads still fit).
             if (!Refused(directory_ / "missing.bmp"))
                 failures_.push_back("A missing file must be refused.");

@@ -24,13 +24,13 @@ namespace
     constexpr DWORD FramelessStyle =
         WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
 
-    // Client sizes stay within the D3D12 texture dimension limit (1..16384).
     // A client area with something to draw: WM_SIZE reports 0 for a side dragged down to nothing.
     [[nodiscard]] bool IsDrawable(const std::uint32_t width, const std::uint32_t height) noexcept
     {
         return width > 0 && height > 0;
     }
 
+    // Client sizes stay within the D3D12 texture dimension limit (1..16384).
     [[nodiscard]] bool IsSupportedResolution(const WindowResolution size) noexcept
     {
         const bool widthInRange = size.width > 0 && size.width <= 16384;

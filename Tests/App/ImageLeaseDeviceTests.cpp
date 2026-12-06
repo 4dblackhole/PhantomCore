@@ -41,6 +41,15 @@ namespace
     constexpr unsigned StaleFrame = SharedRefillFrame + RingMargin;
     constexpr unsigned Frames = StaleFrame + 4;
 
+    // The width of path i's bitmap: files next to each other differ.
+    [[nodiscard]] constexpr std::uint32_t WidthOf(const std::size_t path) noexcept
+    {
+        return 1 + static_cast<std::uint32_t>(path % 3);
+    }
+    // The shared-slot step's file, and the file read while it is checked (another width).
+    constexpr std::size_t SharedPath = 1, ProbePath = 3;
+    static_assert(WidthOf(SharedPath) != WidthOf(ProbePath));
+
     // A 24-bit bottom-up BMP of one colour, one row.
     void WriteBitmap(const std::filesystem::path &path, const std::uint32_t width)
     {
@@ -73,7 +82,8 @@ namespace
     // 3. 10,000 cycles of two leases of one file ending: every cycle shares one image and leaves nothing behind. Each
     //    frame the sprite draws one lease of a pair whose other lease ended, held into the next frame.
     // 4. A small step leased after the file's full read borrows its slot: it keeps drawing after the full lease ends
-    //    and the frame ring passes; then the heap refills to the same count.
+    //    and the frame ring passes, also after another file is read into the free slots (a slot released with the full
+    //    lease would take it); then the heap refills to the same count.
     // 5. No draw named a released image; then a sprite left on a released image is counted.
     class LeaseClient final : public IGameClient
     {
@@ -98,7 +108,7 @@ namespace
             for (std::size_t i = 0; i < PathCount; ++i)
             {
                 paths_.push_back(directory_ / ("lease-" + std::to_string(i) + ".bmp"));
-                WriteBitmap(paths_.back(), 1 + static_cast<std::uint32_t>(i % 3));
+                WriteBitmap(paths_.back(), WidthOf(i));
             }
             sprite_ = &CreateSprite(canvas_.Root(), {-32, -32, 64, 64}, {});
         }
@@ -230,8 +240,8 @@ namespace
         void LeaseSharedSlot()
         {
             unknownBeforeShared_ = rendering_->UnknownImageDraws();
-            large_ = screen_.LeaseImage(paths_[1]);
-            small_ = screen_.LeaseImage(paths_[1], {Extent, Extent});
+            large_ = screen_.LeaseImage(paths_[SharedPath]);
+            small_ = screen_.LeaseImage(paths_[SharedPath], {Extent, Extent});
             if (!small_ || small_.Get().value == large_.Get().value)
                 failures_.push_back("Another step of a file must be an image of its own.");
             sprite_->GetComponent<SpriteVisualComponent>()->SetImage(small_.Get());
@@ -239,12 +249,22 @@ namespace
 
         void CheckSharedSlot()
         {
-            if (!rendering_->GetImageSize(small_.Get()))
-                failures_.push_back("A step borrowing a slot must stay after the lease that read it ends.");
+            // Another file read now takes a free slot: had the full lease's end released the shared slot, it would
+            // be this one, and the step sharing it would report the new file's size (read from its slot). This relies
+            // on the renderer handing out the slot freed last first (its free list is LIFO); with another order an early
+            // release would go unseen here, though the draw count below still catches a slot that stopped drawing.
+            ImageLease probe = screen_.LeaseImage(paths_[ProbePath]);
+            const auto probeSize = rendering_->GetImageSize(probe.Get());
+            const auto smallSize = rendering_->GetImageSize(small_.Get());
+            if (!probeSize || probeSize->width != static_cast<float>(WidthOf(ProbePath)))
+                failures_.push_back("The probe file must load at its own size.");
+            if (!smallSize || smallSize->width != static_cast<float>(WidthOf(SharedPath)))
+                failures_.push_back("A step sharing a slot must stay after the lease that read it ends.");
             if (rendering_->UnknownImageDraws() != unknownBeforeShared_)
-                failures_.push_back("A step borrowing a slot must keep drawing after the lease that read it ends.");
+                failures_.push_back("A step sharing a slot must keep drawing after the lease that read it ends.");
             sprite_->GetComponent<SpriteVisualComponent>()->SetImage({});
             small_.Reset();
+            probe.Reset();
             if (screen_.ImageCount() != 0)
                 failures_.push_back("Ending the borrowing step must leave nothing registered.");
         }
