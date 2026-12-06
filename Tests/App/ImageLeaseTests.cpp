@@ -169,10 +169,6 @@ namespace
         Check(!visuals.LeaseAlias(L"skin/broken.png", pixel), "A path aliased already keeps its alias.");
         ImageLease file = Lease(visuals, L"skin/real.png");
         Check(!visuals.LeaseAlias(L"skin/real.png", pixel), "A registered path keeps its own image.");
-        // The frozen registration of an aliased path finds the target without pinning it.
-        Check(visuals.TryRegisterImage(L"skin/broken.png").index() == 0 &&
-                  visuals.RegisterImage(L"skin/broken.png").value == pixel.Get().value,
-              "The frozen registration of a leased alias returns its target.");
         const ImageHandle target = pixel.Get();
         pixel.Reset();
         viaPath.Reset();
@@ -192,47 +188,44 @@ namespace
         visuals.Shutdown();
     }
 
-    // The frozen AliasImage beside leases: an alias to an empty handle leases nothing, and an alias's target is
-    // pinned, so leases of the aliased path never release it or forget other aliases.
-    void TestFrozenAliases()
+    // An alias target must be a lease of this manager's current run: a lease kept from before a Shutdown names a
+    // handle the new run may hand out again for another image.
+    void TestAliasOfEarlierRun()
     {
         CountingRenderer renderer;
         ScreenVisual2DManager visuals;
         visuals.Initialize(renderer, {1280, 720});
-        Check(visuals.AliasImage(L"x.png", {}) && visuals.AliasImage(L"y.png", {}), "Two paths alias no image.");
-        {
-            ImageLease x = Lease(visuals, L"x.png");
-            Check(!x && visuals.LiveLeases() == 0, "A path aliased to no image gives an empty lease.");
-        }
-        Check(!visuals.RegisterImage(L"y.png") && renderer.reads.empty() && visuals.LiveLeases() == 0,
-              "Ending that lease keeps the other empty alias, and no file is opened.");
-        const ImageHandle pixel = std::get<ImageHandle>(visuals.CreatePixelImage(1, 1, std::array<std::uint8_t, 4>{}));
-        Check(visuals.AliasImage(L"z.png", pixel), "A path aliases a frozen pixel image.");
-        {
-            ImageLease z = Lease(visuals, L"z.png");
-            Check(z.Get().value == pixel.value, "A lease of the aliased path borrows the pixel image.");
-        }
-        Check(renderer.Live(pixel) && visuals.RegisterImage(L"z.png").value == pixel.value && renderer.reads.empty(),
-              "The pixel image and its alias stay after the lease ends.");
+        ImageLease old = Lease(visuals, L"old.png");
+        visuals.Shutdown();
+        CountingRenderer restarted;
+        visuals.Initialize(restarted, {1280, 720});
+        ImageLease fresh = Lease(visuals, L"fresh.png");
+        Check(fresh.Get().value == old.Get().value, "The new run hands out the old lease's handle value again.");
+        Check(!visuals.LeaseAlias(L"skin/x.png", old), "A lease of an earlier run is no alias target.");
+        Check(visuals.LeaseCount(fresh.Get()) == 1, "The refused alias counts nothing on the new run's image.");
+        ImageLease x = Lease(visuals, L"skin/x.png");
+        Check(x.Get().value != fresh.Get().value && restarted.reads[L"skin/x.png"] == 1,
+              "The path of a refused alias opens its own file.");
+        old.Reset();
+        Check(restarted.Live(fresh.Get()) && visuals.LeaseCount(fresh.Get()) == 1, "Ending the old lease touches nothing.");
+        x.Reset();
+        fresh.Reset();
         visuals.Shutdown();
     }
 
-    void TestFrozenRegistration()
+    // The leases left at shutdown are the run's report: the destructor's Shutdown of a manager that is no longer
+    // running keeps it, and so does a second Shutdown.
+    void TestShutdownReportKept()
     {
         CountingRenderer renderer;
         ScreenVisual2DManager visuals;
         visuals.Initialize(renderer, {1280, 720});
-        ImageLease lease = Lease(visuals, L"e.png");
-        const ImageHandle registered = visuals.RegisterImage(L"e.png");
-        Check(registered.value == lease.Get().value, "The frozen registration finds the leased image.");
-        lease.Reset();
-        Check(renderer.Live(registered), "A registered image is pinned past its leases.");
-        ImageLease another = Lease(visuals, L"e.png");
-        visuals.ReleaseImage(registered);
-        Check(!renderer.Live(registered) && visuals.LeaseCount(registered) == 0, "ReleaseImage releases at once.");
-        another.Reset();
-        Check(renderer.released.size() == 1, "A lease of a force-released image releases nothing more.");
+        ImageLease kept = Lease(visuals, L"k.png");
         visuals.Shutdown();
+        visuals.Shutdown();
+        Check(visuals.LeasesLeftAtShutdown() == 1, "A second Shutdown keeps the run's report.");
+        kept.Reset();
+        Check(visuals.LeasesLeftAtShutdown() == 1 && renderer.released.empty(), "The late lease end changes nothing.");
     }
 
     void TestShutdownWithLiveLeases()
@@ -290,8 +283,8 @@ int TestImageLeases()
     TestCounts();
     TestMoves();
     TestAliasesAndPixels();
-    TestFrozenRegistration();
-    TestFrozenAliases();
+    TestAliasOfEarlierRun();
+    TestShutdownReportKept();
     TestShutdownWithLiveLeases();
     TestManyCycles();
     if (failureCount == 0)
