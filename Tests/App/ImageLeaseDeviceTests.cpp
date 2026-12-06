@@ -25,14 +25,20 @@ namespace
     constexpr unsigned FillFrame = 2;
     constexpr unsigned ReleaseFrame = FillFrame + 1;
     constexpr unsigned RefillFrame = ReleaseFrame + RingMargin;
-    constexpr unsigned CycleStartFrame = RefillFrame + 1;
+    // After the refill's release the slots wait for the frame ring before they take new images.
+    constexpr unsigned CycleStartFrame = RefillFrame + RingMargin;
     // 10,000 lease/release cycles in all, spread so the slots each frame retires come back after the ring.
     constexpr unsigned CycleFrames = 100;
     constexpr unsigned CyclesPerFrame = 100;
     constexpr unsigned CycleEndFrame = CycleStartFrame + CycleFrames;
     constexpr unsigned CheckFrame = CycleEndFrame + RingMargin;
+    // A small step that borrows a large step's slot keeps drawing after the large lease ends.
+    constexpr unsigned SharedFrame = CheckFrame + 1;
+    constexpr unsigned SharedReleaseFrame = SharedFrame + 1;
+    constexpr unsigned SharedCheckFrame = SharedReleaseFrame + RingMargin;
+    constexpr unsigned SharedRefillFrame = SharedCheckFrame + RingMargin;
     // A sprite left naming a released image (a lifetime bug) is counted from here.
-    constexpr unsigned StaleFrame = CheckFrame + 1;
+    constexpr unsigned StaleFrame = SharedRefillFrame + RingMargin;
     constexpr unsigned Frames = StaleFrame + 4;
 
     // A 24-bit bottom-up BMP of one colour, one row.
@@ -64,13 +70,16 @@ namespace
     // 1. Leases distinct files (each twice: one image, two leases) until the heap is full, with a sprite drawing one.
     // 2. Takes the image off the sprite, ends every lease: nothing is registered. After the ring the heap fills to
     //    the same count again.
-    // 3. 10,000 cycles of two leases of one file ending: every cycle shares one image and leaves nothing behind.
-    // 4. No draw named a released image; then a sprite left on a released image is counted.
+    // 3. 10,000 cycles of two leases of one file ending: every cycle shares one image and leaves nothing behind. Each
+    //    frame the sprite draws one lease of a pair whose other lease ended, held into the next frame.
+    // 4. A small step leased after the file's full read borrows its slot: it keeps drawing after the full lease ends
+    //    and the frame ring passes; then the heap refills to the same count.
+    // 5. No draw named a released image; then a sprite left on a released image is counted.
     class LeaseClient final : public IGameClient
     {
     public:
         LeaseClient(std::vector<std::string> &failures, std::filesystem::path directory,
-                    std::array<std::size_t, 2> &filled)
+                    std::array<std::size_t, 3> &filled)
             : failures_(failures), directory_(std::move(directory)), filled_(filled) {}
         EngineConfig GetEngineConfig() const override
         {
@@ -96,6 +105,18 @@ namespace
         bool Update(const UpdateContext &) override { return true; }
         void Render(const RenderContext &context) override
         {
+            try
+            {
+                Step(context);
+            }
+            catch (const std::exception &error)
+            {
+                failures_.push_back("frame " + std::to_string(frame_) + ": " + error.what());
+                throw;
+            }
+        }
+        void Step(const RenderContext &context)
+        {
             ++frame_;
             if (frame_ == FillFrame)
                 filled_[0] = Fill();
@@ -110,6 +131,17 @@ namespace
                 Cycle();
             if (frame_ == CheckFrame)
                 CheckClean();
+            if (frame_ == SharedFrame)
+                LeaseSharedSlot();
+            if (frame_ == SharedReleaseFrame)
+                large_.Reset();
+            if (frame_ == SharedCheckFrame)
+                CheckSharedSlot();
+            if (frame_ == SharedRefillFrame)
+            {
+                filled_[2] = Fill();
+                ReleaseAll();
+            }
             if (frame_ == StaleFrame)
                 LeaveStaleSprite();
             canvas_.SetViewportSize({static_cast<float>(context.width), static_cast<float>(context.height)});
@@ -122,6 +154,9 @@ namespace
                 failures_.push_back("A sprite drawing a released image must be counted.");
             sprite_ = nullptr;
             leases_.clear();
+            drawn_.Reset();
+            large_.Reset();
+            small_.Reset();
             screen_.Shutdown();
         }
 
@@ -182,10 +217,42 @@ namespace
                 sprite_->GetComponent<SpriteVisualComponent>()->SetImage({});
                 ++cycles_;
             }
+            // Drawn into the next frame: one lease of a pair, the other ended now. The lease drawn last frame ends after
+            // the sprite moved to this one.
+            const auto &path = paths_[frame_ % paths_.size()];
+            ImageLease drawn = screen_.LeaseImage(path);
+            ImageLease other = screen_.LeaseImage(path);
+            sprite_->GetComponent<SpriteVisualComponent>()->SetImage(drawn.Get());
+            other.Reset();
+            drawn_ = std::move(drawn);
+        }
+
+        void LeaseSharedSlot()
+        {
+            unknownBeforeShared_ = rendering_->UnknownImageDraws();
+            large_ = screen_.LeaseImage(paths_[1]);
+            small_ = screen_.LeaseImage(paths_[1], {Extent, Extent});
+            if (!small_ || small_.Get().value == large_.Get().value)
+                failures_.push_back("Another step of a file must be an image of its own.");
+            sprite_->GetComponent<SpriteVisualComponent>()->SetImage(small_.Get());
+        }
+
+        void CheckSharedSlot()
+        {
+            if (!rendering_->GetImageSize(small_.Get()))
+                failures_.push_back("A step borrowing a slot must stay after the lease that read it ends.");
+            if (rendering_->UnknownImageDraws() != unknownBeforeShared_)
+                failures_.push_back("A step borrowing a slot must keep drawing after the lease that read it ends.");
+            sprite_->GetComponent<SpriteVisualComponent>()->SetImage({});
+            small_.Reset();
+            if (screen_.ImageCount() != 0)
+                failures_.push_back("Ending the borrowing step must leave nothing registered.");
         }
 
         void CheckClean()
         {
+            sprite_->GetComponent<SpriteVisualComponent>()->SetImage({});
+            drawn_.Reset();
             if (cycles_ != CycleFrames * CyclesPerFrame)
                 failures_.push_back("Not every lease cycle ran.");
             if (screen_.ImageCount() != 0 || screen_.LiveLeases() != 0)
@@ -204,10 +271,11 @@ namespace
 
         std::vector<std::string> &failures_;
         std::filesystem::path directory_;
-        std::array<std::size_t, 2> &filled_;
+        std::array<std::size_t, 3> &filled_;
         Visual2DRenderSystem *rendering_{};
         // Declared before the Canvas, whose sprite draws the leased images: the Canvas goes first.
         std::vector<ImageLease> leases_;
+        ImageLease drawn_, large_, small_;
         ScreenVisual2DManager screen_;
         Visual2DCanvas canvas_{{Extent, Extent}};
         Visual2DNode *sprite_{};
@@ -215,6 +283,7 @@ namespace
         unsigned frame_{};
         std::size_t cycles_{};
         std::uint64_t unknownBeforeStale_{};
+        std::uint64_t unknownBeforeShared_{};
     };
 } // namespace
 
@@ -226,7 +295,7 @@ int TestImageLeaseDevice()
     try
     {
         std::filesystem::create_directories(directory);
-        std::array<std::size_t, 2> filled{};
+        std::array<std::size_t, 3> filled{};
         std::packaged_task<int()> run([&] {
             GraphicsDiagnostics diagnostics;
             const int result =
@@ -242,6 +311,9 @@ int TestImageLeaseDevice()
         if (filled[0] == 0 || filled[0] != filled[1])
             failures.push_back("Refilling after every lease ended must hold as many images: " +
                                std::to_string(filled[0]) + " then " + std::to_string(filled[1]));
+        if (filled[2] != filled[0])
+            failures.push_back("Refilling after the shared slot was released must hold as many images: " +
+                               std::to_string(filled[2]));
         std::cout << "Leased images held at once before the heap was full: " << filled[0] << '\n';
     }
     catch (const std::exception &error)

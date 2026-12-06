@@ -4,6 +4,7 @@
 #include "Visual2D/Visual2DRendering.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cwctype>
 #include <stdexcept>
 #include <utility>
@@ -86,8 +87,8 @@ void ScreenCanvasHandle::Reset() noexcept
     id_ = InvalidScreenCanvasId;
 }
 
-ImageLease::ImageLease(ScreenVisual2DManager& manager, const ImageHandle image) noexcept
-    : manager_(&manager), image_(image)
+ImageLease::ImageLease(ScreenVisual2DManager& manager, const ImageHandle image, const std::uint64_t generation) noexcept
+    : manager_(&manager), image_(image), generation_(generation)
 {
 }
 
@@ -97,7 +98,8 @@ ImageLease::~ImageLease()
 }
 
 ImageLease::ImageLease(ImageLease&& other) noexcept
-    : manager_(std::exchange(other.manager_, nullptr)), image_(std::exchange(other.image_, {}))
+    : manager_(std::exchange(other.manager_, nullptr)), image_(std::exchange(other.image_, {})),
+      generation_(std::exchange(other.generation_, 0))
 {
 }
 
@@ -108,6 +110,7 @@ ImageLease& ImageLease::operator=(ImageLease&& other) noexcept
         Reset();
         manager_ = std::exchange(other.manager_, nullptr);
         image_ = std::exchange(other.image_, {});
+        generation_ = std::exchange(other.generation_, 0);
     }
     return *this;
 }
@@ -115,13 +118,15 @@ ImageLease& ImageLease::operator=(ImageLease&& other) noexcept
 void ImageLease::Reset() noexcept
 {
     if (manager_ != nullptr)
-        manager_->EndLease(image_);
+        manager_->EndLease(image_, generation_);
     manager_ = nullptr;
     image_ = {};
+    generation_ = 0;
 }
 
-ImageAliasLease::ImageAliasLease(ScreenVisual2DManager& manager, std::wstring pathKey, const ImageHandle target) noexcept
-    : manager_(&manager), pathKey_(std::move(pathKey)), target_(target)
+ImageAliasLease::ImageAliasLease(ScreenVisual2DManager& manager, std::wstring pathKey, const ImageHandle target,
+                                 const std::uint64_t generation) noexcept
+    : manager_(&manager), pathKey_(std::move(pathKey)), target_(target), generation_(generation)
 {
 }
 
@@ -132,7 +137,7 @@ ImageAliasLease::~ImageAliasLease()
 
 ImageAliasLease::ImageAliasLease(ImageAliasLease&& other) noexcept
     : manager_(std::exchange(other.manager_, nullptr)), pathKey_(std::move(other.pathKey_)),
-      target_(std::exchange(other.target_, {}))
+      target_(std::exchange(other.target_, {})), generation_(std::exchange(other.generation_, 0))
 {
     other.pathKey_.clear();
 }
@@ -146,6 +151,7 @@ ImageAliasLease& ImageAliasLease::operator=(ImageAliasLease&& other) noexcept
         pathKey_ = std::move(other.pathKey_);
         other.pathKey_.clear();
         target_ = std::exchange(other.target_, {});
+        generation_ = std::exchange(other.generation_, 0);
     }
     return *this;
 }
@@ -153,10 +159,11 @@ ImageAliasLease& ImageAliasLease::operator=(ImageAliasLease&& other) noexcept
 void ImageAliasLease::Reset() noexcept
 {
     if (manager_ != nullptr)
-        manager_->EndAlias(pathKey_, target_);
+        manager_->EndAlias(pathKey_, target_, generation_);
     manager_ = nullptr;
     pathKey_.clear();
     target_ = {};
+    generation_ = 0;
 }
 
 ScreenVisual2DManager::ScreenCanvas::ScreenCanvas(
@@ -195,8 +202,11 @@ void ScreenVisual2DManager::Shutdown() noexcept
     canvases_.clear();
     images_.clear();
     aliases_.clear();
-    // Leases ended after this find no image and do nothing.
+    leasesLeftAtShutdown_ = LiveLeases();
+    // Leases ended after this belong to an earlier run and do nothing, even when the renderer hands out their handle
+    // values again.
     uses_.clear();
+    ++generation_;
     rendering_ = nullptr;
     viewportSize_ = {};
 }
@@ -318,6 +328,7 @@ std::variant<ImageLease, std::string> ScreenVisual2DManager::TryLeaseImage(const
     std::variant<ImageHandle, std::string> found = FindOrLoad(path, fit, aliased);
     if (std::string* const failure = std::get_if<std::string>(&found))
         return std::move(*failure);
+    // An alias to an empty handle (frozen AliasImage) registers as no image: nothing to lease.
     return AddLease(std::get<ImageHandle>(found));
 }
 
@@ -340,15 +351,24 @@ std::variant<ImageLease, std::string> ScreenVisual2DManager::LeasePixelImage(
     return image ? AddLease(image) : ImageLease{};
 }
 
-std::optional<ImageAliasLease> ScreenVisual2DManager::LeaseAlias(const std::filesystem::path& path,
-                                                                  const ImageLease& target)
+ImageAliasLease ScreenVisual2DManager::LeaseAlias(const std::filesystem::path& path, const ImageLease& target)
 {
+    if (rendering_ == nullptr || !Owns(target))
+        return {};
+    const auto use = uses_.find(target.Get().value);
+    if (use == uses_.end())
+        return {};
     std::wstring key = Visual2DDetail::ImageCacheKey(path.lexically_normal());
-    if (!target || IsRegistered(key) || aliases_.contains(key))
-        return std::nullopt;
+    if (IsRegistered(key) || aliases_.contains(key))
+        return {};
     aliases_.emplace(key, target.Get());
-    ++uses_[target.Get().value].leases;
-    return ImageAliasLease(*this, std::move(key), target.Get());
+    ++use->second.leases;
+    return ImageAliasLease(*this, std::move(key), target.Get(), generation_);
+}
+
+bool ScreenVisual2DManager::Owns(const ImageLease& lease) const noexcept
+{
+    return lease.manager_ == this && lease.generation_ == generation_;
 }
 
 std::size_t ScreenVisual2DManager::LeaseCount(const ImageHandle image) const noexcept
@@ -370,16 +390,22 @@ std::size_t ScreenVisual2DManager::LiveLeases() const noexcept
 
 ImageLease ScreenVisual2DManager::AddLease(const ImageHandle image)
 {
+    if (!image)
+        return {};
     ++uses_[image.value].leases;
-    return ImageLease(*this, image);
+    return ImageLease(*this, image, generation_);
 }
 
-void ScreenVisual2DManager::EndLease(const ImageHandle image) noexcept
+void ScreenVisual2DManager::EndLease(const ImageHandle image, const std::uint64_t generation) noexcept
 {
+    if (!image || generation != generation_)
+        return;
     const auto found = uses_.find(image.value);
     if (found == uses_.end())
         return;
     ImageUse& use = found->second;
+    // Every live lease counts once, so a count never runs out before its leases (a force-released image has no entry).
+    assert(use.leases > 0);
     if (use.leases > 0)
         --use.leases;
     if (use.leases != 0 || use.pinned)
@@ -387,16 +413,21 @@ void ScreenVisual2DManager::EndLease(const ImageHandle image) noexcept
     Forget(image);
 }
 
-void ScreenVisual2DManager::EndAlias(const std::wstring_view pathKey, const ImageHandle target) noexcept
+void ScreenVisual2DManager::EndAlias(const std::wstring_view pathKey, const ImageHandle target,
+                                     const std::uint64_t generation) noexcept
 {
+    if (generation != generation_)
+        return;
     const auto alias = aliases_.find(pathKey);
     if (alias != aliases_.end() && alias->second.value == target.value)
         aliases_.erase(alias);
-    EndLease(target);
+    EndLease(target, generation);
 }
 
 void ScreenVisual2DManager::Forget(const ImageHandle image) noexcept
 {
+    if (!image)
+        return;
     const auto same = [image](const auto& entry) { return entry.second.value == image.value; };
     std::erase_if(images_, same);
     std::erase_if(aliases_, same);
@@ -419,7 +450,12 @@ bool ScreenVisual2DManager::AliasImage(const std::filesystem::path& path, const 
     std::wstring key = Visual2DDetail::ImageCacheKey(path.lexically_normal());
     if (IsRegistered(key))
         return false;
-    return aliases_.emplace(std::move(key), image).second;
+    if (!aliases_.emplace(std::move(key), image).second)
+        return false;
+    // The frozen alias keeps its target until ReleaseImage: leases of the path borrow it and never release it.
+    if (image)
+        uses_[image.value].pinned = true;
+    return true;
 }
 
 bool ScreenVisual2DManager::IsRegistered(const std::wstring_view pathKey) const

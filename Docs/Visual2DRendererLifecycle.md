@@ -115,15 +115,20 @@ context.visual2DRendering->RenderToTexture(curvedCanvas_, panelTarget_, context)
 - sprite는 `Get()`의 handle 값을 빌린다. 그 그림을 그리는 노드는 임대보다 먼저 사라지거나 그림을 바꾼다
   (임대 멤버를 Canvas handle보다 먼저 선언하면 Canvas가 먼저 소멸한다). 어기면 그 packet은 그리지 않고
   `Visual2DRenderSystem::UnknownImageDraws()`가 센다. 시험은 0을 기대한다.
+- 빈 handle은 임대가 되지 않는다. 빈 그림으로 등록되는 경로(옛 `AliasImage(path, {})`)는 빈 임대를 받고 아무것도 세지 않는다.
 - `LeaseAlias(path, target)`는 이동 전용 `ImageAliasLease`를 돌려준다. 살아 있는 동안 그 경로의 모든 단계 등록이 target이고
-  target 임대를 하나 쥔다. 끝나면 별칭이 지워져 경로가 다시 자기 파일을 연다. 이미 등록·별칭이 있는 경로면 비어 있다.
-- 임대는 관리자보다 먼저 끝난다(`ScreenCanvasHandle`과 같다). `Shutdown` 뒤에 끝난 임대는 아무것도 하지 않는다.
+  target 임대를 하나 쥔다. 끝나면 별칭이 지워져 경로가 다시 자기 파일을 연다. 이미 등록·별칭이 있는 경로이거나 target이
+  이 관리자의 살아 있는 임대가 아니면 빈 별칭이다.
+- 임대는 관리자를 움직이는 스레드(Scene 스레드)에서만 만들고 옮기고 끝낸다. 관리자보다 먼저 끝난다(`ScreenCanvasHandle`과 같다).
+- `Shutdown`은 그때 살아 있던 임대 수를 `LeasesLeftAtShutdown()`에 남긴다(임대가 관리자보다 오래 산 수명 오류).
+  `Shutdown` 뒤에 끝난 임대는 다시 `Initialize`한 뒤에도 아무것도 하지 않는다. 임대마다 만든 실행(세대)을 기억하고
+  렌더러가 같은 handle 값을 다시 내줘도 새 그림의 수를 건드리지 않는다.
 - `LeaseCount(handle)`·`LiveLeases()`는 진단과 시험용이다.
 
 옛 등록(바뀌지 않음, 모든 호출부가 임대로 옮긴 뒤 지움):
 
 - `RegisterImage`/`TryRegisterImage`로 등록한 파일 그림은 고정된다. 임대가 모두 끝나도 놓이지 않고 `ReleaseImage`나 종료 때 놓인다.
-- `AliasImage`로 만든 별칭은 대상 그림의 `ReleaseImage`가 지운다.
+- `AliasImage`로 만든 별칭은 대상 그림을 고정한다. 그 경로의 임대는 대상을 빌릴 뿐 놓지 않고, 대상의 `ReleaseImage`가 별칭을 지운다.
 
 놓기:
 
