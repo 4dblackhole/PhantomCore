@@ -339,7 +339,6 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
   - 상자만 누르기를 받는다(캡션·단위 제외). 비활성이면 누르기와 키보드를 받지 않고 캡션·단위를 흐리게 그린다.
   - 상자 틀은 자식 입력칸 뒤의 부품이고 상자 노드의 상태(`ControlStateOf`, 키보드를 가지면 focused)로 칠한다.
   - `FormatNumber(value, decimals)`·`ParseNumber(text)`가 보이는 글과 읽기를 맡는다(`-0`은 보이지 않는다).
-  - 값 목록(예: 해상도)은 아직 없다. 넣는다면 `NumberBoxRange`에 이름 붙은 값 목록을 더하고 틱을 목록 번호로 센다.
 - 슬라이더: 값은 범위 안에서 `step`에 맞춘다. 트랙(값 자리 제외)만 누르기를 받는다. 끌기는 트랙 밖에서도 따라가고 값은 끝에서
   멈춘다. 놓지 않고 끝난 끌기(라우터 `Reset`, 숨김·비활성)는 누를 때 값으로 되돌리고 알리지 않는다.
 
