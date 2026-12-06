@@ -25,6 +25,12 @@ namespace
         WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
 
     // Client sizes stay within the D3D12 texture dimension limit (1..16384).
+    // A client area with something to draw: WM_SIZE reports 0 for a side dragged down to nothing.
+    [[nodiscard]] bool IsDrawable(const std::uint32_t width, const std::uint32_t height) noexcept
+    {
+        return width > 0 && height > 0;
+    }
+
     [[nodiscard]] bool IsSupportedResolution(const WindowResolution size) noexcept
     {
         const bool widthInRange = size.width > 0 && size.width <= 16384;
@@ -755,19 +761,20 @@ LRESULT Win32Window::WindowProcedure(
         return 0;
 
     case WM_SIZE:
+    {
         minimized_ = wParam == SIZE_MINIMIZED;
-        if (!minimized_)
+        const auto width = static_cast<std::uint32_t>(LOWORD(lParam));
+        const auto height = static_cast<std::uint32_t>(HIWORD(lParam));
+        // A minimized window, or a client area dragged down to nothing (the bottom edge up to the title bar), keeps
+        // its last size and resize: ClientSize is never empty, and Run never sends an empty size.
+        if (!minimized_ && IsDrawable(width, height))
         {
-            clientWidth_ = static_cast<std::uint32_t>(LOWORD(lParam));
-            clientHeight_ = static_cast<std::uint32_t>(HIWORD(lParam));
-            // An empty client area also drops a resize Run has not taken.
-            pendingResize_ = std::nullopt;
-            if (clientWidth_ > 0 && clientHeight_ > 0)
-            {
-                pendingResize_ = WindowSize{clientWidth_, clientHeight_};
-            }
+            clientWidth_ = width;
+            clientHeight_ = height;
+            pendingResize_ = WindowSize{width, height};
         }
         return 0;
+    }
 
     case WM_DISPLAYCHANGE:
         // The same monitor may now run a mode with the same whole-number rate.

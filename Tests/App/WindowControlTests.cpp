@@ -48,6 +48,7 @@ namespace
                 for (std::size_t j = i + 1; j < modes.size(); ++j)
                     Check(modes[i] != modes[j], "Deduplicate refresh rates.");
             Check(window_->SetClientSize({960, 540}, error) && error.empty(), "Native resize accepted.");
+            TestCollapsedClientArea();
             TestWindowModes();
             TestWindowPosition();
             Check(!report_.resized, "OnResize is deferred outside initialization.");
@@ -62,7 +63,9 @@ namespace
             Check(report_.resized && window_->ClientSize() == WindowResolution{960, 540},
                   "Renderer receives native size before rendering.");
             Check(context.width == 960 && context.height == 540, "Swap chain matches client size.");
-            Check(size_->ClientSize() == WindowResolution{960, 540}, "The services' window size follows the resize.");
+            // The services' size is the native client area, not only the window control's own record of it.
+            Check(size_->ClientSize() == NativeClientSize() && size_->ClientSize() == WindowResolution{960, 540},
+                  "The services' window size follows the resize.");
             report_.rendered = true;
         }
         void OnResize(std::uint32_t width, std::uint32_t height) override
@@ -76,6 +79,34 @@ namespace
         }
 
       private:
+        [[nodiscard]] static HWND NativeWindow()
+        {
+            const HWND native = FindWindowW(L"PhantomCore.D3D12.Window", nullptr);
+            Check(native != nullptr, "The engine window exists.");
+            return native;
+        }
+        [[nodiscard]] static WindowResolution NativeClientSize()
+        {
+            RECT client{};
+            Check(GetClientRect(NativeWindow(), &client) != FALSE, "The client area is read.");
+            return {static_cast<std::uint32_t>(client.right - client.left),
+                    static_cast<std::uint32_t>(client.bottom - client.top)};
+        }
+        // A client area dragged down to nothing (the bottom edge up to the title bar) reports a zero side in WM_SIZE.
+        // The window keeps its last size, so the services never report an empty one (a Canvas cannot take it).
+        void TestCollapsedClientArea()
+        {
+            const HWND native = NativeWindow();
+            Check(size_->ClientSize() == WindowResolution{960, 540} && NativeClientSize() == size_->ClientSize(),
+                  "The services' window size is the native client area.");
+            SendMessageW(native, WM_SIZE, SIZE_RESTORED, MAKELPARAM(960, 0));
+            Check(size_->ClientSize() == WindowResolution{960, 540}, "A client area with no height keeps the last size.");
+            SendMessageW(native, WM_SIZE, SIZE_RESTORED, MAKELPARAM(0, 540));
+            Check(size_->ClientSize() == WindowResolution{960, 540}, "A client area with no width keeps the last size.");
+            SendMessageW(native, WM_SIZE, SIZE_MINIMIZED, 0);
+            Check(size_->ClientSize() == WindowResolution{960, 540}, "A minimized window keeps the last size.");
+            SendMessageW(native, WM_SIZE, SIZE_RESTORED, MAKELPARAM(960, 540));
+        }
         // Runs on the hidden 960x540 window and leaves it Windowed at that size.
         void TestWindowModes()
         {
