@@ -661,8 +661,7 @@ namespace
                               renderer.TextRendering(),
                               renderer.Visual2DRendering(),
                               audioSystem,
-                              window.ClientWidth(),
-                              window.ClientHeight(),
+                              window,
                               &window,
                               &renderRate,
                               &window.TextInputHost()};
