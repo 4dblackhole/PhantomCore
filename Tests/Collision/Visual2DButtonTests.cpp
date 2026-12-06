@@ -626,6 +626,65 @@ namespace
         screen.Pointer({innerStart.x + 30.0F, innerStart.y}, false, false, true);
         Check(CommittedValue(screen.canvas.TakeActions()) == 30000001.0, "A whole number arrives exact");
 
+        // Typed text in a whole-number box: a point rounds, a sign is kept, and the range keeps the number.
+        const auto type = [&](const std::u32string_view text) {
+            std::vector<TextInputEvent> events{Key(0x41, true)};
+            for (const char32_t character : text)
+                events.push_back(Typed(character));
+            screen.Keys(events);
+        };
+        constexpr std::uint16_t KeyReturn = 0x0D;
+        screen.Click(start);
+        type(U"1.5");
+        screen.Keys({Key(KeyReturn)});
+        Check(box.Value() == 2.0 && box.Text() == L"2", "A whole-number box rounds a typed 1.5 to 2");
+        screen.Keys({});
+        screen.Click(start);
+        type(U"-70");
+        screen.Keys({Key(KeyReturn)});
+        Check(box.Value() == -50.0, "A typed number past the bottom is kept at it");
+        screen.Keys({});
+        box.SetValue(-5);
+        static_cast<void>(screen.canvas.TakeActions());
+
+        // A drag cut off while a number is typed puts the value and the typed text back: Enter then takes the text.
+        screen.Click(start);
+        type(U"40");
+        screen.Pointer(start, true, true, false);
+        screen.Pointer({start.x + 10.0F, start.y}, true, false, false);
+        Check(box.IsDragging() && box.Value() == 50.0, "The drag moves from the typed number");
+        screen.pointer.Reset(screen.canvas);
+        screen.canvas.Update(0.0);
+        Check(box.Value() == -5.0 && box.Text() == L"40" && box.IsEditing() &&
+                  CountType(screen.canvas.TakeActions(), ActionType::ValueCommitted) == 0,
+              "A cut-off drag puts the value back and keeps the typed text, committing nothing");
+        screen.Keys({Key(KeyReturn)});
+        Check(box.Value() == 40.0 && CommittedValue(screen.canvas.TakeActions()) == 40.0,
+              "Enter then takes the typed text and commits it");
+        screen.Keys({});
+        // Escape in such a drag drops the typed text too.
+        screen.Click(start);
+        type(U"30");
+        screen.Pointer(start, true, true, false);
+        screen.Pointer({start.x + 10.0F, start.y}, true, false, false);
+        screen.Keys({Key(KeyEscape)});
+        screen.Pointer({start.x + 10.0F, start.y}, false, false, true);
+        Check(box.Value() == 40.0 && box.Text() == L"40" && !box.IsEditing() &&
+                  CountType(screen.canvas.TakeActions(), ActionType::ValueCommitted) == 0,
+              "Escape in a drag drops the drag and the typed text");
+        // Enter in a drag cancels the drag and takes the text typed before it.
+        screen.Click(start);
+        type(U"20");
+        screen.Pointer(start, true, true, false);
+        screen.Pointer({start.x + 10.0F, start.y}, true, false, false);
+        screen.Keys({Key(KeyReturn)});
+        screen.Pointer({start.x + 10.0F, start.y}, false, false, true);
+        const auto entered = screen.canvas.TakeActions();
+        Check(box.Value() == 20.0 && CountType(entered, ActionType::ValueCommitted) == 1 && CommittedValue(entered) == 20.0,
+              "Enter in a drag cancels it and commits the text typed before it");
+        screen.Keys({});
+        box.SetValue(50);
+
         // A disabled box takes no drag and no typing.
         node.SetEnabled(false);
         screen.Pointer(start, true, true, false);
@@ -635,6 +694,12 @@ namespace
               "A disabled box takes no input");
         node.SetEnabled(true);
         screen.Keys({});
+        // A disabled box that still has the keyboard leaves the wheel to the list around it.
+        screen.Click(start);
+        node.SetEnabled(false);
+        Check(!box.UsesWheel(), "A disabled box does not take the wheel");
+        node.SetEnabled(true);
+        screen.keyboard.Blur();
     }
 
     // A real-number box: the developer's step per tick for a drag, a wheel notch and Up/Down; typed text is kept
@@ -696,9 +761,18 @@ namespace
         screen.Keys({});
         screen.Click(start);
         type(U"-1");
-        Check(box.Text() == L"1", "'-' is not typed when the range does not go below 0");
+        Check(box.Text() == L"-1", "'-' is typed in every box");
         screen.Keys({Key(KeyReturn)});
-        Check(box.Value() == 1.0, "and the rest is taken");
+        Check(box.Value() == 0.5, "and a number below the range is kept at its bottom");
+        screen.Keys({});
+        screen.Click(start);
+        type(U"1.005");
+        screen.Keys({Key(KeyReturn)});
+        Check(box.Value() == 1.01 && box.Text() == L"1.01", "A typed half rounds up although its double is just below it");
+        screen.Keys({});
+        screen.Click(start);
+        type(U"1");
+        screen.Keys({Key(KeyReturn)});
         screen.Keys({});
         static_cast<void>(screen.canvas.TakeActions());
         screen.Click(start);
@@ -775,6 +849,20 @@ namespace
 
         Check(FormatNumber(-0.001, 2) == L"0.00" && FormatNumber(12.0, 0) == L"12" && FormatNumber(1.5, 3) == L"1.500",
               "Numbers show their places and never as -0");
+        Check(RoundToPlaces(1.005, 2) == 1.01 && RoundToPlaces(-1.005, 2) == -1.01 && RoundToPlaces(9.995, 2) == 10.0,
+              "Halves round away from zero by their decimal text");
+        Check(RoundToPlaces(0.125, 2) == 0.13 && RoundToPlaces(1.5, 0) == 2.0 && RoundToPlaces(1.004, 2) == 1.0,
+              "Below a half rounds down");
+
+        // The range's ends are rounded to the places, and its size stays within MaximumMagnitude.
+        box.SetRange({0.123, 1.0, 0.01, 2});
+        box.SetValue(0.0);
+        Check(box.Value() == 0.12 && box.Text() == L"0.12", "A range end off the places is rounded like the value");
+        box.SetRange({-1e20, 1e20, 1.0, 6});
+        box.SetValue(1e20);
+        Check(box.Value() == NumberBoxRange::MaximumMagnitude && box.Text().size() <= 32,
+              "A huge range is kept within MaximumMagnitude and its text fits");
+
         Check(ParseNumber(L"-12.5") == -12.5 && !ParseNumber(L"").has_value() && !ParseNumber(L"1e5").has_value() &&
                   !ParseNumber(L"-").has_value(),
               "Only plain decimal numbers parse");

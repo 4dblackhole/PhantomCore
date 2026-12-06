@@ -16,14 +16,18 @@ namespace PhantomCore
 {
 struct NumberBoxRange
 {
+    // The ends, rounded to the places like the value; at most MaximumMagnitude from 0 (a whole number up to it is
+    // exact, and its text with the places fits the box).
     double minimum{0.0};
     double maximum{100.0};
-    // What one tick adds or takes: a drag of NumberBoxStyle::pixelsPerStep, one wheel notch, one Up or Down. A
-    // multiple of the last place (0.05 with 2 places), so a stepped value needs no rounding.
+    // What one tick adds or takes: a drag of NumberBoxStyle::pixelsPerStep, one wheel notch, one Up or Down. It moves
+    // the value from where it is (2.33 + 0.05 is 2.38), not to multiples of the step as a slider does; give a
+    // multiple of the last place (0.05 with 2 places), or the rounding takes part of it.
     double step{1.0};
     // Places after the point the value keeps and the box shows; 0 for whole numbers. At most MaximumDecimals.
     int decimals{0};
     static constexpr int MaximumDecimals{6};
+    static constexpr double MaximumMagnitude{1e15};
 };
 
 struct NumberBoxStyle
@@ -50,6 +54,9 @@ struct NumberBoxStyle
 
 // The text of value with decimals places ("12", "1.25"); never "-0".
 [[nodiscard]] std::wstring FormatNumber(double value, int decimals);
+// value rounded half away from zero to decimals places, by its shortest decimal text (1.005 is 1.01 with 2 places,
+// although the double is a little below 1.005).
+[[nodiscard]] double RoundToPlaces(double value, int decimals);
 // The number in text (digits, an optional leading '-', an optional '.'), or none.
 [[nodiscard]] std::optional<double> ParseNumber(std::wstring_view text);
 
@@ -60,11 +67,12 @@ struct NumberBoxStyle
 //   pixelsPerStep moved, within the range. The release gives the keyboard up. A drag that ends without a release
 //   (hidden, disabled, the input router reset, Escape) puts the value back and reports nothing.
 // - Typing: a press that does not move that far is a click; the box takes the keyboard and its text is edited as in a
-//   text field (digits, '-' when the range goes below 0, '.' with decimals). Enter or a lost focus takes the text:
-//   a number is kept within the range and rounded to the places; text that is no number shows the value again.
-//   Escape shows the value again and gives the keyboard up.
+//   text field (digits, '-' and '.'; typed and pasted alike). Enter or a lost focus takes the text: a number is
+//   rounded to the places and kept within the range (1.5 is 2 in a whole-number box, -5 is 0 in [0, 100]); text that
+//   is no number shows the value again. Escape shows the value again and gives the keyboard up. Enter or a lost
+//   focus in a drag ends the drag as a cancel does and then takes the text typed before it.
 // - Wheel and Up/Down: only while the box has the keyboard (so a wheel over a box in a list scrolls the list).
-// A disabled box takes no input.
+// A disabled box takes no input, nor the wheel.
 class NumberBoxComponent final : public Visual2DComponent
 {
 public:
@@ -108,7 +116,7 @@ private:
     // The box's rectangle in the node.
     [[nodiscard]] Rect BoxBounds() const noexcept;
     // Within the range and rounded to its places.
-    [[nodiscard]] double Fit(double value) const noexcept;
+    [[nodiscard]] double Fit(double value) const;
     // The text field that shows and edits the text: a child of the node without a collider, so the node takes the
     // pointer and the keyboard and hands the field what it edits (as a drop-down's search).
     [[nodiscard]] TextFieldComponent& Field();
@@ -135,11 +143,14 @@ private:
     double value_{};
     std::optional<NodeId> frame_, field_, captionNode_, unitNode_;
     std::optional<ControlState> paintedFrame_;
-    // A press on the box: where it began and the number then. A drag once it moved the threshold.
+    // A press on the box: where it began, the value and the text then (a cancel puts both back, so a number being
+    // typed stays typed), and the number the drag moves from (the typed one). A drag once it moved the threshold.
     struct Press
     {
         float x{};
         double value{};
+        std::wstring text;
+        double from{};
     };
     std::optional<Press> press_;
     bool dragging_{};
