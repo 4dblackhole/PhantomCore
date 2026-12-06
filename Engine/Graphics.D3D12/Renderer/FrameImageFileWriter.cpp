@@ -89,32 +89,40 @@ void FrameImageFileWriter::Run(const std::stop_token stop)
                 CoUninitialize();
         }
     } guard{SUCCEEDED(apartment)};
-    for (;;)
+    for (std::optional<FrameImageFileJob> job = TakeJob(stop); job; job = TakeJob(stop))
+        WriteJob(*job, apartment);
+}
+
+std::optional<FrameImageFileJob> FrameImageFileWriter::TakeJob(const std::stop_token& stop)
+{
+    std::optional<FrameImageFileJob> job;
+    std::unique_lock lock(mutex_);
+    // A stop request ends the waiting, but queued files are still taken: none is dropped at shutdown.
+    wake_.wait(lock, stop, [this] { return !jobs_.empty(); });
+    if (!jobs_.empty())
     {
-        FrameImageFileJob job;
-        {
-            std::unique_lock lock(mutex_);
-            // A stop request ends the loop only once the queue is empty: queued files are still written.
-            if (!wake_.wait(lock, stop, [this] { return !jobs_.empty(); }))
-                return;
-            job = std::move(jobs_.front());
-            jobs_.pop_front();
-        }
-        BackgroundWork work("save frame image");
-        ImageFileResult result{ImageFileOutcome::Failed, static_cast<std::int32_t>(apartment), "Enter COM"};
-        try
-        {
-            if (SUCCEEDED(apartment))
-                result = Write(job);
-        }
-        catch (const std::exception&) // style-allow(catch): an exception must not end the writer thread (std::terminate); the file fails instead.
-        {
-            result = {ImageFileOutcome::Failed, static_cast<std::int32_t>(E_OUTOFMEMORY), "Write the PNG file"};
-        }
-        if (result.outcome != ImageFileOutcome::Saved)
-            work.Failed();
-        Finish(*job.save, std::move(result), std::move(job.buffer));
+        job.emplace(std::move(jobs_.front()));
+        jobs_.pop_front();
     }
+    return job;
+}
+
+void FrameImageFileWriter::WriteJob(FrameImageFileJob& job, const HRESULT apartment) noexcept
+{
+    BackgroundWork work("save frame image");
+    ImageFileResult result{ImageFileOutcome::Failed, static_cast<std::int32_t>(apartment), "Enter COM"};
+    try
+    {
+        if (SUCCEEDED(apartment))
+            result = Write(job);
+    }
+    catch (const std::exception&) // style-allow(catch): an exception must not end the writer thread (std::terminate); the file fails instead.
+    {
+        result = {ImageFileOutcome::Failed, static_cast<std::int32_t>(E_OUTOFMEMORY), "Write the PNG file"};
+    }
+    if (result.outcome != ImageFileOutcome::Saved)
+        work.Failed();
+    Finish(*job.save, std::move(result), std::move(job.buffer));
 }
 
 } // namespace PhantomCore
