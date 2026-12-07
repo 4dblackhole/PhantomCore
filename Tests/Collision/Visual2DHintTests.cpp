@@ -361,11 +361,13 @@ namespace
         Check(ordered, "Bands keep their order, fills and text from the top down, touching, plate-wide");
         const auto* first = bands.empty() ? nullptr : BandText(*bands.front());
         const auto* last = bands.empty() ? nullptr : BandText(*bands.back());
-        Check(first != nullptr && SameColor(first->TextColor(), style.band.color), "A band takes the style's text colour");
+        Check(first != nullptr && SameColor(first->TextColor(), style.band.color),
+              "A band takes the style's text colour");
         Check(last != nullptr && SameColor(last->TextColor(), white), "A band's own text colour replaces the style's");
         const float bandsOnly = style.paddingY * 2.0F + style.bandHeight * static_cast<float>(fills.size());
         Check(std::abs(plate.height - bandsOnly) < 0.01F, "Bands alone: padding, the bands, padding");
-        Check(plate.width >= style.bandMinimumWidth + style.paddingX * 2.0F && plate.width <= style.regular.maximumWidth,
+        const float narrowest = style.bandMinimumWidth + style.paddingX * 2.0F;
+        Check(plate.width >= narrowest && plate.width <= style.regular.maximumWidth,
               "The plate is at least a band's narrowest width and at most the widest plate");
         Check(FindNamed(screen.canvas.Root(), "Tooltip.Label") == nullptr, "Bands alone show no label");
 
