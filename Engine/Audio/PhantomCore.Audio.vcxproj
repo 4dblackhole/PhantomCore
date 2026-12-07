@@ -59,6 +59,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="System\AudioPlayback.h" />
+    <ClInclude Include="System\SampleChannelRing.h" />
     <ClInclude Include="System\AudioMixerClock.h" />
     <ClInclude Include="System\AudioPlaybackManager.h" />
     <ClInclude Include="System\AudioSystem.h" />
