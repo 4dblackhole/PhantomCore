@@ -24,6 +24,22 @@ namespace
     constexpr DWORD FramelessStyle =
         WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
 
+    // Window coordinates in physical pixels on every monitor (Per-Monitor V2): a client size is the pixels the game
+    // draws, the monitor and work area are its real size, and Windows does not stretch the window at 150 %. Set once
+    // for the process before its first window; a later call (another window, a manifest that set it) is refused and
+    // changes nothing.
+    void UsePhysicalPixels() noexcept
+    {
+        static_cast<void>(SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2));
+    }
+
+    // The frame around a client rectangle at a monitor's scale.
+    [[nodiscard]] bool AddFrame(RECT& client, const DWORD style, const bool menu, const DWORD extended,
+                                const UINT dpi) noexcept
+    {
+        return AdjustWindowRectExForDpi(&client, style, menu ? TRUE : FALSE, extended, dpi) != FALSE;
+    }
+
     // A client area with something to draw: WM_SIZE reports 0 for a side dragged down to nothing.
     [[nodiscard]] bool IsDrawable(const std::uint32_t width, const std::uint32_t height) noexcept
     {
@@ -227,6 +243,7 @@ Win32Window::~Win32Window()
 
 void Win32Window::Initialize(const WindowConfig& config, InputState& input)
 {
+    UsePhysicalPixels();
     instance_ = GetModuleHandleW(nullptr);
     input_ = &input;
     LARGE_INTEGER performanceCounterFrequency{};
@@ -287,10 +304,11 @@ void Win32Window::Initialize(const WindowConfig& config, InputState& input)
         static_cast<LONG>(config.clientWidth),
         static_cast<LONG>(config.clientHeight)};
 
+    // The first size uses the system scale; Place sizes the frame again for the monitor the window is on.
     constexpr DWORD windowStyle = FramedStyle;
-    if (!AdjustWindowRect(&windowRectangle, windowStyle, FALSE))
+    if (!AddFrame(windowRectangle, windowStyle, false, 0, GetDpiForSystem()))
     {
-        throw MakeWin32Error("AdjustWindowRect");
+        throw MakeWin32Error("AdjustWindowRectExForDpi");
     }
 
     window_ = CreateWindowExW(
@@ -470,6 +488,16 @@ std::optional<WindowPosition> Win32Window::TakeUserMove() noexcept
     return Position();
 }
 
+std::optional<RECT> Win32Window::FramedClient(const UINT dpi) const noexcept
+{
+    const auto style = static_cast<DWORD>(GetWindowLongPtrW(window_, GWL_STYLE));
+    const auto extended = static_cast<DWORD>(GetWindowLongPtrW(window_, GWL_EXSTYLE));
+    RECT outer{0, 0, static_cast<LONG>(clientWidth_), static_cast<LONG>(clientHeight_)};
+    if (!AddFrame(outer, style, GetMenu(window_) != nullptr, extended, dpi))
+        return std::nullopt;
+    return outer;
+}
+
 // Gives the window the frame and position its mode asks for:
 // - a client size that covers the monitor, in either mode: no frame, at the monitor's top-left;
 // - a remembered position (SetPosition, a finished drag): the client area goes there, brought inside
@@ -498,9 +526,9 @@ bool Win32Window::Place(const WindowResolution size, const WindowMode mode, std:
     const DWORD style = (framed ? FramedStyle : FramelessStyle) | (oldStyle & WS_VISIBLE);
     RECT outer{0, 0, width, height};
     const auto extended = static_cast<DWORD>(GetWindowLongPtrW(window_, GWL_EXSTYLE));
-    if (!AdjustWindowRectEx(&outer, style, GetMenu(window_) != nullptr, extended))
+    if (!AddFrame(outer, style, GetMenu(window_) != nullptr, extended, GetDpiForWindow(window_)))
     {
-        error = MakeWin32Error("AdjustWindowRectEx").what();
+        error = MakeWin32Error("AdjustWindowRectExForDpi").what();
         return false;
     }
     if (IsZoomed(window_))
@@ -787,6 +815,33 @@ LRESULT Win32Window::WindowProcedure(
             static_cast<void>(Place(ClientSize(), mode_, ignored));
         }
         break;
+
+    case WM_GETDPISCALEDSIZE:
+    {
+        // Asked before a scale change (also while the user drags the window to another monitor): the size for the
+        // new scale is the same client with that scale's frame, so the suggested rectangle in WM_DPICHANGED is
+        // already right and the dragged title bar stays under the cursor.
+        const std::optional<RECT> outer = FramedClient(static_cast<UINT>(wParam));
+        if (!outer)
+            return FALSE;
+        SIZE& size = *reinterpret_cast<SIZE*>(lParam);
+        size = SIZE{Width(*outer), Height(*outer)};
+        return TRUE;
+    }
+
+    case WM_DPICHANGED:
+    {
+        // The window reached a monitor with another scale. The client keeps its pixel size (the game's resolution);
+        // only the frame follows the new scale. The suggested rectangle gives where Windows wants it.
+        const RECT& suggested = *reinterpret_cast<const RECT*>(lParam);
+        const std::optional<RECT> outer = FramedClient(HIWORD(wParam));
+        if (outer)
+        {
+            SetWindowPos(window_, nullptr, suggested.left, suggested.top, Width(*outer), Height(*outer),
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        return 0;
+    }
 
     case WM_WINDOWPOSCHANGED:
         RefreshDisplayRate();

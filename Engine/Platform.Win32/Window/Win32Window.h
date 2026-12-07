@@ -89,6 +89,9 @@ private:
     void ReleaseMouseCapture();
     void RefreshDisplayRate() noexcept;
     [[nodiscard]] bool Place(WindowResolution size, WindowMode mode, std::string &error);
+    // The window rectangle (origin at the client's top left) of the current client size with the frame of a scale.
+    // Empty if Windows cannot measure the frame.
+    [[nodiscard]] std::optional<RECT> FramedClient(UINT dpi) const noexcept;
     void UpdateBackdrop() noexcept;
     void UpdateCompositionPin(bool coversMonitor) noexcept;
 
