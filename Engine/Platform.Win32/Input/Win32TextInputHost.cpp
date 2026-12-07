@@ -341,8 +341,10 @@ DoubleClickSettings Win32TextInputHost::DoubleClick() const noexcept
 {
     DoubleClickSettings settings{};
     settings.seconds = static_cast<double>(GetDoubleClickTime()) / MillisecondsPerSecond;
-    settings.width = static_cast<std::uint32_t>(GetSystemMetrics(SM_CXDOUBLECLK));
-    settings.height = static_cast<std::uint32_t>(GetSystemMetrics(SM_CYDOUBLECLK));
+    // In the window's own scale: its pixels are physical (Per-Monitor V2).
+    const UINT dpi = window_ != nullptr ? GetDpiForWindow(window_) : GetDpiForSystem();
+    settings.width = static_cast<std::uint32_t>(GetSystemMetricsForDpi(SM_CXDOUBLECLK, dpi));
+    settings.height = static_cast<std::uint32_t>(GetSystemMetricsForDpi(SM_CYDOUBLECLK, dpi));
     return settings;
 }
 

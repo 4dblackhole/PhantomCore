@@ -64,6 +64,7 @@ namespace
             TestCollapsedClientArea();
             TestWindowModes();
             TestWindowPosition();
+            TestPhysicalPixels();
             Check(!report_.resized, "OnResize is deferred outside initialization.");
         }
         bool Update(const UpdateContext &context) override
@@ -104,6 +105,61 @@ namespace
             Check(GetClientRect(NativeWindow(), &client) != FALSE, "The client area is read.");
             return {static_cast<std::uint32_t>(client.right - client.left),
                     static_cast<std::uint32_t>(client.bottom - client.top)};
+        }
+        // Per-Monitor V2: the window's pixels are physical, so the monitor size is the monitor's own mode (no 150 %
+        // stretch), and a monitor with another scale (WM_DPICHANGED) keeps the client size while the frame follows.
+        // The client size checks need a window that is not filling the monitor: 960x540 from the tests before.
+        void TestPhysicalPixels()
+        {
+            const HWND native = NativeWindow();
+            Check(AreDpiAwarenessContextsEqual(GetWindowDpiAwarenessContext(native),
+                                               DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) != FALSE,
+                  "The engine window is Per-Monitor V2 DPI aware.");
+            MONITORINFOEXW monitor{};
+            monitor.cbSize = sizeof(monitor);
+            Check(GetMonitorInfoW(MonitorFromWindow(native, MONITOR_DEFAULTTONEAREST), &monitor) != FALSE,
+                  "The window's monitor is read.");
+            DEVMODEW mode{};
+            mode.dmSize = sizeof(mode);
+            Check(EnumDisplaySettingsW(monitor.szDevice, ENUM_CURRENT_SETTINGS, &mode) != FALSE,
+                  "The monitor's mode is read.");
+            Check(window_->MonitorSize() == WindowResolution{mode.dmPelsWidth, mode.dmPelsHeight},
+                  "The monitor size is the monitor's mode in pixels, whatever the display scale.");
+            // A sent WM_DPICHANGED does not change the window's own scale, so Windows keeps drawing the old frame and
+            // the client area grows by the difference. The check is the rectangle the window asks for: the client size
+            // with the new scale's frame, at the suggested top left. A real scale change is checked by hand.
+            const auto client = window_->ClientSize();
+            const auto style = static_cast<DWORD>(GetWindowLongPtrW(native, GWL_STYLE));
+            const auto extended = static_cast<DWORD>(GetWindowLongPtrW(native, GWL_EXSTYLE));
+            const auto framed = [&](const UINT scale) {
+                RECT outer{0, 0, static_cast<LONG>(client.width), static_cast<LONG>(client.height)};
+                Check(AdjustWindowRectExForDpi(&outer, style, FALSE, extended, scale) != FALSE,
+                      "The frame for a scale is read.");
+                return outer;
+            };
+            const UINT dpi = GetDpiForWindow(native);
+            const RECT expected = framed(dpi * 3 / 2);
+            const RECT current = framed(dpi);
+            Check(expected.right - expected.left > current.right - current.left, "The frame grows with the scale.");
+            SIZE scaled{};
+            Check(SendMessageW(native, WM_GETDPISCALEDSIZE, dpi * 3 / 2, reinterpret_cast<LPARAM>(&scaled)) != FALSE,
+                  "The window gives its own size for a new scale.");
+            Check(scaled.cx == expected.right - expected.left && scaled.cy == expected.bottom - expected.top,
+                  "The size for a new scale is the client with that scale's frame.");
+            RECT suggested{};
+            Check(GetWindowRect(native, &suggested) != FALSE, "The window rectangle is read.");
+            SendMessageW(native, WM_DPICHANGED, MAKEWPARAM(dpi * 3 / 2, dpi * 3 / 2), reinterpret_cast<LPARAM>(&suggested));
+            RECT placed{};
+            Check(GetWindowRect(native, &placed) != FALSE, "The window rectangle is read.");
+            Check(placed.left == suggested.left && placed.top == suggested.top,
+                  "A scale change places the window at the suggested top left.");
+            Check(placed.right - placed.left == expected.right - expected.left,
+                  "A scale change asks for the client width with the new scale's frame.");
+            Check(placed.bottom - placed.top == expected.bottom - expected.top,
+                  "A scale change asks for the client height with the new scale's frame.");
+            std::string error;
+            Check(window_->SetClientSize(client, error), "The window returns to its client size.");
+            Check(NativeClientSize() == client, "The client area is back at its size.");
         }
         // A client area dragged down to nothing (the bottom edge up to the title bar) reports a zero side in WM_SIZE.
         // The window keeps its last size, so the services never report an empty one (a Canvas cannot take it).
