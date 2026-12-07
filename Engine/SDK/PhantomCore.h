@@ -5952,6 +5952,15 @@ struct TooltipKey
     TooltipJoin joinBefore{TooltipJoin::None};
 };
 
+// One coloured band: its text centred on its fill. textColor replaces the style's band text colour, for a fill the
+// style's colour does not read on.
+struct TooltipBand
+{
+    std::wstring text;
+    Color fill{};
+    std::optional<Color> textColor;
+};
+
 struct TooltipContent
 {
     std::wstring label;
@@ -5959,6 +5968,8 @@ struct TooltipContent
     std::vector<TooltipKey> keys;
     // A lighter note after the label.
     std::wstring note;
+    // Bands stacked from the top down under the label, note and keys, each as wide as the plate's inside.
+    std::vector<TooltipBand> bands;
     TooltipSide side{TooltipSide::Below};
     // The style's large text and plate, for a hint of several lines.
     bool large{};
@@ -5997,6 +6008,11 @@ struct TooltipStyle
     float chordJoinWidth{8.0F};
     std::wstring alternativeJoin{L"/"};
     float alternativeJoinWidth{14.0F};
+    // A band: its text (the colour unless the band gives one), height, narrowest width and room beside the text.
+    ControlTextStyle band{{}, 13.0F, 700, {0.08F, 0.10F, 0.16F, 1.0F}};
+    float bandHeight{22.0F};
+    float bandMinimumWidth{80.0F};
+    float bandPadding{12.0F};
     // Room inside the plate, between its parts, from the control, from the Canvas's edges; the arrow's size.
     float paddingX{10.0F};
     float paddingY{6.0F};

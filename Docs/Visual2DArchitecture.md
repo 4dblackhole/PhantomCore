@@ -282,7 +282,7 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
 
 ### 툴팁
 
-`Tooltip`(Canvas 하나에 하나, 화면이 소유)이 컨트롤마다 `TooltipContent`(이름, 키 칩, 보조 글, 자리, 큰 글자)를 받아
+`Tooltip`(Canvas 하나에 하나, 화면이 소유)이 컨트롤마다 `TooltipContent`(이름, 키 칩, 보조 글, 색 띠, 자리, 큰 글자)를 받아
 `Hint` 단에 판을 연다. 판은 포인터를 받지 않는다. 단축키 글을 칩으로 나누는 규칙은 게임의 것이고 엔진은 칩과 사이 글을 그린다.
 칩 사이는 `TooltipJoin`(묶음 `Chord`, 대안 `Alternative`)이고 그 글과 폭은 스타일 값이다(기본 "+" 8, "/" 14).
 
@@ -292,6 +292,10 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
 - 자리: 컨트롤 아래 `offset`, 아래 자리가 없으면 위. `Right`는 컨트롤 오른쪽(자리가 없으면 아래). 화면 끝 `margin` 안에 둔다.
   화살표는 컨트롤 가운데를 가리킨다.
 - 이름만 있는 힌트는 판 최대 폭에서 `WrapText`로 줄을 나누고 판은 줄마다 `lineHeight`씩 커진다. 키 칩이 있으면 판 높이는 칩 높이다.
+- 색 띠(`TooltipBand`: 글, 바탕색, 없을 수 있는 글자색)는 이름·보조 글·키 칩 줄 아래에 위에서부터 빈틈없이 쌓인다.
+  띠는 판 안쪽 폭을 채우고, 판 폭은 가장 넓은 띠 글 + `bandPadding` 양옆(최소 `bandMinimumWidth`)과 그 줄 중 넓은 쪽이다.
+  판 높이는 위 여백, 줄(있으면)과 그 아래 여백, 띠마다 `bandHeight`, 아래 여백이다. 띠 글은 가운데 정렬이고 색은 띠가 주지 않으면
+  스타일 `band`의 색이다. 띠의 뜻(판정 폭 등)은 게임이 정한다.
 - `SetLine`: 포인터를 받지 않는 줄(카드 제목)의 힌트. 포인터가 그 줄 위에 있고 가리킨 컨트롤이 그 줄을 품을 때만 뜬다.
 - 컨트롤이 트리에서 사라지거나 겹침 층이 모두 닫히면(`CloseAll`) 판도 닫힌다.
 

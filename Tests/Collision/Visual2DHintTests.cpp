@@ -292,6 +292,123 @@ namespace
         Check(grown.height == style.paddingY * 2.0F + style.regular.lineHeight * lines, "The plate grows a line each");
     }
 
+    // The plate's bands in creation order.
+    [[nodiscard]] std::vector<const Visual2DNode*> Bands(const Visual2DNode& root)
+    {
+        std::vector<const Visual2DNode*> bands;
+        if (const Visual2DNode* plate = FindNamed(root, "Tooltip"))
+            for (const auto& child : plate->Children())
+                if (child->Name() == "Tooltip.Band")
+                    bands.push_back(child.get());
+        return bands;
+    }
+
+    [[nodiscard]] Color FillOf(const Visual2DNode& band)
+    {
+        const auto* sprite = band.GetComponent<SpriteVisualComponent>();
+        return sprite != nullptr ? sprite->Style().normal : Color{};
+    }
+
+    [[nodiscard]] const TextVisualComponent* BandText(const Visual2DNode& band)
+    {
+        const Visual2DNode* text = FindNamed(band, "Text");
+        return text != nullptr ? text->GetComponent<TextVisualComponent>() : nullptr;
+    }
+
+    [[nodiscard]] bool SameColor(const Color left, const Color right) noexcept
+    {
+        const bool rgb = left.red == right.red && left.green == right.green;
+        return rgb && left.blue == right.blue && left.alpha == right.alpha;
+    }
+
+    // Coloured bands: their count, order, fills and text, alone and under a label, and the plate at the edges.
+    void TestTooltipBands()
+    {
+        Screen screen;
+        Tooltip tip(screen.canvas, {});
+        const TooltipStyle style{};
+        const InputState none;
+        const auto showOn = [&](const Visual2DNode& node) {
+            tip.Update(0.0, none, std::nullopt);
+            tip.Update(1.0, none, node.Id());
+            return tip.PlateBounds().value_or(Rect{});
+        };
+        const std::vector<Color> fills{{1, 1, 1, 1}, {0, 1, 1, 1}, {0, 1, 0, 1}, {1, 0.75F, 0, 1}, {0.25F, 0, 1, 1}};
+        const Color white{1, 1, 1, 1};
+        TooltipContent stack;
+        for (std::size_t index = 0; index < fills.size(); ++index)
+            stack.bands.push_back({L"±" + std::to_wstring(index + 1) + L" ms", fills[index]});
+        stack.bands.back().textColor = white;
+        Check(!stack.Empty() && TooltipContent{}.Empty(), "Bands alone are content; nothing at all is empty");
+
+        Visual2DNode& middle = CreateButton(screen.canvas.Root(), {-40, 0, 80, 30}, L"", "Middle");
+        tip.Set(middle, stack);
+        const Rect plate = showOn(middle);
+        const auto bands = Bands(screen.canvas.Root());
+        Check(bands.size() == fills.size(), "A plate shows a band per entry");
+        bool ordered = bands.size() == fills.size();
+        for (std::size_t index = 0; ordered && index < bands.size(); ++index)
+        {
+            const auto* text = BandText(*bands[index]);
+            const std::wstring expected = L"±" + std::to_wstring(index + 1) + L" ms";
+            ordered = SameColor(FillOf(*bands[index]), fills[index]) && text != nullptr && text->Text() == expected;
+            // Each band sits right under the one before it, as wide as the plate's inside.
+            const Rect bounds = bands[index]->Bounds();
+            const float top = plate.height - style.paddingY - style.bandHeight * static_cast<float>(index);
+            ordered = ordered && std::abs(bounds.y + bounds.height - top) < 0.01F;
+            ordered = ordered && std::abs(bounds.width - (plate.width - style.paddingX * 2.0F)) < 0.01F;
+        }
+        Check(ordered, "Bands keep their order, fills and text from the top down, touching, plate-wide");
+        const auto* first = bands.empty() ? nullptr : BandText(*bands.front());
+        const auto* last = bands.empty() ? nullptr : BandText(*bands.back());
+        Check(first != nullptr && SameColor(first->TextColor(), style.band.color), "A band takes the style's text colour");
+        Check(last != nullptr && SameColor(last->TextColor(), white), "A band's own text colour replaces the style's");
+        const float bandsOnly = style.paddingY * 2.0F + style.bandHeight * static_cast<float>(fills.size());
+        Check(std::abs(plate.height - bandsOnly) < 0.01F, "Bands alone: padding, the bands, padding");
+        Check(plate.width >= style.bandMinimumWidth + style.paddingX * 2.0F && plate.width <= style.regular.maximumWidth,
+              "The plate is at least a band's narrowest width and at most the widest plate");
+        Check(FindNamed(screen.canvas.Root(), "Tooltip.Label") == nullptr, "Bands alone show no label");
+
+        // Under a label: the label's row on top, then the bands.
+        TooltipContent mixed = stack;
+        mixed.label = L"Windows";
+        tip.Set(middle, mixed);
+        const Rect both = showOn(middle);
+        const float labelled = style.paddingY * 3.0F + style.regular.lineHeight + style.bandHeight * 5.0F;
+        Check(std::abs(both.height - labelled) < 0.01F, "A label adds its row and padding above the bands");
+        const Visual2DNode* label = FindNamed(screen.canvas.Root(), "Tooltip.Label");
+        const auto mixedBands = Bands(screen.canvas.Root());
+        const bool above = label != nullptr && !mixedBands.empty() &&
+                           label->Bounds().y >= mixedBands.front()->Bounds().y + style.bandHeight - 0.01F;
+        Check(above && mixedBands.size() == 5, "The label sits above the first band");
+
+        // A label alone keeps its old plate: one line and the padding.
+        tip.Set(middle, Hint(L"Plain"));
+        const Rect plain = showOn(middle);
+        Check(plain.height == style.paddingY * 2.0F + style.regular.lineHeight && Bands(screen.canvas.Root()).empty(),
+              "A label without bands is unchanged");
+
+        // At the bottom edge a tall stack goes above its control; at the right edge it stays on screen.
+        Visual2DNode& bottom = CreateButton(screen.canvas.Root(), {-40, -355, 80, 20}, L"", "Bottom");
+        tip.Set(bottom, stack);
+        const Rect flipped = showOn(bottom);
+        Check(flipped.y >= -335.0F && flipped.y + flipped.height <= 360.0F - style.margin,
+              "At the bottom edge the bands go above their control");
+        Visual2DNode& corner = CreateButton(screen.canvas.Root(), {580, 300, 50, 20}, L"", "Corner");
+        tip.Set(corner, stack);
+        const Rect kept = showOn(corner);
+        Check(kept.x + kept.width <= 640.0F - style.margin + 0.01F && kept.y + kept.height <= 300.0F,
+              "At the right edge the bands stay on screen");
+
+        // Replacing the content of a shown control rebuilds its bands; removing it leaves none.
+        TooltipContent fewer;
+        fewer.bands = {{L"one", fills[0]}, {L"two", fills[1]}};
+        tip.Set(corner, fewer);
+        Check(Bands(screen.canvas.Root()).size() == 2, "New bands on a shown control replace the old ones at once");
+        tip.Set(corner, {});
+        Check(!tip.IsShown() && CountNamed(screen.canvas.Root(), "Tooltip.Band") == 0, "Removed bands leave nothing");
+    }
+
     void TestPopupMenu()
     {
         Screen screen;
@@ -604,6 +721,7 @@ int TestVisual2DHints()
     TestTooltipTiming();
     TestTooltipPlacement();
     TestTooltipLines();
+    TestTooltipBands();
     TestPopupMenu();
     TestMarquee();
     TestWrap();

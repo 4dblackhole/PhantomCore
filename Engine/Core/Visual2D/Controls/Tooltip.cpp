@@ -23,6 +23,8 @@ namespace
     constexpr char KeyLineName[] = "Line";
     constexpr char KeyTextName[] = "Text";
     constexpr char JoinName[] = "Tooltip.Join";
+    constexpr char BandName[] = "Tooltip.Band";
+    constexpr char BandTextName[] = "Text";
     constexpr float QuarterTurn = std::numbers::pi_v<float> * 0.25F;
     // Width estimates of hint text before it is measured.
     constexpr GlyphShares HintShares{1.0F, 0.3F, 0.58F};
@@ -100,7 +102,8 @@ namespace
 
 bool TooltipContent::Empty() const noexcept
 {
-    return label.empty() && note.empty() && keys.empty();
+    const bool row = !label.empty() || !note.empty();
+    return !row && keys.empty() && bands.empty();
 }
 
 Tooltip::Tooltip(Visual2DCanvas& canvas, TooltipStyle style) : canvas_(canvas), style_(std::move(style))
@@ -304,7 +307,17 @@ void Tooltip::Build(const TooltipContent& content)
         Visual2DNode& text = AddText(chip, key.text, style_.key, style_.key.size, KeyTextName);
         text.GetComponent<TextVisualComponent>()->SetHorizontalAlignment(TextAlignment::Center);
     }
-    overlay_ = canvas_.Overlays().Open(target, std::move(root), HintPolicy());
+    for (const TooltipBand& band : content.bands)
+    {
+        Visual2DNode& node = CreatePanel(*root, {}, BandName);
+        Fill(node, band.fill);
+        auto& text = *AddText(node, band.text, style_.band, style_.band.size, BandTextName)
+                          .GetComponent<TextVisualComponent>();
+        text.SetHorizontalAlignment(TextAlignment::Center);
+        if (band.textColor.has_value())
+            text.SetTextColor(*band.textColor);
+    }
+    overlay_ =canvas_.Overlays().Open(target, std::move(root), HintPolicy());
     if (*overlay_ == 0)
     {
         // No layer to open into: try again after the delay, not every frame.
@@ -346,17 +359,35 @@ void Tooltip::Layout()
         else if (child->Name() == JoinName)
             keysWidth += child->NodeSize().width;
     }
-    float contentWidth = labelWidth;
+    // The widest band and how many there are.
+    float bandsWidth = 0.0F;
+    std::size_t bands = 0;
+    for (const auto& child : root->Children())
+    {
+        if (child->Name() != BandName)
+            continue;
+        const Visual2DNode* text = Named(*child, BandTextName);
+        const float measured = text != nullptr ? TextWidth(*text, style_.band.size) : 0.0F;
+        bandsWidth = std::max({bandsWidth, style_.bandMinimumWidth, measured + style_.bandPadding * 2.0F});
+        ++bands;
+    }
+    float rowWidth = labelWidth;
     if (note != nullptr)
-        contentWidth += (contentWidth > 0.0F ? style_.gap : 0.0F) + noteWidth;
+        rowWidth += (rowWidth > 0.0F ? style_.gap : 0.0F) + noteWidth;
     if (hasKeys)
-        contentWidth += (contentWidth > 0.0F ? style_.gap : 0.0F) + keysWidth;
-    const float width = std::min(scale.maximumWidth, contentWidth + style_.paddingX * 2.0F);
+        rowWidth += (rowWidth > 0.0F ? style_.gap : 0.0F) + keysWidth;
+    const float width = std::min(scale.maximumWidth, std::max(rowWidth, bandsWidth) + style_.paddingX * 2.0F);
     const auto* labelText = label != nullptr ? label->GetComponent<TextVisualComponent>() : nullptr;
     // The label's lines: broken at the plate's width when alone, or its own line breaks beside a note.
     const auto lines = labelText != nullptr ? std::ranges::count(labelText->Text(), L'\n') + 1 : 1;
     const float textHeight = scale.lineHeight * static_cast<float>(lines);
-    const float height = style_.paddingY * 2.0F + (hasKeys ? style_.keyHeight : textHeight);
+    // From the top: the row of label, note and keys with the padding above and below it (only the padding above
+    // without a row), the bands, and the padding under them.
+    const bool hasRow = label != nullptr || note != nullptr || hasKeys;
+    const float rowHeight = hasKeys ? style_.keyHeight : textHeight;
+    const float rowSlot = hasRow ? rowHeight + style_.paddingY * 2.0F : style_.paddingY;
+    const float bandsHeight = style_.bandHeight * static_cast<float>(bands);
+    const float height = rowSlot + bandsHeight + (bands > 0 ? style_.paddingY : 0.0F);
 
     const Size canvas = canvas_.LogicalSize();
     const Rect bounds = target->BoundsInCanvas();
@@ -396,17 +427,21 @@ void Tooltip::Layout()
     if (Visual2DNode* point = Named(*root, ArrowName))
         point->SetPosition(arrow);
 
+    // The row's slot starts at its bottom, which is also the top of the bands.
+    const float rowBottom = height - rowSlot;
     float x = style_.paddingX;
     if (label != nullptr)
     {
-        label->SetBounds({x, 0.0F, labelWidth + LabelSlack, height});
+        label->SetBounds({x, rowBottom, labelWidth + LabelSlack, rowSlot});
         x += labelWidth + style_.gap;
     }
     if (note != nullptr)
     {
-        note->SetBounds({x, 0.0F, noteWidth + LabelSlack, height});
+        note->SetBounds({x, rowBottom, noteWidth + LabelSlack, rowSlot});
         x += noteWidth + style_.gap;
     }
+    const float bandWidth = width - style_.paddingX * 2.0F;
+    float bandBottom = rowBottom;
     for (const auto& child : root->Children())
     {
         if (child->Name() == KeyName)
@@ -414,7 +449,7 @@ void Tooltip::Layout()
             Visual2DNode* text = Named(*child, KeyTextName);
             const float measured = text != nullptr ? TextWidth(*text, style_.key.size) : 0.0F;
             const float chip = std::max(style_.keyMinimumWidth, measured + style_.keyPadding * 2.0F);
-            child->SetBounds({x, style_.paddingY, chip, style_.keyHeight});
+            child->SetBounds({x, rowBottom + style_.paddingY, chip, style_.keyHeight});
             if (Visual2DNode* line = Named(*child, KeyLineName))
                 line->SetBounds({0.0F, 0.0F, chip, style_.keyLineThickness});
             if (text != nullptr)
@@ -424,8 +459,15 @@ void Tooltip::Layout()
         else if (child->Name() == JoinName)
         {
             const float join = child->NodeSize().width;
-            child->SetBounds({x, 0.0F, join, height});
+            child->SetBounds({x, rowBottom, join, rowSlot});
             x += join;
+        }
+        else if (child->Name() == BandName)
+        {
+            bandBottom -= style_.bandHeight;
+            child->SetBounds({style_.paddingX, bandBottom, bandWidth, style_.bandHeight});
+            if (Visual2DNode* text = Named(*child, BandTextName))
+                text->SetBounds({0.0F, 0.0F, bandWidth, style_.bandHeight});
         }
     }
 }
