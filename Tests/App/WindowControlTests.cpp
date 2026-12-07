@@ -108,6 +108,7 @@ namespace
         }
         // Per-Monitor V2: the window's pixels are physical, so the monitor size is the monitor's own mode (no 150 %
         // stretch), and a monitor with another scale (WM_DPICHANGED) keeps the client size while the frame follows.
+        // The client size checks need a window that is not filling the monitor: 960x540 from the tests before.
         void TestPhysicalPixels()
         {
             const HWND native = NativeWindow();
@@ -124,23 +125,36 @@ namespace
                   "The monitor's mode is read.");
             Check(window_->MonitorSize() == WindowResolution{mode.dmPelsWidth, mode.dmPelsHeight},
                   "The monitor size is the monitor's mode in pixels, whatever the display scale.");
+            // A sent WM_DPICHANGED does not change the window's own scale, so Windows keeps drawing the old frame and
+            // the client area grows by the difference. The check is the rectangle the window asks for: the client size
+            // with the new scale's frame, at the suggested top left. A real scale change is checked by hand.
             const auto client = window_->ClientSize();
-            const auto frameWidth = [&] {
-                RECT outer{};
-                Check(GetWindowRect(native, &outer) != FALSE, "The window rectangle is read.");
-                return outer.right - outer.left - static_cast<LONG>(client.width);
+            const auto style = static_cast<DWORD>(GetWindowLongPtrW(native, GWL_STYLE));
+            const auto extended = static_cast<DWORD>(GetWindowLongPtrW(native, GWL_EXSTYLE));
+            const auto framed = [&](const UINT scale) {
+                RECT outer{0, 0, static_cast<LONG>(client.width), static_cast<LONG>(client.height)};
+                Check(AdjustWindowRectExForDpi(&outer, style, FALSE, extended, scale) != FALSE,
+                      "The frame for a scale is read.");
+                return outer;
             };
-            const LONG framed = frameWidth();
             const UINT dpi = GetDpiForWindow(native);
-            const UINT larger = dpi * 3 / 2;
+            const RECT expected = framed(dpi * 3 / 2);
+            const RECT current = framed(dpi);
+            Check(expected.right - expected.left > current.right - current.left, "The frame grows with the scale.");
             RECT suggested{};
             Check(GetWindowRect(native, &suggested) != FALSE, "The window rectangle is read.");
-            SendMessageW(native, WM_DPICHANGED, MAKEWPARAM(larger, larger), reinterpret_cast<LPARAM>(&suggested));
-            Check(window_->ClientSize() == client && NativeClientSize() == client,
-                  "A monitor with a larger scale keeps the client size.");
-            Check(frameWidth() > framed, "The frame grows with the scale.");
-            SendMessageW(native, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), reinterpret_cast<LPARAM>(&suggested));
-            Check(window_->ClientSize() == client && frameWidth() == framed, "Back at the first scale the frame is as before.");
+            SendMessageW(native, WM_DPICHANGED, MAKEWPARAM(dpi * 3 / 2, dpi * 3 / 2), reinterpret_cast<LPARAM>(&suggested));
+            RECT placed{};
+            Check(GetWindowRect(native, &placed) != FALSE, "The window rectangle is read.");
+            Check(placed.left == suggested.left && placed.top == suggested.top,
+                  "A scale change places the window at the suggested top left.");
+            Check(placed.right - placed.left == expected.right - expected.left,
+                  "A scale change asks for the client width with the new scale's frame.");
+            Check(placed.bottom - placed.top == expected.bottom - expected.top,
+                  "A scale change asks for the client height with the new scale's frame.");
+            std::string error;
+            Check(window_->SetClientSize(client, error), "The window returns to its client size.");
+            Check(NativeClientSize() == client, "The client area is back at its size.");
         }
         // A client area dragged down to nothing (the bottom edge up to the title bar) reports a zero side in WM_SIZE.
         // The window keeps its last size, so the services never report an empty one (a Canvas cannot take it).
