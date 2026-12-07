@@ -20,6 +20,16 @@
 | `SetPosition(position, error)` | 위치를 기억하고 옮긴다. 시작 값 `EngineConfig::windowPosition` |
 | `TakeUserMove()` | 사용자가 테두리 있는 창을 끌어 옮기기를 마치면 그 위치를 한 번 준다. 그 위치는 기억된다. 저장은 Client의 일 |
 
+픽셀과 배율:
+
+- 엔진은 첫 창을 만들기 전에 프로세스를 Per-Monitor V2 DPI 인식으로 둔다(`SetProcessDpiAwarenessContext`). 그래서 위 표의
+  크기·위치는 모두 물리 픽셀이다. Windows 배율(예: 4K 모니터 150%)과 상관없이 `DisplayResolutions()`의 모드, `MonitorSize()`,
+  작업 영역, client 크기가 같은 단위이고, Windows가 창을 늘리지 않으므로 화면이 흐리지 않다.
+- 테두리는 창이 있는 모니터의 배율로 잡는다(`AdjustWindowRectExForDpi`). 다른 배율의 모니터로 옮기면(`WM_DPICHANGED`)
+  client 픽셀 크기(게임 해상도)는 그대로이고 테두리만 새 배율을 따른다. 놓는 자리는 Windows가 권한 사각형의 왼쪽 위다.
+- 게임 화면의 글자·UI 크기는 Canvas가 창 높이로 정하므로 Windows 배율을 따로 쓰지 않는다.
+- 매니페스트가 이미 DPI 인식을 정한 프로세스에서는 그 값을 바꾸지 않는다(두 번째 설정은 거부되고 아무것도 바꾸지 않음).
+
 창을 놓는 규칙(크기·모드·위치 변경과 모니터 해상도 변경에 똑같이 적용):
 
 - **모니터를 덮는 크기:** 모드·위치와 상관없이 테두리 없이 모니터 왼쪽 위에 놓아 화면을 채운다.
@@ -52,4 +62,5 @@
 ## 검증
 
 `PhantomCore.Collision.Tests.exe --window-control`(숨김 D3D12/NoSound 실행): 크기 변경과 거부, 모드별 테두리·위치, 화면 채움과
-composition pin, 위치 지정·되돌림·잊기·끌어 옮김, 지원 크기 중복 제거, 지연된 `OnResize`.
+composition pin, 위치 지정·되돌림·잊기·끌어 옮김, 지원 크기 중복 제거, 지연된 `OnResize`, Per-Monitor V2 인식과
+`MonitorSize()`가 모니터 모드와 같음, `WM_DPICHANGED`에서 client 크기 유지와 테두리 배율.
