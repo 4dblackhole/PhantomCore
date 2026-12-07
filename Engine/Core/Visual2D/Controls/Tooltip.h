@@ -42,6 +42,20 @@ struct TooltipKey
 {
     std::wstring text;
     TooltipJoin joinBefore{TooltipJoin::None};
+
+    [[nodiscard]] friend bool operator==(const TooltipKey&, const TooltipKey&) = default;
+};
+
+// One coloured band: its text centred on its fill. textColor replaces the style's band text colour, for a fill the
+// style's colour does not read on.
+struct TooltipBand
+{
+    std::wstring text;
+    Color fill{};
+    std::optional<Color> textColor;
+
+    // Same text and the same colours, channel by channel.
+    [[nodiscard]] friend bool operator==(const TooltipBand& left, const TooltipBand& right) noexcept;
 };
 
 struct TooltipContent
@@ -51,11 +65,15 @@ struct TooltipContent
     std::vector<TooltipKey> keys;
     // A lighter note after the label.
     std::wstring note;
+    // Bands stacked from the top down under the label, note and keys, each as wide as the plate's inside. Their
+    // height and text are the style's band values whether the hint is large or not, like the key chips.
+    std::vector<TooltipBand> bands;
     TooltipSide side{TooltipSide::Below};
     // The style's large text and plate, for a hint of several lines.
     bool large{};
 
     [[nodiscard]] bool Empty() const noexcept;
+    [[nodiscard]] friend bool operator==(const TooltipContent&, const TooltipContent&) = default;
 };
 
 // The text size, line height and widest plate of one size of hint. A label alone breaks into lines at the plate's
@@ -89,6 +107,13 @@ struct TooltipStyle
     float chordJoinWidth{8.0F};
     std::wstring alternativeJoin{L"/"};
     float alternativeJoinWidth{14.0F};
+    // A band: its text (the colour unless the band gives one), height, narrowest width and room beside the text.
+    // Bands keep these in a large hint too: they are fixed rows, like the key chips. Text wider than the widest plate
+    // runs past the band's edges.
+    ControlTextStyle band{{}, 13.0F, 700, {0.08F, 0.10F, 0.16F, 1.0F}};
+    float bandHeight{22.0F};
+    float bandMinimumWidth{80.0F};
+    float bandPadding{12.0F};
     // Room inside the plate, between its parts, from the control, from the Canvas's edges; the arrow's size.
     float paddingX{10.0F};
     float paddingY{6.0F};
@@ -113,6 +138,7 @@ public:
     ~Tooltip();
 
     // Gives target a hint or replaces it; empty content removes it. A pointed child shows its nearest ancestor's hint.
+    // The same content again changes nothing, so a shown plate is not rebuilt.
     void Set(const Visual2DNode& target, TooltipContent content);
     // Hints a line inside a control that keeps the pointer itself (a card's title): it shows while the pointer is
     // over the line and the pointed control holds it. Needs the pointer in Update.
