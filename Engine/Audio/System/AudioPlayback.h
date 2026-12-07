@@ -3,6 +3,7 @@
 // Backend-neutral playback, mixer-bus, and DSP-effect contracts.
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -116,9 +117,13 @@ public:
         return AudioPreparationState::Ready;
     }
     [[nodiscard]] virtual bool IsPlaying() const noexcept = 0;
-    // Restarts at settings.startPositionMicroseconds without allocating
-    // another native channel. The voice must still be controllable. A true
-    // return accepts the seek; poll PreparationState before resuming clocks.
+    // Native channels sounding now: up to SampleChannelRingSize for a restarted sample, else one.
+    [[nodiscard]] virtual std::size_t SoundingChannels() const noexcept { return IsPlaying() ? 1 : 0; }
+    // Restarts at settings.startPositionMicroseconds. A sample starts on the next channel of its
+    // SampleChannelRing, so a restart right after the sound ended in the mixer is never lost and the earlier
+    // start's tail goes on (on its own bus, which the caller keeps alive as AudioPlaybackManager does; a paused
+    // earlier tail is stopped); a stream seeks its one channel. The voice must still be controllable. A true return
+    // accepts the restart; poll PreparationState before resuming clocks.
     [[nodiscard]] virtual bool Restart(
         const AudioPlaybackSettings& settings,
         IAudioBusBackend* bus,
@@ -182,6 +187,7 @@ public:
 
 // Plays one AudioClip. It borrows the clip's native sound, so the clip must outlive the voice:
 // destroy (or let AudioPlaybackManager drop) every voice of a clip before the clip itself.
+// Destroying a voice stops what it still plays; keep it (AudioPlaybackManager keeps it to the end) to let it finish.
 class AudioVoice final
 {
 public:
@@ -197,6 +203,8 @@ public:
     AudioVoice& operator=(AudioVoice&&) = delete;
 
     [[nodiscard]] bool IsPlaying() const noexcept;
+    // Native channels sounding now; a restarted sample sounds up to SampleChannelRingSize.
+    [[nodiscard]] std::size_t SoundingChannels() const noexcept;
     // Poll before anchoring a transport clock or unpausing a prepared voice.
     [[nodiscard]] AudioPreparationStatus PreparationState();
     [[nodiscard]] bool Restart(

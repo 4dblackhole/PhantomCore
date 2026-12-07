@@ -1,7 +1,10 @@
 #pragma once
 
 #include "System/AudioSystem.h"
+#include "System/SampleChannelRing.h"
 
+#include <array>
+#include <cstddef>
 #include <map>
 #include <optional>
 
@@ -21,6 +24,7 @@ public:
     AudioPlaybackManager& operator=(const AudioPlaybackManager&) = delete;
 
     // Retains the clip and optional bus until playback ends or is stopped.
+    // A restart's earlier tail keeps its own bus (see Restart).
     // The caller must keep any parent buses and attached effects alive.
     // Empty, with the reason in errorMessage, when playback could not start.
     [[nodiscard]] std::optional<AudioPlaybackId> Play(
@@ -32,8 +36,11 @@ public:
     // Restart that replaces an ended channel. Reacquire it after Restart.
     [[nodiscard]] AudioVoice* FindVoice(AudioPlaybackId id) noexcept;
     [[nodiscard]] const AudioVoice* FindVoice(AudioPlaybackId id) const noexcept;
-    // Reuses a live channel, or replaces an ended/stolen one under the same
-    // ID, retaining the clip and new bus. Active-channel errors propagate.
+    // Restarts a live voice (a sample on a new channel beside its earlier tail,
+    // a stream by seeking its one channel), or replaces an ended/stolen voice
+    // under the same ID. Retains the clip and the new bus, and keeps the bus of
+    // each earlier start the voice may still sound (SampleChannelRingSize
+    // starts in all) until the voice ends. Active-channel errors propagate.
     [[nodiscard]] bool Restart(
         AudioPlaybackId id,
         const AudioPlaybackSettings& settings,
@@ -46,10 +53,24 @@ public:
     [[nodiscard]] std::size_t PlaybackCount() const noexcept;
 
 private:
+    // The bus of each start a voice may still sound, in the round robin of the
+    // voice's SampleChannelRing, so an earlier tail never outlives its bus.
+    // A stream keeps an earlier bus no longer than the voice.
+    class StartBuses final
+    {
+    public:
+        explicit StartBuses(std::shared_ptr<AudioBus> first) noexcept;
+        void Start(std::shared_ptr<AudioBus> bus) noexcept;
+
+    private:
+        std::array<std::shared_ptr<AudioBus>, SampleChannelRingSize> slots_{};
+        std::size_t next_{};
+    };
+
     struct Playback
     {
         std::shared_ptr<AudioClip> clip;
-        std::shared_ptr<AudioBus> bus;
+        StartBuses buses;
         std::unique_ptr<AudioVoice> voice;
     };
     std::map<AudioPlaybackId, Playback> playbacks_;
