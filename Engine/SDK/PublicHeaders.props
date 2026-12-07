@@ -51,6 +51,7 @@
     <CorePublicHeader Include="Engine\Core\Visual2D\Controls\Button.h" />
     <CorePublicHeader Include="Engine\Core\Visual2D\Controls\Switch.h" />
     <CorePublicHeader Include="Engine\Core\Visual2D\Controls\TabGroup.h" />
+    <CorePublicHeader Include="Engine\Core\Visual2D\Controls\NumberBox.h" />
     <CorePublicHeader Include="Engine\Core\Visual2D\Controls\Slider.h" />
     <CorePublicHeader Include="Engine\Core\Visual2D\Controls\Tooltip.h" />
     <CorePublicHeader Include="Engine\Core\Visual2D\Controls\PopupMenu.h" />

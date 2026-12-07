@@ -85,6 +85,7 @@
     <ClCompile Include="..\Engine\Core\Visual2D\Controls\Button.cpp"><Filter>Engine\Core\Visual2D\Controls</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Visual2D\Controls\Switch.cpp"><Filter>Engine\Core\Visual2D\Controls</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Visual2D\Controls\TabGroup.cpp"><Filter>Engine\Core\Visual2D\Controls</Filter></ClCompile>
+    <ClCompile Include="..\Engine\Core\Visual2D\Controls\NumberBox.cpp"><Filter>Engine\Core\Visual2D\Controls</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Visual2D\Controls\Slider.cpp"><Filter>Engine\Core\Visual2D\Controls</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Visual2D\Controls\Tooltip.cpp"><Filter>Engine\Core\Visual2D\Controls</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Visual2D\Controls\PopupMenu.cpp"><Filter>Engine\Core\Visual2D\Controls</Filter></ClCompile>
