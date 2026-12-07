@@ -38,6 +38,9 @@ namespace
     // A sleep may wake one Windows timer tick (15.6 ms by default) late, so a timed restart sleeps until this long
     // before its moment and spins only the rest.
     constexpr auto SpinMargin = std::chrono::milliseconds{20};
+    // How long a seek may take to become Ready, and the poll interval while it does.
+    constexpr auto SeekTimeout = std::chrono::seconds{3};
+    constexpr int PollMilliseconds = 1;
 
     void Require(const bool value, const std::string& message)
     {
@@ -97,12 +100,12 @@ namespace
 
     void WaitReady(AudioSystem& audio, AudioVoice& voice)
     {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{3};
+        const auto deadline = std::chrono::steady_clock::now() + SeekTimeout;
         while (voice.PreparationState() != AudioPreparationStatus{AudioPreparationState::Ready})
         {
             Require(std::chrono::steady_clock::now() < deadline, "The seek timed out.");
             audio.Update();
-            SleepFor(1);
+            SleepFor(PollMilliseconds);
         }
     }
 
@@ -260,6 +263,25 @@ namespace
         SleepFor(SettleMilliseconds);
         audio.Update();
         Require(voice->SoundingChannels() == 0, "Resuming plays the held start to the end, with no cut-off tail.");
+
+        // A restart that fails after starting its channel (a position past the end) stops that channel: nothing is
+        // left paused to sound later from the start. The earlier tail plays on, and the voice still works.
+        voice = Start(*clip);
+        AudioPlaybackSettings pastEnd;
+        pastEnd.startPositionMicroseconds = static_cast<std::uint64_t>(LongToneMilliseconds) * 1000;
+        Require(!voice->Restart(pastEnd, nullptr, error) && !error.empty(), "A restart past the end fails.");
+        audio.Update();
+        Require(voice->SoundingChannels() == 1, "The failed restart's channel is stopped; the earlier one plays on.");
+        // The failed start took a slot, so the next start takes the earlier tail's slot, as a third start would.
+        Restart(*voice);
+        audio.Update();
+        Require(voice->PreparationState() == AudioPreparationStatus{AudioPreparationState::Ready} &&
+                    voice->SoundingChannels() == 1,
+                "The same voice restarts again after the failure.");
+        Require(voice->SetPaused(false, error), error);
+        SleepFor(SettleMilliseconds);
+        audio.Update();
+        Require(voice->SoundingChannels() == 0, "Nothing from the failed restart sounds later.");
     }
 
     // The manager keeps one ID for a voice whose restarts sound on several channels, and the bus of every start the
