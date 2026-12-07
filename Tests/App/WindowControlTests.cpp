@@ -141,6 +141,11 @@ namespace
             const RECT expected = framed(dpi * 3 / 2);
             const RECT current = framed(dpi);
             Check(expected.right - expected.left > current.right - current.left, "The frame grows with the scale.");
+            SIZE scaled{};
+            Check(SendMessageW(native, WM_GETDPISCALEDSIZE, dpi * 3 / 2, reinterpret_cast<LPARAM>(&scaled)) != FALSE,
+                  "The window gives its own size for a new scale.");
+            Check(scaled.cx == expected.right - expected.left && scaled.cy == expected.bottom - expected.top,
+                  "The size for a new scale is the client with that scale's frame.");
             RECT suggested{};
             Check(GetWindowRect(native, &suggested) != FALSE, "The window rectangle is read.");
             SendMessageW(native, WM_DPICHANGED, MAKEWPARAM(dpi * 3 / 2, dpi * 3 / 2), reinterpret_cast<LPARAM>(&suggested));

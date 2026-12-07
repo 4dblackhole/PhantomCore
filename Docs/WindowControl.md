@@ -27,6 +27,7 @@
   작업 영역, client 크기가 같은 단위이고, Windows가 창을 늘리지 않으므로 화면이 흐리지 않다.
 - 테두리는 창이 있는 모니터의 배율로 잡는다(`AdjustWindowRectExForDpi`). 다른 배율의 모니터로 옮기면(`WM_DPICHANGED`)
   client 픽셀 크기(게임 해상도)는 그대로이고 테두리만 새 배율을 따른다. 놓는 자리는 Windows가 권한 사각형의 왼쪽 위다.
+  배율이 바뀌기 전에 Windows가 묻는 크기(`WM_GETDPISCALEDSIZE`, 끌어 옮기는 중 포함)도 같은 계산이라 끄는 제목 표시줄이 커서 아래에 남는다.
 - 게임 화면의 글자·UI 크기는 Canvas가 창 높이로 정하므로 Windows 배율을 따로 쓰지 않는다.
 - 매니페스트가 이미 DPI 인식을 정한 프로세스에서는 그 값을 바꾸지 않는다(두 번째 설정은 거부되고 아무것도 바꾸지 않음).
 
@@ -63,4 +64,4 @@
 
 `PhantomCore.Collision.Tests.exe --window-control`(숨김 D3D12/NoSound 실행): 크기 변경과 거부, 모드별 테두리·위치, 화면 채움과
 composition pin, 위치 지정·되돌림·잊기·끌어 옮김, 지원 크기 중복 제거, 지연된 `OnResize`, Per-Monitor V2 인식과
-`MonitorSize()`가 모니터 모드와 같음, `WM_DPICHANGED`가 client 크기에 새 배율의 테두리를 더해 권한 자리에 놓음(시험이 보낸 메시지라 창의 실제 배율은 그대로다. 실제 배율 변경은 사람이 본다).
+`MonitorSize()`가 모니터 모드와 같음, `WM_GETDPISCALEDSIZE`와 `WM_DPICHANGED`가 client 크기에 새 배율의 테두리를 더한 크기를 내고 권한 자리에 놓음(시험이 보낸 메시지라 창의 실제 배율은 그대로다. 실제 배율 변경은 사람이 본다).
