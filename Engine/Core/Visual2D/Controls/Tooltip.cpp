@@ -100,6 +100,17 @@ namespace
     }
 }
 
+bool operator==(const TooltipBand& left, const TooltipBand& right) noexcept
+{
+    const auto same = [](const Color& one, const Color& other) noexcept {
+        const bool redGreen = one.red == other.red && one.green == other.green;
+        return redGreen && one.blue == other.blue && one.alpha == other.alpha;
+    };
+    const bool textColors = left.textColor.has_value() == right.textColor.has_value() &&
+                            (!left.textColor.has_value() || same(*left.textColor, *right.textColor));
+    return left.text == right.text && same(left.fill, right.fill) && textColors;
+}
+
 bool TooltipContent::Empty() const noexcept
 {
     const bool row = !label.empty() || !note.empty();
@@ -126,6 +137,9 @@ void Tooltip::Set(const Visual2DNode& target, TooltipContent content)
             Hide();
         return;
     }
+    const auto known = hints_.find(id);
+    if (known != hints_.end() && known->second == content)
+        return;
     const bool shownHere = IsShown() && armed_ == id;
     hints_.insert_or_assign(id, std::move(content));
     if (shownHere)
@@ -317,7 +331,7 @@ void Tooltip::Build(const TooltipContent& content)
         if (band.textColor.has_value())
             text.SetTextColor(*band.textColor);
     }
-    overlay_ =canvas_.Overlays().Open(target, std::move(root), HintPolicy());
+    overlay_ = canvas_.Overlays().Open(target, std::move(root), HintPolicy());
     if (*overlay_ == 0)
     {
         // No layer to open into: try again after the delay, not every frame.
