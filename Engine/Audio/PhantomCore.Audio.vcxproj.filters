@@ -4,6 +4,9 @@
     <ClInclude Include="System\AudioPlayback.h">
       <Filter>System</Filter>
     </ClInclude>
+    <ClInclude Include="System\SampleChannelRing.h">
+      <Filter>System</Filter>
+    </ClInclude>
     <ClInclude Include="System\AudioMixerClock.h">
       <Filter>System</Filter>
     </ClInclude>

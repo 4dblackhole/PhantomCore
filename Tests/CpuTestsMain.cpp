@@ -6,6 +6,7 @@
 #include "App/RenderScheduleTests.h"
 #include "App/TextMessageTests.h"
 #include "Audio/AudioMixerClockTests.h"
+#include "Audio/SampleChannelRingTests.h"
 #include "Collision/CollisionTests.h"
 #include "Collision/Visual2DControlsTests.h"
 #include "Collision/Visual2DDropdownTests.h"
@@ -20,7 +21,7 @@ int main()
 {
     ReportTestFailuresWithoutWindows();
     const int cpuResult = TestCollisionAndVisual2D();
-    const int audioClockResult = TestAudioMixerClockEstimator();
+    const int audioClockResult = TestAudioMixerClockEstimator() + TestSampleChannelRing();
     const int renderingResult = TestRenderSchedule() + TestImageMipChain() + TestImageFit() + TestImageFileDecoding() +
                                 TestImageFileEncoding() +
                                 TestImageLeases();

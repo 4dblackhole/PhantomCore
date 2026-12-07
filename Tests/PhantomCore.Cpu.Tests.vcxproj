@@ -74,6 +74,8 @@
     <ClCompile Include="App\ImageMipChainTests.cpp" />
     <ClCompile Include="Audio\AudioMixerClockTests.cpp" />
     <ClInclude Include="Audio\AudioMixerClockTests.h" />
+    <ClCompile Include="Audio\SampleChannelRingTests.cpp" />
+    <ClInclude Include="Audio\SampleChannelRingTests.h" />
     <ClInclude Include="Collision\CollisionTests.h" />
     <ClInclude Include="App\InputStateTests.h" />
     <ClInclude Include="App\InputStateTestAccess.h" />

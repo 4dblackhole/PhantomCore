@@ -72,6 +72,7 @@
     <ClInclude Include="..\Platform.Win32\System\BackgroundWork.h" />
     <ClInclude Include="..\Platform.Win32\Window\Win32Window.h" />
     <ClInclude Include="..\Audio\System\AudioPlayback.h" />
+    <ClInclude Include="..\Audio\System\SampleChannelRing.h" />
     <ClInclude Include="..\Audio\System\AudioMixerClock.h" />
     <ClInclude Include="..\Audio\System\AudioPlaybackManager.h" />
     <ClInclude Include="..\Audio\System\AudioSystem.h" />
