@@ -262,9 +262,12 @@ namespace
                 const ChannelResult started = StartNextChannel(nativeBus, settings);
                 if (started.result != FMOD_OK)
                     return Apply(started.operation, started.result, errorMessage);
-                if (settings.startPositionMicroseconds != 0)
-                    return BeginSeek(settings.startPositionMicroseconds, settings.startPaused, errorMessage);
-                return Apply("FMOD::Channel::setPaused", Newest()->setPaused(settings.startPaused), errorMessage);
+                const bool begun = settings.startPositionMicroseconds != 0
+                    ? BeginSeek(settings.startPositionMicroseconds, settings.startPaused, errorMessage)
+                    : Apply("FMOD::Channel::setPaused", Newest()->setPaused(settings.startPaused), errorMessage);
+                if (!begun)
+                    AbandonNewest();
+                return begun;
             }
             if (!ApplyChannelSettings(nativeBus, settings, errorMessage))
             {
@@ -364,6 +367,16 @@ namespace
             return outcome;
         }
 
+        // A sample restart that failed after its channel was started: stops that channel, which would otherwise wait
+        // paused in the newest slot and sound later from the wrong place on a bus nobody keeps, and forgets its seek.
+        // The earlier tail and the error message are kept.
+        void AbandonNewest() noexcept
+        {
+            static_cast<void>(channels_.Newest().Stop());
+            seekStage_ = SeekStage::None;
+            preparationError_.reset();
+        }
+
         // Applies volume, pitch and DSP delay to a channel playSound left paused; the first failure stops the rest.
         [[nodiscard]] static ChannelResult ConfigureStarted(
             FMOD::Channel& started, const AudioPlaybackSettings& settings)
@@ -381,7 +394,7 @@ namespace
 
         // A ring call as one FMOD result: a live channel's refusal, else FMOD_ERR_INVALID_HANDLE when no channel was
         // sounding (a voice that has ended, as a call on its one ended channel always reported).
-        [[nodiscard]] FMOD_RESULT ChannelsResult(const bool sounding, const std::optional<int> error) const noexcept
+        [[nodiscard]] static FMOD_RESULT ChannelsResult(const bool sounding, const std::optional<int> error) noexcept
         {
             if (error)
                 return static_cast<FMOD_RESULT>(*error);

@@ -40,6 +40,8 @@ std::unique_ptr<PhantomCore::AudioVoice> voice = clip->Play(playback, hitSoundBu
   - 시작할 때 일시정지된 앞 칸도 멈춘다. 끊긴 꼬리가 나중에 재개되어 다시 나지 않게 한다.
   - 위치를 지정한 다시 시작은 탐색이 끝날 때까지 가장 새 칸만 멈춰 둔다. 그동안의 `SetPaused`는 앞 칸에 바로 적용하고,
     가장 새 칸에는 `Ready`에서 적용한다.
+  - 새 channel을 연 뒤 다시 시작이 실패하면(끝 이상의 시작 위치 등) 그 channel을 멈춘다. 앞 꼬리는 그대로 울리고, 실패한
+    시작이 칸을 하나 쓴 것으로 치므로 다음 시작은 앞 꼬리의 칸을 덮는다.
   - pause·stop·volume·pitch는 모든 칸에 적용한다. 이미 끝난(FMOD가 놓았거나 빼앗은) channel은 건너뛰고, 살아 있는 channel이
     거절한 오류만 돌려준다. 울리는 channel이 하나도 없는 Voice의 호출은 오류다. `SetDelay`와 준비 상태는 가장 새 칸이다.
   - `SoundingChannels()`는 지금 울리는 channel 수, `IsPlaying()`은 하나라도 울리는지다.
