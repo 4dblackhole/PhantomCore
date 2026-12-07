@@ -63,4 +63,4 @@
 
 `PhantomCore.Collision.Tests.exe --window-control`(숨김 D3D12/NoSound 실행): 크기 변경과 거부, 모드별 테두리·위치, 화면 채움과
 composition pin, 위치 지정·되돌림·잊기·끌어 옮김, 지원 크기 중복 제거, 지연된 `OnResize`, Per-Monitor V2 인식과
-`MonitorSize()`가 모니터 모드와 같음, `WM_DPICHANGED`에서 client 크기 유지와 테두리 배율.
+`MonitorSize()`가 모니터 모드와 같음, `WM_DPICHANGED`가 client 크기에 새 배율의 테두리를 더해 권한 자리에 놓음(시험이 보낸 메시지라 창의 실제 배율은 그대로다. 실제 배율 변경은 사람이 본다).
