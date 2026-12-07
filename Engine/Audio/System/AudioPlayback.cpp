@@ -49,6 +49,11 @@ bool AudioVoice::IsPlaying() const noexcept
     return implementation_->IsPlaying();
 }
 
+std::size_t AudioVoice::SoundingChannels() const noexcept
+{
+    return implementation_->SoundingChannels();
+}
+
 AudioPreparationStatus AudioVoice::PreparationState()
 {
     return implementation_->PreparationState();

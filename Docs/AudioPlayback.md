@@ -30,9 +30,22 @@ std::unique_ptr<PhantomCore::AudioVoice> voice = clip->Play(playback, hitSoundBu
 - `endDspClock`이 비면 원본 끝까지 재생한다.
 - `startPositionMicroseconds`는 DSP clock과 무관한 파일 위치다. 가장 가까운 원본 PCM frame으로 바꾼다.
 - `AudioVoice`는 pause, stop, volume, pitch, `SetDelay`를 제어한다.
-- `AudioVoice::Restart()`는 같은 native channel을 지정한 시작 위치로 되돌리고 새 설정과 Bus를 적용한다.
-  이미 끝난 Voice에는 쓸 수 없다.
-- Voice 객체를 버려도 재생은 계속된다. `Stop()`해야 멈춘다.
+- `AudioVoice::Restart()`는 지정한 시작 위치에서 새 설정과 Bus로 다시 재생한다. 이미 끝난 Voice에는 쓸 수 없다.
+  - Sample(`Sample`·`SampleAsync`)은 매번 새 native channel에서 시작한다. 믹서에서 막 끝난 channel을 되돌리면 FMOD 호출은
+    모두 성공하지만 다음 update에서 풀려 들리지 않기 때문이다.
+  - 스트림은 channel 하나를 그 위치로 탐색한다.
+- Voice의 channel은 `SampleChannelRing` 하나가 맡는다(`SampleChannelRingSize` = 2칸과 다음 칸 index).
+  - Sample의 다시 시작은 다음 칸의 옛 channel을 멈추고 그 칸에 새 channel을 넣는다(round robin). 앞 소리의 꼬리는 이어지고,
+    세 번째 시작은 가장 오래된 칸을 덮는다. 스트림은 첫 칸만 쓴다.
+  - pause·stop·volume·pitch는 모든 칸에 적용한다. 이미 끝난(FMOD가 놓았거나 빼앗은) channel은 건너뛰고, 살아 있는 channel이
+    거절한 오류만 돌려준다. 울리는 channel이 하나도 없는 Voice의 호출은 오류다. `SetDelay`와 준비 상태는 가장 새 칸이다.
+  - `SoundingChannels()`는 지금 울리는 channel 수, `IsPlaying()`은 하나라도 울리는지다.
+  - 링은 받은 시작을 그대로 한다. 같은 믹서 주기에 같은 소리를 두 번 시작하지 않는 것은 호출자의 규칙이다.
+  - channel handle은 빌린 것이다. FMOD가 channel을 소유하고 끝나면 놓는다. handle은 호출마다 FMOD system이 살아 있는지 먼저 본다.
+- `SampleChannelRing<Channel>`은 백엔드와 무관한 공개 템플릿이고 `SampleChannel` concept(Stop, IsPlaying, SetPaused,
+  SetVolume, SetPitch)을 지키는 handle을 받는다. FMOD handle과 테스트의 가짜 handle이 같은 계약을 컴파일 때 지킨다.
+- Voice 객체를 버리면 울리던 channel도 멈춘다(링의 RAII). 끝까지 울리려면 Voice를 들고 있는다.
+  `AudioPlaybackManager`는 재생이 끝날 때까지 Voice를 들고 있다.
 - Voice는 Clip의 native sound를 빌린다. Clip은 그 Voice가 파괴될 때까지 살아 있어야 한다.
 
 ## 비동기 위치 준비
@@ -103,7 +116,7 @@ if (const auto id = AudioPlayback().Play(clip, {}, nullptr, error))
   돌려주고, 시작하지 못하면 비어 있다.
 - `FindVoice`의 포인터는 빌린 참조다. `Stop`, `StopAll`, 이후 `Update`, 끝난 channel을 교체한 `Restart`가 무효로 만든다.
   저장하지 말고 ID로 다시 조회한다.
-- `Restart`는 살아 있는 channel을 재사용하고, 끝났거나 탈취된 channel은 같은 ID 아래 새 Voice로 교체한다.
+- `Restart`는 아직 울리는 Voice를 다시 시작하고(Sample은 새 channel), 다 끝났거나 탈취된 Voice는 같은 ID 아래 새 Voice로 교체한다.
   살아 있는 channel의 오류는 그대로 돌려준다.
 - `Update`는 끝난 재생을 정리한다. 일시정지했거나 예약된 Voice는 유지한다.
   `SceneGameClient`는 이것을 최대 500 Hz로 부른다(입력 시각·DSP 예약 정밀도와 무관).
