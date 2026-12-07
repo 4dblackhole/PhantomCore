@@ -402,7 +402,75 @@ namespace
         Check(kept.x + kept.width <= 640.0F - style.margin + 0.01F && kept.y + kept.height <= 300.0F,
               "At the right edge the bands stay on screen");
 
+        // Under key chips: the chips sit the padding under the plate's top, the bands under the chips' row.
+        TooltipContent keyed = stack;
+        keyed.label = L"Keys";
+        keyed.keys = {{L"Ctrl"}, {L"O", TooltipJoin::Chord}};
+        tip.Set(middle, keyed);
+        const Rect keyedPlate = showOn(middle);
+        const float keyRow = style.keyHeight + style.paddingY * 2.0F;
+        Check(std::abs(keyedPlate.height - (keyRow + style.bandHeight * 5.0F + style.paddingY)) < 0.01F,
+              "Key chips and bands: the chips' row, the bands, the padding");
+        const Visual2DNode* chip = FindNamed(screen.canvas.Root(), "Tooltip.Key");
+        const auto keyedBands = Bands(screen.canvas.Root());
+        const float chipBottom = keyedPlate.height - style.paddingY - style.keyHeight;
+        const float firstBandBottom = keyedPlate.height - keyRow - style.bandHeight;
+        const bool chipPlaced = chip != nullptr && std::abs(chip->Bounds().y - chipBottom) < 0.01F;
+        const bool bandsUnder =
+            !keyedBands.empty() && std::abs(keyedBands.front()->Bounds().y - firstBandBottom) < 0.01F;
+        Check(chipPlaced && bandsUnder, "Key chips keep the padding under the top and the bands start under their row");
+
+        // Beside a note: the note shares the label's row.
+        TooltipContent noted = stack;
+        noted.label = L"Name";
+        noted.note = L"note";
+        tip.Set(middle, noted);
+        const Rect notedPlate = showOn(middle);
+        const Visual2DNode* note = FindNamed(screen.canvas.Root(), "Tooltip.Note");
+        const Visual2DNode* name = FindNamed(screen.canvas.Root(), "Tooltip.Label");
+        const bool sameRow = note != nullptr && name != nullptr && note->Bounds().y == name->Bounds().y;
+        Check(sameRow && std::abs(notedPlate.height - labelled) < 0.01F,
+              "A note sits in the label's row above the bands");
+
+        // A large hint: its label row is large, the bands keep the style's band height.
+        TooltipContent large = mixed;
+        large.large = true;
+        tip.Set(middle, large);
+        const Rect largePlate = showOn(middle);
+        const float largeHeight = style.paddingY * 3.0F + style.large.lineHeight + style.bandHeight * 5.0F;
+        const auto largeBands = Bands(screen.canvas.Root());
+        Check(std::abs(largePlate.height - largeHeight) < 0.01F && !largeBands.empty() &&
+                  largeBands.front()->Bounds().height == style.bandHeight,
+              "A large hint has a large label row and bands of the band height");
+
+        // A band wider than the widest plate: the plate stops at its widest and the band fills its inside.
+        TooltipContent wide;
+        wide.bands = {{std::wstring(100, L'w'), fills[0]}};
+        tip.Set(middle, wide);
+        const Rect widePlate = showOn(middle);
+        const auto wideBands = Bands(screen.canvas.Root());
+        const float inside = style.regular.maximumWidth - style.paddingX * 2.0F;
+        Check(widePlate.width == style.regular.maximumWidth && wideBands.size() == 1 &&
+                  std::abs(wideBands.front()->Bounds().width - inside) < 0.01F,
+              "A band wider than the widest plate keeps the plate at its widest");
+
+        // The same content again leaves the shown plate as it is; new content rebuilds it.
+        tip.Set(middle, stack);
+        static_cast<void>(showOn(middle));
+        const Visual2DNode* before = FindNamed(screen.canvas.Root(), "Tooltip");
+        const NodeId plateId = before != nullptr ? before->Id() : NodeId{};
+        tip.Set(middle, stack);
+        const Visual2DNode* again = FindNamed(screen.canvas.Root(), "Tooltip");
+        Check(again != nullptr && again->Id() == plateId, "Setting the same content keeps the shown plate");
+        TooltipContent changed = stack;
+        changed.bands.back().textColor.reset();
+        tip.Set(middle, changed);
+        const Visual2DNode* rebuilt = FindNamed(screen.canvas.Root(), "Tooltip");
+        Check(rebuilt != nullptr && rebuilt->Id() != plateId,
+              "A changed text colour is new content and rebuilds the plate");
+
         // Replacing the content of a shown control rebuilds its bands; removing it leaves none.
+        static_cast<void>(showOn(corner));
         TooltipContent fewer;
         fewer.bands = {{L"one", fills[0]}, {L"two", fills[1]}};
         tip.Set(corner, fewer);
