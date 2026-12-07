@@ -121,7 +121,8 @@ public:
     [[nodiscard]] virtual std::size_t SoundingChannels() const noexcept { return IsPlaying() ? 1 : 0; }
     // Restarts at settings.startPositionMicroseconds. A sample starts on the next channel of its
     // SampleChannelRing, so a restart right after the sound ended in the mixer is never lost and the earlier
-    // start's tail goes on; a stream seeks its one channel. The voice must still be controllable. A true return
+    // start's tail goes on (on its own bus, which the caller keeps alive as AudioPlaybackManager does; a paused
+    // earlier tail is stopped); a stream seeks its one channel. The voice must still be controllable. A true return
     // accepts the restart; poll PreparationState before resuming clocks.
     [[nodiscard]] virtual bool Restart(
         const AudioPlaybackSettings& settings,

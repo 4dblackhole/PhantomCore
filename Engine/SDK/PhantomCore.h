@@ -294,21 +294,24 @@ namespace PhantomCore
 // How many native channels one sample voice sounds at once, as a swap chain's buffer count: each restart starts on
 // the next slot, round robin, and stops what that slot still played (the oldest start).
 inline constexpr std::size_t SampleChannelRingSize = 2;
+static_assert(SampleChannelRingSize >= 1, "A ring holds at least the newest start's channel.");
 
-// One call on a native channel handle. A channel that had already ended (released or stolen by the backend) is not
-// a failure: there is nothing left to control. error is the backend's own code when a live channel refused the call.
+// One call on a native channel handle: error is the backend's own code when a live channel refused the call. A channel
+// that had already ended (released or stolen by the backend) is not a failure, since nothing is left to control: the
+// handle reports no error, and only those backend codes are mapped that way.
 struct SampleChannelResult
 {
-    bool ended{};
     std::optional<int> error;
 };
 
-// What SampleChannelRing needs from a channel handle. A default handle holds no channel: it is not playing and every
-// call on it reports ended. The handle borrows the channel; the backend owns it and releases it when it ends.
+// What SampleChannelRing needs from a channel handle. A default handle holds no channel: it is neither playing nor
+// paused and every call on it succeeds doing nothing. The handle borrows the channel; the backend owns it and releases
+// it when it ends.
 template <typename Channel>
 concept SampleChannel = std::semiregular<Channel> && requires(Channel channel, const Channel& held, bool paused,
                                                               float value) {
     { held.IsPlaying() } noexcept -> std::same_as<bool>;
+    { held.IsPaused() } noexcept -> std::same_as<bool>;
     { channel.Stop() } noexcept -> std::same_as<SampleChannelResult>;
     { channel.SetPaused(paused) } noexcept -> std::same_as<SampleChannelResult>;
     { channel.SetVolume(value) } noexcept -> std::same_as<SampleChannelResult>;
@@ -317,7 +320,8 @@ concept SampleChannel = std::semiregular<Channel> && requires(Channel channel, c
 
 // The native channels of one sample voice: SampleChannelRingSize slots and the index of the next one. Start puts a
 // new channel in the next slot after stopping that slot's earlier channel, so an earlier start's tail goes on while
-// the slots last. Stop, pause, volume and pitch reach every slot; nobody else touches the channels. Destroying the
+// the slots last. A paused earlier channel is stopped too: its tail was cut off, and resuming it later would replay
+// the stale rest. Stop, pause, volume and pitch reach every slot; nobody else touches the channels. Destroying the
 // ring stops them (RAII). The ring starts what it is given: merging two starts of one sound in one mixer period is
 // the caller's rule.
 template <SampleChannel Channel>
@@ -337,17 +341,24 @@ public:
     SampleChannelRing(SampleChannelRing&&) = delete;
     SampleChannelRing& operator=(SampleChannelRing&&) = delete;
 
-    // Puts a started channel in the next slot and makes it the newest. The slot's earlier channel is stopped first;
-    // when that live channel refuses to stop, the ring is left as it was and the backend code is returned, so the
-    // caller stops the new channel instead.
+    // Puts a started channel in the next slot and makes it the newest. The slot's earlier channel and every paused
+    // earlier channel are stopped first. When a live channel refuses to stop, the backend code is returned and the new
+    // channel is not put in, so the caller stops it instead; channels already stopped stay stopped.
     [[nodiscard]] std::optional<int> Start(Channel started) noexcept
     {
-        const SampleChannelResult stopped = slots_[next_].Stop();
-        if (stopped.error)
-            return stopped.error;
-        slots_[next_] = started;
-        newest_ = next_;
-        next_ = (next_ + 1) % SampleChannelRingSize;
+        // Always next_ itself; the modulo states the bound for code analysis.
+        const std::size_t next = next_ % SampleChannelRingSize;
+        for (std::size_t slot = 0; slot < SampleChannelRingSize; ++slot)
+        {
+            if (slot != next && !slots_[slot].IsPaused())
+                continue;
+            const SampleChannelResult stopped = slots_[slot].Stop();
+            if (stopped.error)
+                return stopped.error;
+        }
+        slots_[next] = started;
+        newest_ = next;
+        next_ = (next + 1) % SampleChannelRingSize;
         return std::nullopt;
     }
 
@@ -367,6 +378,20 @@ public:
     [[nodiscard]] std::optional<int> SetPitch(const float pitch) noexcept
     {
         return ForEach([pitch](Channel& channel) noexcept { return channel.SetPitch(pitch); });
+    }
+    // Pauses or resumes every slot but the newest, whose start may still be held paused for a pending seek.
+    [[nodiscard]] std::optional<int> SetEarlierPaused(const bool paused) noexcept
+    {
+        std::optional<int> firstError;
+        for (std::size_t slot = 0; slot < SampleChannelRingSize; ++slot)
+        {
+            if (slot == newest_)
+                continue;
+            const SampleChannelResult result = slots_[slot].SetPaused(paused);
+            if (!firstError)
+                firstError = result.error;
+        }
+        return firstError;
     }
 
     // The newest start's channel, for what only the newest start takes (DSP delay, seeking, preparation).
@@ -527,7 +552,8 @@ public:
     [[nodiscard]] virtual std::size_t SoundingChannels() const noexcept { return IsPlaying() ? 1 : 0; }
     // Restarts at settings.startPositionMicroseconds. A sample starts on the next channel of its
     // SampleChannelRing, so a restart right after the sound ended in the mixer is never lost and the earlier
-    // start's tail goes on; a stream seeks its one channel. The voice must still be controllable. A true return
+    // start's tail goes on (on its own bus, which the caller keeps alive as AudioPlaybackManager does; a paused
+    // earlier tail is stopped); a stream seeks its one channel. The voice must still be controllable. A true return
     // accepts the restart; poll PreparationState before resuming clocks.
     [[nodiscard]] virtual bool Restart(
         const AudioPlaybackSettings& settings,
@@ -1148,6 +1174,8 @@ private:
 // ===== BEGIN Engine\Audio\System\AudioPlaybackManager.h =====
 
 
+#include <array>
+#include <cstddef>
 #include <map>
 #include <optional>
 
@@ -1167,6 +1195,7 @@ public:
     AudioPlaybackManager& operator=(const AudioPlaybackManager&) = delete;
 
     // Retains the clip and optional bus until playback ends or is stopped.
+    // A restart's earlier tail keeps its own bus (see Restart).
     // The caller must keep any parent buses and attached effects alive.
     // Empty, with the reason in errorMessage, when playback could not start.
     [[nodiscard]] std::optional<AudioPlaybackId> Play(
@@ -1178,8 +1207,11 @@ public:
     // Restart that replaces an ended channel. Reacquire it after Restart.
     [[nodiscard]] AudioVoice* FindVoice(AudioPlaybackId id) noexcept;
     [[nodiscard]] const AudioVoice* FindVoice(AudioPlaybackId id) const noexcept;
-    // Reuses a live channel, or replaces an ended/stolen one under the same
-    // ID, retaining the clip and new bus. Active-channel errors propagate.
+    // Restarts a live voice (a sample on a new channel beside its earlier tail,
+    // a stream by seeking its one channel), or replaces an ended/stolen voice
+    // under the same ID. Retains the clip and the new bus, and keeps the bus of
+    // each earlier start the voice may still sound (SampleChannelRingSize
+    // starts in all) until the voice ends. Active-channel errors propagate.
     [[nodiscard]] bool Restart(
         AudioPlaybackId id,
         const AudioPlaybackSettings& settings,
@@ -1192,10 +1224,24 @@ public:
     [[nodiscard]] std::size_t PlaybackCount() const noexcept;
 
 private:
+    // The bus of each start a voice may still sound, in the round robin of the
+    // voice's SampleChannelRing, so an earlier tail never outlives its bus.
+    // A stream keeps an earlier bus no longer than the voice.
+    class StartBuses final
+    {
+    public:
+        explicit StartBuses(std::shared_ptr<AudioBus> first) noexcept;
+        void Start(std::shared_ptr<AudioBus> bus) noexcept;
+
+    private:
+        std::array<std::shared_ptr<AudioBus>, SampleChannelRingSize> slots_{};
+        std::size_t next_{};
+    };
+
     struct Playback
     {
         std::shared_ptr<AudioClip> clip;
-        std::shared_ptr<AudioBus> bus;
+        StartBuses buses;
         std::unique_ptr<AudioVoice> voice;
     };
     std::map<AudioPlaybackId, Playback> playbacks_;

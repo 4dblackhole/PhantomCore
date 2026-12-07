@@ -21,7 +21,7 @@ int main()
 {
     ReportTestFailuresWithoutWindows();
     const int cpuResult = TestCollisionAndVisual2D();
-    const int audioClockResult = TestAudioMixerClockEstimator() + TestSampleChannelRing();
+    const int audioResult = TestAudioMixerClockEstimator() + TestSampleChannelRing();
     const int renderingResult = TestRenderSchedule() + TestImageMipChain() + TestImageFit() + TestImageFileDecoding() +
                                 TestImageFileEncoding() +
                                 TestImageLeases();
@@ -29,6 +29,6 @@ int main()
                            TestVisual2DTextField() + TestVisual2DControls() + TestVisual2DDropdown() +
                            TestVisual2DButtons() +
                            TestVisual2DHints() + TestVisual2DModal();
-    const bool engineFailed = cpuResult != 0 || audioClockResult != 0;
+    const bool engineFailed = cpuResult != 0 || audioResult != 0;
     return engineFailed || renderingResult != 0 || textResult != 0 ? 1 : 0;
 }

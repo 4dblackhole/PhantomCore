@@ -7,7 +7,9 @@
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <limits>
 #include <memory>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -20,6 +22,22 @@ namespace
     constexpr std::uint32_t ToneRate = 48000;
     constexpr double ToneHertz = 1000.0;
     constexpr double ToneLevel = 0.25;
+    constexpr double FullScale = std::numeric_limits<std::int16_t>::max();
+    // Tone lengths, and how long the checks wait for a channel to end: SettleMilliseconds outlasts the short tone and
+    // the long tone at FastPitch, yet ends well before the long tone does; FastSettleMilliseconds outlasts the short
+    // tone at FastPitch. The margins keep a late sleep (another process using the PC) from failing a check.
+    constexpr int ShortToneMilliseconds = 300;
+    constexpr int LongToneMilliseconds = 1000;
+    constexpr float FastPitch = 4.0F;
+    constexpr int SettleMilliseconds = 450;
+    constexpr int FastSettleMilliseconds = 150;
+    static_assert(SettleMilliseconds > ShortToneMilliseconds);
+    static_assert(SettleMilliseconds > LongToneMilliseconds / FastPitch);
+    static_assert(LongToneMilliseconds - SettleMilliseconds >= 500);
+    static_assert(FastSettleMilliseconds > ShortToneMilliseconds / FastPitch);
+    // A sleep may wake one Windows timer tick (15.6 ms by default) late, so a timed restart sleeps until this long
+    // before its moment and spins only the rest.
+    constexpr auto SpinMargin = std::chrono::milliseconds{20};
 
     void Require(const bool value, const std::string& message)
     {
@@ -38,8 +56,8 @@ namespace
         std::vector<std::int16_t> samples(frames);
         for (std::size_t i = 0; i < frames; ++i)
         {
-            const double phase = 2.0 * 3.14159265358979323846 * ToneHertz * static_cast<double>(i) / ToneRate;
-            samples[i] = static_cast<std::int16_t>(std::lround(std::sin(phase) * ToneLevel * 32767.0));
+            const double phase = 2.0 * std::numbers::pi * ToneHertz * static_cast<double>(i) / ToneRate;
+            samples[i] = static_cast<std::int16_t>(std::lround(std::sin(phase) * ToneLevel * FullScale));
         }
         return TemporaryWave("sample-channels-" + name, 1, ToneRate, samples);
     }
@@ -77,6 +95,25 @@ namespace
         Require(voice.Restart(settings, nullptr, error), error);
     }
 
+    void WaitReady(AudioSystem& audio, AudioVoice& voice)
+    {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{3};
+        while (voice.PreparationState() != AudioPreparationStatus{AudioPreparationState::Ready})
+        {
+            Require(std::chrono::steady_clock::now() < deadline, "The seek timed out.");
+            audio.Update();
+            SleepFor(1);
+        }
+    }
+
+    // Sleeps until SpinMargin before the moment, then spins the rest, so one core is busy only for the margin.
+    void WaitUntil(const std::chrono::steady_clock::time_point moment)
+    {
+        std::this_thread::sleep_until(moment - SpinMargin);
+        while (std::chrono::steady_clock::now() < moment)
+            std::this_thread::yield();
+    }
+
     // A restart right around the end of the sound must be heard. Rewinding a channel the mixer was just ending
     // was silent: FMOD accepted every call and released the channel at the next update. Restarts sweep the end of
     // the sound in quarter milliseconds, as the manager makes them: only while the voice still reports playing.
@@ -96,8 +133,7 @@ namespace
             audio.Update();
             const auto restartAt = started + std::chrono::microseconds{
                 (ToneMilliseconds - SweepQuarterMilliseconds / 8) * 1000 + step * 250};
-            while (std::chrono::steady_clock::now() < restartAt)
-                std::this_thread::yield();
+            WaitUntil(restartAt);
             if (!voice->IsPlaying())
                 continue;
             ++restarted;
@@ -119,7 +155,7 @@ namespace
     void VerifyRing(AudioSystem& audio)
     {
         constexpr int Starts = 6;
-        const auto wave = Tone("long", 1000);
+        const auto wave = Tone("long", LongToneMilliseconds);
         auto clip = LoadReady(audio, wave, AudioLoadMode::SampleAsync);
         auto voice = Start(*clip);
         audio.Update();
@@ -142,54 +178,95 @@ namespace
     // Pause, volume and pitch reach the earlier channel as well as the newest; each start uses its own settings.
     void VerifyChannelControl(AudioSystem& audio)
     {
-        const auto wave = Tone("control", 300);
-        auto clip = LoadReady(audio, wave, AudioLoadMode::SampleAsync);
+        const auto shortWave = Tone("control", ShortToneMilliseconds);
+        auto clip = LoadReady(audio, shortWave, AudioLoadMode::SampleAsync);
+        const auto longWave = Tone("control-long", LongToneMilliseconds);
+        auto longClip = LoadReady(audio, longWave, AudioLoadMode::SampleAsync);
         std::string error;
         auto voice = Start(*clip);
         Restart(*voice);
         audio.Update();
         Require(voice->SoundingChannels() == SampleChannelRingSize, "Two starts sound on two channels.");
         Require(voice->SetPaused(true, error), error);
-        SleepFor(450);
+        SleepFor(SettleMilliseconds);
         audio.Update();
         Require(voice->SoundingChannels() == SampleChannelRingSize, "Pausing holds both channels.");
         Require(voice->SetVolume(0.5F, error), error);
         Require(voice->SetPaused(false, error), error);
-        SleepFor(450);
+        SleepFor(SettleMilliseconds);
         audio.Update();
         Require(voice->SoundingChannels() == 0, "Resuming plays both channels to the end.");
 
         voice = Start(*clip);
         Restart(*voice);
-        Require(voice->SetPitch(4.0F, error), error);
-        SleepFor(150);
+        Require(voice->SetPitch(FastPitch, error), error);
+        SleepFor(FastSettleMilliseconds);
         audio.Update();
         Require(voice->SoundingChannels() == 0, "Pitch speeds up both channels.");
 
-        voice = Start(*clip);
+        // The earlier start plays the long tone at its own pitch; only the fast restart ends within the wait.
+        voice = Start(*longClip);
         AudioPlaybackSettings fast;
-        fast.pitch = 4.0F;
+        fast.pitch = FastPitch;
         Restart(*voice, fast);
-        SleepFor(150);
+        SleepFor(SettleMilliseconds);
         audio.Update();
         Require(voice->SoundingChannels() == 1, "The restart's pitch applies to the new channel only.");
         Require(voice->Stop(error), "Stop after the pitch check: " + error);
 
-        // A restart on a bus plays its new channel through that bus: a bus at four times the pitch ends it early.
+        // A restart on a bus plays its new channel through that bus: a bus at FastPitch ends it early.
         const auto fastBus = audio.CreateBus("fast", nullptr, error);
-        Require(fastBus != nullptr && fastBus->SetPitch(4.0F, error), error);
-        const auto busVoice = Start(*clip);
+        Require(fastBus != nullptr && fastBus->SetPitch(FastPitch, error), error);
+        const auto busVoice = Start(*longClip);
         Require(busVoice->Restart({}, fastBus.get(), error), error);
-        SleepFor(150);
+        SleepFor(SettleMilliseconds);
         audio.Update();
         Require(busVoice->SoundingChannels() == 1, "The restart's bus applies to the new channel only.");
         Require(busVoice->Stop(error), "Stop after the bus check: " + error);
     }
 
-    // The manager keeps one ID for a voice whose restarts sound on several channels.
+    // A paused earlier tail and a restart that seeks: the tail never comes back cut off, and only the seeking start
+    // is held paused.
+    void VerifyPausedRestarts(AudioSystem& audio)
+    {
+        constexpr std::uint64_t SeekMicroseconds = 100'000;
+        const auto wave = Tone("paused", ShortToneMilliseconds);
+        auto clip = LoadReady(audio, wave, AudioLoadMode::SampleAsync);
+        std::string error;
+
+        // Restarting a paused voice stops the paused tail; resuming later plays only the new start.
+        auto voice = Start(*clip);
+        Require(voice->SetPaused(true, error), error);
+        Restart(*voice);
+        audio.Update();
+        Require(voice->SoundingChannels() == 1, "A restart stops the paused earlier channel.");
+        SleepFor(SettleMilliseconds);
+        audio.Update();
+        Require(voice->SoundingChannels() == 0, "Nothing paused is left behind after the new start ends.");
+
+        // A paused restart at a position holds only the new channel: the earlier tail plays on and ends.
+        voice = Start(*clip);
+        AudioPlaybackSettings seek;
+        seek.startPositionMicroseconds = SeekMicroseconds;
+        seek.startPaused = true;
+        Restart(*voice, seek);
+        WaitReady(audio, *voice);
+        audio.Update();
+        Require(voice->SoundingChannels() == SampleChannelRingSize, "The tail and the held start both sound.");
+        SleepFor(SettleMilliseconds);
+        audio.Update();
+        Require(voice->SoundingChannels() == 1, "The earlier tail was not paused by the seek; the new start waits.");
+        Require(voice->SetPaused(false, error), error);
+        SleepFor(SettleMilliseconds);
+        audio.Update();
+        Require(voice->SoundingChannels() == 0, "Resuming plays the held start to the end, with no cut-off tail.");
+    }
+
+    // The manager keeps one ID for a voice whose restarts sound on several channels, and the bus of every start the
+    // voice may still sound: an earlier tail keeps its bus after a restart on another bus.
     void VerifyManager(AudioSystem& audio)
     {
-        const auto wave = Tone("manager", 1000);
+        const auto wave = Tone("manager", LongToneMilliseconds);
         std::shared_ptr<AudioClip> clip = LoadReady(audio, wave, AudioLoadMode::SampleAsync);
         AudioPlaybackManager manager;
         std::string error;
@@ -203,23 +280,29 @@ namespace
         Require(manager.PlaybackCount() == 1 && voice != nullptr && voice->SoundingChannels() == SampleChannelRingSize,
                 "Restarts through the manager keep one playback and two channels.");
         Require(manager.Stop(*id, error) && manager.PlaybackCount() == 0, error);
+
+        std::shared_ptr<AudioBus> first = audio.CreateBus("first", nullptr, error);
+        Require(first != nullptr, error);
+        const std::weak_ptr<AudioBus> firstHeld = first;
+        const auto busId = manager.Play(clip, {}, std::move(first), error);
+        Require(busId.has_value(), error);
+        const std::shared_ptr<AudioBus> second = audio.CreateBus("second", nullptr, error);
+        Require(second != nullptr && manager.Restart(*busId, {}, second, error), error);
+        Require(!firstHeld.expired(), "The earlier tail keeps its bus after a restart on another bus.");
+        Require(manager.Restart(*busId, {}, second, error), error);
+        Require(firstHeld.expired(), "The start that replaced the earlier tail releases its bus.");
+        Require(manager.Stop(*busId, error), error);
     }
 
     // A stream still seeks its one channel.
     void VerifyStream(AudioSystem& audio)
     {
-        const auto wave = Tone("stream", 1000);
+        const auto wave = Tone("stream", LongToneMilliseconds);
         auto clip = LoadReady(audio, wave, AudioLoadMode::StreamAsyncAccurate);
         auto voice = Start(*clip);
         for (int start = 0; start < 3; ++start)
             Restart(*voice);
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{3};
-        while (voice->PreparationState() != AudioPreparationStatus{AudioPreparationState::Ready})
-        {
-            Require(std::chrono::steady_clock::now() < deadline, "The stream seek timed out.");
-            audio.Update();
-            SleepFor(1);
-        }
+        WaitReady(audio, *voice);
         audio.Update();
         Require(voice->SoundingChannels() == 1, "A restarted stream sounds on one channel.");
         std::string error;
@@ -231,7 +314,7 @@ namespace
     {
         constexpr int Restarts = 3000;
         constexpr int BurstRestarts = 1000;
-        const auto wave = Tone("stress", 300);
+        const auto wave = Tone("stress", ShortToneMilliseconds);
         auto clip = LoadReady(audio, wave, AudioLoadMode::SampleAsync);
         auto voice = Start(*clip);
         std::size_t most = 0;
@@ -270,6 +353,7 @@ int TestSampleChannels()
         VerifyRestartAroundEnd(audio);
         VerifyRing(audio);
         VerifyChannelControl(audio);
+        VerifyPausedRestarts(audio);
         VerifyManager(audio);
         VerifyStream(audio);
         VerifyStress(audio);

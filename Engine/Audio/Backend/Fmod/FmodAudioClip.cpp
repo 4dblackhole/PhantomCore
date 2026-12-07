@@ -83,6 +83,12 @@ namespace
             bool playing = false;
             return channel != nullptr && channel->isPlaying(&playing) == FMOD_OK && playing;
         }
+        [[nodiscard]] bool IsPaused() const noexcept
+        {
+            FMOD::Channel* const channel = Native();
+            bool paused = false;
+            return channel != nullptr && channel->getPaused(&paused) == FMOD_OK && paused;
+        }
         [[nodiscard]] SampleChannelResult Stop() noexcept
         {
             FMOD::Channel* const channel = Native();
@@ -111,7 +117,8 @@ namespace
         }
 
     private:
-        [[nodiscard]] static SampleChannelResult Ended() noexcept { return {.ended = true}; }
+        // Nothing is left to control on a channel that ended; that is not a failure.
+        [[nodiscard]] static SampleChannelResult Ended() noexcept { return {}; }
 
         [[nodiscard]] static SampleChannelResult Result(const FMOD_RESULT result) noexcept
         {
@@ -186,10 +193,10 @@ namespace
             }
             if (seekStage_ == SeekStage::AwaitSeek)
             {
-                // Every channel was held paused while the seek was pending.
-                const std::optional<int> error = channels_.SetPaused(pausedAfterSeek_);
-                if (error)
-                    return FailPreparation(static_cast<FMOD_RESULT>(*error));
+                // Only the newest start, the one that seeks, was held paused; earlier tails follow SetPaused as ever.
+                const SampleChannelResult resumed = channels_.Newest().SetPaused(pausedAfterSeek_);
+                if (resumed.error)
+                    return FailPreparation(static_cast<FMOD_RESULT>(*resumed.error));
                 seekStage_ = SeekStage::None;
             }
             sourceReady_ = true;
@@ -283,9 +290,12 @@ namespace
             if (seekStage_ != SeekStage::None)
             {
                 pausedAfterSeek_ = paused;
-                // A pending seek must never become audible before Ready: every channel stays paused until then.
+                // A pending seek must never become audible before Ready: the newest start stays paused until then,
+                // while an earlier sample tail takes the request.
+                const std::optional<int> earlier = channels_.SetEarlierPaused(paused);
+                const SampleChannelResult held = channels_.Newest().SetPaused(true);
                 return Apply(
-                    "FMOD::Channel::setPaused", ChannelsResult(sounding, channels_.SetPaused(true)), errorMessage);
+                    "FMOD::Channel::setPaused", ChannelsResult(sounding, earlier ? earlier : held.error), errorMessage);
             }
             return Apply(
                 "FMOD::Channel::setPaused", ChannelsResult(sounding, channels_.SetPaused(paused)), errorMessage);
@@ -375,7 +385,7 @@ namespace
         {
             if (error)
                 return static_cast<FMOD_RESULT>(*error);
-            return sounding && HasLiveSystem() ? FMOD_OK : FMOD_ERR_INVALID_HANDLE;
+            return sounding ? FMOD_OK : FMOD_ERR_INVALID_HANDLE;
         }
 
         // Pauses the stream's channel and applies bus, volume, pitch and DSP delay in this

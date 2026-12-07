@@ -43,6 +43,7 @@ namespace
         explicit ProbeChannel(ProbeState& state) noexcept : state_(&state) {}
 
         [[nodiscard]] bool IsPlaying() const noexcept { return state_ != nullptr && state_->playing; }
+        [[nodiscard]] bool IsPaused() const noexcept { return IsPlaying() && state_->paused; }
         [[nodiscard]] SampleChannelResult Stop() noexcept
         {
             return Call([](ProbeState& state) noexcept { ++state.stops; state.playing = false; });
@@ -65,7 +66,7 @@ namespace
         [[nodiscard]] SampleChannelResult Call(const Change& change) noexcept
         {
             if (!IsPlaying())
-                return {.ended = true};
+                return {};
             if (state_->refuse)
                 return {.error = state_->refuse};
             change(*state_);
@@ -134,6 +135,34 @@ namespace
         states[0].refuse.reset();
     }
 
+    // A paused earlier channel is stopped by the next start, so resuming never replays its cut-off tail. While the
+    // newest start is held paused for a seek, a pause request reaches only the earlier channels.
+    void TestPausedSlots()
+    {
+        std::vector<ProbeState> states(3);
+        Ring ring{ProbeChannel{states[0]}};
+        Check(!ring.SetPaused(true) && states[0].paused, "The first channel is paused.");
+        Check(!ring.Start(ProbeChannel{states[1]}) && states[0].stops == 1 && ring.SoundingCount() == 1,
+              "A start stops the paused earlier channel though its slot is not the next one's turn.");
+        Check(!ring.Start(ProbeChannel{states[2]}) && states[1].stops == 0 && ring.SoundingCount() == 2,
+              "The next start takes the stopped channel's slot; the unpaused one goes on.");
+        states[2].paused = true;
+        std::vector<ProbeState> later(1);
+        Check(!ring.Start(ProbeChannel{later[0]}) && states[2].stops == 1 && states[1].stops == 1,
+              "A start stops the paused newest channel and the next slot's channel.");
+
+        std::vector<ProbeState> held(2);
+        Ring seeking{ProbeChannel{held[0]}};
+        Check(!seeking.Start(ProbeChannel{held[1]}), "Two starts before the held seek.");
+        held[1].paused = true;
+        Check(!seeking.SetEarlierPaused(false) && !held[0].paused && held[1].paused,
+              "SetEarlierPaused leaves the newest start as it is.");
+        Check(!seeking.SetEarlierPaused(true) && held[0].paused && held[1].paused,
+              "SetEarlierPaused reaches the earlier channel.");
+        Ring single;
+        Check(!single.SetEarlierPaused(true), "A ring without earlier channels has nothing to pause.");
+    }
+
     // Destroying the ring stops what it still plays (RAII).
     void TestDestruction()
     {
@@ -173,6 +202,7 @@ int TestSampleChannelRing()
     TestRoundRobin();
     TestEndedSlots();
     TestControl();
+    TestPausedSlots();
     TestDestruction();
     TestManyStarts();
     if (failureCount != 0)
