@@ -488,13 +488,6 @@ std::optional<WindowPosition> Win32Window::TakeUserMove() noexcept
     return Position();
 }
 
-// Gives the window the frame and position its mode asks for:
-// - a client size that covers the monitor, in either mode: no frame, at the monitor's top-left;
-// - a remembered position (SetPosition, a finished drag): the client area goes there, brought inside
-//   the monitor (no frame) or the work area (framed) when it does not fit;
-// - otherwise Borderless: no frame, centred on the monitor;
-// - otherwise Windowed: framed. It stays where it is while it fits the work area and is centred there
-//   otherwise, so the title bar never ends up off screen.
 std::optional<RECT> Win32Window::FramedClient(const UINT dpi) const noexcept
 {
     const auto style = static_cast<DWORD>(GetWindowLongPtrW(window_, GWL_STYLE));
@@ -505,6 +498,13 @@ std::optional<RECT> Win32Window::FramedClient(const UINT dpi) const noexcept
     return outer;
 }
 
+// Gives the window the frame and position its mode asks for:
+// - a client size that covers the monitor, in either mode: no frame, at the monitor's top-left;
+// - a remembered position (SetPosition, a finished drag): the client area goes there, brought inside
+//   the monitor (no frame) or the work area (framed) when it does not fit;
+// - otherwise Borderless: no frame, centred on the monitor;
+// - otherwise Windowed: framed. It stays where it is while it fits the work area and is centred there
+//   otherwise, so the title bar never ends up off screen.
 bool Win32Window::Place(const WindowResolution size, const WindowMode mode, std::string &error)
 {
     MONITORINFO monitor{};
