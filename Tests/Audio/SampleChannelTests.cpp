@@ -174,6 +174,16 @@ namespace
         audio.Update();
         Require(voice->SoundingChannels() == 1, "The restart's pitch applies to the new channel only.");
         Require(voice->Stop(error), "Stop after the pitch check: " + error);
+
+        // A restart on a bus plays its new channel through that bus: a bus at four times the pitch ends it early.
+        const auto fastBus = audio.CreateBus("fast", nullptr, error);
+        Require(fastBus != nullptr && fastBus->SetPitch(4.0F, error), error);
+        const auto busVoice = Start(*clip);
+        Require(busVoice->Restart({}, fastBus.get(), error), error);
+        SleepFor(150);
+        audio.Update();
+        Require(busVoice->SoundingChannels() == 1, "The restart's bus applies to the new channel only.");
+        Require(busVoice->Stop(error), "Stop after the bus check: " + error);
     }
 
     // The manager keeps one ID for a voice whose restarts sound on several channels.
