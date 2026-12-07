@@ -73,7 +73,7 @@ Update는 노드의 컴포넌트 목록을 먼저, 자식 목록을 나중에 �
   - 올라가는 길의 노드는 모두 `OnPointerWheel`을 받는다(쓰지 않는 노드도 받기만 한다).
   - `PointerReceiverComponent`는 휠 처리기(`wheelHandler`)를 달면 휠을 쓰고(참), 없으면 휠을 일반 처리기에 주고 위로 보낸다.
 - 눌림이 끝나면(놓기, 라우터 `Reset`, 노드나 그 조상의 숨김·비활성, `EndPresses`) 노드의 모든 컴포넌트가 `OnPressEnded()`를
-  받는다. 끌기를 붙잡는 컴포넌트(스크롤바, 끌어 스크롤하는 영역, 슬라이더, 숫자 끌기)는 여기서 끝내고 값을 그 자리에서 되돌린다.
+  받는다. 끌기를 붙잡는 컴포넌트(스크롤바, 끌어 스크롤하는 영역, 슬라이더, 숫자 상자)는 여기서 끝내고 값을 그 자리에서 되돌린다.
   한 곳(`SetPressed`)에서 부르므로 끝나는 길마다 같다. 숨김·비활성·`EndPresses`는 하위 트리 전체의 눌림을 끝낸다(닫히는 판).
 
 ## 키보드 포커스와 입력칸
@@ -119,13 +119,9 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
   우클릭 메뉴는 없다.
 - 단어 경계는 글자·숫자(한글·가나·한자 포함) / 공백 / 문장부호가 바뀌는 곳이다. Ctrl+←→는 공백을 먼저 건너뛴다.
 - 커서는 렌더러가 게시한 caret stop(클러스터 경계)으로만 움직인다. stop이 없으면 코드 포인트 경계다.
-- 숫자 끌기(`SetScrub(NumberScrub)`): 누른 채 가로로 `threshold`(기본 4) 이상 움직이면 그 숫자가 Canvas 단위당 `unitsPerPixel`만큼
-  바뀌고 `[minimum, maximum]` 안에 머문다. 바뀔 때마다 `ValueChanged`, 놓을 때 `ValueCommitted` 하나, 그 뒤 다음 키보드 차례에
-  포커스를 놓는다. 그만큼 움직이지 않은 누르기는 클릭이다(커서, 입력). 놓지 않고 끝난 끌기(숨김·비활성, 포커스를 잃음·Esc)는
-  숫자를 곧바로 되돌리고 아무것도 알리지 않는다. 값은 double로 실어 int32는 늘 정확하다(2^53까지).
-  컴포넌트는 `OnKeyboardTurn`에서도 `releaseFocus`로 포커스를 놓을 수 있다. `ReleaseFocus()`는 화면이 다른 키보드 편집을
-  시작할 때 다음 키보드 차례에 포커스를 놓게 한다.
-  서로게이트 쌍은 쪼개지 않는다.
+- 끌어서 바꾸는 숫자는 입력칸이 아니라 [숫자 상자](#버튼스위치탭슬라이더숫자-상자)다.
+- 컴포넌트는 `OnKeyboardTurn`에서도 `releaseFocus`로 포커스를 놓을 수 있다. `ReleaseFocus()`는 화면이 다른 키보드 편집을
+  시작할 때 다음 키보드 차례에 포커스를 놓게 한다. 서로게이트 쌍은 쪼개지 않는다.
 - 붙여넣기는 줄바꿈·탭·제어 문자를 지우고(공백으로 바꾸지 않음), 허용 글자(`allowedCharacters`)에 없는 글자가 있으면
   통째로 거부하고, `maxLength`까지 자른다. 조합 확정이 `maxLength`를 넘으면 넘는 부분을 버린다.
   `maxLength`는 `MaximumDrawnTextUnits`(1,000 UTF-16) 이하다.
@@ -309,13 +305,14 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
   툴팁은 나머지 0.58)와 `WrapText`. 공백 뒤에서 나누고, 가나·한자는 아무 글자 뒤에서, 한글은 단어째 둔다. 한 줄보다 긴 단어는
   글자 사이에서 나누고 서로게이트 쌍은 자르지 않는다. 글에 있던 줄바꿈은 지킨다.
 
-### 버튼·스위치·탭·슬라이더
+### 버튼·스위치·탭·슬라이더·숫자 상자
 
 | 컨트롤 | 만들기 | 알림 | 스타일 |
 | --- | --- | --- | --- |
 | 버튼 | `CreateButton(parent, bounds, text, ButtonStyle)` | 위에서 눌렀다 위에서 떼면 `Clicked` | 틀(`ControlFill`, 모서리 포함), 글, 비활성 글, 아이콘(앞), 안쪽 여백, 밑줄(`ControlFill`·`underlineHeight`) |
 | 스위치 | `CreateSwitch`, `SetCaption` | 노드 어디든(캡션 포함) 클릭이 뒤집고 `ValueCommitted`(켬 1, 끔 0) | 켬·끔 트랙, 비활성 알파, 손잡이, 트랙 크기(0이면 노드 크기), 캡션 글·자리(앞·뒤)·간격·비활성 색 |
 | 탭 묶음 | `CreateTabGroup(parent, bounds, tabs, TabStyle)` | 고르지 않은 켜진 탭 클릭만 `SelectionChanged`(번호) | 글, 고른 글, 꺼진 글, 배경, 고른 탭 배경(`chosenBackground`), 고르지 않은 탭 테두리(`border`·`borderThickness`), 밑줄, 간격, 휠 한 칸 |
+| 숫자 상자 | `CreateNumberBox(parent, bounds, NumberBoxRange, value, NumberBoxStyle)`, `SetCaption` | 끄는 중 바뀔 때마다 `ValueChanged`, 놓을 때 `ValueCommitted` 하나. 휠 한 칸·↑↓·입력 확정은 값이 바뀌면 `ValueCommitted` | 상자 틀(`ControlFill`, 상자의 상태: hover·눌림·키보드·비활성), 상자 글(`TextFieldStyle`, 그 틀은 쓰지 않음), 캡션 글·폭(0이면 없음)·간격, 상자 폭(0이면 남은 자리), 단위 글·간격, 끌기 한 틱 거리(`pixelsPerStep`)·문턱(`dragThreshold`) |
 | 슬라이더 | `CreateSlider(parent, bounds, SliderRange, value, SliderStyle)` | 끄는 중 바뀔 때마다 `ValueChanged`, 놓을 때 `ValueCommitted` 하나 | 레일·채움·손잡이(각각 `ControlFill`), 레일 높이, 손잡이 크기(`knobSize`, 0인 축은 손잡이 그림 크기, 그림도 없으면 `DefaultKnobSize`), 값 자리(폭·간격·글·뒤 글자) |
 
 - 버튼: 누른 채 밖으로 나가면 눌림 모양을 지키고 밖에서 떼면 클릭이 아니다. 비활성 버튼은 누르기를 받지 않는다.
@@ -325,10 +322,30 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
   (Segmented), `borderThickness`가 있으면 고르지 않은 탭에 네 변 선을 긋는다.
 - 슬라이더의 레일·채움은 그림 조각 규칙으로 그린다(채움이 두 끝보다 짧으면 끝을 같은 비율로 줄인다). 손잡이는 조각 없이 통째다.
   세 부분은 슬라이더 하나의 상태(끄는 중은 눌림)로 칠한다. 양 끝값은 범위가 단계의 배수가 아니어도 닿는다.
-- 스위치·탭·슬라이더의 `SetOn`·`SetChosen`·`SetTabs`·`SetValue`는 알리지 않는다. 비활성이면 누르기를 받지 않는다.
+- 스위치·탭·슬라이더·숫자 상자의 `SetOn`·`SetChosen`·`SetTabs`·`SetValue`는 알리지 않는다. 비활성이면 누르기를 받지 않는다.
 - 캡션이 있는 스위치는 줄 전체가 스위치다: 트랙은 오른쪽 끝(`captionAfterTrack`이면 왼쪽 끝)에 높이 가운데로, 캡션은 남은 자리에
   `captionGap`만큼 떨어져 놓인다. 비활성이면 캡션은 `disabledCaption` 색, 없으면 비활성 알파로 그린다.
 - 탭 묶음은 가로 `ScrollView`다. 탭 너비는 주는 값이고 넘치면 휠로 스크롤한다. 새 탭 목록은 고른 번호가 남아 있으면 지킨다.
+- 숫자 상자(`NumberBoxComponent`): 값은 double이고 `decimals` 자리로 반올림해(0이면 정수, 최대 6자리) `[minimum, maximum]`
+  안에 둔다. 반올림은 값의 가장 짧은 십진 글로 0에서 먼 쪽 반값을 올린다(`RoundToPlaces`: 2자리에서 1.005는 1.01).
+  범위 양 끝도 같은 자리로 반올림한다. 양 끝은 0에서 `NumberBoxRange::Limit(decimals)` = 10^(15 − decimals) 안이다
+  (정수 1e15, 6자리 1e9). 그래서 값은 자리까지 15자리 이하이고, double이 정확히 담아 보이는 그대로다.
+  - 한 틱(끌기 `pixelsPerStep`, 휠 한 칸, ↑·↓ 한 번)은 지금 값에서 `step`을 더하거나 뺀다. 슬라이더와 달리 step의 배수로
+    맞추지 않는다(2.33에서 0.05 한 틱은 2.38). `step`은 마지막 자리의 배수로 준다(0.05와 2자리).
+  - 끌기: 상자를 누른 채 가로로 `dragThreshold` 이상 움직이면 누를 때 수(치던 글이 숫자면 그 수)에서 `pixelsPerStep`마다
+    한 틱이다. 놓으면 키보드를 놓는다. 놓지 않고 끝난 끌기(숨김·비활성, 라우터 `Reset`)는 누를 때 값과 글을 그대로
+    되돌리고 알리지 않는다(치던 글은 계속 쳐 있다). 끄는 중 Esc는 되돌리고 친 글도 버린다. 끄는 중 Enter와 포커스 잃음은
+    끌기를 같은 방법으로 되돌린 뒤 끌기 전에 친 글을 받는다.
+  - 입력: 그만큼 움직이지 않은 누르기는 클릭이고 상자가 키보드를 받는다. 글 편집은 자식 입력칸(충돌체 없음)이 하고 상자가
+    차례·입력을 넘긴다(드롭다운 검색과 같다). 글자는 숫자·`-`·`.`이고 치기와 붙여넣기가 같다. Enter와 포커스 잃음은 글을
+    값으로 받아 자리로 반올림하고 범위에 둔다(정수 상자의 1.5는 2, [0, 100]의 -5는 0). 바뀌었으면 알린다.
+    숫자로 읽을 수 없는 글과 Esc는 값을 다시 보이고 알리지 않는다.
+  - 휠·↑↓는 켜진 상자가 키보드를 가질 때만 쓴다. 그래서 목록 안 상자 위의 휠은 목록을 스크롤한다. 휠의 한 칸보다 작은
+    회전은 모은다.
+  - 상자만 누르기를 받는다(캡션·단위 제외). 비활성이면 누르기와 키보드를 받지 않고 캡션·단위를 흐리게 그린다.
+  - 상자 틀은 자식 입력칸 뒤의 부품이고 상자 노드의 상태(`ControlStateOf`, 키보드를 가지면 focused)로 칠한다.
+  - `FormatNumber(value, decimals)`·`ParseNumber(text)`·`RoundToPlaces(value, decimals)`가 보이는 글, 읽기, 반올림을
+    맡는다(`-0`은 보이지 않는다).
 - 슬라이더: 값은 범위 안에서 `step`에 맞춘다. 트랙(값 자리 제외)만 누르기를 받는다. 끌기는 트랙 밖에서도 따라가고 값은 끝에서
   멈춘다. 놓지 않고 끝난 끌기(라우터 `Reset`, 숨김·비활성)는 누를 때 값으로 되돌리고 알리지 않는다.
 
