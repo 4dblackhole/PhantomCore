@@ -495,6 +495,16 @@ std::optional<WindowPosition> Win32Window::TakeUserMove() noexcept
 // - otherwise Borderless: no frame, centred on the monitor;
 // - otherwise Windowed: framed. It stays where it is while it fits the work area and is centred there
 //   otherwise, so the title bar never ends up off screen.
+std::optional<RECT> Win32Window::FramedClient(const UINT dpi) const noexcept
+{
+    const auto style = static_cast<DWORD>(GetWindowLongPtrW(window_, GWL_STYLE));
+    const auto extended = static_cast<DWORD>(GetWindowLongPtrW(window_, GWL_EXSTYLE));
+    RECT outer{0, 0, static_cast<LONG>(clientWidth_), static_cast<LONG>(clientHeight_)};
+    if (!AddFrame(outer, style, GetMenu(window_) != nullptr, extended, dpi))
+        return std::nullopt;
+    return outer;
+}
+
 bool Win32Window::Place(const WindowResolution size, const WindowMode mode, std::string &error)
 {
     MONITORINFO monitor{};
@@ -806,17 +816,28 @@ LRESULT Win32Window::WindowProcedure(
         }
         break;
 
+    case WM_GETDPISCALEDSIZE:
+    {
+        // Asked before a scale change (also while the user drags the window to another monitor): the size for the
+        // new scale is the same client with that scale's frame, so the suggested rectangle in WM_DPICHANGED is
+        // already right and the dragged title bar stays under the cursor.
+        const std::optional<RECT> outer = FramedClient(static_cast<UINT>(wParam));
+        if (!outer)
+            return FALSE;
+        SIZE& size = *reinterpret_cast<SIZE*>(lParam);
+        size = SIZE{Width(*outer), Height(*outer)};
+        return TRUE;
+    }
+
     case WM_DPICHANGED:
     {
         // The window reached a monitor with another scale. The client keeps its pixel size (the game's resolution);
         // only the frame follows the new scale. The suggested rectangle gives where Windows wants it.
         const RECT& suggested = *reinterpret_cast<const RECT*>(lParam);
-        const auto style = static_cast<DWORD>(GetWindowLongPtrW(window_, GWL_STYLE));
-        const auto extended = static_cast<DWORD>(GetWindowLongPtrW(window_, GWL_EXSTYLE));
-        RECT outer{0, 0, static_cast<LONG>(clientWidth_), static_cast<LONG>(clientHeight_)};
-        if (AddFrame(outer, style, GetMenu(window_) != nullptr, extended, HIWORD(wParam)))
+        const std::optional<RECT> outer = FramedClient(HIWORD(wParam));
+        if (outer)
         {
-            SetWindowPos(window_, nullptr, suggested.left, suggested.top, Width(outer), Height(outer),
+            SetWindowPos(window_, nullptr, suggested.left, suggested.top, Width(*outer), Height(*outer),
                          SWP_NOZORDER | SWP_NOACTIVATE);
         }
         return 0;
