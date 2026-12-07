@@ -6,6 +6,17 @@
 
 namespace PhantomCore
 {
+AudioPlaybackManager::StartBuses::StartBuses(std::shared_ptr<AudioBus> first) noexcept
+{
+    Start(std::move(first));
+}
+
+void AudioPlaybackManager::StartBuses::Start(std::shared_ptr<AudioBus> bus) noexcept
+{
+    slots_[next_] = std::move(bus);
+    next_ = (next_ + 1) % SampleChannelRingSize;
+}
+
 AudioPlaybackManager::~AudioPlaybackManager()
 {
     StopAll();
@@ -34,13 +45,13 @@ std::optional<AudioPlaybackId> AudioPlaybackManager::Play(
     const bool lastId = id == std::numeric_limits<AudioPlaybackId>::max();
     nextId_ = lastId ? std::nullopt : std::optional<AudioPlaybackId>(id + 1);
     auto [entry, inserted] = playbacks_.emplace(
-        id, Playback{std::move(clip), std::move(bus), nullptr});
+        id, Playback{std::move(clip), StartBuses(bus), nullptr});
     static_cast<void>(inserted);
     try
     {
         Playback& playback = entry->second;
         playback.voice = playback.clip->Play(
-            settings, playback.bus.get(), errorMessage);
+            settings, bus.get(), errorMessage);
         if (playback.voice == nullptr)
         {
             playbacks_.erase(entry);
@@ -90,7 +101,7 @@ bool AudioPlaybackManager::Restart(
     const bool wasPlaying = playback.voice->IsPlaying();
     if (wasPlaying && playback.voice->Restart(settings, bus.get(), errorMessage))
     {
-        playback.bus = std::move(bus);
+        playback.buses.Start(std::move(bus));
         errorMessage.clear();
         return true;
     }
@@ -102,7 +113,7 @@ bool AudioPlaybackManager::Restart(
     if (!replacement)
         return false;
     playback.voice = std::move(replacement);
-    playback.bus = std::move(bus);
+    playback.buses = StartBuses(std::move(bus));
     errorMessage.clear();
     return true;
 }
