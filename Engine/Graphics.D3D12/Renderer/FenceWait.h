@@ -4,43 +4,11 @@
 #include <d3d12.h>
 
 #include <cstdint>
-#include <utility>
 
 namespace PhantomCore
 {
 namespace D3D12Detail
 {
-    // Owns a Win32 handle (a fence event, a swap chain's waitable object) and closes it when reset or destroyed.
-    class UniqueHandle final
-    {
-    public:
-        UniqueHandle() noexcept = default;
-        explicit UniqueHandle(const HANDLE handle) noexcept : handle_(handle) {}
-        ~UniqueHandle() { Reset(); }
-        UniqueHandle(UniqueHandle&& other) noexcept : handle_(std::exchange(other.handle_, nullptr)) {}
-        UniqueHandle& operator=(UniqueHandle&& other) noexcept
-        {
-            if (this != &other)
-                Reset(std::exchange(other.handle_, nullptr));
-            return *this;
-        }
-        UniqueHandle(const UniqueHandle&) = delete;
-        UniqueHandle& operator=(const UniqueHandle&) = delete;
-
-        [[nodiscard]] HANDLE Get() const noexcept { return handle_; }
-        [[nodiscard]] explicit operator bool() const noexcept { return handle_ != nullptr; }
-        // Closes the held handle, then holds handle.
-        void Reset(const HANDLE handle = nullptr) noexcept
-        {
-            if (handle_ != nullptr)
-                CloseHandle(handle_);
-            handle_ = handle;
-        }
-
-    private:
-        HANDLE handle_{};
-    };
-
     // How often a fence wait wakes to ask whether the device was removed.
     inline constexpr DWORD FenceWaitSliceMilliseconds = 100;
 

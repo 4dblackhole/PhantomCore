@@ -19,6 +19,8 @@
       <Filter>System</Filter>
     </ClInclude>
     <ClInclude Include="System\Borrowed.h"><Filter>System</Filter></ClInclude>
+    <ClInclude Include="System\UniqueHandle.h"><Filter>System</Filter></ClInclude>
+    <ClCompile Include="System\UniqueHandle.cpp"><Filter>System</Filter></ClCompile>
     <ClInclude Include="System\CrashDump.h"><Filter>System</Filter></ClInclude>
     <ClInclude Include="System\ThrownExceptionWatch.h"><Filter>System</Filter></ClInclude>
     <ClInclude Include="System\BackgroundWork.h"><Filter>System</Filter></ClInclude>

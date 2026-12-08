@@ -88,6 +88,10 @@ Client wWinMain → Run(unique_ptr<IGameClient>)
 - raw pointer는 따로 적지 않으면 비소유 참조다.
 - 호출보다 오래 남는 빌림(멤버, 저장한 콜백의 대상)은 `Borrowed<T>`로 두고, 빌려 주는 객체는 `BorrowAnchor`를 갖는다.
   검사 구성(Debug 기본)은 빌림이 남은 채 객체가 소멸하면 바로 멈춘다. 계약: [빌린 포인터 검사](BorrowedPointers.md).
+- Win32 자원의 RAII는 공개 도우미 둘을 쓴다(공개 헤더는 `Windows.h`를 넣지 않는다).
+  - `UniqueHandle`: HANDLE 하나를 소유하고 Reset·소멸 때 한 번 닫는다. `nullptr`와 `INVALID_HANDLE_VALUE`는 둘 다 "없음"이다.
+  - `ComApartment`: 이 스레드의 COM apartment. 성공한 진입만 끝에서 되돌린다. 생성자는 실패를 던지고(엔진 시작),
+    `TryEnter`는 던지지 않고 `Result()`(HRESULT)로 알린다(파일 대화 상자, 셸).
 - 가변 상태는 객체가 값 멤버로 소유하고 빌려준다. 싱글턴·정적·`thread_local` 상태를 두지 않는다(예: draw call 수는
   `D3D12Renderer`의 `FrameDrawRecorder`, Visual2D 노드 ID는 `NodeIdSource`). 예외 셋은
   [프로세스 전체 상태](EngineDiagnostics.md#프로세스-전체-상태)에 있다.
