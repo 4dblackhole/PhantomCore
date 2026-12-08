@@ -212,8 +212,7 @@ namespace
             {
                 MINIDUMP_EXCEPTION_INFORMATION exception{state.threadId, state.exception, FALSE};
                 // The cause rides along as the dump's comment, which debuggers show when they open it.
-                MINIDUMP_USER_STREAM comment{CommentStreamA, static_cast<ULONG>(state.causeLength + 1),
-                                             const_cast<char*>(cause)};
+                MINIDUMP_USER_STREAM comment{CommentStreamA, static_cast<ULONG>(state.causeLength + 1), state.cause};
                 MINIDUMP_USER_STREAM_INFORMATION streams{1, &comment};
                 state.written = CallWriter(file, state.exception != nullptr ? &exception : nullptr,
                                            cause != nullptr ? &streams : nullptr);
