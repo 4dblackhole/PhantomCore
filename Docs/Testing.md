@@ -107,6 +107,8 @@ Client 저장소와 같은 스크립트다. 규칙 이름과 뜻은 스크립트
 - 파일·규칙별 기준치(`style-baseline.json`)보다 늘면 실패한다. 새 파일의 기준치는 0이다.
 - 줄면 `--update-baseline`으로 낮춰 같은 PR에 커밋한다(낮추기만 한다).
 - 정말 필요한 자리는 그 줄이나 바로 윗줄에 `// style-allow(규칙): 이유`를 단다.
+- `style-config.json`의 `strict`에 든 규칙은 이유 주석이 있어도 센다. 엔진은 비워 둔다(raw pointer 멤버는 이유 주석으로 둔다).
+  멤버 포인터(`T C::*`)는 raw pointer 멤버로 세지 않는다.
 
 ```powershell
 python Scripts/Verify/check_style.py --changed      # PR 전: origin/main과 다른 파일과 새 파일만
