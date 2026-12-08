@@ -59,6 +59,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="Input\Input.h" />
+    <ClInclude Include="System\Borrowed.h" />
     <ClInclude Include="System\ComApartment.h" />
     <ClInclude Include="System\RuntimePaths.h" />
     <ClInclude Include="System\CrashDump.h" />
@@ -74,6 +75,7 @@
     <ClInclude Include="Input\Win32TextMessages.h" />
     <ClCompile Include="Input\Win32TextInputHost.cpp" />
     <ClInclude Include="Input\Win32TextInputHost.h" />
+    <ClCompile Include="System\Borrowed.cpp" />
     <ClCompile Include="System\ComApartment.cpp" />
     <ClCompile Include="System\RuntimePaths.cpp" />
     <ClCompile Include="System\CrashDump.cpp" />

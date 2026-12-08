@@ -68,7 +68,7 @@ private:
     // The window's own input context while it is detached; the system owns it with the window.
     HIMC defaultContext_{};
     // The owner's InputState, which Run declares before the window, so it outlives the host.
-    InputState* input_{};
+    Borrowed<InputState> input_;
     Win32TextMessageTranslator translator_;
     // Scratch for one message's events, reused.
     std::vector<TextInputEvent> translated_;

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "System/Borrowed.h"
+
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -44,6 +46,15 @@ class IWindowSize
   public:
     virtual ~IWindowSize() = default;
     [[nodiscard]] virtual WindowResolution ClientSize() const noexcept = 0;
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
+
+  private:
+    // In the interface, so every implementation lends itself; checked after the implementation's members are gone.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 // A client size that changes only when told: for runs without a window and for tests, which call SetClientSize

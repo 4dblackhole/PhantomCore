@@ -154,7 +154,7 @@ Win32TextInputHost::Quiet::~Quiet()
 void Win32TextInputHost::Initialize(const HWND window, InputState& input) noexcept
 {
     window_ = window;
-    input_ = &input;
+    input_ = Borrowed<InputState>(input);
     const Quiet quiet(*this);
     defaultContext_ = ImmAssociateContext(window_, nullptr);
 }

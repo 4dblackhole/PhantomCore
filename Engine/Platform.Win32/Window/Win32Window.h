@@ -109,7 +109,7 @@ private:
     std::optional<WindowPosition> placement_{};
     bool userMoved_{};
     // Run's InputState. Run declares it before the window, so it is destroyed after the window.
-    InputState* input_{};
+    Borrowed<InputState> input_;
     Win32TextInputHost textInput_;
     std::uint32_t clientWidth_{};
     std::uint32_t clientHeight_{};

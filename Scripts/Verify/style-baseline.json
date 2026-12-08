@@ -119,10 +119,7 @@
  },
  "Engine/Core/Visual2D/ScreenVisual2DManager.cpp": {
   "const-cast": 1,
-  "throw": 6
- },
- "Engine/Core/Visual2D/ScreenVisual2DManager.h": {
-  "raw-pointer-member": 1
+  "throw": 5
  },
  "Engine/Core/Visual2D/Visual2DCanvas.cpp": {
   "throw": 3

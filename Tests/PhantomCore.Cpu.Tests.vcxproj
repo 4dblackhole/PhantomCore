@@ -88,7 +88,7 @@
     <ClInclude Include="App\ImageFileEncodingTests.h" />
     <ClInclude Include="App\TestPng.h" />
     <ClInclude Include="App\ImageMipChainTests.h" />
-    <ClCompile Include="..\Engine\Core\System\Borrowed.cpp" />
+    <ClCompile Include="..\Engine\Platform.Win32\System\Borrowed.cpp" />
     <ClCompile Include="..\Engine\Core\System\Camera.cpp" />
     <ClCompile Include="..\Engine\Core\System\TransformNode.cpp" />
     <ClCompile Include="..\Engine\Core\Visual2D\Visual2DNode.cpp" />

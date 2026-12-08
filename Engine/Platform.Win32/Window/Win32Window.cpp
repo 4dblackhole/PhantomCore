@@ -245,7 +245,7 @@ void Win32Window::Initialize(const WindowConfig& config, InputState& input)
 {
     UsePhysicalPixels();
     instance_ = GetModuleHandleW(nullptr);
-    input_ = &input;
+    input_ = Borrowed<InputState>(input);
     LARGE_INTEGER performanceCounterFrequency{};
     if (!QueryPerformanceFrequency(&performanceCounterFrequency))
     {

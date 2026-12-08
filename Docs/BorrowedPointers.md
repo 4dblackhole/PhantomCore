@@ -1,7 +1,7 @@
 # 빌린 포인터 검사(Borrowed)
 
 호출보다 오래 남는 비소유 포인터(멤버, 저장한 콜백의 대상)는 빌림이다. 빌림은 그 객체의 소유자가 객체를 없애기 전에 끝나야 한다.
-`Borrowed<T>`가 그 포인터이고, 빌려 줄 수 있는 객체는 `BorrowAnchor`를 갖는다. 소스: `Engine/Core/System/Borrowed.h`.
+`Borrowed<T>`가 그 포인터이고, 빌려 줄 수 있는 객체는 `BorrowAnchor`를 갖는다. 소스: `Engine/Platform.Win32/System/Borrowed.h`(의존이 없는 맨 아래 층이라 모든 엔진 영역이 쓴다).
 
 ## 검사 구성
 
@@ -31,11 +31,28 @@
 | --- | --- |
 | 기본 생성 | 비어 있다 |
 | `Borrowed(T&)` | 그 객체를 빌린다. 빌린 자리(`std::source_location`)를 기록한다. `T`는 이때 완전한 `Lendable` 타입이어야 한다(멤버 선언에서는 불완전해도 된다) |
+| `explicit Borrowed(T*)` | null이 아니면 빌리고 null이면 비어 있다. 없을 수 있는 포인터(예: `Initialize`가 빌려 주는 것)를 받을 때 쓴다 |
 | 복사·대입 | 새 빌림이다. 처음 빌린 자리를 이어받는다. 자기 대입은 아무것도 바꾸지 않는다 |
 | 이동 | 복사와 같다(`T*`와 같음). 원본은 리셋하거나 소멸할 때까지 빌림을 유지한다. 검사 구성에서는 기록이 주소에 묶이므로 옮길 때마다 새 자리로 다시 연결된다(`std::vector`가 커질 때 포함). 그래서 trivially copyable은 검사 안 함에서만이다 |
 | 변환 | 파생 → 기반, `T` → `const T`. 같은 `BorrowAnchor`에 등록한다 |
 | `Reset()`, 소멸 | 빌림을 끝낸다 |
 | `Get()`, `->`, `*`, `explicit operator bool`, `==` | `T*`처럼 쓴다. 빈 빌림을 `->`·`*`로 쓰면 위반이다(`Get()`은 null) |
+
+## 빌려 주는 엔진 타입
+
+| 영역 | 타입 |
+| --- | --- |
+| Visual2D | `Visual2DNode`, `Visual2DCanvas`, `ScreenVisual2DManager`, `Visual2DInputRouter`, `Tooltip`, `Visual2DRenderSystem` |
+| 오디오 | `AudioSystem`, `AudioPlaybackManager` |
+| 창·입력·실행 | `IWindowSize`(`IWindowControl` 포함), `ITextInputHost`, `InputState`, `IRenderRateControl`, `CrashDumpService` |
+
+- 인터페이스(`IWindowSize`, `ITextInputHost`, `IRenderRateControl`, `Visual2DRenderSystem`)는 앵커를 인터페이스에 둔다. 구현은 따로
+  할 일이 없고, 검사는 구현의 멤버가 소멸한 뒤에 한다.
+- 엔진 안의 빌림도 `Borrowed`다: `ScreenCanvasHandle`·`ImageLease`·`ImageAliasLease`의 관리자, 관리자의 `Visual2DRenderSystem`,
+  `Modal`·`Tooltip`의 Canvas, 키보드 포커스의 Canvas와 입력 호스트, 겹침 층의 Canvas 루트, `Win32Window`·입력 호스트의 `InputState`.
+- 소유자를 가리키는 위쪽 포인터(노드의 `Parent()`, 컴포넌트의 `Owner()`)는 raw pointer로 둔다. 소유자가 자기 것을 먼저 없애므로
+  소유자보다 오래 살 수 없고, 앵커가 먼저 검사되는 순서와도 맞지 않는다.
+- `Modal`의 scrim 포인터는 겹침 층이 주인 노드와 함께 없앨 수 있어 아직 raw pointer다(열린 동안에만 쓴다).
 
 ## 위반과 보고
 

@@ -69,8 +69,8 @@ public:
 private:
     struct Focused
     {
-        // Borrowed: the Scene keeps the Canvas alive while it has the focus and calls Reset before removing it.
-        Visual2DCanvas* canvas{};
+        // The Scene keeps the Canvas alive while it has the focus and calls Reset before removing it.
+        Borrowed<Visual2DCanvas> canvas;
         NodeId node{};
         Point screenOrigin{};
     };
@@ -104,8 +104,8 @@ private:
     // A field committed its own composition and asked the IME to cancel; a result that still comes before the
     // next composition starts is that same text and is dropped, so it never goes in twice.
     bool dropLateCommit_{};
-    // The host the focus activated. EngineServices lends it for longer than any Scene lives.
-    ITextInputHost* host_{};
+    // The host the focus activated, borrowed only while something has the focus (losing it lets the host go).
+    Borrowed<ITextInputHost> host_;
 };
 
 } // namespace PhantomCore
