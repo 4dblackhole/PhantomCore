@@ -5,6 +5,8 @@
        removed when the public facade is generated. -->
   <ItemGroup>
     <CorePublicHeader Include="Engine\Platform.Win32\System\Borrowed.h" />
+    <CorePublicHeader Include="Engine\Platform.Win32\System\ComApartment.h" />
+    <CorePublicHeader Include="Engine\Platform.Win32\System\UniqueHandle.h" />
     <CorePublicHeader Include="Engine\Audio\Decode\AudioPcmDecoder.h" />
     <CorePublicHeader Include="Engine\Audio\Decode\SeekablePcm.h" />
     <CorePublicHeader Include="Engine\Audio\Decode\PcmBlockStream.h" />
