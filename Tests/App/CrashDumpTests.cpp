@@ -10,6 +10,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -42,9 +44,19 @@ namespace
 
         void OnCrashDump(const CrashDumpReport &report) noexcept override
         {
-            char line[96]{};
-            const int length = sprintf_s(line, "reason=%d written=%d code=%08X\n", static_cast<int>(report.reason),
-                                         report.dumpWritten ? 1 : 0, report.exceptionCode.value_or(0));
+            // The cause's first line, on the same line as the rest.
+            char cause[160]{};
+            for (std::size_t index = 0; report.cause != nullptr && index + 1 < sizeof(cause); ++index)
+            {
+                const char character = report.cause[index];
+                if (character == '\0' || character == '\n')
+                    break;
+                cause[index] = character;
+            }
+            char line[256]{};
+            const int length = sprintf_s(line, "reason=%d written=%d code=%08X cause=%s\n",
+                                         static_cast<int>(report.reason), report.dumpWritten ? 1 : 0,
+                                         report.exceptionCode.value_or(0), cause);
             DWORD written = 0;
             if (file_ != INVALID_HANDLE_VALUE && length > 0)
                 WriteFile(file_, line, static_cast<DWORD>(length), &written, nullptr);
@@ -102,6 +114,19 @@ namespace
         }
         if (kind == "terminate")
             std::terminate();
+        if (kind == "noted-cause")
+        {
+            NoteCrashCause("first cause\nsecond line");
+            NoteCrashCause("a later cause is ignored");
+            std::terminate();
+        }
+        if (kind == "broken-borrow")
+        {
+            // Checked builds only (Debug, QA): the borrow check notes its report, then terminates.
+            auto canvas = std::make_unique<Visual2DCanvas>();
+            [[maybe_unused]] const Borrowed<Visual2DCanvas> borrow(*canvas);
+            canvas.reset();
+        }
         if (kind == "purecall")
         {
             PureDerived object;
@@ -134,6 +159,10 @@ namespace
         int reason;
         bool crashes;
         std::size_t dumps;
+        // Text the observer's cause and the dump's comment must hold; empty: no cause.
+        std::string_view cause{};
+        // Only in builds that check borrows.
+        bool checkedOnly{};
     };
 
     constexpr Expectation Expectations[]{
@@ -143,7 +172,17 @@ namespace
         {"purecall", L"purecall", 2, true, 1},
         {"invalid-parameter", L"invalid-parameter", 3, true, 1},
         {"requested", L"stall", 4, false, 2},
+        {"noted-cause", L"terminate", 1, true, 1, "first cause"},
+        {"broken-borrow", L"terminate", 1, true, 1, "Visual2DCanvas was destroyed while borrowed 1 time(s)", true},
     };
+
+    // The dump keeps the cause as its comment stream, a plain string in the file.
+    bool DumpHolds(const std::filesystem::path &path, const std::string_view text)
+    {
+        std::ifstream file(path, std::ios::binary);
+        const std::string bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        return bytes.find(text) != std::string::npos;
+    }
 
     bool Fail(const std::string &message)
     {
@@ -226,6 +265,17 @@ namespace
         const std::string wanted = "reason=" + std::to_string(expected.reason) + " written=1";
         if (!last.starts_with(wanted))
             return Fail(kind + ": the observer was told \"" + last + "\", expected \"" + wanted + "\".");
+        const std::size_t causeAt = last.find(" cause=");
+        const bool causeTold = expected.cause.empty() ? last.ends_with(" cause=")
+                                                      : last.find(expected.cause, causeAt) != std::string::npos;
+        if (causeAt == std::string::npos || !causeTold)
+            return Fail(kind + ": the observer was told \"" + last + "\", expected the cause \"" +
+                        std::string(expected.cause) + "\".");
+        const bool commented = expected.cause.empty() || DumpHolds(dumps.back(), expected.cause);
+        if (!commented || (expected.cause == "first cause" && DumpHolds(dumps.back(), "a later cause")))
+            return Fail(kind + ": the dump's comment does not hold the first noted cause.");
+        if (expected.checkedOnly && !DumpHolds(dumps.back(), "CrashDumpTests.cpp("))
+            return Fail(kind + ": the dump's comment does not name where the borrow was made.");
         std::cout << "  " << kind << ": exit " << exitCode << ", " << dumps.size() << " dump(s), "
                   << std::filesystem::file_size(dumps.back()) / 1024 << " KB, observer: " << last << '\n';
         return true;
@@ -259,11 +309,16 @@ int TestCrashDump()
     std::filesystem::remove_all(root, error);
     bool passed = true;
     for (const Expectation &expected : Expectations)
+    {
+        if (expected.checkedOnly && PHANTOMCORE_CHECK_BORROWS == 0)
+            continue;
         passed = CheckChild(expected, root) && passed;
+    }
     std::filesystem::remove_all(root, error);
     if (!passed)
         return EXIT_FAILURE;
     std::cout << "Crash dumps passed: unhandled exception, stack overflow, terminate, pure call, invalid parameter, "
-                 "requested dumps and the keep-newest limit.\n";
+                 "requested dumps, the keep-newest limit, a noted cause"
+              << (PHANTOMCORE_CHECK_BORROWS != 0 ? " and a broken borrow" : "") << ".\n";
     return EXIT_SUCCESS;
 }

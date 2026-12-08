@@ -22,12 +22,12 @@
   보고 줄과 함께 멈추고 먼저 리셋하면 통과. 엔진 대상: 노드·Canvas 빌림 수, null 포인터 빌림, Update 중 자기 제거, 빌린 노드·부모
   제거·Update 중 미뤄진 제거·Canvas 소멸 위반, 노드 1만·2만 개를 빌리고 놓는 시간이 거의 선형, 그 뒤 Canvas가 모두 없앰).
 - SDK 프로젝트를 참조하지 않고 엔진 CPU 소스를 직접 빌드한다. FMOD와 장치를 쓰지 않는다. 본문은 통합 테스트와 공유한다.
-- CPU CI는 Debug·Release에서 없는 `FmodRoot`로 빌드·실행하고 스타일 검사도 돌린다. 실제 GPU·오디오 검증을 대신하지 않는다.
+- CPU CI는 Debug·Release·QA에서 없는 `FmodRoot`로 빌드·실행하고 스타일 검사도 돌린다. 실제 GPU·오디오 검증을 대신하지 않는다.
 - CPU 소스를 더하면 이 프로젝트의 소스·필터 목록도 고친다. 장치가 필요한 검사는 통합 테스트에 둔다.
 
 ```powershell
 msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=Debug /p:Platform=x64 /p:RunCodeAnalysis=true
-./bin/CpuTests/x64/Debug/PhantomCore.Cpu.Tests.exe    # Release도 같게
+./bin/CpuTests/x64/Debug/PhantomCore.Cpu.Tests.exe    # Release·QA도 같게
 ```
 
 ## 장치 통합 테스트
@@ -66,7 +66,7 @@ msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=Debug
 | `--main-loop-watch` | 멈춘 Update는 멈춤·풀림 한 번씩, 창 메시지 루프는 알리지 않음 |
 | `--background-work` | `BackgroundWork` 목록·알림·결과, 표 한도 |
 | `--thrown-exceptions` | `ThrownExceptionWatch` 계수·기록 |
-| `--crash-dump` | 자식 프로세스를 다섯 방법으로 죽여 덤프·통지 확인, 보관 한도. 임시 폴더 사용 |
+| `--crash-dump` | 자식 프로세스를 다섯 방법으로 죽여 덤프·통지 확인, 보관 한도, 크래시 원인 글(덤프 comment·통지, 처음 글만), 검사하는 구성(Debug·QA)의 빌림 위반 원인. 임시 폴더 사용 |
 | `--pcm-blocks [경로]` | 칸으로 나눠 푼 PCM이 통째로 푼 것과 샘플까지 같은지, 이동·멈춤·해제 |
 | `--block-playback [경로]` | 칸 단위 실제 재생이 원본과 샘플까지 같은지, 2배속. 30초쯤 |
 | `--sample-channels` | 샘플 voice의 다시 시작: 소리 끝 ±8 ms를 0.25 ms씩 훑어 아직 재생 중일 때 다시 시작하면 모두 울림(채널을 되감으면 빠짐), 1~6번 시작에 울리는 채널 1·2·2·2·2·2(세 번째부터 가장 오래된 칸을 멈춤), 멈춤·일시정지·음량·피치가 앞 채널에도 닿음, 다시 시작의 피치·버스는 새 채널에만, 일시정지된 voice의 다시 시작은 멈춘 앞 꼬리를 남기지 않음, 위치를 지정한 일시정지 다시 시작은 새 채널만 붙잡음, 새 채널을 연 뒤 실패한 다시 시작은 그 채널을 멈춤, manager의 ID 하나와 앞 꼬리의 bus 보관, 스트림은 채널 하나, 다시 시작 3,000회와 한 번에 1,000회 뒤 채널 2개. NoSound 출력이라 소리가 나지 않음 |

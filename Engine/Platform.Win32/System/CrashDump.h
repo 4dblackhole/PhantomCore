@@ -7,6 +7,7 @@
 
 #include "System/Borrowed.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -39,7 +40,19 @@ struct CrashDumpReport
     std::uint32_t threadId{};
     bool dumpWritten{};
     const wchar_t* dumpPath{};
+    // What the code that ended the process said about it (NoteCrashCause): null when nothing was noted, and for
+    // WriteNow. Valid while the service lives; may hold several lines.
+    const char* cause{};
 };
+
+// The most bytes of a noted cause that a dump and its report keep; the rest is cut.
+inline constexpr std::size_t CrashCauseCapacity = 4096;
+
+// Leaves a text that explains the crash about to happen, such as a broken borrow, for the dump service: the next
+// crash dump carries it as a comment stream and the observer gets it as CrashDumpReport::cause. Call it right before
+// ending the process (std::terminate). The first text noted stays; later ones are ignored. Without a service it
+// does nothing. Any thread; it does not allocate.
+void NoteCrashCause(std::string_view text) noexcept;
 
 // Told after each dump attempt, on the service's own thread. After a crash the
 // process is damaged and about to end: use handles opened beforehand and

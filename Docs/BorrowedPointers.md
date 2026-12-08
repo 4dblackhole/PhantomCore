@@ -7,9 +7,11 @@
 
 | 구성 | `Borrowed<T>` | `BorrowAnchor` | 위반 |
 | --- | --- | --- | --- |
-| 검사함(`PHANTOMCORE_CHECK_BORROWS` 1, Debug 기본) | 포인터와 빌림 기록(앞뒤 연결, 빌린 자리) | 빌림 목록·수와 잠금 | 프로세스를 바로 멈춘다 |
+| 검사함(`PHANTOMCORE_CHECK_BORROWS` 1: Debug 기본, QA) | 포인터와 빌림 기록(앞뒤 연결, 빌린 자리) | 빌림 목록·수와 잠금 | 프로세스를 바로 멈춘다 |
 | 검사 안 함(0, Release 기본) | `T*` 하나와 같은 크기, trivially copyable | 빈 타입 | 검사하지 않는다 |
 
+- QA 구성은 Release(최적화, `/MT`, `_DEBUG` 없음)에 검사를 켠 것이다. 모든 엔진 프로젝트와 `PhantomCore.sln`에 있고,
+  `Directory.Build.props`가 `PHANTOMCORE_CHECK_BORROWS=1`을 정의한다. 사람이 시험하는 실행(Client의 감시 모드)이 쓴다.
 - 매크로를 미리 정의하면 그 값을 쓴다. 엔진 라이브러리와 `PhantomCore.h`를 include하는 모든 코드가 같은 값이어야 하고,
   다르면 링크가 실패한다(`#pragma detect_mismatch("PhantomCoreBorrowChecks", ...)`).
 - 검사 비용은 빌림을 만들고 복사하고 끝낼 때의 잠금 한 번이다. 역참조(`->`, `*`)는 빈 빌림인지만 본다.
@@ -62,10 +64,13 @@
 | 빈 `Borrowed`를 `->`·`*`로 씀 | 그 역참조 |
 
 - 보고는 stderr와 디버거 출력(`OutputDebugStringA`)에 쓴다: 객체 타입과 이름(`Name()`이 있으면), 남은 빌림 수,
-  빌림마다 파일(줄)과 함수. 그 뒤 `std::terminate`를 부르므로 `CrashDumpService`가 있으면 Terminate 덤프를 남긴다.
+  빌림마다 파일(줄)과 함수. 같은 글을 크래시 원인으로 남기고(`NoteCrashCause`) `std::terminate`를 부른다.
+  `CrashDumpService`가 있으면 Terminate 덤프의 comment stream과 관찰자의 `CrashDumpReport::cause`에 그 글이 남는다
+  (콘솔·디버거가 없는 QA 실행용, [진단 기록](EngineDiagnostics.md#크래시-원인-글)).
 - 고치는 순서: 빌림을 먼저 끝내고(`Reset`, 빌림을 든 구조체 제거) 객체를 없앤다. 멤버는 빌려 주는 객체를 먼저,
   빌림을 나중에 선언한다(나중 선언이 먼저 소멸).
 - 검사하지 않는 구성은 이 위반을 잡지 않는다. 검사 구성(Debug)의 테스트와 smoke가 지나간 경로만 보장한다.
 
 검증: `PhantomCore.Cpu.Tests`의 `BorrowedTests`. 위반은 같은 실행 파일을 `--borrow-violation <종류>` 자식 프로세스로 돌려
-종료 코드와 보고 줄을 본다.
+종료 코드와 보고 줄을 본다. CPU CI가 Debug·QA(검사함)와 Release(검사 안 함)를 모두 돌린다.
+덤프의 comment stream과 관찰자의 원인 글은 `CrashDumpTests`의 `broken-borrow`(검사하는 구성만)가 본다.

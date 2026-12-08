@@ -39,4 +39,14 @@
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
     </ClCompile>
   </ItemDefinitionGroup>
+
+  <!-- QA is Release (optimized, /MT, no _DEBUG) with borrow checks on: a build for testers whose broken borrow stops
+       the run with a dump and a log line instead of running on (Docs/BorrowedPointers.md). Whatever links the
+       engine must be built QA too; the linker refuses a mix (detect_mismatch "PhantomCoreBorrowChecks"). -->
+  <ItemDefinitionGroup Condition="'$(Configuration)' == 'QA'">
+    <ClCompile>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <PreprocessorDefinitions>PHANTOMCORE_CHECK_BORROWS=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
 </Project>
