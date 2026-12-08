@@ -86,6 +86,8 @@ Client wWinMain → Run(unique_ptr<IGameClient>)
   빌린 node 포인터만 보관한다. 월드·곡면 Canvas와 `MeshInstance`는 Scene이 소유한다.
 - 프레임 자원은 제출된 mesh/material/texture handle을 fence 완료까지 붙잡는다. Scene을 지운 직후에도 GPU 참조가 안전하다.
 - raw pointer는 따로 적지 않으면 비소유 참조다.
+- 호출보다 오래 남는 빌림(멤버, 저장한 콜백의 대상)은 `Borrowed<T>`로 두고, 빌려 주는 객체는 `BorrowAnchor`를 갖는다.
+  검사 구성(Debug 기본)은 빌림이 남은 채 객체가 소멸하면 바로 멈춘다. 계약: [빌린 포인터 검사](BorrowedPointers.md).
 - 가변 상태는 객체가 값 멤버로 소유하고 빌려준다. 싱글턴·정적·`thread_local` 상태를 두지 않는다(예: draw call 수는
   `D3D12Renderer`의 `FrameDrawRecorder`, Visual2D 노드 ID는 `NodeIdSource`). 예외 셋은
   [프로세스 전체 상태](EngineDiagnostics.md#프로세스-전체-상태)에 있다.
@@ -242,6 +244,7 @@ API별 구현은 그 backend 프로젝트에 둔다.
 | [Visual2DRendererLifecycle](Visual2DRendererLifecycle.md) | Visual2D renderer 소유와 Scene 경계 |
 | [Visual2DPerformanceAndOwnership](Visual2DPerformanceAndOwnership.md) | BVH, 최소 Canvas, Z-Order, GPU 소유 |
 | [Math](Math.md) | 공개 수학 값과 행렬 규약 |
+| [BorrowedPointers](BorrowedPointers.md) | `Borrowed<T>`·`BorrowAnchor`, 검사 구성, 위반 보고 |
 
 Client 저장소 문서: `Docs/Architecture/Overview.md`(프로젝트 의존과 Scene 구성), `Docs/Architecture/ExecutionFlow.md`
 (실제 게임의 시작·프레임·종료), `Docs/Features/Visual2DGuide.md`(Sprite·위젯 사용법).

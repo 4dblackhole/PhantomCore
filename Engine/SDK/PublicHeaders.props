@@ -4,6 +4,7 @@
        repository-relative entries in declaration order: quoted includes are
        removed when the public facade is generated. -->
   <ItemGroup>
+    <CorePublicHeader Include="Engine\Core\System\Borrowed.h" />
     <CorePublicHeader Include="Engine\Audio\Decode\AudioPcmDecoder.h" />
     <CorePublicHeader Include="Engine\Audio\Decode\SeekablePcm.h" />
     <CorePublicHeader Include="Engine\Audio\Decode\PcmBlockStream.h" />
