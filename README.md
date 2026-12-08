@@ -16,6 +16,7 @@ Visual Studio 2022, C++20, DirectX 12 기반 Windows 게임 엔진. 게임 전�
 | 오디오: 출력 API·장치, 비동기 로딩, DSP 예약 재생, bus·effect, 공통 PCM 디코딩, 속도 변환 | [AudioOutput](Docs/AudioOutput.md), [AudioPlayback](Docs/AudioPlayback.md) |
 | 창 크기·모드·위치, 글자·IME 입력 호스트 | [WindowControl](Docs/WindowControl.md) |
 | 충돌 질의, 수학 값 | [Collision](Docs/Collision.md), [Math](Docs/Math.md) |
+| 빌린 포인터 검사(`Borrowed<T>`, `BorrowAnchor`): Debug에서 빌림이 남은 채 소멸한 객체를 멈춰 알림 | [BorrowedPointers](Docs/BorrowedPointers.md) |
 | 완료된 화면 프레임 읽기(`RenderContext::ReadImage`), 프레임·이미지를 PNG 파일로 저장(`RenderContext::SaveImageFile`, `SaveImageFile`) | [ImageReadback](Docs/ImageReadback.md) |
 | FPS/UPS·draw 수·루프 시간·그래픽 메모리 표본(`UpdateContext::performance`) | [PerformanceStatistics](Docs/PerformanceStatistics.md) |
 | 진단: 시작 기록, 장치 끊김 보고서, 멈춤 감시, 크래시 덤프(`CrashDumpService`), `BackgroundWork`, `ThrownExceptionWatch`. 엔진은 파일을 만들지 않는다 | [EngineDiagnostics](Docs/EngineDiagnostics.md) |
