@@ -31,6 +31,7 @@
     <ClCompile Include="App\InputStateTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\RenderScheduleTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\ImageFitTests.cpp"><Filter>App</Filter></ClCompile>
+    <ClCompile Include="App\BorrowedTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\ImageLeaseTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\ImageFileDecodingTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\ImageFileEncodingTests.cpp"><Filter>App</Filter></ClCompile>
@@ -45,6 +46,7 @@
     <ClInclude Include="App\InputStateTestAccess.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\RenderScheduleTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\ImageFitTests.h"><Filter>App</Filter></ClInclude>
+    <ClInclude Include="App\BorrowedTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\ImageLeaseTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\ImageFileDecodingTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\ImageFileEncodingTests.h"><Filter>App</Filter></ClInclude>

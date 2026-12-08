@@ -152,6 +152,7 @@
     <ClInclude Include="..\Core\App\MainLoopWatch.h" />
     <ClInclude Include="..\Core\Diagnostics\EngineDiagnostics.h" />
     <ClInclude Include="..\Core\System\Camera.h" />
+    <ClInclude Include="..\Core\System\Borrowed.h" />
     <ClInclude Include="..\Core\System\HighResolutionClock.h" />
     <ClInclude Include="..\Core\System\MeshInstance.h" />
     <ClInclude Include="..\Core\System\TransformNode.h" />
@@ -239,6 +240,7 @@
     <ClCompile Include="..\Core\App\Engine.cpp" />
     <ClCompile Include="..\Core\App\MainLoopWatch.cpp" />
     <ClCompile Include="..\Core\System\Camera.cpp" />
+    <ClCompile Include="..\Core\System\Borrowed.cpp" />
     <ClCompile Include="..\Core\System\HighResolutionClock.cpp" />
     <ClCompile Include="..\Core\System\MeshInstance.cpp" />
     <ClCompile Include="..\Core\System\TransformNode.cpp" />

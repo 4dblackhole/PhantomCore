@@ -182,6 +182,7 @@
     <ClInclude Include="..\Core\App\MainLoopWatch.h"><Filter>Core\App</Filter></ClInclude>
     <ClInclude Include="..\Core\Diagnostics\EngineDiagnostics.h"><Filter>Core\Diagnostics</Filter></ClInclude>
     <ClInclude Include="..\Core\System\Camera.h"><Filter>Core\System</Filter></ClInclude>
+    <ClInclude Include="..\Core\System\Borrowed.h"><Filter>Core\System</Filter></ClInclude>
     <ClInclude Include="..\Core\System\HighResolutionClock.h"><Filter>Core\System</Filter></ClInclude>
     <ClInclude Include="..\Core\System\MeshInstance.h"><Filter>Core\System</Filter></ClInclude>
     <ClInclude Include="..\Core\System\TransformNode.h"><Filter>Core\System</Filter></ClInclude>
@@ -262,6 +263,7 @@
     <ClCompile Include="..\Core\App\Engine.cpp"><Filter>Core\App</Filter></ClCompile>
     <ClCompile Include="..\Core\App\MainLoopWatch.cpp"><Filter>Core\App</Filter></ClCompile>
     <ClCompile Include="..\Core\System\Camera.cpp"><Filter>Core\System</Filter></ClCompile>
+    <ClCompile Include="..\Core\System\Borrowed.cpp"><Filter>Core\System</Filter></ClCompile>
     <ClCompile Include="..\Core\System\HighResolutionClock.cpp"><Filter>Core\System</Filter></ClCompile>
     <ClCompile Include="..\Core\System\MeshInstance.cpp"><Filter>Core\System</Filter></ClCompile>
     <ClCompile Include="..\Core\System\TransformNode.cpp"><Filter>Core\System</Filter></ClCompile>
