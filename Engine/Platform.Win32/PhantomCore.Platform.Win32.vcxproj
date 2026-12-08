@@ -88,6 +88,8 @@
     <ClInclude Include="Input\TextInputHost.h" />
     <ClCompile Include="Input\Win32TextMessages.cpp" />
     <ClInclude Include="Input\Win32TextMessages.h" />
+    <ClCompile Include="Input\Win32RawKeys.cpp" />
+    <ClInclude Include="Input\Win32RawKeys.h" />
     <ClCompile Include="Input\Win32TextInputHost.cpp" />
     <ClInclude Include="Input\Win32TextInputHost.h" />
     <ClCompile Include="System\Borrowed.cpp" />

@@ -1,4 +1,5 @@
 #include "Window/Win32Window.h"
+#include "Input/Win32RawKeys.h"
 
 #include <algorithm>
 #include <array>
@@ -134,26 +135,17 @@ namespace
             std::to_string(GetLastError()));
     }
 
-    std::uint16_t NormalizeVirtualKey(const RAWKEYBOARD& keyboard) noexcept
+    // The thread's keyboard layout, read as each key arrives (the player may switch layouts while playing).
+    class CurrentKeyboardLayout final : public IKeyboardLayout
     {
-        std::uint16_t key = keyboard.VKey;
-
-        if (key == VK_SHIFT)
+    public:
+        [[nodiscard]] std::uint16_t VirtualKeyOfScanCode(const std::uint16_t scanCode,
+                                                         const bool extended) const noexcept override
         {
-            key = static_cast<std::uint16_t>(
-                MapVirtualKeyW(keyboard.MakeCode, MAPVK_VSC_TO_VK_EX));
+            const UINT code = extended ? (0xE000U | scanCode) : scanCode;
+            return static_cast<std::uint16_t>(MapVirtualKeyW(code, MAPVK_VSC_TO_VK_EX));
         }
-        else if (key == VK_CONTROL)
-        {
-            key = (keyboard.Flags & RI_KEY_E0) != 0 ? VK_RCONTROL : VK_LCONTROL;
-        }
-        else if (key == VK_MENU)
-        {
-            key = (keyboard.Flags & RI_KEY_E0) != 0 ? VK_RMENU : VK_LMENU;
-        }
-
-        return key;
-    }
+    };
 
     // The exact refresh rate of the display mode shown on a GDI device
     // ("\.\DISPLAY1"), or empty when it cannot be read. DEVMODE carries
@@ -960,13 +952,15 @@ void Win32Window::ProcessRawKeyboard(
     const std::int64_t timestamp)
 {
     // Windows uses 0xFF for a fake key that should not enter application
-    // state. Normalize modifiers before storing the Virtual-Key value.
+    // state. Normalize the key (Win32RawKeys) before storing the Virtual-Key value.
     if (keyboard.VKey == 0xFF)
     {
         return;
     }
 
-    const std::uint16_t key = NormalizeVirtualKey(keyboard);
+    const CurrentKeyboardLayout layout;
+    const RawKeyReport report{keyboard.VKey, keyboard.MakeCode, (keyboard.Flags & RI_KEY_E0) != 0};
+    const std::uint16_t key = NormalizeRawKey(report, layout);
     const bool isDown = (keyboard.Flags & RI_KEY_BREAK) == 0;
     input_->SetKey(key, isDown, timestamp);
 }

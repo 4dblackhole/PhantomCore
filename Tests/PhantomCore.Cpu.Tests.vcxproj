@@ -125,6 +125,8 @@
     <ClInclude Include="Collision\Visual2DTextFieldTests.h" />
     <ClCompile Include="App\TextMessageTests.cpp" />
     <ClInclude Include="App\TextMessageTests.h" />
+    <ClCompile Include="App\RawKeyTests.cpp" />
+    <ClInclude Include="App\RawKeyTests.h" />
     <ClCompile Include="..\Engine\Core\Text\CaretGeometry.cpp" />
     <ClCompile Include="..\Engine\Core\Text\TextBoundaries.cpp" />
     <ClCompile Include="..\Engine\Core\Text\TextEditBuffer.cpp" />
@@ -163,6 +165,7 @@
     <ClInclude Include="Collision\Visual2DModalTests.h" />
     <ClCompile Include="..\Engine\Core\Visual2D\Visual2DTextField.cpp" />
     <ClCompile Include="..\Engine\Platform.Win32\Input\Win32TextMessages.cpp" />
+    <ClCompile Include="..\Engine\Platform.Win32\Input\Win32RawKeys.cpp" />
     <ClCompile Include="..\Engine\Collision\Query\Collision.cpp" />
     <ClCompile Include="..\Engine\Geometry\Shape\Shape.cpp" />
     <ClCompile Include="..\Engine\Geometry\Primitive\RectangleShape.cpp" />
