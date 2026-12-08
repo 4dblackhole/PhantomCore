@@ -55,9 +55,6 @@
     <ClInclude Include="System\Camera.h">
       <Filter>System</Filter>
     </ClInclude>
-    <ClInclude Include="System\Borrowed.h">
-      <Filter>System</Filter>
-    </ClInclude>
     <ClInclude Include="System\HighResolutionClock.h">
       <Filter>System</Filter>
     </ClInclude>
@@ -115,9 +112,6 @@
       <Filter>Scene</Filter>
     </ClCompile>
     <ClCompile Include="System\Camera.cpp">
-      <Filter>System</Filter>
-    </ClCompile>
-    <ClCompile Include="System\Borrowed.cpp">
       <Filter>System</Filter>
     </ClCompile>
     <ClCompile Include="System\HighResolutionClock.cpp">

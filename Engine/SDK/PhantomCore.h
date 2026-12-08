@@ -18,7 +18,7 @@
 #endif
 #endif
 
-// ===== BEGIN Engine\Core\System\Borrowed.h =====
+// ===== BEGIN Engine\Platform.Win32\System\Borrowed.h =====
 
 #include <concepts>
 #include <cstddef>
@@ -157,6 +157,18 @@ public:
         Link(where);
 #endif
     }
+    // Borrows target when it is not null and is empty otherwise: for a pointer that may be null, such as one an
+    // Initialize lends. Explicit, so a raw pointer never becomes a borrow unseen.
+    explicit Borrowed(T* target,
+                      [[maybe_unused]] const std::source_location where = std::source_location::current()) noexcept
+        : target_(target)
+    {
+        static_assert(Lendable<std::remove_cv_t<T>>, "Borrowed<T> needs T::Borrows() returning its BorrowAnchor.");
+#if PHANTOMCORE_CHECK_BORROWS
+        if (target_ != nullptr)
+            Link(where);
+#endif
+    }
     // A borrow of a derived object as its base, or of a T as a const T.
     template <class U>
         requires(!std::same_as<U, T> && std::convertible_to<U*, T*>)
@@ -274,7 +286,7 @@ private:
 };
 
 } // namespace PhantomCore
-// ===== END Engine\Core\System\Borrowed.h =====
+// ===== END Engine\Platform.Win32\System\Borrowed.h =====
 
 // ===== BEGIN Engine\Audio\Decode\AudioPcmDecoder.h =====
 
@@ -1346,6 +1358,11 @@ public:
 
     AudioSystem(const AudioSystem&) = delete;
     AudioSystem& operator=(const AudioSystem&) = delete;
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
 
     [[nodiscard]] bool Initialize(
         const AudioConfig& config,
@@ -1424,6 +1441,8 @@ private:
     // they can outlive the Shutdown that drops this one; Initialize starts a fresh counter.
     std::shared_ptr<std::atomic_size_t> liveObjectCount_;
     std::vector<std::shared_ptr<AudioClip>> retiredClips_;
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore
@@ -1451,6 +1470,11 @@ public:
     ~AudioPlaybackManager();
     AudioPlaybackManager(const AudioPlaybackManager&) = delete;
     AudioPlaybackManager& operator=(const AudioPlaybackManager&) = delete;
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
 
     // Retains the clip and optional bus until playback ends or is stopped.
     // A restart's earlier tail keeps its own bus (see Restart).
@@ -1505,6 +1529,8 @@ private:
     std::map<AudioPlaybackId, Playback> playbacks_;
     // Empty once every ID has been handed out.
     std::optional<AudioPlaybackId> nextId_{1};
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore
@@ -1537,6 +1563,7 @@ namespace PhantomCore
 // dump holds every thread's call stack and the loaded modules, not the heap,
 // so it stays a few megabytes. It is written inside the process: no system
 // setting is read or changed and nothing leaves the PC.
+
 
 #include <cstdint>
 #include <filesystem>
@@ -1624,6 +1651,15 @@ public:
     // suffix names the file (ASCII letters, digits and '-'); it replaces
     // "requested" in the file name. False when the dump could not be written.
     [[nodiscard]] bool WriteNow(std::string_view suffix = {}) noexcept;
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
+
+private:
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore
@@ -1807,6 +1843,7 @@ private:
 
 // Input feature: timestamped Win32 Raw Input state and events.
 
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -1974,6 +2011,11 @@ class InputState final
 {
 public:
     InputState();
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
 
     // Accepts a Win32 Virtual-Key value (for example VK_ESCAPE or 'W').
     // Raw Input keeps left/right modifier keys distinct, so query
@@ -2062,6 +2104,8 @@ private:
     bool textRecording_{};
     bool eventStorageFailed_{};
     std::int64_t performanceCounterFrequency_{};
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore
@@ -2071,6 +2115,7 @@ private:
 
 // The window's text-input services for an engine text field: IME attachment, candidate placement, clipboard and
 // the user's caret and double-click settings.
+
 
 #include <cstdint>
 #include <optional>
@@ -2132,6 +2177,15 @@ public:
     // Half of one blink period; empty when the user turned blinking off.
     [[nodiscard]] virtual std::optional<double> CaretBlinkSeconds() const noexcept = 0;
     [[nodiscard]] virtual DoubleClickSettings DoubleClick() const noexcept = 0;
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
+
+private:
+    // In the interface, so every implementation lends itself; checked after the implementation's members are gone.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore
@@ -2189,6 +2243,7 @@ private:
 
 // ===== BEGIN Engine\Platform.Win32\Window\WindowControl.h =====
 
+
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -2233,6 +2288,15 @@ class IWindowSize
   public:
     virtual ~IWindowSize() = default;
     [[nodiscard]] virtual WindowResolution ClientSize() const noexcept = 0;
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
+
+  private:
+    // In the interface, so every implementation lends itself; checked after the implementation's members are gone.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 // A client size that changes only when told: for runs without a window and for tests, which call SetClientSize
@@ -3893,6 +3957,11 @@ public:
     [[nodiscard]] NodeIdSource& NodeIds() noexcept;
     [[nodiscard]] const std::string& Name() const noexcept;
     void SetName(std::string name);
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
 
     [[nodiscard]] TransformNode& Transform() noexcept;
     [[nodiscard]] const TransformNode& Transform() const noexcept;
@@ -4115,6 +4184,8 @@ private:
     bool enabled_{true};
     bool hovered_{};
     bool pressed_{};
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore
@@ -4256,7 +4327,8 @@ private:
     void Forget() noexcept;
     void PlaceScrim(Visual2DNode& scrim) const;
 
-    Visual2DNode* root_{}; // The Canvas root, borrowed from the Canvas that owns this layer.
+    // The Canvas root, borrowed from the Canvas that owns this layer and declares the root before it.
+    Borrowed<Visual2DNode> root_;
     std::vector<Action>* actions_{}; // The Canvas's actions, borrowed the same way.
     std::optional<NodeId> layer_;
     std::vector<Entry> entries_;
@@ -4339,6 +4411,11 @@ public:
     // The same list in a new vector, for inspection and tests.
     [[nodiscard]] std::vector<DrawPacket> BuildDrawList() const;
     [[nodiscard]] std::vector<Action> TakeActions();
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
 
 private:
     friend class Visual2DInputRouter;
@@ -4364,6 +4441,8 @@ private:
     std::vector<Action> actions_;
     // Declared after root_ and actions_, which it borrows.
     Visual2DOverlayLayer overlays_;
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 // Converts an absolute top-left-origin screen pixel to centered, Y-up
@@ -4496,7 +4575,8 @@ private:
         ScreenVisual2DManager& manager,
         ScreenCanvasId id) noexcept;
 
-    ScreenVisual2DManager* manager_{};
+    // The manager that owns the canvas; a handle must not outlive it (checked builds stop when one does).
+    Borrowed<ScreenVisual2DManager> manager_;
     ScreenCanvasId id_{InvalidScreenCanvasId};
 };
 
@@ -4519,7 +4599,7 @@ public:
     // The leased image, to set on sprites; empty for an empty lease.
     [[nodiscard]] ImageHandle Get() const noexcept { return image_; }
     // Whether this holds a lease; a held lease's image is never empty.
-    [[nodiscard]] explicit operator bool() const noexcept { return manager_ != nullptr; }
+    [[nodiscard]] explicit operator bool() const noexcept { return static_cast<bool>(manager_); }
     // Ends this lease (the image is released if it was the last one); the lease is empty after.
     void Reset() noexcept;
 
@@ -4527,7 +4607,8 @@ private:
     friend class ScreenVisual2DManager;
     ImageLease(ScreenVisual2DManager& manager, ImageHandle image, std::uint64_t generation) noexcept;
 
-    ScreenVisual2DManager* manager_{}; // style-allow(raw-pointer-member): the manager that counts this lease, borrowed like ScreenCanvasHandle.
+    // The manager that counts this lease, borrowed like ScreenCanvasHandle.
+    Borrowed<ScreenVisual2DManager> manager_;
     ImageHandle image_{};
     // The manager's run the lease was made in; a lease of an earlier run ends without touching the current one.
     std::uint64_t generation_{};
@@ -4548,7 +4629,7 @@ public:
     ImageAliasLease& operator=(ImageAliasLease&& other) noexcept;
 
     // Whether this holds an alias.
-    [[nodiscard]] explicit operator bool() const noexcept { return manager_ != nullptr; }
+    [[nodiscard]] explicit operator bool() const noexcept { return static_cast<bool>(manager_); }
     void Reset() noexcept;
 
 private:
@@ -4556,7 +4637,8 @@ private:
     ImageAliasLease(ScreenVisual2DManager& manager, std::wstring pathKey, ImageHandle target,
                     std::uint64_t generation) noexcept;
 
-    ScreenVisual2DManager* manager_{}; // style-allow(raw-pointer-member): the manager that counts this lease, borrowed like ScreenCanvasHandle.
+    // The manager that counts this lease, borrowed like ScreenCanvasHandle.
+    Borrowed<ScreenVisual2DManager> manager_;
     std::wstring pathKey_;
     ImageHandle target_{};
     std::uint64_t generation_{};
@@ -4572,6 +4654,11 @@ public:
     ~ScreenVisual2DManager();
     ScreenVisual2DManager(const ScreenVisual2DManager&) = delete;
     ScreenVisual2DManager& operator=(const ScreenVisual2DManager&) = delete;
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
 
     void Initialize(
         Visual2DRenderSystem& rendering,
@@ -4653,7 +4740,7 @@ private:
 
     // The renderer's Visual2D system, borrowed from Run's EngineServices. Run keeps the renderer alive until
     // after the Client's Shutdown, and Shutdown clears this.
-    Visual2DRenderSystem* rendering_{};
+    Borrowed<Visual2DRenderSystem> rendering_;
     Size viewportSize_{};
     // One id scope for every canvas of this manager, lent to each; declared before canvases_, so it outlives
     // their nodes.
@@ -4671,6 +4758,8 @@ private:
     std::uint64_t generation_{1};
     std::size_t leasesLeftAtShutdown_{};
     ScreenCanvasId nextCanvasId_{1};
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore
@@ -6302,6 +6391,11 @@ public:
     Tooltip(const Tooltip&) = delete;
     Tooltip& operator=(const Tooltip&) = delete;
     ~Tooltip();
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
 
     // Gives target a hint or replaces it; empty content removes it. A pointed child shows its nearest ancestor's hint.
     // The same content again changes nothing, so a shown plate is not rebuilt.
@@ -6333,7 +6427,8 @@ private:
     void Build(const TooltipContent& content);
     void Layout();
 
-    Visual2DCanvas& canvas_;
+    // The Canvas this was made for; it must be dropped before the Canvas goes.
+    Borrowed<Visual2DCanvas> canvas_;
     TooltipStyle style_;
     std::map<NodeId, TooltipContent> hints_;
     // Hinted lines that take no pointer themselves (SetLine).
@@ -6348,6 +6443,8 @@ private:
     // The shown content's size and side.
     bool shownLarge_{};
     TooltipSide shownSide_{TooltipSide::Below};
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore
@@ -6523,7 +6620,8 @@ public:
     [[nodiscard]] std::optional<NodeId> KeyChoice(const InputState& input, const KeyboardResult& keys) const noexcept;
 
 private:
-    Visual2DCanvas& canvas_;
+    // The Canvas this was made for; it must be dropped before the Canvas goes.
+    Borrowed<Visual2DCanvas> canvas_;
     ModalStyle style_;
     // The scrim: owned by the overlay layer once opened there, else (a layer of no Canvas) by unplaced_.
     Visual2DNode* scrim_{};
@@ -6565,6 +6663,11 @@ public:
     // Call after moving or resizing interactive Canvas content beneath a
     // stationary pointer. The next Process refreshes hover and hit state.
     void InvalidateHitTest() noexcept;
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
 
     // The node under the pointer and the node a press captured; empty when there is none.
     [[nodiscard]] std::optional<NodeId> HoveredNode() const noexcept;
@@ -6612,6 +6715,8 @@ private:
     bool hitTestInvalidated_{true};
     bool pressedInLastProcess_{};
     std::optional<NodeId> lastPressedNode_;
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore
@@ -6686,8 +6791,8 @@ public:
 private:
     struct Focused
     {
-        // Borrowed: the Scene keeps the Canvas alive while it has the focus and calls Reset before removing it.
-        Visual2DCanvas* canvas{};
+        // The Scene keeps the Canvas alive while it has the focus and calls Reset before removing it.
+        Borrowed<Visual2DCanvas> canvas;
         NodeId node{};
         Point screenOrigin{};
     };
@@ -6721,8 +6826,8 @@ private:
     // A field committed its own composition and asked the IME to cancel; a result that still comes before the
     // next composition starts is that same text and is dropped, so it never goes in twice.
     bool dropLateCommit_{};
-    // The host the focus activated. EngineServices lends it for longer than any Scene lives.
-    ITextInputHost* host_{};
+    // The host the focus activated, borrowed only while something has the focus (losing it lets the host go).
+    Borrowed<ITextInputHost> host_;
 };
 
 } // namespace PhantomCore
@@ -7727,6 +7832,11 @@ public:
 
     Visual2DRenderSystem(const Visual2DRenderSystem&) = delete;
     Visual2DRenderSystem& operator=(const Visual2DRenderSystem&) = delete;
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
 
     // Loads a PNG/WIC-supported image once and returns an opaque handle that can be assigned to a
     // SpriteVisualComponent or widget style, read just large enough to cover fit's screen pixels (ImageFitStep,
@@ -7842,12 +7952,17 @@ public:
 
 protected:
     Visual2DRenderSystem() = default;
+
+private:
+    // In the interface, so every implementation lends itself; checked after the implementation's members are gone.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore
 // ===== END Engine\Graphics.D3D12\Visual2D\Visual2DRendering.h =====
 
 // ===== BEGIN Engine\Core\App\RenderSchedule.h =====
+
 
 #include <algorithm>
 #include <cstdint>
@@ -7877,6 +7992,15 @@ class IRenderRateControl
     virtual ~IRenderRateControl() = default;
     [[nodiscard]] virtual RenderRateMode Mode() const noexcept = 0;
     virtual void SetMode(RenderRateMode mode) noexcept = 0;
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
+
+  private:
+    // In the interface, so every implementation lends itself; checked after the implementation's members are gone.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 // Decides on which loop iterations the engine renders. Times are the loop's

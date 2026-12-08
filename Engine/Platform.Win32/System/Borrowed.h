@@ -137,6 +137,18 @@ public:
         Link(where);
 #endif
     }
+    // Borrows target when it is not null and is empty otherwise: for a pointer that may be null, such as one an
+    // Initialize lends. Explicit, so a raw pointer never becomes a borrow unseen.
+    explicit Borrowed(T* target,
+                      [[maybe_unused]] const std::source_location where = std::source_location::current()) noexcept
+        : target_(target)
+    {
+        static_assert(Lendable<std::remove_cv_t<T>>, "Borrowed<T> needs T::Borrows() returning its BorrowAnchor.");
+#if PHANTOMCORE_CHECK_BORROWS
+        if (target_ != nullptr)
+            Link(where);
+#endif
+    }
     // A borrow of a derived object as its base, or of a T as a const T.
     template <class U>
         requires(!std::same_as<U, T> && std::convertible_to<U*, T*>)

@@ -27,6 +27,11 @@ public:
     // Call after moving or resizing interactive Canvas content beneath a
     // stationary pointer. The next Process refreshes hover and hit state.
     void InvalidateHitTest() noexcept;
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
 
     // The node under the pointer and the node a press captured; empty when there is none.
     [[nodiscard]] std::optional<NodeId> HoveredNode() const noexcept;
@@ -74,6 +79,8 @@ private:
     bool hitTestInvalidated_{true};
     bool pressedInLastProcess_{};
     std::optional<NodeId> lastPressedNode_;
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore

@@ -69,6 +69,11 @@ public:
     // The same list in a new vector, for inspection and tests.
     [[nodiscard]] std::vector<DrawPacket> BuildDrawList() const;
     [[nodiscard]] std::vector<Action> TakeActions();
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
 
 private:
     friend class Visual2DInputRouter;
@@ -94,6 +99,8 @@ private:
     std::vector<Action> actions_;
     // Declared after root_ and actions_, which it borrows.
     Visual2DOverlayLayer overlays_;
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 // Converts an absolute top-left-origin screen pixel to centered, Y-up

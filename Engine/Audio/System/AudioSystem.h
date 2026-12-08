@@ -2,6 +2,7 @@
 
 // Audio feature: backend-neutral system, device, and clip contracts.
 
+#include "System/Borrowed.h"
 #include "System/AudioPlayback.h"
 #include "System/AudioMixerClock.h"
 #include "Decode/PcmBlockStream.h"
@@ -241,6 +242,11 @@ public:
 
     AudioSystem(const AudioSystem&) = delete;
     AudioSystem& operator=(const AudioSystem&) = delete;
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
 
     [[nodiscard]] bool Initialize(
         const AudioConfig& config,
@@ -319,6 +325,8 @@ private:
     // they can outlive the Shutdown that drops this one; Initialize starts a fresh counter.
     std::shared_ptr<std::atomic_size_t> liveObjectCount_;
     std::vector<std::shared_ptr<AudioClip>> retiredClips_;
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore

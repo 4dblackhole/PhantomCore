@@ -22,6 +22,11 @@ public:
     ~AudioPlaybackManager();
     AudioPlaybackManager(const AudioPlaybackManager&) = delete;
     AudioPlaybackManager& operator=(const AudioPlaybackManager&) = delete;
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
 
     // Retains the clip and optional bus until playback ends or is stopped.
     // A restart's earlier tail keeps its own bus (see Restart).
@@ -76,6 +81,8 @@ private:
     std::map<AudioPlaybackId, Playback> playbacks_;
     // Empty once every ID has been handed out.
     std::optional<AudioPlaybackId> nextId_{1};
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore

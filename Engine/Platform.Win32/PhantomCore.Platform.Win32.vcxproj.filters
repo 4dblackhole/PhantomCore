@@ -18,6 +18,7 @@
     <ClInclude Include="System\RuntimePaths.h">
       <Filter>System</Filter>
     </ClInclude>
+    <ClInclude Include="System\Borrowed.h"><Filter>System</Filter></ClInclude>
     <ClInclude Include="System\CrashDump.h"><Filter>System</Filter></ClInclude>
     <ClInclude Include="System\ThrownExceptionWatch.h"><Filter>System</Filter></ClInclude>
     <ClInclude Include="System\BackgroundWork.h"><Filter>System</Filter></ClInclude>
@@ -33,6 +34,7 @@
     <ClCompile Include="Input\Input.cpp">
       <Filter>Input</Filter>
     </ClCompile>
+    <ClCompile Include="System\Borrowed.cpp"><Filter>System</Filter></ClCompile>
     <ClCompile Include="System\RuntimePaths.cpp">
       <Filter>System</Filter>
     </ClCompile>

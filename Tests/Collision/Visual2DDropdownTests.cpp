@@ -371,8 +371,9 @@ namespace
 
     void TestSearch()
     {
-        Screen screen;
+        // The host before the screen: the screen's keyboard router borrows it, so it must go first.
         KeysHost host;
+        Screen screen;
         screen.host = &host;
         std::vector<std::wstring> names{L"Apple", L"Banana", L"Blueberry", L"Cherry", L"blackberry", L"Date"};
         for (std::size_t i = 0; i < 20; ++i)
@@ -563,8 +564,9 @@ namespace
     // as a search's first match. Enter then chooses nothing.
     void TestDisabledRows()
     {
-        Screen screen;
+        // The host before the screen: the screen's keyboard router borrows it, so it must go first.
         KeysHost host;
+        Screen screen;
         screen.host = &host;
         DropdownStyle style;
         Visual2DNode& box = CreateDropdown(screen.canvas.Root(), {-100, 200, 200, 30}, Items(30), style, "Box");
@@ -604,8 +606,9 @@ namespace
     // An open list follows its box (selection, style, scale), the pointer after a scroll, typed text and the room it has.
     void TestOpenListFollows()
     {
-        Screen screen;
+        // The host before the screen: the screen's keyboard router borrows it, so it must go first.
         KeysHost host;
+        Screen screen;
         screen.host = &host;
         DropdownStyle style;
         Visual2DNode& box = CreateDropdown(screen.canvas.Root(), {-100, 200, 200, 30}, Items(30), style, "Box");

@@ -5,6 +5,7 @@
 
 #include "Input/Input.h"
 #include "Input/TextInputHost.h"
+#include "System/Borrowed.h"
 #include "System/TransformNode.h"
 #include "Text/CaretGeometry.h"
 
@@ -615,6 +616,11 @@ public:
     [[nodiscard]] NodeIdSource& NodeIds() noexcept;
     [[nodiscard]] const std::string& Name() const noexcept;
     void SetName(std::string name);
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
 
     [[nodiscard]] TransformNode& Transform() noexcept;
     [[nodiscard]] const TransformNode& Transform() const noexcept;
@@ -837,6 +843,8 @@ private:
     bool enabled_{true};
     bool hovered_{};
     bool pressed_{};
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore

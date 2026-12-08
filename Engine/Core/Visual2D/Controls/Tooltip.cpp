@@ -159,7 +159,7 @@ std::optional<NodeId> Tooltip::ResolveTarget(const std::optional<NodeId> hovered
 {
     if (!hovered.has_value())
         return std::nullopt;
-    for (const Visual2DNode* node = canvas_.FindNode(*hovered); node != nullptr; node = node->Parent())
+    for (const Visual2DNode* node = canvas_->FindNode(*hovered); node != nullptr; node = node->Parent())
     {
         const NodeId id = node->Id();
         if (!lines_.contains(id) && hints_.contains(id))
@@ -172,7 +172,7 @@ std::optional<NodeId> Tooltip::ResolveLine(const NodeId hovered, const Point poi
 {
     for (const NodeId id : lines_)
     {
-        const Visual2DNode* line = canvas_.FindNode(id);
+        const Visual2DNode* line = canvas_->FindNode(id);
         if (line == nullptr || !line->IsVisible())
             continue;
         // The pointed control must hold the line, so a control drawn over it hides its hint.
@@ -228,7 +228,7 @@ void Tooltip::Hide() noexcept
     if (overlay_.has_value())
     {
         hiddenAt_ = clock_;
-        static_cast<void>(canvas_.Overlays().Close(*overlay_));
+        static_cast<void>(canvas_->Overlays().Close(*overlay_));
     }
     overlay_.reset();
     armed_.reset();
@@ -244,7 +244,7 @@ void Tooltip::Clear() noexcept
 
 bool Tooltip::IsShown() const noexcept
 {
-    return overlay_.has_value() && canvas_.Overlays().IsOpen(*overlay_);
+    return overlay_.has_value() && canvas_->Overlays().IsOpen(*overlay_);
 }
 
 std::optional<NodeId> Tooltip::ShownTarget() const noexcept
@@ -256,7 +256,7 @@ std::optional<Rect> Tooltip::PlateBounds() const noexcept
 {
     if (!overlay_.has_value())
         return std::nullopt;
-    const Visual2DNode* content = canvas_.Overlays().Content(*overlay_);
+    const Visual2DNode* content = canvas_->Overlays().Content(*overlay_);
     return content != nullptr ? std::optional<Rect>(content->BoundsInCanvas()) : std::nullopt;
 }
 
@@ -267,7 +267,7 @@ std::size_t Tooltip::HintCount() const noexcept
 
 Visual2DNode* Tooltip::Plate() noexcept
 {
-    return overlay_.has_value() ? canvas_.Overlays().Content(*overlay_) : nullptr;
+    return overlay_.has_value() ? canvas_->Overlays().Content(*overlay_) : nullptr;
 }
 
 void Tooltip::Show()
@@ -285,10 +285,10 @@ void Tooltip::Build(const TooltipContent& content)
 {
     const NodeId target = *armed_;
     if (overlay_.has_value())
-        static_cast<void>(canvas_.Overlays().Close(*overlay_));
+        static_cast<void>(canvas_->Overlays().Close(*overlay_));
     overlay_.reset();
     const TooltipScale& scale = content.large ? style_.large : style_.regular;
-    auto root = std::make_unique<Visual2DNode>(canvas_.Root().NodeIds(), RootName);
+    auto root = std::make_unique<Visual2DNode>(canvas_->Root().NodeIds(), RootName);
     Visual2DNode& arrow = CreatePanel(*root, {0.0F, 0.0F, style_.arrowSize, style_.arrowSize}, ArrowName);
     Fill(arrow, style_.plate);
     arrow.SetPivot({0.5F, 0.5F});
@@ -331,7 +331,7 @@ void Tooltip::Build(const TooltipContent& content)
         if (band.textColor.has_value())
             text.SetTextColor(*band.textColor);
     }
-    overlay_ = canvas_.Overlays().Open(target, std::move(root), HintPolicy());
+    overlay_ = canvas_->Overlays().Open(target, std::move(root), HintPolicy());
     if (*overlay_ == 0)
     {
         // No layer to open into: try again after the delay, not every frame.
@@ -347,7 +347,7 @@ void Tooltip::Build(const TooltipContent& content)
 void Tooltip::Layout()
 {
     Visual2DNode* root = Plate();
-    const Visual2DNode* target = armed_.has_value() ? canvas_.FindNode(*armed_) : nullptr;
+    const Visual2DNode* target = armed_.has_value() ? canvas_->FindNode(*armed_) : nullptr;
     if (root == nullptr || target == nullptr)
     {
         Hide();
@@ -403,7 +403,7 @@ void Tooltip::Layout()
     const float bandsHeight = style_.bandHeight * static_cast<float>(bands);
     const float height = rowSlot + bandsHeight + (bands > 0 ? style_.paddingY : 0.0F);
 
-    const Size canvas = canvas_.LogicalSize();
+    const Size canvas = canvas_->LogicalSize();
     const Rect bounds = target->BoundsInCanvas();
     const float lowest = -canvas.height * 0.5F + style_.margin;
     const float leftmost = -canvas.width * 0.5F + style_.margin;

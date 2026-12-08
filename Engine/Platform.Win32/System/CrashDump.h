@@ -5,6 +5,8 @@
 // so it stays a few megabytes. It is written inside the process: no system
 // setting is read or changed and nothing leaves the PC.
 
+#include "System/Borrowed.h"
+
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -91,6 +93,15 @@ public:
     // suffix names the file (ASCII letters, digits and '-'); it replaces
     // "requested" in the file name. False when the dump could not be written.
     [[nodiscard]] bool WriteNow(std::string_view suffix = {}) noexcept;
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
+
+private:
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore

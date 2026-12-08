@@ -4,6 +4,7 @@
 #include <Windows.h>
 
 #include <chrono>
+#include <functional>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -215,6 +216,89 @@ namespace
                   << std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count() << " ms.\n";
     }
 
+    // Runs an action on its node in each Update (a removal made there is deferred to the end of the Update).
+    class OnUpdate final : public Visual2DComponent
+    {
+    public:
+        explicit OnUpdate(std::function<void(Visual2DNode&)> action) : action_(std::move(action))
+        {
+        }
+        void Update(double) override
+        {
+            if (action_)
+                action_(Owner());
+        }
+
+    private:
+        std::function<void(Visual2DNode&)> action_;
+    };
+
+    // Nodes and Canvases lend themselves; a borrow ended first lets them go.
+    void TestEngineTargets()
+    {
+        Visual2DCanvas canvas;
+        Visual2DNode& row = canvas.Root().CreateChild("row");
+        {
+            const Borrowed<Visual2DNode> borrow(row);
+            const Borrowed<const Visual2DCanvas> canvasBorrow(canvas);
+            Check(row.Borrows().Count() == (ChecksBorrows ? 1U : 0U), "A node counts its borrow.");
+            Check(canvas.Borrows().Count() == (ChecksBorrows ? 1U : 0U), "A Canvas counts its borrow.");
+            Check(borrow->Name() == "row", "The borrow reaches the node.");
+        }
+        Check(canvas.RemoveNode(row.Id()), "A node whose borrows ended is removed.");
+
+        const Borrowed<Visual2DNode> none(static_cast<Visual2DNode*>(nullptr));
+        Check(!none, "A null pointer makes an empty borrow.");
+        Visual2DNode& kept = canvas.Root().CreateChild("kept");
+        const Borrowed<Visual2DNode> fromPointer(&kept);
+        Check(fromPointer.Get() == &kept, "A pointer that is not null is borrowed.");
+        Check(kept.Borrows().Count() == (ChecksBorrows ? 1U : 0U), "It counts like a reference borrow.");
+
+        // A node that removes itself in its Update ends the borrow there first; it goes at the end of the Update.
+        Visual2DNode& updating = canvas.Root().CreateChild("updating");
+        auto held = std::make_shared<Borrowed<Visual2DNode>>(updating);
+        updating.AddComponent<OnUpdate>([&canvas, held](Visual2DNode& owner) {
+            held->Reset();
+            static_cast<void>(canvas.RemoveNode(owner.Id()));
+        });
+        canvas.Update(0.01);
+        Check(canvas.FindNode(updating.Id()) == nullptr, "The node removed in its Update is gone after it.");
+    }
+
+    // Many nodes borrowed and let go, timed; the Canvas then destroys them, each checked with no borrow left.
+    double TimeNodeBorrows(const std::size_t count)
+    {
+        Visual2DCanvas canvas;
+        std::vector<Visual2DNode*> nodes;
+        std::vector<Borrowed<Visual2DNode>> borrows;
+        nodes.reserve(count);
+        borrows.reserve(count);
+        for (std::size_t index = 0; index < count; ++index)
+            nodes.push_back(&canvas.Root().CreateChild("node"));
+        const auto start = std::chrono::steady_clock::now();
+        for (Visual2DNode* node : nodes)
+            borrows.emplace_back(*node);
+        bool counted = true;
+        for (const Visual2DNode* node : nodes)
+            counted = counted && node->Borrows().Count() == (ChecksBorrows ? 1U : 0U);
+        borrows.clear();
+        const auto elapsed = std::chrono::steady_clock::now() - start;
+        Check(counted, "Each of many nodes counts its one borrow.");
+        // The Canvas destroys every node here; none is borrowed any more, so none stops the run.
+        return std::chrono::duration<double, std::milli>(elapsed).count();
+    }
+
+    void TestManyNodes()
+    {
+        constexpr std::size_t Nodes = 10'000;
+        const double single = TimeNodeBorrows(Nodes);
+        const double twice = TimeNodeBorrows(Nodes * 2);
+        std::cout << "Borrowed: " << Nodes << " nodes in " << single << " ms, " << Nodes * 2 << " in " << twice
+                  << " ms.\n";
+        // Generous: the work per borrow is constant, so the time grows about linearly with the count.
+        Check(twice < single * 3.0 + 20.0, "Borrowing nodes takes time linear in their count.");
+    }
+
     struct ChildResult
     {
         DWORD exitCode{};
@@ -283,6 +367,11 @@ namespace
             {"two-borrows", "\"twice\" was destroyed while borrowed 2 time(s)", "borrowed at", true},
             {"empty", "an empty Borrowed<", "Lender", false},
             {"reset-first", "", "", true},
+            {"node-removed", "\"row\" was destroyed while borrowed 1 time(s)", "BorrowedTests.cpp(", true},
+            {"parent-removed", "\"leaf\" was destroyed while borrowed 1 time(s)", "BorrowedTests.cpp(", true},
+            {"node-deferred", "\"deferred\" was destroyed while borrowed 1 time(s)", "BorrowedTests.cpp(", true},
+            {"canvas-destroyed", "Visual2DCanvas was destroyed while borrowed 1 time(s)", "BorrowedTests.cpp(",
+             true},
         };
         for (const auto& violation : Violations)
         {
@@ -355,6 +444,40 @@ int RunBorrowViolation(const std::string_view kind)
         target.reset();
         return 0;
     }
+    if (kind == "node-removed")
+    {
+        Visual2DCanvas canvas;
+        Visual2DNode& row = canvas.Root().CreateChild("row");
+        [[maybe_unused]] const Borrowed<Visual2DNode> borrow(row);
+        static_cast<void>(canvas.RemoveNode(row.Id()));
+        return 0;
+    }
+    if (kind == "parent-removed")
+    {
+        Visual2DCanvas canvas;
+        Visual2DNode& parent = canvas.Root().CreateChild("parent");
+        [[maybe_unused]] const Borrowed<Visual2DNode> borrow(parent.CreateChild("leaf"));
+        static_cast<void>(canvas.RemoveNode(parent.Id()));
+        return 0;
+    }
+    if (kind == "node-deferred")
+    {
+        Visual2DCanvas canvas;
+        Visual2DNode& node = canvas.Root().CreateChild("deferred");
+        [[maybe_unused]] const Borrowed<Visual2DNode> borrow(node);
+        node.AddComponent<OnUpdate>([&canvas](Visual2DNode& owner) {
+            static_cast<void>(canvas.RemoveNode(owner.Id()));
+        });
+        canvas.Update(0.01);
+        return 0;
+    }
+    if (kind == "canvas-destroyed")
+    {
+        auto canvas = std::make_unique<Visual2DCanvas>();
+        [[maybe_unused]] const Borrowed<Visual2DCanvas> borrow(*canvas);
+        canvas.reset();
+        return 0;
+    }
     std::cerr << "Unknown borrow violation: " << kind << '\n';
     return 2;
 }
@@ -366,6 +489,8 @@ int TestBorrowed()
     TestRelocation();
     TestThreads();
     TestManyTargets();
+    TestEngineTargets();
+    TestManyNodes();
     TestViolations();
     if (failureCount == 0)
         std::cout << "Borrowed tests passed (" << (ChecksBorrows ? "checked" : "unchecked") << ").\n";

@@ -62,7 +62,7 @@ bool Visual2DKeyboardRouter::Focus(Visual2DCanvas& canvas, const NodeId node, IT
 {
     if (Focusable(canvas, node) == nullptr)
         return false;
-    MoveFocus({&canvas, node, screenOrigin}, host);
+    MoveFocus({Borrowed<Visual2DCanvas>(canvas), node, screenOrigin}, host);
     return true;
 }
 
@@ -88,7 +88,7 @@ std::optional<NodeId> Visual2DKeyboardRouter::FocusedNode() const noexcept
 
 const Visual2DCanvas* Visual2DKeyboardRouter::FocusedCanvas() const noexcept
 {
-    return focus_.has_value() ? focus_->canvas : nullptr;
+    return focus_.has_value() ? focus_->canvas.Get() : nullptr;
 }
 
 // The first Canvas whose press hit a focusable node (or one inside it) gets the focus. A press that hit none
@@ -109,7 +109,7 @@ void Visual2DKeyboardRouter::HandlePress(const std::span<const KeyboardCanvas> c
                 continue;
             const bool same = focus_.has_value() && focus_->canvas == entry.canvas && focus_->node == node->Id();
             if (!same)
-                MoveFocus({entry.canvas, node->Id(), entry.screenOrigin}, host);
+                MoveFocus({Borrowed<Visual2DCanvas>(entry.canvas), node->Id(), entry.screenOrigin}, host);
             return;
         }
     }
@@ -138,7 +138,7 @@ void Visual2DKeyboardRouter::FocusConfinedContent(const std::span<const Keyboard
             continue;
         if (Focusable(*entry.canvas, *scope) != nullptr)
         {
-            MoveFocus({entry.canvas, *scope, entry.screenOrigin}, host);
+            MoveFocus({Borrowed<Visual2DCanvas>(entry.canvas), *scope, entry.screenOrigin}, host);
             return;
         }
     }
@@ -156,6 +156,7 @@ void Visual2DKeyboardRouter::CheckFocusedNode()
         focus_.reset();
         if (host_ != nullptr)
             host_->Deactivate();
+        host_.Reset();
         Announce(lost, false);
         return;
     }
@@ -232,7 +233,7 @@ void Visual2DKeyboardRouter::MoveFocus(const Focused& next, ITextInputHost* host
     }
     else if (host != nullptr && (!focus_.has_value() || composes != Composes(*focus_)))
         activate(*host);
-    host_ = host;
+    host_ = Borrowed<ITextInputHost>(host);
     focus_ = next;
     KeyboardContext context = MakeContext();
     VisitComponents(*next.canvas, next.node, [&](Visual2DComponent& component) {
@@ -254,6 +255,7 @@ void Visual2DKeyboardRouter::Release(const bool commitComposition)
     focus_.reset();
     if (host_ != nullptr)
         host_->Deactivate();
+    host_.Reset();
     Announce(lost, false);
 }
 
@@ -273,7 +275,7 @@ bool Visual2DKeyboardRouter::IsLateCommit(const TextInputEvent& event) noexcept
 KeyboardContext Visual2DKeyboardRouter::MakeContext() const noexcept
 {
     KeyboardContext context{};
-    context.host = host_;
+    context.host = host_.Get();
     if (focus_.has_value())
         context.placement = focus_->canvas->ScreenPlacement(focus_->screenOrigin);
     return context;

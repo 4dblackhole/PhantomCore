@@ -15,7 +15,7 @@ namespace PhantomCore
 ScreenCanvasHandle::ScreenCanvasHandle(
     ScreenVisual2DManager& manager,
     const ScreenCanvasId id) noexcept
-    : manager_(&manager), id_(id)
+    : manager_(manager), id_(id)
 {
 }
 
@@ -26,7 +26,7 @@ ScreenCanvasHandle::~ScreenCanvasHandle()
 
 ScreenCanvasHandle::ScreenCanvasHandle(
     ScreenCanvasHandle&& other) noexcept
-    : manager_(std::exchange(other.manager_, nullptr)),
+    : manager_(std::exchange(other.manager_, {})),
       id_(std::exchange(other.id_, InvalidScreenCanvasId))
 {
 }
@@ -37,7 +37,7 @@ ScreenCanvasHandle& ScreenCanvasHandle::operator=(
     if (this != &other)
     {
         Reset();
-        manager_ = std::exchange(other.manager_, nullptr);
+        manager_ = std::exchange(other.manager_, {});
         id_ = std::exchange(other.id_, InvalidScreenCanvasId);
     }
     return *this;
@@ -83,12 +83,12 @@ void ScreenCanvasHandle::Reset() noexcept
     {
         static_cast<void>(manager_->RemoveCanvas(id_));
     }
-    manager_ = nullptr;
+    manager_.Reset();
     id_ = InvalidScreenCanvasId;
 }
 
 ImageLease::ImageLease(ScreenVisual2DManager& manager, const ImageHandle image, const std::uint64_t generation) noexcept
-    : manager_(&manager), image_(image), generation_(generation)
+    : manager_(manager), image_(image), generation_(generation)
 {
 }
 
@@ -98,7 +98,7 @@ ImageLease::~ImageLease()
 }
 
 ImageLease::ImageLease(ImageLease&& other) noexcept
-    : manager_(std::exchange(other.manager_, nullptr)), image_(std::exchange(other.image_, {})),
+    : manager_(std::exchange(other.manager_, {})), image_(std::exchange(other.image_, {})),
       generation_(std::exchange(other.generation_, 0))
 {
 }
@@ -108,7 +108,7 @@ ImageLease& ImageLease::operator=(ImageLease&& other) noexcept
     if (this != &other)
     {
         Reset();
-        manager_ = std::exchange(other.manager_, nullptr);
+        manager_ = std::exchange(other.manager_, {});
         image_ = std::exchange(other.image_, {});
         generation_ = std::exchange(other.generation_, 0);
     }
@@ -119,14 +119,14 @@ void ImageLease::Reset() noexcept
 {
     if (manager_ != nullptr)
         manager_->EndLease(image_, generation_);
-    manager_ = nullptr;
+    manager_.Reset();
     image_ = {};
     generation_ = 0;
 }
 
 ImageAliasLease::ImageAliasLease(ScreenVisual2DManager& manager, std::wstring pathKey, const ImageHandle target,
                                  const std::uint64_t generation) noexcept
-    : manager_(&manager), pathKey_(std::move(pathKey)), target_(target), generation_(generation)
+    : manager_(manager), pathKey_(std::move(pathKey)), target_(target), generation_(generation)
 {
 }
 
@@ -136,7 +136,7 @@ ImageAliasLease::~ImageAliasLease()
 }
 
 ImageAliasLease::ImageAliasLease(ImageAliasLease&& other) noexcept
-    : manager_(std::exchange(other.manager_, nullptr)), pathKey_(std::move(other.pathKey_)),
+    : manager_(std::exchange(other.manager_, {})), pathKey_(std::move(other.pathKey_)),
       target_(std::exchange(other.target_, {})), generation_(std::exchange(other.generation_, 0))
 {
     other.pathKey_.clear();
@@ -147,7 +147,7 @@ ImageAliasLease& ImageAliasLease::operator=(ImageAliasLease&& other) noexcept
     if (this != &other)
     {
         Reset();
-        manager_ = std::exchange(other.manager_, nullptr);
+        manager_ = std::exchange(other.manager_, {});
         pathKey_ = std::move(other.pathKey_);
         other.pathKey_.clear();
         target_ = std::exchange(other.target_, {});
@@ -160,7 +160,7 @@ void ImageAliasLease::Reset() noexcept
 {
     if (manager_ != nullptr)
         manager_->EndAlias(pathKey_, target_, generation_);
-    manager_ = nullptr;
+    manager_.Reset();
     pathKey_.clear();
     target_ = {};
     generation_ = 0;
@@ -193,7 +193,7 @@ void ScreenVisual2DManager::Initialize(
         throw std::logic_error(
             "ScreenVisual2DManager is already initialized.");
     }
-    rendering_ = &rendering;
+    rendering_ = Borrowed<Visual2DRenderSystem>(rendering);
     viewportSize_ = viewportSize;
 }
 
@@ -210,7 +210,7 @@ void ScreenVisual2DManager::Shutdown() noexcept
     // values again.
     leases_.clear();
     ++generation_;
-    rendering_ = nullptr;
+    rendering_.Reset();
     viewportSize_ = {};
 }
 
