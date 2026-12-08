@@ -14,7 +14,7 @@
     static-local         함수 안의 가변 `static` 객체(const·constexpr 아님)
     global-mutable       namespace 범위의 가변 변수, 클래스의 가변 `static` 데이터 멤버
     shared-ptr-reason    `shared_ptr`를 담는 클래스 멤버·namespace 변수인데 그 선언이나 바로 윗줄에 주석이 없음
-    raw-pointer-member   클래스의 raw pointer 데이터 멤버인데 그 선언이나 바로 윗줄에 주석이 없음
+    raw-pointer-member   클래스의 raw pointer 데이터 멤버(멤버 포인터 `T C::*` 제외)인데 그 선언이나 바로 윗줄에 주석이 없음
     raw-new              `new` 식(`operator new` 선언 제외)
     release              `.release()`로 소유를 놓음
     throw                `throw`
@@ -24,6 +24,9 @@
     bool-out-error       bool을 돌려주며 const가 아닌 `std::string&`/`std::wstring&` 인자를 받는 함수
     sentinel-default     클래스 멤버의 `{-1}` / `= -1` 기본값
     enum-switch          `switch (` (enum인지는 가리지 않음)
+
+엄격: `style-config.json`의 "strict"에 든 규칙은 주석이 있어도 셉니다(예: raw-pointer-member를 엄격하게 두면 멤버로 남는
+빌림은 `Borrowed<T>`로 두고, 빌림이 아닌 포인터만 style-allow로 이유를 답니다).
 
 허용: 위반 줄이나 바로 윗줄에 `style-allow(규칙): 이유` 주석을 달면 그 자리는 세지 않습니다. 폴더·파일 단위 예외는
 `style-config.json`의 "allow"에 이유와 함께 둡니다. 정확한 문법 분석이 아니라서 못 잡는 것은 Verification.md에 적었습니다.
@@ -106,6 +109,7 @@ ATTRIBUTE = re.compile(r'\[\[[^\]]*\]\]')
 CONST_SPEC = re.compile(r'\b(constexpr|consteval|constinit)\b|^\s*(\w+\s+)*const\b')
 VARIABLE = re.compile(r'^[\w:<>,\s\*&]+?[\s\*&>]\w+\s*(\[[^\]]*\])?\s*(=.*|\{.*\})?$', re.S)
 POINTER_MEMBER = re.compile(r'\*\s*(const\s+)?\w+\s*(\{[^}]*\}|=[^;]*)?$', re.S)
+MEMBER_POINTER = re.compile(r'::\s*\*\s*(const\s+)?\w+\s*(\{[^}]*\}|=[^;]*)?$', re.S)  # T C::*name: no object
 SENTINEL = re.compile(r'(\{\s*-\s*1(\.0*)?[fF]?\s*\}|=\s*-\s*1(\.0*)?[fF]?)\s*$')
 FUNCTION_HEADER = re.compile(r'\)\s*((const|noexcept|override|final|mutable|volatile|&|&&)\s*|noexcept\s*\([^)]*\)\s*'
                              r'|->[^{;]*|requires[^{;]*)*$', re.S)
@@ -148,7 +152,7 @@ def allowed(original_lines, number, rule):
     return False
 
 
-def statement_hits(code, start, end, scope, original_lines):
+def statement_hits(code, start, end, scope, original_lines, strict=frozenset()):
     text = code[start:end]
     body = ATTRIBUTE.sub(' ', ACCESS.sub(' ', text)).strip()
     if not body or DECL_SKIP.match(body):
@@ -160,8 +164,11 @@ def statement_hits(code, start, end, scope, original_lines):
     head = re.split(r'[={]', body, maxsplit=1)[0]
     is_static = re.match(r'^(inline\s+|thread_local\s+)*static\b', body) is not None
     constant = CONST_SPEC.search(head) is not None
+    def unexplained(rule):
+        return rule in strict or not has_comment(original_lines, first, last)
+
     if scope in ('class', 'ns') and SHARED_PTR.search(head) and '(' not in head:
-        if not has_comment(original_lines, first, last):
+        if unexplained('shared-ptr-reason'):
             hits.append(('shared-ptr-reason', last))
     if scope == 'class':
         if '(' in head:
@@ -172,7 +179,8 @@ def statement_hits(code, start, end, scope, original_lines):
             return hits
         if re.search(r'\bmutable\b', head):
             hits.append(('mutable', last))
-        if POINTER_MEMBER.search(body) and not has_comment(original_lines, first, last):
+        pointer = POINTER_MEMBER.search(body) is not None and MEMBER_POINTER.search(body) is None
+        if pointer and unexplained('raw-pointer-member'):
             hits.append(('raw-pointer-member', last))
         if SENTINEL.search(body):
             hits.append(('sentinel-default', last))
@@ -186,8 +194,8 @@ def statement_hits(code, start, end, scope, original_lines):
     return hits
 
 
-def scan(raw):
-    """(rule, line) for every place the rules find in one file's text."""
+def scan(raw, strict=frozenset()):
+    """(rule, line) for every place the rules find in one file's text; strict rules count even with a comment."""
     original_lines = raw.split('\n')
     code = strip(raw)
     hits = []
@@ -215,7 +223,7 @@ def scan(raw):
         elif c == ';':
             scope = stack[-1] if stack else 'ns'
             if scope != 'init':
-                hits.extend(statement_hits(code, start, i, scope, original_lines))
+                hits.extend(statement_hits(code, start, i, scope, original_lines, strict))
             start = i + 1
     # Token rules and statement rules have different names, so no place is counted twice.
     result = [h for h in sorted(hits, key=lambda h: (h[1], h[0])) if not allowed(original_lines, h[1], h[0])]
@@ -271,7 +279,8 @@ def changed_files(config, base):
 
 def count_file(rel, config):
     with open(os.path.join(REPO_ROOT, rel), encoding='utf-8-sig', errors='replace') as stream:
-        hits = [h for h in scan(stream.read()) if not allowed_by_config(rel, h[0], config)]
+        found = scan(stream.read(), frozenset(config.get('strict', [])))
+        hits = [h for h in found if not allowed_by_config(rel, h[0], config)]
     counts = {}
     for rule, _ in hits:
         counts[rule] = counts.get(rule, 0) + 1
@@ -353,6 +362,7 @@ class F
     static const int Other;
     int value_{1};
     std::vector<int *> pointers_;
+    int Holder::*member_{};
     void Run() const { auto f = [count = 0]() mutable { return ++count; }; static constexpr int K = 2; }
 };
 namespace g { constexpr int Size = 3; const char *const Name = "x"; void Declare(int value); }
@@ -371,6 +381,13 @@ def self_test():
     clean = scan(SELF_TEST_CLEAN)
     if clean:
         failures.append(f'규칙에 맞는 코드에서 {len(clean)}개를 잡음: {clean}')
+    # Strict: a comment no longer explains a raw pointer member; style-allow and pointers to members still pass.
+    strict_snippet = ('class K\n{\n    // Borrowed from the session.\n    const int *borrowed_{};\n'
+                      '    const char *key_{}; // style-allow(raw-pointer-member): static table\n'
+                      '    int Holder::*member_{};\n};\n')
+    strict_hits = scan(strict_snippet, frozenset({'raw-pointer-member'}))
+    if [h[0] for h in strict_hits] != ['raw-pointer-member'] or scan(strict_snippet):
+        failures.append(f'strict raw-pointer-member: 엄격 {strict_hits}, 기본 {scan(strict_snippet)}')
     # The ratchet: one more than the baseline fails, one fewer asks to lower it, a new file starts at zero.
     rel = 'Example/Ratchet.cpp'
     more, _ = compare_counts(rel, {'throw': 2}, [('throw', 3), ('throw', 9)], {'throw': 1})
