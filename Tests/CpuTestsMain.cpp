@@ -1,3 +1,4 @@
+#include "App/BorrowedTests.h"
 #include "App/ImageFileDecodingTests.h"
 #include "App/ImageFileEncodingTests.h"
 #include "App/ImageFitTests.h"
@@ -17,14 +18,17 @@
 #include "Text/TextEditTests.h"
 #include "TestFailureReporting.h"
 
-int main()
+int main(int argc, char** argv)
 {
     ReportTestFailuresWithoutWindows();
+    // TestBorrowed runs each lifetime violation in a child process of this executable.
+    if (argc == 3 && std::string_view(argv[1]) == "--borrow-violation")
+        return RunBorrowViolation(argv[2]);
     const int cpuResult = TestCollisionAndVisual2D();
     const int audioResult = TestAudioMixerClockEstimator() + TestSampleChannelRing();
     const int renderingResult = TestRenderSchedule() + TestImageMipChain() + TestImageFit() + TestImageFileDecoding() +
                                 TestImageFileEncoding() +
-                                TestImageLeases();
+                                TestImageLeases() + TestBorrowed();
     const int textResult = TestCaretGeometry() + TestTextEditBoundaries() + TestTextEditBuffer() + TestTextMessages() +
                            TestVisual2DTextField() + TestVisual2DControls() + TestVisual2DDropdown() +
                            TestVisual2DButtons() +

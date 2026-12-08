@@ -71,6 +71,7 @@
     <ClInclude Include="Scene\GameScene.h" />
     <ClInclude Include="Scene\SceneManager.h" />
     <ClInclude Include="System\Camera.h" />
+    <ClInclude Include="System\Borrowed.h" />
     <ClInclude Include="System\HighResolutionClock.h" />
     <ClInclude Include="System\MeshInstance.h" />
     <ClInclude Include="System\TransformNode.h" />
@@ -112,6 +113,7 @@
     <ClCompile Include="Scene\GameScene.cpp" />
     <ClCompile Include="Scene\SceneManager.cpp" />
     <ClCompile Include="System\Camera.cpp" />
+    <ClCompile Include="System\Borrowed.cpp" />
     <ClCompile Include="System\HighResolutionClock.cpp" />
     <ClCompile Include="System\MeshInstance.cpp" />
     <ClCompile Include="System\TransformNode.cpp" />
