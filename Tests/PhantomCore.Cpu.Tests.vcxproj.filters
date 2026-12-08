@@ -71,6 +71,8 @@
     <ClInclude Include="Collision\Visual2DTextFieldTests.h"><Filter>Collision</Filter></ClInclude>
     <ClCompile Include="App\TextMessageTests.cpp"><Filter>App</Filter></ClCompile>
     <ClInclude Include="App\TextMessageTests.h"><Filter>App</Filter></ClInclude>
+    <ClCompile Include="App\RawKeyTests.cpp"><Filter>App</Filter></ClCompile>
+    <ClInclude Include="App\RawKeyTests.h"><Filter>App</Filter></ClInclude>
     <ClCompile Include="..\Engine\Core\Text\CaretGeometry.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Text\TextBoundaries.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Text\TextEditBuffer.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>
@@ -109,6 +111,7 @@
     <ClInclude Include="Collision\Visual2DModalTests.h"><Filter>Collision</Filter></ClInclude>
     <ClCompile Include="..\Engine\Core\Visual2D\Visual2DTextField.cpp"><Filter>Engine\Core\Visual2D</Filter></ClCompile>
     <ClCompile Include="..\Engine\Platform.Win32\Input\Win32TextMessages.cpp"><Filter>Engine\Platform.Win32\Input</Filter></ClCompile>
+    <ClCompile Include="..\Engine\Platform.Win32\Input\Win32RawKeys.cpp"><Filter>Engine\Platform.Win32\Input</Filter></ClCompile>
     <ClCompile Include="..\Engine\Collision\Query\Collision.cpp"><Filter>Engine\Collision\Query</Filter></ClCompile>
     <ClCompile Include="..\Engine\Geometry\Shape\Shape.cpp"><Filter>Engine\Geometry\Shape</Filter></ClCompile>
     <ClCompile Include="..\Engine\Geometry\Primitive\RectangleShape.cpp"><Filter>Engine\Geometry\Primitive</Filter></ClCompile>

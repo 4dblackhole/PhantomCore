@@ -6,6 +6,7 @@
 #include "App/ImageMipChainTests.h"
 #include "App/RenderScheduleTests.h"
 #include "App/TextMessageTests.h"
+#include "App/RawKeyTests.h"
 #include "App/Win32ResourceTests.h"
 #include "Audio/AudioMixerClockTests.h"
 #include "Audio/SampleChannelRingTests.h"
@@ -29,7 +30,7 @@ int main(int argc, char** argv)
     const int audioResult = TestAudioMixerClockEstimator() + TestSampleChannelRing();
     const int renderingResult = TestRenderSchedule() + TestImageMipChain() + TestImageFit() + TestImageFileDecoding() +
                                 TestImageFileEncoding() +
-                                TestImageLeases() + TestBorrowed() + TestWin32Resources();
+                                TestImageLeases() + TestBorrowed() + TestWin32Resources() + TestRawKeys();
     const int textResult = TestCaretGeometry() + TestTextEditBoundaries() + TestTextEditBuffer() + TestTextMessages() +
                            TestVisual2DTextField() + TestVisual2DControls() + TestVisual2DDropdown() +
                            TestVisual2DButtons() +
