@@ -5,6 +5,7 @@
 #include "Texture/ImageFileDecoding.h"
 #include "Renderer/D3D12Error.h"
 #include "Renderer/FenceWait.h"
+#include "System/UniqueHandle.h"
 #include "Renderer/MappedBuffer.h"
 #include "Renderer/FrameDrawRecord.h"
 #include "Renderer/D3D12ResourceDescriptions.h"
@@ -400,7 +401,7 @@ struct TextureManager::Impl final
     Microsoft::WRL::ComPtr<ID3D12CommandAllocator> uploadAllocator_;
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> uploadCommandList_;
     Microsoft::WRL::ComPtr<ID3D12Fence> uploadFence_;
-    D3D12Detail::UniqueHandle uploadFenceEvent_;
+    UniqueHandle uploadFenceEvent_;
     std::uint64_t nextUploadFenceValue_{1};
     std::uint32_t descriptorSize_{};
     std::shared_ptr<DescriptorBlockPool> descriptorBlocks_;

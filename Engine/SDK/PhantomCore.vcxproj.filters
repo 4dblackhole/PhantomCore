@@ -96,6 +96,7 @@
     <ClInclude Include="PhantomCore.h" />
     <ClInclude Include="..\Platform.Win32\Input\Input.h"><Filter>Platform.Win32\Input</Filter></ClInclude>
     <ClInclude Include="..\Platform.Win32\System\ComApartment.h"><Filter>Platform.Win32\System</Filter></ClInclude>
+    <ClInclude Include="..\Platform.Win32\System\UniqueHandle.h"><Filter>Platform.Win32\System</Filter></ClInclude>
     <ClInclude Include="..\Platform.Win32\System\RuntimePaths.h"><Filter>Platform.Win32\System</Filter></ClInclude>
     <ClInclude Include="..\Platform.Win32\System\CrashDump.h"><Filter>Platform.Win32\System</Filter></ClInclude>
     <ClInclude Include="..\Platform.Win32\System\ThrownExceptionWatch.h"><Filter>Platform.Win32\System</Filter></ClInclude>
@@ -193,6 +194,7 @@
     <ClCompile Include="Pch.cpp" />
     <ClCompile Include="..\Platform.Win32\Input\Input.cpp"><Filter>Platform.Win32\Input</Filter></ClCompile>
     <ClCompile Include="..\Platform.Win32\System\ComApartment.cpp"><Filter>Platform.Win32\System</Filter></ClCompile>
+    <ClCompile Include="..\Platform.Win32\System\UniqueHandle.cpp"><Filter>Platform.Win32\System</Filter></ClCompile>
     <ClCompile Include="..\Platform.Win32\System\RuntimePaths.cpp"><Filter>Platform.Win32\System</Filter></ClCompile>
     <ClCompile Include="..\Platform.Win32\System\CrashDump.cpp"><Filter>Platform.Win32\System</Filter></ClCompile>
     <ClCompile Include="..\Platform.Win32\System\ThrownExceptionWatch.cpp"><Filter>Platform.Win32\System</Filter></ClCompile>

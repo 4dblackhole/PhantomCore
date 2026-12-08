@@ -68,6 +68,7 @@
     <ClCompile Include="App\RenderScheduleTests.cpp" />
     <ClCompile Include="App\ImageFitTests.cpp" />
     <ClCompile Include="App\BorrowedTests.cpp" />
+    <ClCompile Include="App\Win32ResourceTests.cpp" />
     <ClCompile Include="App\ImageLeaseTests.cpp" />
     <ClCompile Include="App\ImageFileDecodingTests.cpp" />
     <ClCompile Include="App\ImageFileEncodingTests.cpp" />
@@ -83,12 +84,15 @@
     <ClInclude Include="App\RenderScheduleTests.h" />
     <ClInclude Include="App\ImageFitTests.h" />
     <ClInclude Include="App\BorrowedTests.h" />
+    <ClInclude Include="App\Win32ResourceTests.h" />
     <ClInclude Include="App\ImageLeaseTests.h" />
     <ClInclude Include="App\ImageFileDecodingTests.h" />
     <ClInclude Include="App\ImageFileEncodingTests.h" />
     <ClInclude Include="App\TestPng.h" />
     <ClInclude Include="App\ImageMipChainTests.h" />
     <ClCompile Include="..\Engine\Platform.Win32\System\Borrowed.cpp" />
+    <ClCompile Include="..\Engine\Platform.Win32\System\ComApartment.cpp" />
+    <ClCompile Include="..\Engine\Platform.Win32\System\UniqueHandle.cpp" />
     <ClCompile Include="..\Engine\Core\System\Camera.cpp" />
     <ClCompile Include="..\Engine\Core\System\TransformNode.cpp" />
     <ClCompile Include="..\Engine\Core\Visual2D\Visual2DNode.cpp" />
