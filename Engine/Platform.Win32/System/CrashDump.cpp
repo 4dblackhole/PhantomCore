@@ -108,6 +108,12 @@ namespace
         char suffix[SuffixCapacity]{};
         bool written{};
 
+        // NoteCrashCause: the thread that sets causeTaken fills the text, then sets causeReady.
+        std::atomic<bool> causeTaken{};
+        std::atomic<bool> causeReady{};
+        char cause[CrashCauseCapacity]{};
+        std::size_t causeLength{};
+
         LPTOP_LEVEL_EXCEPTION_FILTER previousFilter{};
         std::terminate_handler previousTerminate{};
         _purecall_handler previousPureCall{};
@@ -142,14 +148,16 @@ namespace
 
     // The writer and the observer are foreign code running in a damaged
     // process. A second fault inside them must not take the first dump along.
-    [[nodiscard]] bool CallWriter(const HANDLE file, MINIDUMP_EXCEPTION_INFORMATION* exception) noexcept
+    [[nodiscard]] bool CallWriter(const HANDLE file,
+                                  MINIDUMP_EXCEPTION_INFORMATION* exception,
+                                  MINIDUMP_USER_STREAM_INFORMATION* streams) noexcept
     {
         __try
         {
             const auto type = static_cast<MINIDUMP_TYPE>(
                 MiniDumpNormal | MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules);
             return state.write(
-                       GetCurrentProcess(), GetCurrentProcessId(), file, type, exception, nullptr, nullptr) != FALSE;
+                       GetCurrentProcess(), GetCurrentProcessId(), file, type, exception, streams, nullptr) != FALSE;
         }
         __except (EXCEPTION_EXECUTE_HANDLER)
         {
@@ -168,9 +176,18 @@ namespace
         }
     }
 
+    // The noted cause, for a crash (not for WriteNow); null when there is none.
+    [[nodiscard]] const char* NotedCause() noexcept
+    {
+        if (state.reason == CrashDumpReason::Requested)
+            return nullptr;
+        return state.causeReady.load(std::memory_order_acquire) ? state.cause : nullptr;
+    }
+
     // Runs on the writer thread for the request the busy thread left in state.
     void WriteRequestedDump() noexcept
     {
+        const char* const cause = NotedCause();
         SYSTEMTIME now{};
         GetLocalTime(&now);
         const char* suffix = state.suffix[0] != 0 ? state.suffix : DefaultSuffix(state.reason);
@@ -194,7 +211,12 @@ namespace
             if (file != INVALID_HANDLE_VALUE)
             {
                 MINIDUMP_EXCEPTION_INFORMATION exception{state.threadId, state.exception, FALSE};
-                state.written = CallWriter(file, state.exception != nullptr ? &exception : nullptr);
+                // The cause rides along as the dump's comment, which debuggers show when they open it.
+                MINIDUMP_USER_STREAM comment{CommentStreamA, static_cast<ULONG>(state.causeLength + 1),
+                                             const_cast<char*>(cause)};
+                MINIDUMP_USER_STREAM_INFORMATION streams{1, &comment};
+                state.written = CallWriter(file, state.exception != nullptr ? &exception : nullptr,
+                                           cause != nullptr ? &streams : nullptr);
                 CloseHandle(file);
                 // A file that holds no dump would only mislead.
                 if (!state.written)
@@ -216,6 +238,7 @@ namespace
         report.threadId = state.threadId;
         report.dumpWritten = state.written;
         report.dumpPath = state.dumpPath;
+        report.cause = cause;
         CallObserver(report);
     }
 
@@ -373,6 +396,9 @@ namespace
         state.observer = nullptr;
         state.writerThreadId = 0;
         state.busy.store(false);
+        state.causeReady.store(false);
+        state.causeLength = 0;
+        state.causeTaken.store(false);
         installed.store(false);
     }
 
@@ -493,6 +519,17 @@ bool CrashDumpService::WriteNow(const std::string_view suffix) noexcept
     // The process goes on after a requested dump, so the limit is kept here too.
     RemoveOldDumps();
     return written;
+}
+
+void NoteCrashCause(const std::string_view text) noexcept
+{
+    if (!installed.load() || state.causeTaken.exchange(true))
+        return;
+    const std::size_t length = std::min(text.size(), CrashCauseCapacity - 1);
+    std::copy_n(text.data(), length, state.cause);
+    state.cause[length] = '\0';
+    state.causeLength = length;
+    state.causeReady.store(true, std::memory_order_release);
 }
 
 } // namespace PhantomCore

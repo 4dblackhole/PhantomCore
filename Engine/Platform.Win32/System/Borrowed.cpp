@@ -3,6 +3,8 @@
 // Without borrow checks there is nothing to define; the header's detect_mismatch still marks the library.
 #if PHANTOMCORE_CHECK_BORROWS
 
+#include "System/CrashDump.h"
+
 #include <Windows.h>
 
 #include <cstdio>
@@ -20,6 +22,8 @@ void FailBorrowCheck(const std::string_view report) noexcept
     static_cast<void>(std::fwrite(line.data(), 1, line.size(), stderr));
     static_cast<void>(std::fflush(stderr));
     OutputDebugStringA(line.c_str());
+    // A tester's run has no console or debugger: the crash dump and the game's log keep the report instead.
+    NoteCrashCause(report);
     std::terminate();
 }
 } // namespace borrow_detail
