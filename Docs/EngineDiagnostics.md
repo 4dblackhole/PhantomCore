@@ -166,6 +166,18 @@ auto dumps = PhantomCore::CrashDumpService::Start(PhantomCore::ExecutableDirecto
 - 잡지 못하는 것: 처리기를 거치지 않는 종료(`__fastfail`, 스택 버퍼 검사 실패), 덤프 스레드 자신의 고장,
   덤프 쓰기가 20초 안에 끝나지 않는 경우.
 
+### 크래시 원인 글
+
+프로세스를 스스로 끝내는 코드는 끝내기 직전에 `NoteCrashCause(글)`로 원인을 남긴다. 빌림 검사 실패(`FailBorrowCheck`)가 쓴다.
+
+| 남는 곳 | 내용 |
+| --- | --- |
+| 덤프 | comment stream(`CommentStreamA`). 디버거가 덤프를 열 때 보인다 |
+| 관찰자 | `CrashDumpReport::cause`(여러 줄일 수 있음). 원인이 없거나 `WriteNow`면 null |
+
+- 처음 남긴 글만 쓴다. 나중 글은 버린다. `CrashCauseCapacity`(4096바이트)를 넘는 끝은 자른다.
+- 서비스가 없으면 아무 일도 하지 않는다. 할당·잠금이 없어 어느 스레드에서나 부른다.
+
 ### 덤프 읽기
 
 그 빌드의 실행 파일과 PDB가 필요하다(Client는 배포한 빌드마다 보관). Visual Studio에서 `.dmp`를 열거나 다음처럼 본다.
@@ -207,7 +219,7 @@ cdb -z mygame-20261125-061530-crash.dmp -y <PDB가 있는 폴더> -c ".ecxr; k; 
 
 | 상태(`Platform.Win32/System/`) | 전역인 이유 |
 | --- | --- |
-| `CrashDumpService`의 상태(`CrashDump.cpp`) | 처리되지 않은 예외 필터와 종료 처리기가 읽는다 |
+| `CrashDumpService`의 상태(`CrashDump.cpp`) | 처리되지 않은 예외 필터와 종료 처리기가 읽는다. 크래시 원인 글은 대상 객체의 소멸자(빌림 검사)가 남긴다 |
 | `BackgroundWork` 표(`BackgroundWork.cpp`) | 크래시·멈춤 처리기가 잠금 없이 읽는다 |
 | `ThrownExceptionWatch`의 상태(`ThrownExceptionWatch.cpp`) | 벡터 예외 처리기가 할당·잠금 없이 쓴다 |
 
