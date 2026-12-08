@@ -1,5 +1,7 @@
 #pragma once
 
+#include "System/Borrowed.h"
+
 #include <algorithm>
 #include <cstdint>
 #include <optional>
@@ -28,6 +30,15 @@ class IRenderRateControl
     virtual ~IRenderRateControl() = default;
     [[nodiscard]] virtual RenderRateMode Mode() const noexcept = 0;
     virtual void SetMode(RenderRateMode mode) noexcept = 0;
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
+
+  private:
+    // In the interface, so every implementation lends itself; checked after the implementation's members are gone.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 // Decides on which loop iterations the engine renders. Times are the loop's

@@ -30,6 +30,11 @@ public:
 
     Visual2DRenderSystem(const Visual2DRenderSystem&) = delete;
     Visual2DRenderSystem& operator=(const Visual2DRenderSystem&) = delete;
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
 
     // Loads a PNG/WIC-supported image once and returns an opaque handle that can be assigned to a
     // SpriteVisualComponent or widget style, read just large enough to cover fit's screen pixels (ImageFitStep,
@@ -145,6 +150,10 @@ public:
 
 protected:
     Visual2DRenderSystem() = default;
+
+private:
+    // In the interface, so every implementation lends itself; checked after the implementation's members are gone.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore

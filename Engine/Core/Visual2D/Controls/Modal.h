@@ -67,7 +67,8 @@ public:
     [[nodiscard]] std::optional<NodeId> KeyChoice(const InputState& input, const KeyboardResult& keys) const noexcept;
 
 private:
-    Visual2DCanvas& canvas_;
+    // The Canvas this was made for; it must be dropped before the Canvas goes.
+    Borrowed<Visual2DCanvas> canvas_;
     ModalStyle style_;
     // The scrim: owned by the overlay layer once opened there, else (a layer of no Canvas) by unplaced_.
     Visual2DNode* scrim_{};

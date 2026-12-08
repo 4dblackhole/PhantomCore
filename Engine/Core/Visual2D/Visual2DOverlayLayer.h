@@ -135,7 +135,8 @@ private:
     void Forget() noexcept;
     void PlaceScrim(Visual2DNode& scrim) const;
 
-    Visual2DNode* root_{}; // The Canvas root, borrowed from the Canvas that owns this layer.
+    // The Canvas root, borrowed from the Canvas that owns this layer and declares the root before it.
+    Borrowed<Visual2DNode> root_;
     std::vector<Action>* actions_{}; // The Canvas's actions, borrowed the same way.
     std::optional<NodeId> layer_;
     std::vector<Entry> entries_;

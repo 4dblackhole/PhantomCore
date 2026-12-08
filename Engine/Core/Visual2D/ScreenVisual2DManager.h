@@ -65,7 +65,8 @@ private:
         ScreenVisual2DManager& manager,
         ScreenCanvasId id) noexcept;
 
-    ScreenVisual2DManager* manager_{};
+    // The manager that owns the canvas; a handle must not outlive it (checked builds stop when one does).
+    Borrowed<ScreenVisual2DManager> manager_;
     ScreenCanvasId id_{InvalidScreenCanvasId};
 };
 
@@ -88,7 +89,7 @@ public:
     // The leased image, to set on sprites; empty for an empty lease.
     [[nodiscard]] ImageHandle Get() const noexcept { return image_; }
     // Whether this holds a lease; a held lease's image is never empty.
-    [[nodiscard]] explicit operator bool() const noexcept { return manager_ != nullptr; }
+    [[nodiscard]] explicit operator bool() const noexcept { return static_cast<bool>(manager_); }
     // Ends this lease (the image is released if it was the last one); the lease is empty after.
     void Reset() noexcept;
 
@@ -96,7 +97,8 @@ private:
     friend class ScreenVisual2DManager;
     ImageLease(ScreenVisual2DManager& manager, ImageHandle image, std::uint64_t generation) noexcept;
 
-    ScreenVisual2DManager* manager_{}; // style-allow(raw-pointer-member): the manager that counts this lease, borrowed like ScreenCanvasHandle.
+    // The manager that counts this lease, borrowed like ScreenCanvasHandle.
+    Borrowed<ScreenVisual2DManager> manager_;
     ImageHandle image_{};
     // The manager's run the lease was made in; a lease of an earlier run ends without touching the current one.
     std::uint64_t generation_{};
@@ -117,7 +119,7 @@ public:
     ImageAliasLease& operator=(ImageAliasLease&& other) noexcept;
 
     // Whether this holds an alias.
-    [[nodiscard]] explicit operator bool() const noexcept { return manager_ != nullptr; }
+    [[nodiscard]] explicit operator bool() const noexcept { return static_cast<bool>(manager_); }
     void Reset() noexcept;
 
 private:
@@ -125,7 +127,8 @@ private:
     ImageAliasLease(ScreenVisual2DManager& manager, std::wstring pathKey, ImageHandle target,
                     std::uint64_t generation) noexcept;
 
-    ScreenVisual2DManager* manager_{}; // style-allow(raw-pointer-member): the manager that counts this lease, borrowed like ScreenCanvasHandle.
+    // The manager that counts this lease, borrowed like ScreenCanvasHandle.
+    Borrowed<ScreenVisual2DManager> manager_;
     std::wstring pathKey_;
     ImageHandle target_{};
     std::uint64_t generation_{};
@@ -141,6 +144,11 @@ public:
     ~ScreenVisual2DManager();
     ScreenVisual2DManager(const ScreenVisual2DManager&) = delete;
     ScreenVisual2DManager& operator=(const ScreenVisual2DManager&) = delete;
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
 
     void Initialize(
         Visual2DRenderSystem& rendering,
@@ -222,7 +230,7 @@ private:
 
     // The renderer's Visual2D system, borrowed from Run's EngineServices. Run keeps the renderer alive until
     // after the Client's Shutdown, and Shutdown clears this.
-    Visual2DRenderSystem* rendering_{};
+    Borrowed<Visual2DRenderSystem> rendering_;
     Size viewportSize_{};
     // One id scope for every canvas of this manager, lent to each; declared before canvases_, so it outlives
     // their nodes.
@@ -240,6 +248,8 @@ private:
     std::uint64_t generation_{1};
     std::size_t leasesLeftAtShutdown_{};
     ScreenCanvasId nextCanvasId_{1};
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore
