@@ -66,6 +66,7 @@
     <ClInclude Include="PhantomCore.h" />
     <ClInclude Include="..\Platform.Win32\Input\Input.h" />
     <ClInclude Include="..\Platform.Win32\System\ComApartment.h" />
+    <ClInclude Include="..\Platform.Win32\System\UniqueHandle.h" />
     <ClInclude Include="..\Platform.Win32\System\RuntimePaths.h" />
     <ClInclude Include="..\Platform.Win32\System\CrashDump.h" />
     <ClInclude Include="..\Platform.Win32\System\ThrownExceptionWatch.h" />
@@ -170,6 +171,7 @@
     <ClCompile Include="..\Platform.Win32\Input\Win32TextInputHost.cpp" />
     <ClInclude Include="..\Platform.Win32\Input\Win32TextInputHost.h" />
     <ClCompile Include="..\Platform.Win32\System\ComApartment.cpp" />
+    <ClCompile Include="..\Platform.Win32\System\UniqueHandle.cpp" />
     <ClCompile Include="..\Platform.Win32\System\RuntimePaths.cpp" />
     <ClCompile Include="..\Platform.Win32\System\CrashDump.cpp" />
     <ClCompile Include="..\Platform.Win32\System\ThrownExceptionWatch.cpp" />

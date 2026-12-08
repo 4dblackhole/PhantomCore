@@ -5,6 +5,7 @@
 #include "Diagnostics/EngineDiagnostics.h"
 #include "Renderer/RenderFrameContext.h"
 #include "Renderer/FenceWait.h"
+#include "System/UniqueHandle.h"
 #include "Renderer/FrameResources.h"
 #include "Renderer/FrameDrawRecord.h"
 #include "Renderer/GpuCrashDumps.h"
@@ -145,7 +146,7 @@ private:
     // Mutable: DeviceLossReport sends what the queue still holds before the
     // report, since the failed frame never reached EndFrame's forwarding.
     mutable D3D12Detail::ValidationMessageRelay validationMessages_;
-    D3D12Detail::UniqueHandle frameLatencyWait_;
+    UniqueHandle frameLatencyWait_;
 
     DXGI_FORMAT renderTargetFormat_{DXGI_FORMAT_R8G8B8A8_UNORM};
     DXGI_FORMAT depthStencilFormat_{DXGI_FORMAT_D32_FLOAT};
@@ -172,7 +173,7 @@ private:
     Microsoft::WRL::ComPtr<ID3D12Fence> fence_;
     std::array<std::uint64_t, D3D12Detail::FrameCount> frameFenceValues_{};
     std::uint64_t nextFenceValue_{1};
-    D3D12Detail::UniqueHandle fenceEvent_;
+    UniqueHandle fenceEvent_;
     // What the last frames drew, for a lost device's report, and this frame's draw count and GPU draw markers.
     // Declared before the render features it is lent to, so it outlives them.
     D3D12Detail::FrameDrawRecorder frameDraws_;
