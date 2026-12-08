@@ -3,6 +3,8 @@
 // The window's text-input services for an engine text field: IME attachment, candidate placement, clipboard and
 // the user's caret and double-click settings.
 
+#include "System/Borrowed.h"
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -63,6 +65,15 @@ public:
     // Half of one blink period; empty when the user turned blinking off.
     [[nodiscard]] virtual std::optional<double> CaretBlinkSeconds() const noexcept = 0;
     [[nodiscard]] virtual DoubleClickSettings DoubleClick() const noexcept = 0;
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
+
+private:
+    // In the interface, so every implementation lends itself; checked after the implementation's members are gone.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore

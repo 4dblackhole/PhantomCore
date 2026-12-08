@@ -77,10 +77,11 @@ namespace
     // One Scene's input: a pointer router, a keyboard router and the fake window.
     struct Screen
     {
+        // The host first: the keyboard router borrows it while a field has the focus, so the router goes first.
+        FakeHost host;
         Visual2DCanvas canvas;
         Visual2DInputRouter pointer;
         Visual2DKeyboardRouter keyboard;
-        FakeHost host;
         std::vector<Action> actions;
 
         // Plays the renderer: every text that asks for caret stops gets one per code point.

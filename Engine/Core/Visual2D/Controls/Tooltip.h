@@ -136,6 +136,11 @@ public:
     Tooltip(const Tooltip&) = delete;
     Tooltip& operator=(const Tooltip&) = delete;
     ~Tooltip();
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
 
     // Gives target a hint or replaces it; empty content removes it. A pointed child shows its nearest ancestor's hint.
     // The same content again changes nothing, so a shown plate is not rebuilt.
@@ -167,7 +172,8 @@ private:
     void Build(const TooltipContent& content);
     void Layout();
 
-    Visual2DCanvas& canvas_;
+    // The Canvas this was made for; it must be dropped before the Canvas goes.
+    Borrowed<Visual2DCanvas> canvas_;
     TooltipStyle style_;
     std::map<NodeId, TooltipContent> hints_;
     // Hinted lines that take no pointer themselves (SetLine).
@@ -182,6 +188,8 @@ private:
     // The shown content's size and side.
     bool shownLarge_{};
     TooltipSide shownSide_{TooltipSide::Below};
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore

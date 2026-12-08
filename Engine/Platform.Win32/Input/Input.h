@@ -2,6 +2,8 @@
 
 // Input feature: timestamped Win32 Raw Input state and events.
 
+#include "System/Borrowed.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -169,6 +171,11 @@ class InputState final
 {
 public:
     InputState();
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
 
     // Accepts a Win32 Virtual-Key value (for example VK_ESCAPE or 'W').
     // Raw Input keeps left/right modifier keys distinct, so query
@@ -257,6 +264,8 @@ private:
     bool textRecording_{};
     bool eventStorageFailed_{};
     std::int64_t performanceCounterFrequency_{};
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore

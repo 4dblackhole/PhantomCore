@@ -39,7 +39,7 @@ void MyScene::EndScene() noexcept { canvasHandle_.SetVisible(false); }
 
 - `CreateOwnedCanvas`는 이동 전용 `ScreenCanvasHandle`을 돌려준다. `Reset`하거나 handle이 소멸하면 Canvas 등록이 풀린다
   (초기화 중 예외나 `DestroyOnExit` 전환에서도 Canvas가 남지 않는다).
-- `Shutdown`에서는 InputRouter를 먼저 `Reset`하고 handle을 `Reset`한다. 빌린 node 포인터는 handle보다 먼저 버린다.
+- `Shutdown`에서는 InputRouter를 먼저 `Reset`하고 handle을 `Reset`한다. 빌린 node 포인터(`Borrowed<Visual2DNode>`)는 handle보다 먼저 버린다. 검사 구성은 남은 빌림을 멈춰 알린다.
 - handle은 `ScreenVisual2DManager`보다 오래 살면 안 된다. 관리자는 Client 종료 때 남은 Canvas와 이미지 등록을 정리한다.
 - 화면 위치와 Z는 `SetPlacement(screenOrigin, zOrder)`로 정한다
   ([두 단계 Z-Order](Visual2DPerformanceAndOwnership.md#두-단계-z-order)).

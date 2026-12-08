@@ -46,7 +46,7 @@ Modal::Modal(Visual2DCanvas& canvas, const ModalStyle style, const std::string& 
     scrim->AddComponent<PointerReceiverComponent>();
     static_cast<void>(CreatePanel(*scrim, {}, name + ".Panel"));
     scrim_ = scrim.get();
-    if (!canvas_.Overlays().CanOpen())
+    if (!canvas_->Overlays().CanOpen())
     {
         scrim_->SetVisible(false);
         unplaced_ = std::move(scrim);
@@ -54,10 +54,10 @@ Modal::Modal(Visual2DCanvas& canvas, const ModalStyle style, const std::string& 
         return;
     }
     const NodeId owner = scrim_->Id();
-    const OverlayId id = canvas_.Overlays().Open(owner, std::move(scrim), DialogPolicy());
+    const OverlayId id = canvas_->Overlays().Open(owner, std::move(scrim), DialogPolicy());
     overlay_ = id;
     // The Modal removes its content before it goes, so the handler never outlives it.
-    canvas_.Overlays().SetResizeHandler(id, [this](Size) { Layout(); });
+    canvas_->Overlays().SetResizeHandler(id, [this](Size) { Layout(); });
     Close();
     Layout();
 }
@@ -65,7 +65,7 @@ Modal::Modal(Visual2DCanvas& canvas, const ModalStyle style, const std::string& 
 Modal::~Modal()
 {
     if (overlay_.has_value())
-        static_cast<void>(canvas_.Overlays().Remove(*overlay_));
+        static_cast<void>(canvas_->Overlays().Remove(*overlay_));
 }
 
 Visual2DNode& Modal::Scrim() noexcept
@@ -86,7 +86,7 @@ void Modal::SetPanelSize(const Size size)
 
 void Modal::Layout()
 {
-    const Size canvas = canvas_.LogicalSize();
+    const Size canvas = canvas_->LogicalSize();
     const float roomWidth = std::max(canvas.width - style_.margin * 2.0F, 0.0F);
     const float roomHeight = std::max(canvas.height - style_.margin * 2.0F, 0.0F);
     const float fit = std::min(FitScale(roomWidth, panelSize_.width), FitScale(roomHeight, panelSize_.height));
@@ -105,18 +105,18 @@ void Modal::Open()
     if (!overlay_.has_value())
         return;
     Layout();
-    static_cast<void>(canvas_.Overlays().Show(*overlay_));
+    static_cast<void>(canvas_->Overlays().Show(*overlay_));
 }
 
 void Modal::Close() noexcept
 {
     if (overlay_.has_value())
-        static_cast<void>(canvas_.Overlays().Close(*overlay_));
+        static_cast<void>(canvas_->Overlays().Close(*overlay_));
 }
 
 bool Modal::IsOpen() const noexcept
 {
-    return overlay_.has_value() && canvas_.Overlays().IsOpen(*overlay_);
+    return overlay_.has_value() && canvas_->Overlays().IsOpen(*overlay_);
 }
 
 bool Modal::WasDismissed(const Action& action) const noexcept
@@ -137,7 +137,7 @@ void Modal::SetKeyButtons(const std::optional<NodeId> enter, const std::optional
 
 std::optional<NodeId> Modal::KeyChoice(const InputState& input, const KeyboardResult& keys) const noexcept
 {
-    if (!IsOpen() || canvas_.Overlays().KeyboardScope() != scrim_->Id())
+    if (!IsOpen() || canvas_->Overlays().KeyboardScope() != scrim_->Id())
         return std::nullopt;
     const auto pressed = [&input, &keys](const std::uint16_t key) {
         return input.WasKeyPressed(key) && !keys.Captures(key);
@@ -147,7 +147,7 @@ std::optional<NodeId> Modal::KeyChoice(const InputState& input, const KeyboardRe
         chosen = enter_;
     else if (pressed(KeyEscape))
         chosen = escape_;
-    const Visual2DNode* button = chosen.has_value() ? canvas_.FindNode(*chosen) : nullptr;
+    const Visual2DNode* button = chosen.has_value() ? canvas_->FindNode(*chosen) : nullptr;
     return button != nullptr && button->IsEnabled() && button->IsVisible() ? chosen : std::nullopt;
 }
 

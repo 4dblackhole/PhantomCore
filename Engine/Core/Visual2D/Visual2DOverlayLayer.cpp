@@ -103,7 +103,7 @@ bool Visual2DOverlayLayer::CloseContaining(Visual2DNode& node) noexcept
 
 void Visual2DOverlayLayer::Attach(Visual2DNode& root, std::vector<Action>& actions, const Size logicalSize)
 {
-    root_ = &root;
+    root_ = Borrowed<Visual2DNode>(root);
     actions_ = &actions;
     logicalSize_ = logicalSize;
     Visual2DNode& layer = root.CreateChild(LayerName);
