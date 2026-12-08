@@ -183,6 +183,8 @@
     <ClInclude Include="..\Platform.Win32\Input\TextInputHost.h" />
     <ClCompile Include="..\Platform.Win32\Input\Win32TextMessages.cpp" />
     <ClInclude Include="..\Platform.Win32\Input\Win32TextMessages.h" />
+    <ClCompile Include="..\Platform.Win32\Input\Win32RawKeys.cpp" />
+    <ClInclude Include="..\Platform.Win32\Input\Win32RawKeys.h" />
     <ClCompile Include="..\Platform.Win32\Input\Win32TextInputHost.cpp" />
     <ClInclude Include="..\Platform.Win32\Input\Win32TextInputHost.h" />
     <ClCompile Include="..\Platform.Win32\System\ComApartment.cpp" />

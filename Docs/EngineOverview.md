@@ -123,6 +123,9 @@ Client wWinMain → Run(unique_ptr<IGameClient>)
 입력:
 
 - 기준 입력은 Win32 Raw Input이다. 키는 Virtual-Key 값(`VK_SPACE`, `'W'`)으로 조회한다. 엔진 키 enum은 없다.
+- 키는 누른 물리 키다(`NormalizeRawKey`, `Engine/Platform.Win32/Input/Win32RawKeys`). Shift·Ctrl·Alt는 왼쪽·오른쪽으로 나눈다.
+  자판 배열이 수정 키와 함께 누른 문자 키를 IME 키로 알리면(한국어 배열의 Alt+= → `VK_JUNJA`) 그 문자 키로 되돌린다.
+  IME 키 자체(한/영, 한자, 한국어 배열의 오른쪽 Alt·Ctrl)는 그대로다. 같은 키의 누름과 뗌은 늘 같은 값이다.
 - `InputState`는 한 Update의 이벤트를 순서대로 보존한다. 256개는 초기 예약량이고 상한이 아니다. 저장 메모리 부족은
   Win32 callback 밖에서 오류로 알려 불완전한 입력을 Client에 주지 않는다.
 - 리듬 판정은 렌더 프레임이나 현재 key state가 아니라 `InputState::Events()`의 순서와 QPC 시각을 쓴다.
