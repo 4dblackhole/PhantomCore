@@ -59,5 +59,5 @@ FMOD SDK 헤더·import library·DLL은 라이선스상 저장소에 넣지 않�
 - `YOUMU`는 이 저장소를 `Dependencies/PhantomCore` Git submodule로 고정한다. Client 프로젝트는 그 안의
   `Engine/SDK/PhantomCore.vcxproj`만 참조하고 엔진의 기능 헤더를 직접 include하지 않는다
   ([EngineIntegration](Docs/EngineIntegration.md)).
-- 테스트: FMOD 없는 CPU 검사(`Tests/PhantomCore.Cpu.Tests.vcxproj`, Debug·Release CI)와 SDK·장치 검사
+- 테스트: FMOD 없는 CPU 검사(`Tests/PhantomCore.Cpu.Tests.vcxproj`, Debug·Release·QA CI)와 SDK·장치 검사
   (`Tests/PhantomCore.Collision.Tests.vcxproj`). 범위와 실행법은 [Testing](Docs/Testing.md).

@@ -21,9 +21,11 @@ lib 폴더와 FMOD x64 import library 폴더를 추가 라이브러리 디렉터
 | --- | --- | --- |
 | Debug | `fmodL_vc.lib` / `fmodL.dll` | `/MDd` |
 | Release | `fmod_vc.lib` / `fmod.dll` | `/MT`(정적) |
+| QA | `fmod_vc.lib` / `fmod.dll` | `/MT`(정적), `PHANTOMCORE_CHECK_BORROWS=1` |
 
-엔진과 소비 프로젝트의 구성·CRT를 맞춘다(섞으면 LNK2038). `Directory.Build.props`가 Release 엔진 전체에 `/MT`를 지정하므로
-Release 결과물은 Visual C++ 재배포 패키지가 필요 없다.
+엔진과 소비 프로젝트의 구성·CRT를 맞춘다(섞으면 LNK2038). `Directory.Build.props`가 Release·QA 엔진 전체에 `/MT`를 지정하므로
+그 결과물은 Visual C++ 재배포 패키지가 필요 없다. QA는 [빌림 검사](BorrowedPointers.md#검사-구성)를 켠 Release이고,
+소비 프로젝트도 같은 정의를 해야 한다(다르면 `detect_mismatch`로 링크 실패).
 
 ## 런타임에 별도로 필요한 파일
 

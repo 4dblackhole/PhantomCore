@@ -265,10 +265,12 @@ namespace
         const std::string wanted = "reason=" + std::to_string(expected.reason) + " written=1";
         if (!last.starts_with(wanted))
             return Fail(kind + ": the observer was told \"" + last + "\", expected \"" + wanted + "\".");
-        const std::string cause = "cause=" + std::string(expected.cause);
-        const bool causeTold = expected.cause.empty() ? last.ends_with("cause=") : last.find(cause) != std::string::npos;
-        if (!causeTold)
-            return Fail(kind + ": the observer was told \"" + last + "\", expected \"" + cause + "\".");
+        const std::size_t causeAt = last.find(" cause=");
+        const bool causeTold = expected.cause.empty() ? last.ends_with(" cause=")
+                                                      : last.find(expected.cause, causeAt) != std::string::npos;
+        if (causeAt == std::string::npos || !causeTold)
+            return Fail(kind + ": the observer was told \"" + last + "\", expected the cause \"" +
+                        std::string(expected.cause) + "\".");
         const bool commented = expected.cause.empty() || DumpHolds(dumps.back(), expected.cause);
         if (!commented || (expected.cause == "first cause" && DumpHolds(dumps.back(), "a later cause")))
             return Fail(kind + ": the dump's comment does not hold the first noted cause.");
