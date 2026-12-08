@@ -11,7 +11,7 @@
 
 // A pointer kept past one call to an object someone else owns (a member, a stored callback's target) is a borrow,
 // and a borrow must end before its owner destroys the object. Borrowed<T> is that pointer. In builds that check
-// borrows (Debug by default) it registers with the object's BorrowAnchor, and an object that is destroyed while a
+// borrows (Debug by default, and QA) it registers with the object's BorrowAnchor, and an object that is destroyed while a
 // Borrowed still points at it stops the process at once, naming the object and where each borrow was made. Other
 // builds keep only the pointer: no size, no work.
 //
@@ -51,7 +51,8 @@ struct BorrowRecord
     void (*describe)(const BorrowRecord&, std::string&){};
 };
 
-// Writes the report to stderr and to the debugger, then calls std::terminate (a crash dump service writes its dump).
+// Writes the report to stderr and to the debugger, notes it as the crash cause (NoteCrashCause: the dump's comment
+// and the dump observer's report), then calls std::terminate (a crash dump service writes its dump).
 [[noreturn]] void FailBorrowCheck(std::string_view report) noexcept;
 #else
 struct BorrowRecord
