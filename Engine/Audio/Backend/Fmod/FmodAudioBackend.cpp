@@ -285,6 +285,12 @@ std::vector<std::string> FmodAudioBackend::TakeRecords()
     return records;
 }
 
+void FmodAudioBackend::FinishReleases()
+{
+    if (lifetime_ != nullptr)
+        lifetime_->release.WaitUntilIdle();
+}
+
 void FmodAudioBackend::Shutdown() noexcept
 {
     DetachNativeObjects();

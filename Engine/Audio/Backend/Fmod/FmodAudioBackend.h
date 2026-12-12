@@ -150,6 +150,7 @@ public:
         std::string& errorMessage) override;
     void Update() override;
     [[nodiscard]] std::vector<std::string> TakeRecords() override;
+    void FinishReleases() override;
     void Shutdown() noexcept override;
 
     [[nodiscard]] std::string_view Name() const noexcept override;

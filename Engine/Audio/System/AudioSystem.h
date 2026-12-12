@@ -170,6 +170,11 @@ public:
     {
         return {};
     }
+    // Waits until what released clips left to the backend's own threads (the sources that read their files) is
+    // destroyed. A backend that destroys everything at once has nothing to wait for.
+    virtual void FinishReleases()
+    {
+    }
 
     [[nodiscard]] virtual std::string_view Name() const noexcept = 0;
     [[nodiscard]] virtual AudioOutputBackend RequestedOutput() const noexcept = 0;
@@ -264,6 +269,11 @@ public:
     // instead of running to the end of the file; a clip that a voice or another owner still holds keeps loading.
     // Then it is retired like RetireClip. Never throws; a clip that cannot be retired is released here.
     void DiscardClip(std::shared_ptr<AudioClip> clip) noexcept;
+    // Releases every retired clip now instead of at a later Update, waiting for native work that still runs (a
+    // sound that is opening, a decode that is stopping) and for the backend to destroy what reads their files. When
+    // it returns, their files are closed: for a caller that deletes or replaces them next. Call only on the Client
+    // thread. A clip a voice or another owner still holds stays open with them.
+    void ReleaseRetiredClips();
     void Shutdown() noexcept;
 
     [[nodiscard]] bool IsInitialized() const noexcept;

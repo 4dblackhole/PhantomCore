@@ -160,6 +160,37 @@ namespace
         }
         Require(watch.Count() == 0, "A missing audio file throws no exception.");
     }
+    // ReleaseRetiredClips closes a discarded clip's file in the same frame, so the file can be deleted at once: a
+    // streamed clip that reads its file while it plays, and a decoding clip whose decode stops on the discard. Repeated,
+    // as deleting songs one after another does.
+    void VerifyReleasingRetiredClips(AudioSystem& audio, const std::filesystem::path& source)
+    {
+        constexpr int Rounds = 25;
+        const auto copy = std::filesystem::temp_directory_path() /
+                          ("PhantomCore-release-" + std::to_string(GetCurrentProcessId()) + ".mp3");
+        std::string error;
+        for (int round = 0; round < Rounds; ++round)
+        {
+            for (const auto mode : {AudioLoadMode::StreamAsyncBuffered, AudioLoadMode::StreamAsyncAccurate})
+            {
+                std::filesystem::copy_file(source, copy, std::filesystem::copy_options::overwrite_existing);
+                auto clip = audio.LoadSound(copy, mode, error);
+                Require(clip != nullptr, error);
+                if (mode == AudioLoadMode::StreamAsyncBuffered)
+                    WaitReady(audio, *clip);
+                audio.DiscardClip(std::move(clip));
+                audio.ReleaseRetiredClips();
+                // The Recycle Bin moves the file; a file still open without delete sharing cannot be moved.
+                const auto moved = std::filesystem::path(copy).replace_extension(".moved");
+                std::error_code renamed;
+                std::filesystem::rename(copy, moved, renamed);
+                Require(!renamed, "A released retired clip's file can be moved (round " + std::to_string(round) +
+                                      ", mode " + std::to_string(static_cast<int>(mode)) + "): " + renamed.message());
+                std::error_code removed;
+                Require(std::filesystem::remove(moved, removed), "The moved file is deleted: " + removed.message());
+            }
+        }
+    }
     // CancelLoading: a clip dropped while it loads stops its worker, fails instead of becoming Ready, has no
     // duration or voice, and is released once retired. The same file loads normally again, cancelling a Ready
     // clip changes nothing, and a worker that finished before the cancel still has its result discarded.
@@ -329,6 +360,7 @@ namespace
         VerifyCancellation(audio, path, static_cast<std::uint64_t>(std::llround(
                                             static_cast<long double>(pcm.frames) * 1'000'000 / pcm.rate)));
         VerifyMissingFile(audio);
+        VerifyReleasingRetiredClips(audio, path);
         // Cancellation/shutdown must not leave a decoder referencing the device.
         auto cancelled = audio.LoadSound(path, AudioLoadMode::StreamAsyncAccurate, error);
         audio.RetireClip(std::move(cancelled));
