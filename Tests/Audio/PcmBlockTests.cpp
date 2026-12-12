@@ -268,6 +268,17 @@ namespace
                 release.Take(Counted(counter, &from));
         }
         Require(counter.use_count() == 1, "What still waits is destroyed with the release thread.");
+        {
+            BackgroundRelease release;
+            release.WaitUntilIdle();
+            for (int round = 0; round < 200; ++round)
+            {
+                for (int i = 0; i < 50; ++i)
+                    release.Take(Counted(counter, &from));
+                release.WaitUntilIdle();
+                Require(counter.use_count() == 1, "WaitUntilIdle returns once everything taken is destroyed.");
+            }
+        }
     }
 
     // 16-bit stereo silence with a tone, which Media Foundation decodes.

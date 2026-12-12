@@ -21,6 +21,9 @@ public:
     BackgroundRelease(const BackgroundRelease&) = delete;
     BackgroundRelease& operator=(const BackgroundRelease&) = delete;
 
+    // Waits until every value taken before this call is destroyed (a caller that needs what they held let go now,
+    // such as a file a released sound read).
+    void WaitUntilIdle();
     // Takes the value. When there is no memory to remember it, it is destroyed at once, here.
     template <class Value> void Take(Value value) noexcept
     {
@@ -48,7 +51,11 @@ private:
 
     std::mutex mutex_;
     std::condition_variable_any added_;
+    // Signalled each time the thread finishes destroying what it took.
+    std::condition_variable idle_;
     std::vector<std::unique_ptr<IHeld>> waiting_;
+    // The thread is destroying values it took (no longer in waiting_).
+    bool releasing_{};
     // Declared last: it uses everything above, so it stops first.
     std::jthread worker_;
 };

@@ -82,12 +82,16 @@ std::unique_ptr<PhantomCore::AudioVoice> voice = clip->Play(playback, hitSoundBu
   - `AudioClip::CancelLoading()`: worker의 디코딩·변환을 PCM 블록 사이에서 멈춘다.
   - `AudioSystem::DiscardClip(shared_ptr)`: 마지막 소유자이면 `CancelLoading`하고 retire한다. 다른 소유자나 Voice가 있으면
     로딩을 그대로 둔다. 예외를 던지지 않는다.
+  - `AudioSystem::ReleaseRetiredClips()`: retire된 Clip을 다음 `Update`를 기다리지 않고 지금 해제한다. native 작업과
+    backend가 자기 스레드에서 없애는 원본(파일을 읽는 블록)이 끝날 때까지 기다린다. 돌아오면 그 Clip들의 파일이 닫혀
+    있어 바로 지우거나 바꿀 수 있다. Voice나 다른 소유자가 가진 Clip은 그대로 열려 있다.
 - 취소된 Clip은 `Ready`가 되지 않는다. worker가 멈출 때까지 `Loading`, 그 뒤 Failed("PCM source loading was cancelled.")다.
   worker가 이미 끝났어도 `Poll`이 결과를 게시하기 전이면 Failed로 끝난다.
 - `CancelLoading`은 native sound를 연 뒤와 Failed인 Clip에는 false를 돌려주고 아무것도 하지 않는다. 되풀이해 불러도 true다.
 - 취소는 예외를 쓰지 않는다. Clip을 그냥 해제하면 소멸자가 worker를 기다리므로 Client thread에서는 취소 뒤 retire한다.
-- 런타임의 retire는 비차단이다. 시스템 종료 때만 남은 sound의 release가 기다릴 수 있다.
-- Clip의 큰 PCM은 backend의 `BackgroundRelease` 스레드에서 해제한다(주 스레드가 수십 ms 멈추지 않게).
+- 런타임의 retire는 비차단이다. 시스템 종료와 `ReleaseRetiredClips`만 기다릴 수 있다.
+- Clip의 큰 PCM과 블록 원본은 backend의 `BackgroundRelease` 스레드에서 해제한다(주 스레드가 수십 ms 멈추지 않게).
+  `IAudioBackend::FinishReleases`가 그때까지 넘긴 것이 모두 없어질 때까지 기다린다.
 
 ### `StreamAsyncBuffered`
 
