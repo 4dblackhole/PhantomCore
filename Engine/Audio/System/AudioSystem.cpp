@@ -206,11 +206,18 @@ void AudioSystem::DiscardClip(std::shared_ptr<AudioClip> clip) noexcept
     }
 }
 
+void AudioSystem::ReleaseRetiredClips()
+{
+    retiredClips_.clear();
+    if (backend_ != nullptr)
+        backend_->FinishReleases();
+}
+
 void AudioSystem::Shutdown() noexcept
 {
     // Finish retired native sound I/O while its loader/system is alive.
     // Closing FMOD first can wait on an unfinished async seek indefinitely.
-    // Runtime retirement still polls; only final shutdown may wait here.
+    // Runtime retirement still polls; only final shutdown and ReleaseRetiredClips may wait here.
     retiredClips_.clear();
     if (backend_ != nullptr)
     {
