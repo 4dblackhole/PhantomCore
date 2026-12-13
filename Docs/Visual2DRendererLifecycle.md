@@ -132,7 +132,10 @@ context.visual2DRendering->RenderToTexture(curvedCanvas_, panelTarget_, context)
   `ScreenVisual2DManager`에는 놓는 함수가 없다. 마지막 `ImageLease`가 끝날 때(참조 수 0) 경로 cache 항목을 지우고 렌더러에서 놓는다.
 - 놓은 경로의 다음 로드는 새 handle이다(보관한 그림이 답해도). handle 값은 다시 쓰지 않는다.
 - 놓은 handle을 가리키는 packet은 아무것도 그리지 않는다.
-- 놓은 칸은 프레임 링을 지난 뒤(놓은 렌더 인덱스 + `FrameCount` + 1)에만 다시 쓴다. 빈 칸이 있으면 새 블록을 잡지 않으므로
+- 놓은 칸은 GPU가 그 칸을 샘플링할 수 있는 마지막 프레임(기록 중인 프레임, 없으면 마지막으로 제출한 프레임)을 끝낸 뒤에만 다시 쓴다.
+  프레임 fence의 완료 값(`Renderer/FrameFence`)을 칸이 필요할 때 읽어 알고, 기다리지 않는다. 그래서 최소화로 렌더링이 멈춰도 칸이
+  돌아온다. 이 fence는 프레임의 제출만 signal한다. 큐 전체를 기다리는 `WaitForGpu`는 다른 fence를 써서, 기록 중인 프레임이 끝난 것으로
+  보이지 않는다. 빈 칸이 있으면 새 블록을 잡지 않으므로
   블록 수는 동시에 살아 있거나 보관한 이미지 수를 따른다. 깨진 파일은 칸을 바꾸지 않는다.
 - 놓은 칸의 텍스처 메모리는 그 칸을 다음 이미지가 쓸 때 해제된다.
 
@@ -147,11 +150,11 @@ context.visual2DRendering->RenderToTexture(curvedCanvas_, panelTarget_, context)
 - 파일이 바뀌면 보관한 그림을 쓰지 않는다. 디코드하기 직전의 파일 크기와 수정 시각(`TextureInfo::fileStamp`)을 지금 값과 비교해
   다르거나 파일이 없으면 그 경로의 바뀐 단계를 모두 놓는다. 파일 조회는 보관 중인 경로를 로드하거나 준비할 때만 한 번이고 파일을
   열지 않는다. 크기와 수정 시각이 모두 같은 교체는 알아채지 못한다. 살아 있는 그림은 비교하지 않는다.
-- 새 페이지가 필요한데 남은 descriptor 블록이 4개 이하이면, 프레임 링을 지난 가장 오래된 보관 칸에 읽는다. 블록은 페이지가 반납하지 않으므로
+- 새 페이지가 필요한데 남은 descriptor 블록이 4개 이하이면, GPU가 다 쓴 가장 오래된 보관 칸에 읽는다. 블록은 페이지가 반납하지 않으므로
   보관이 더 쓰는 블록은 한도 장 수 ÷ 64(올림)까지다.
 - 렌더러 종료는 보관을 비운다. `Visual2DRenderSystem::ReleasedImages()`가 장 수·바이트·읽지 않고 답한 횟수를 준다.
 - 순서·한도·비교는 `Rendering/ReleasedImageCache`가 맡는다. D3D12·파일·프레임을 모르고, 생성자 밖에서 할당하지 않는다.
-  칸·프레임 링·파일 조회는 렌더러가 맡는다.
+  칸·프레임 fence·파일 조회는 렌더러가 맡는다.
 
 검증: `PhantomCore.Collision.Tests.exe --file-images`·`--image-leases`, CPU 테스트 `ReleasedImageCacheTests`([Testing.md](Testing.md)).
 
@@ -162,7 +165,7 @@ context.visual2DRendering->RenderToTexture(curvedCanvas_, panelTarget_, context)
 
 - 입력은 위 행부터 정확히 `width * height * 4`바이트이고 복사한다. 크기가 0이거나 바이트 수가 다르면 `std::invalid_argument`다.
 - 결과는 `std::variant<ImageHandle, std::string>`이다. handle은 파일 이미지와 똑같이 쓴다.
-- 동시에 `MaxPixelImages`(128)개까지다. 놓은 칸도 프레임 링을 지날 때까지 센다. 자리가 없으면 이유를 돌려준다.
+- 동시에 `MaxPixelImages`(128)개까지다. 놓은 칸도 GPU가 다 쓸 때까지 센다. 자리가 없으면 이유를 돌려준다.
 - 엔진 스레드(Initialize·Update·Render)에서 만들고 `ReleaseImage`로 놓는다([이미지 캐시](#이미지-캐시)).
 - 픽셀을 바꾸려면 새 이미지를 만들고 이전 것을 놓는다.
 - 텍스처가 없는 backend(테스트용 가짜)는 빈 handle을 돌려준다. 호출자는 다른 방법으로 그린다.

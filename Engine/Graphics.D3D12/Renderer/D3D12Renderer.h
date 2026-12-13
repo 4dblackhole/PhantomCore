@@ -5,6 +5,7 @@
 #include "Diagnostics/EngineDiagnostics.h"
 #include "Renderer/RenderFrameContext.h"
 #include "Renderer/FenceWait.h"
+#include "Renderer/FrameFence.h"
 #include "System/UniqueHandle.h"
 #include "Renderer/FrameResources.h"
 #include "Renderer/FrameDrawRecord.h"
@@ -173,9 +174,15 @@ private:
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> commandList_;
     // What commandList_ has been given since BeginFrame reset it; empty while no frame is open.
     std::optional<D3D12Detail::GraphicsBindings> frameBindings_;
-    Microsoft::WRL::ComPtr<ID3D12Fence> fence_;
+    // Signalled by every submitted frame and by nothing else. Declared before the render features it is lent to, so
+    // it outlives them.
+    D3D12Detail::FrameFence frameFence_;
+    // The frame fence value each ring slot's last frame signalled; 0 for a slot nothing waits for.
     std::array<std::uint64_t, D3D12Detail::FrameCount> frameFenceValues_{};
-    std::uint64_t nextFenceValue_{1};
+    // Signalled only by WaitForGpu.
+    Microsoft::WRL::ComPtr<ID3D12Fence> idleFence_;
+    std::uint64_t nextIdleValue_{1};
+    // For the waits on both fences, which never overlap.
     UniqueHandle fenceEvent_;
     // What the last frames drew, for a lost device's report, and this frame's draw count and GPU draw markers.
     // Declared before the render features it is lent to, so it outlives them.

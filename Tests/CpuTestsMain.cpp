@@ -1,4 +1,5 @@
 #include "App/BorrowedTests.h"
+#include "App/FrameFenceTests.h"
 #include "App/ImageFileDecodingTests.h"
 #include "App/ImageFileEncodingTests.h"
 #include "App/ImageFitTests.h"
@@ -32,7 +33,7 @@ int main(int argc, char** argv)
     const int audioResult = TestAudioMixerClockEstimator() + TestSampleChannelRing();
     const int renderingResult = TestRenderSchedule() + TestWindowFrontWatch() + TestImageMipChain() + TestImageFit() + TestImageFileDecoding() +
                                 TestImageFileEncoding() +
-                                TestReleasedImageCache() + TestImageLeases() + TestBorrowed() + TestWin32Resources() + TestRawKeys();
+                                TestReleasedImageCache() + TestFrameFence() + TestImageLeases() + TestBorrowed() + TestWin32Resources() + TestRawKeys();
     const int textResult = TestCaretGeometry() + TestTextEditBoundaries() + TestTextEditBuffer() + TestTextMessages() +
                            TestVisual2DTextField() + TestVisual2DControls() + TestVisual2DDropdown() +
                            TestVisual2DButtons() +

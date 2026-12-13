@@ -4717,7 +4717,8 @@ public:
         bool reduced{};        // The read came out smaller than the file (TextureInfo::reduced).
         std::uint64_t slot{};  // The renderer's slot that holds the texture.
         std::uint64_t bytes{}; // The texture's size.
-        // When another image may take the slot: frames already recorded may sample it before.
+        // When another image may take the slot, in the counter the caller gives TakeOldestReusable: frames recorded so
+        // far may sample it before.
         std::uint64_t reusableAt{};
         ImageFileStamp stamp; // The file's when it was read.
     };
@@ -4743,8 +4744,8 @@ public:
     // moment (empty: the file is gone, so every one). Called until it returns nothing.
     [[nodiscard]] std::optional<Entry> TakeStale(std::wstring_view path,
                                                  const std::optional<ImageFileStamp> &now) noexcept;
-    // Takes out the oldest image whose slot another image may take at frame.
-    [[nodiscard]] std::optional<Entry> TakeOldestReusable(std::uint64_t frame) noexcept;
+    // Takes out the oldest image whose slot another image may take: its reusableAt is at most completed.
+    [[nodiscard]] std::optional<Entry> TakeOldestReusable(std::uint64_t completed) noexcept;
     // Forgets every image, for a renderer whose textures are gone. Hits stay.
     void Clear() noexcept;
 
@@ -8181,8 +8182,8 @@ public:
         return ImageHandle{};
     }
     // Releases an image made by CreatePixelImage or LoadImageFile; unknown handles are ignored.
-    // Frames already submitted keep sampling it, so its slot is reused only after the frame ring
-    // has passed them (a pixel slot by a pixel image, a file slot by the next file load). Packets
+    // Frames already submitted keep sampling it, so its slot is reused only after the GPU has finished
+    // them and the frame being recorded (a pixel slot by a pixel image, a file slot by the next file load). Packets
     // that still name it after release draw nothing. A released file path loads again as a new handle.
     // Within the limits of EngineConfig::releasedImages the texture of a released file image is kept: loading the
     // path again takes it without reading the file, unless the file changed or is gone (ImageFileStamp).

@@ -65,18 +65,17 @@ namespace
             const auto green = Pixels({{0, 255, 0}});
             if (frame_ == 2)
             {
-                // Fill every slot, then release one: it is not free while the frame ring may still sample it.
+                // Fill every slot, then release one: it is not free in the frame being recorded, which may sample it.
                 while (images_.size() + 1 < MaxPixelImages)
                     images_.push_back(std::get<ImageHandle>(rendering_->CreatePixelImage(1, 1, green)));
                 ExpectNoRoom(green, "capacity");
                 rendering_->ReleaseImage(images_.back());
                 images_.pop_back();
-            }
-            if (frame_ == 3)
                 ExpectNoRoom(green, "retired slot reuse");
+            }
             if (frame_ == 6)
             {
-                Expect([&] { images_.push_back(std::get<ImageHandle>(rendering_->CreatePixelImage(1, 1, green))); }, false, "slot after the ring");
+                Expect([&] { images_.push_back(std::get<ImageHandle>(rendering_->CreatePixelImage(1, 1, green))); }, false, "slot after its frame");
                 // The sprite keeps naming the released image and draws nothing until it gets the next one.
                 rendering_->ReleaseImage(firstImage_);
                 rendering_->ReleaseImage(firstImage_);
