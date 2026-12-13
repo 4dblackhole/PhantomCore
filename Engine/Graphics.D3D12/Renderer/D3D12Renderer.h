@@ -11,6 +11,7 @@
 #include "Renderer/GpuCrashDumps.h"
 #include "Renderer/GpuHangTest.h"
 #include "Renderer/GraphicsValidation.h"
+#include "Rendering/ReleasedImageCache.h"
 #include "Texture/TextureManager.h"
 
 #include <Windows.h>
@@ -49,12 +50,14 @@ public:
 
     // diagnostics decides what must be known before the device exists: DRED
     // breadcrumbs, validation, the adapter and the swap-chain shape. Its sink
-    // receives validation messages while the renderer lives.
+    // receives validation messages while the renderer lives. releasedImages is
+    // how much Visual2D keeps of file images nobody uses (none by default).
     void Initialize(
         HWND window,
         std::uint32_t width,
         std::uint32_t height,
-        const EngineDiagnosticsConfig& diagnostics = {});
+        const EngineDiagnosticsConfig& diagnostics = {},
+        ReleasedImageLimits releasedImages = {});
     void Resize(std::uint32_t width, std::uint32_t height);
 
     // Opens a command list, transitions/clears the current back buffer,

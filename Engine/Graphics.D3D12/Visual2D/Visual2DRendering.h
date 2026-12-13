@@ -23,6 +23,15 @@ namespace PhantomCore
 // Pixel images alive at once in one renderer; their texture slots are reused after release.
 inline constexpr std::size_t MaxPixelImages = 128;
 
+// The released file images a renderer still keeps (EngineConfig::releasedImages), for diagnostics and tests.
+struct ReleasedImageStatistics final
+{
+    std::size_t images{};
+    std::uint64_t bytes{};
+    // How many loads so far took a kept image instead of reading its file.
+    std::uint64_t hits{};
+};
+
 class Visual2DRenderSystem
 {
 public:
@@ -102,8 +111,15 @@ public:
     // Frames already submitted keep sampling it, so its slot is reused only after the frame ring
     // has passed them (a pixel slot by a pixel image, a file slot by the next file load). Packets
     // that still name it after release draw nothing. A released file path loads again as a new handle.
+    // Within the limits of EngineConfig::releasedImages the texture of a released file image is kept: loading the
+    // path again takes it without reading the file, unless the file changed or is gone (ImageFileStamp).
     virtual void ReleaseImage(ImageHandle) noexcept
     {
+    }
+    // What is kept now. A backend that keeps nothing reports zeros.
+    [[nodiscard]] virtual ReleasedImageStatistics ReleasedImages() const noexcept
+    {
+        return {};
     }
     // Image packets drawn so far that named a handle this renderer does not have: released, or never made. Each is a
     // lifetime bug in the caller (a sprite outlived the lease of its image), so tests expect 0. A backend without

@@ -211,7 +211,8 @@ void D3D12Renderer::Initialize(
     const HWND window,
     const std::uint32_t width,
     const std::uint32_t height,
-    const EngineDiagnosticsConfig& diagnostics)
+    const EngineDiagnosticsConfig& diagnostics,
+    const ReleasedImageLimits releasedImages)
 {
     width_ = width;
     height_ = height;
@@ -261,7 +262,8 @@ void D3D12Renderer::Initialize(
         *meshRenderSystem_,
         *textRenderSystem_,
         depthStencilFormat_,
-        &frameDraws_);
+        &frameDraws_,
+        releasedImages);
     visual2DRenderSystem_ = std::move(visual2DBackend);
     imageReadbacks_ = std::make_unique<FrameImageReadbackQueue>(*device_.Get(), D3D12Detail::FrameCount);
 }

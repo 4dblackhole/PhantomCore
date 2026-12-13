@@ -5,6 +5,7 @@
 #include "Input/Input.h"
 #include "Input/TextInputHost.h"
 #include "Mesh/MeshRendering.h"
+#include "Rendering/ReleasedImageCache.h"
 #include "Rendering/RenderContext.h"
 #include "System/AudioSystem.h"
 #include "Text/TextRendering.h"
@@ -86,6 +87,10 @@ struct EngineConfig
     // minimized windows are not affected.
     std::optional<double> backgroundRenderRateHz{DefaultBackgroundRenderRateHz};
     double maximumUpdateDeltaSeconds{0.1};
+
+    // How much the renderer keeps of Visual2D file images whose last user let go: drawn again, they are not read and
+    // uploaded again (Visual2DRenderSystem::ReleaseImage). Nothing by default.
+    ReleasedImageLimits releasedImages{};
 
     // Hidden runs also suppress modal fatal-error dialogs; errors remain logged.
     bool showWindow{true};
