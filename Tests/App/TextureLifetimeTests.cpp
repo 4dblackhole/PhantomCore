@@ -129,11 +129,11 @@ namespace
             const auto previous = targets_[context.frameIndex];
             auto target = textures_->CreateRenderTargetTexture(16, 16);
             rendering_->RenderToTexture(redCanvas_, target, context);
-            const auto originalInfo = target->Textures()->Info(0);
             const auto originalHandle = target->Textures();
+            const std::pair original{originalHandle->Info(0).width, originalHandle->Info(0).height};
             const auto appended = RequireTextures(textures_->TryAppendTexture(originalHandle, imagePath_));
             Require(appended == originalHandle && appended->Size() == 2 &&
-                appended->Info(0).width == originalInfo.width && appended->Info(0).height == originalInfo.height,
+                original == std::pair{appended->Info(0).width, appended->Info(0).height},
                 "Appending must keep the same handle and preserve prior slots.");
             Require(previous.expired(), "A reused frame slot must release its completed target.");
             targets_[context.frameIndex] = target;
