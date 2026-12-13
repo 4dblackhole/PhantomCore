@@ -1,5 +1,6 @@
 #include "App/Engine.h"
 #include "App/MainLoopWatch.h"
+#include "App/WindowFrontWatch.h"
 #include "Renderer/D3D12Renderer.h"
 
 #include "System/ComApartment.h"
@@ -242,6 +243,9 @@ namespace
         }
 
         HighResolutionClock clock;
+        // Whether the window came back in front this pass (UpdateContext::cameToFront).
+        WindowFrontWatch front;
+        bool cameToFront{};
         double totalSeconds{};
         std::uint64_t updateIndex{};
         std::uint64_t renderedFrames{};
@@ -373,6 +377,7 @@ namespace
         state.schedule.SetMode(renderRate.Mode(), state.totalSeconds);
         // Only the Render calls slow down behind another program's window.
         state.schedule.SetBackground(window.IsInBackground(), state.totalSeconds);
+        state.cameToFront = state.front.Observe(window.IsInBackground());
         RecordModeChanges(window, renderRate, state);
         RecordBackgroundChanges(state);
     }
@@ -394,7 +399,8 @@ namespace
             state.updateIndex++,
             input,
             audioSystem,
-            state.performance};
+            state.performance,
+            state.cameToFront};
 
         // Update is intentionally unthrottled. Rendering and FMOD use
         // independent deadlines and never sleep this loop. In the

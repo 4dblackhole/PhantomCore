@@ -165,6 +165,7 @@
     <ClInclude Include="..\Core\Client\SceneGameClient.h" />
     <ClInclude Include="..\Core\App\Engine.h" />
     <ClInclude Include="..\Core\App\RenderSchedule.h" />
+    <ClInclude Include="..\Core\App\WindowFrontWatch.h" />
     <ClInclude Include="..\Core\App\MainLoopWatch.h" />
     <ClInclude Include="..\Core\Diagnostics\EngineDiagnostics.h" />
     <ClInclude Include="..\Core\System\Camera.h" />
