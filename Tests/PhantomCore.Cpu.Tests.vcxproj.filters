@@ -32,6 +32,7 @@
     <ClCompile Include="App\RenderScheduleTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\WindowFrontWatchTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\ImageFitTests.cpp"><Filter>App</Filter></ClCompile>
+    <ClCompile Include="App\ReleasedImageCacheTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\BorrowedTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\Win32ResourceTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\ImageLeaseTests.cpp"><Filter>App</Filter></ClCompile>
@@ -49,6 +50,7 @@
     <ClInclude Include="App\RenderScheduleTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\WindowFrontWatchTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\ImageFitTests.h"><Filter>App</Filter></ClInclude>
+    <ClInclude Include="App\ReleasedImageCacheTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\BorrowedTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\Win32ResourceTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\ImageLeaseTests.h"><Filter>App</Filter></ClInclude>
@@ -81,6 +83,8 @@
     <ClCompile Include="..\Engine\Core\Text\TextWrap.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Rendering\ImageMipChain.cpp"><Filter>Engine\Core\Rendering</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Rendering\ImageFit.cpp"><Filter>Engine\Core\Rendering</Filter></ClCompile>
+    <ClCompile Include="..\Engine\Core\Rendering\ImageFileStamp.cpp"><Filter>Engine\Core\Rendering</Filter></ClCompile>
+    <ClCompile Include="..\Engine\Core\Rendering\ReleasedImageCache.cpp"><Filter>Engine\Core\Rendering</Filter></ClCompile>
     <ClCompile Include="..\Engine\Graphics.D3D12\Texture\ImageFileDecoding.cpp"><Filter>Engine\Graphics.D3D12\Texture</Filter></ClCompile>
     <ClCompile Include="..\Engine\Graphics.D3D12\Texture\ImageFileEncoding.cpp"><Filter>Engine\Graphics.D3D12\Texture</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Text\SearchText.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>
