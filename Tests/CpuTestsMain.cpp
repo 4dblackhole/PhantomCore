@@ -5,6 +5,7 @@
 #include "App/ImageLeaseTests.h"
 #include "App/ImageMipChainTests.h"
 #include "App/RenderScheduleTests.h"
+#include "App/WindowFrontWatchTests.h"
 #include "App/TextMessageTests.h"
 #include "App/RawKeyTests.h"
 #include "App/Win32ResourceTests.h"
@@ -28,7 +29,7 @@ int main(int argc, char** argv)
         return RunBorrowViolation(argv[2]);
     const int cpuResult = TestCollisionAndVisual2D();
     const int audioResult = TestAudioMixerClockEstimator() + TestSampleChannelRing();
-    const int renderingResult = TestRenderSchedule() + TestImageMipChain() + TestImageFit() + TestImageFileDecoding() +
+    const int renderingResult = TestRenderSchedule() + TestWindowFrontWatch() + TestImageMipChain() + TestImageFit() + TestImageFileDecoding() +
                                 TestImageFileEncoding() +
                                 TestImageLeases() + TestBorrowed() + TestWin32Resources() + TestRawKeys();
     const int textResult = TestCaretGeometry() + TestTextEditBoundaries() + TestTextEditBuffer() + TestTextMessages() +

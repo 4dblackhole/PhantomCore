@@ -125,6 +125,9 @@ struct UpdateContext
     AudioSystem& audio;
     // Empty until the first reporting interval has been measured.
     std::optional<PerformanceStatistics> performance;
+    // True for the first Update after the window came back in front of other programs' windows (another program was
+    // active, or the window was minimized), as when the player returns from Explorer.
+    bool cameToFront{};
 };
 
 // Contract implemented by a game-specific Client project.

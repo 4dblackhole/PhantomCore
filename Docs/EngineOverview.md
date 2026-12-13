@@ -80,6 +80,8 @@ Client wWinMain → Run(unique_ptr<IGameClient>)
 - 실행이 실패하면 GPU 완료를 시도한 뒤 Client와 오디오를 정리한다. GPU 대기도 실패하면 원래 오류를 보존하고 정리를 계속한다.
 - `EngineServices`의 참조는 Initialize부터 Shutdown 시작까지 유효한 빌린 참조다. Scene은 사본을 보관할 수 있으나 해제하지 않고,
   Shutdown에서 관찰자를 먼저 버린다. `RenderContext`·`UpdateContext`는 프레임 밖에 보관하지 않는다.
+- `UpdateContext::cameToFront`는 창이 다른 프로그램 뒤에 있다가(다른 프로그램이 활성이거나 창이 최소화됨) 다시 앞으로 온 첫
+  Update에서만 true다(`WindowFrontWatch`, 시작은 앞으로 셈). Client는 그때 밖에서 바뀐 파일을 다시 확인할 수 있다.
 - 창 크기는 `EngineServices::window`로 필요할 때 조회한다. 조회·알림 계약은 [창 크기 제어](WindowControl.md)에 있다.
 - `SceneManager`가 Scene factory와 Scene 객체를 소유한다.
 - `SceneGameClient::ScreenVisuals()`가 화면 Canvas와 이미지 등록을 소유한다. Scene은 `CreateOwnedCanvas()`의 이동 전용 handle과
