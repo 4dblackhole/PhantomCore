@@ -142,6 +142,7 @@ DecodeResult DecodeImageFile(const std::filesystem::path& path, const std::uint3
             IID_PPV_ARGS(factory.ReleaseAndGetAddressOf())),
         "Create WIC imaging factory");
 
+    const std::optional<ImageFileStamp> stamp = ReadImageFileStamp(path);
     ComPtr<IWICBitmapDecoder> decoder;
     if (const HRESULT opened = factory->CreateDecoderFromFilename(
             path.c_str(),
@@ -192,6 +193,7 @@ DecodeResult DecodeImageFile(const std::filesystem::path& path, const std::uint3
     DecodedImage image{};
     image.width = width;
     image.height = height;
+    image.stamp = stamp;
     const DecodedImageSize fileSize = FitDecodedImage(sourceWidth, sourceHeight, 0);
     image.reduced = width != fileSize.width || height != fileSize.height;
     image.levels = MipLevelsOf(width, height);

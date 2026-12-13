@@ -3,6 +3,7 @@
 // Texture feature: WIC decoding, uploads, and SRV descriptor sets.
 
 #include "../../Math/Math.h"
+#include "Rendering/ImageFileStamp.h"
 #include "Rendering/ImageFit.h"
 
 #include <cstdint>
@@ -32,6 +33,9 @@ struct TextureInfo final
     // A file read at a size step (ImageFit) that came out smaller than the file's own size read; it serves only
     // steps up to its own (ImageStepCovers). False for every other texture.
     bool reduced{};
+    // The file's stamp when it was read: a later one tells that the texture shows an older version. Empty for every
+    // texture that is not a file's.
+    std::optional<ImageFileStamp> fileStamp;
 };
 
 struct UvTransform final
