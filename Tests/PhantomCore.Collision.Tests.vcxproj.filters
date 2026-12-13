@@ -48,7 +48,9 @@
     <ClInclude Include="App\PixelImageTests.h"><Filter>App</Filter></ClInclude>
     <ClCompile Include="App\FileImageTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\ImageLeaseDeviceTests.cpp"><Filter>App</Filter></ClCompile>
+    <ClCompile Include="App\ReleasedImageDeviceTests.cpp"><Filter>App</Filter></ClCompile>
     <ClInclude Include="App\ImageLeaseDeviceTests.h"><Filter>App</Filter></ClInclude>
+    <ClInclude Include="App\ReleasedImageDeviceTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\FileImageTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\ImageReadbackTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\ImageFileSaveTests.h"><Filter>App</Filter></ClInclude>

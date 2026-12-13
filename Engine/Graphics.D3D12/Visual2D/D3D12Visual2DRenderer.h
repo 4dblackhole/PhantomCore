@@ -6,6 +6,7 @@
 
 #include "Renderer/FrameDrawRecord.h"
 #include "Renderer/GraphicsBindings.h"
+#include "Rendering/ReleasedImageCache.h"
 #include "Visual2D/Visual2DRendering.h"
 
 #include <d3d12.h>
@@ -31,7 +32,8 @@ public:
         MeshRenderSystem& meshRendering,
         TextRenderSystem& textRendering,
         DXGI_FORMAT depthStencilFormat,
-        D3D12Detail::FrameDrawRecorder* frameDraws);
+        D3D12Detail::FrameDrawRecorder* frameDraws,
+        ReleasedImageLimits releasedImages);
     void Shutdown() noexcept;
     void BeginScreenFrame(std::uint64_t renderIndex, std::uint32_t frameIndex);
     void DrawScreen(D3D12Detail::GraphicsBindings& bindings, std::uint32_t frameIndex,
@@ -50,6 +52,7 @@ public:
     [[nodiscard]] std::variant<ImageHandle, std::string> CreatePixelImage(
         std::uint32_t width, std::uint32_t height, std::span<const std::uint8_t> rgba8) override;
     void ReleaseImage(ImageHandle image) noexcept override;
+    [[nodiscard]] ReleasedImageStatistics ReleasedImages() const noexcept override;
     [[nodiscard]] std::uint64_t UnknownImageDraws() const noexcept override;
     void SubmitScreen(
         const Visual2DCanvas& canvas,

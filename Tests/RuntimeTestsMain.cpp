@@ -19,6 +19,7 @@
 #include "App/PixelImageTests.h"
 #include "App/FileImageTests.h"
 #include "App/ImageLeaseDeviceTests.h"
+#include "App/ReleasedImageDeviceTests.h"
 #include "App/TextBoundaryTests.h"
 #include "App/TextCaretTests.h"
 #include "App/TextPixelTests.h"
@@ -106,7 +107,7 @@ int main(int argc, char** argv)
     if (argc == 2 && std::string_view(argv[1]) == "--file-images")
         return TestFileImages();
     if (argc == 2 && std::string_view(argv[1]) == "--image-leases")
-        return TestImageLeaseDevice();
+        return TestImageLeaseDevice() != 0 || TestReleasedImageDevice() != 0 ? 1 : 0;
     if (argc == 2 && std::string_view(argv[1]) == "--image-mipmaps")
         return TestImageMipmaps();
     if (argc == 2 && std::string_view(argv[1]) == "--visual2d-pixels")
