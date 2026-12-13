@@ -298,7 +298,10 @@ namespace
         }
         std::filesystem::remove(file);
         Check(!ReadImageFileStamp(file), "A deleted file has none.");
+        // Made again with the same size it is another version once its write time differs; the file system's clock
+        // ticks too slowly for a test to rely on that alone.
         WriteFile(file, "1234");
+        std::filesystem::last_write_time(file, written + std::chrono::milliseconds(2));
         Check(ReadImageFileStamp(file) != first, "Made again it is another version.");
         std::filesystem::remove_all(folder);
     }
