@@ -3,6 +3,7 @@
 #include "Text/D3D12TextRendering.h"
 #include "Renderer/FrameImageReadbackQueue.h"
 #include "Renderer/D3D12Error.h"
+#include "Renderer/CommandAllocator.h"
 #include "Renderer/FenceWait.h"
 #include "Renderer/FrameDrawRecord.h"
 #include "Renderer/D3D12ResourceDescriptions.h"
@@ -776,11 +777,7 @@ void D3D12Renderer::CreateCommandObjects()
     for (std::uint32_t slot = 0; slot < D3D12Detail::FrameCount; ++slot)
     {
         auto& allocator = commandAllocators_[slot];
-        ThrowIfFailed(
-            device_->CreateCommandAllocator(
-                D3D12_COMMAND_LIST_TYPE_DIRECT,
-                IID_PPV_ARGS(allocator.ReleaseAndGetAddressOf())),
-            "ID3D12Device::CreateCommandAllocator");
+        allocator = D3D12Detail::CreateCommandAllocator(*device_.Get(), "ID3D12Device::CreateCommandAllocator");
         Name(*allocator.Get(), L"Frame allocator " + std::to_wstring(slot));
     }
 

@@ -62,7 +62,7 @@ msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=Debug
 | `--window-control` | 창 크기·모드·위치, 해상도 조회 |
 | `--audio-clock` | 기본 출력의 clock 스냅샷 흔들림 |
 | `--headless-error` | 숨김 실행에서 Update 예외 뒤의 정리와 비차단 종료 |
-| `--device-loss` | 시작 기록, 일부러 제거한 장치(그림 칸을 쓰고 놓는 중인 실행 포함)의 보고서와 순서(보고서 → Client `Shutdown` → 치명적 오류), DRED 켬·끔, Aftermath 없음 기록 |
+| `--device-loss` | 시작 기록, 일부러 제거한 장치(그림 칸을 쓰고 놓는 중인 실행, 제거 뒤 `Present` 전에 픽셀·파일 그림을 올리는 실행 포함)의 보고서와 순서(보고서 → Client `Shutdown` → 치명적 오류), DRED 켬·끔, Aftermath 없음 기록. 그림을 올리는 실행은 디버그 레이어를 끄고·켜고 하며, 켠 것은 프로세스 전체라 마지막에 실행 |
 | `--graphics-options` | 그래픽 장치 시험 설정 전부. 검증 레이어는 프로세스 전체라 마지막에 실행. 디버그 레이어 없는 PC는 건너뜀을 출력 |
 | `--main-loop-watch` | 멈춘 Update는 멈춤·풀림 한 번씩, 창 메시지 루프는 알리지 않음 |
 | `--background-work` | `BackgroundWork` 목록·알림·결과, 표 한도 |

@@ -131,6 +131,7 @@
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets" />
   <ItemGroup>
+    <ClInclude Include="Renderer\CommandAllocator.h" />
     <ClInclude Include="Renderer\D3D12Error.h" />
     <ClInclude Include="Renderer\FenceWait.h" />
     <ClInclude Include="Renderer\FrameFence.h" />
