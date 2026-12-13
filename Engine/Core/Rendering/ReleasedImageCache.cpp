@@ -88,9 +88,9 @@ std::optional<ReleasedImageCache::Entry> ReleasedImageCache::TakeStale(
     return TakeAt(std::ranges::find_if(kept_, outdated));
 }
 
-std::optional<ReleasedImageCache::Entry> ReleasedImageCache::TakeOldestReusable(const std::uint64_t frame) noexcept
+std::optional<ReleasedImageCache::Entry> ReleasedImageCache::TakeOldestReusable(const std::uint64_t completed) noexcept
 {
-    const auto reusable = [frame](const Kept &kept) noexcept { return kept.entry.reusableAt <= frame; };
+    const auto reusable = [completed](const Kept &kept) noexcept { return kept.entry.reusableAt <= completed; };
     return TakeAt(std::ranges::find_if(kept_, reusable));
 }
 

@@ -1,6 +1,7 @@
 #include "DeviceLossTests.h"
 #include "PhantomCore.h"
 #include <Windows.h>
+#include <array>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
@@ -8,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <variant>
 #include <vector>
 
 using namespace PhantomCore;
@@ -86,6 +88,9 @@ namespace
     // one-second performance sample.
     // Set for the one run that asks for the driver's GPU crash dumps.
     bool requestGpuCrashDumps = false;
+    // Set for the one run that makes and releases an image in every Update and Render until the device is removed, and
+    // releases one after that. (A texture made on a removed device would end the process inside D3D12.)
+    bool churnImages = false;
 
     class DiagnosedClient final : public IGameClient
     {
@@ -111,19 +116,23 @@ namespace
             }
             return config;
         }
-        void Initialize(const EngineServices &) override
+        void Initialize(const EngineServices &services) override
         {
+            rendering_ = &services.visual2DRendering;
             static_cast<void>(CreatePanel(canvas_.Root(), {-32, -32, 32, 32}));
         }
         bool Update(const UpdateContext &context) override
         {
             if (context.performance)
                 log_.sample = context.performance;
+            ReplaceImage();
             const bool sampled = !removeDevice_ && context.performance.has_value();
             return !sampled && context.totalSeconds < 10.0;
         }
         void Render(const RenderContext &context) override
         {
+            ++rendered_;
+            ReplaceImage();
             context.visual2DRendering->SubmitScreen(canvas_, context);
         }
         void OnResize(std::uint32_t, std::uint32_t) override
@@ -145,7 +154,25 @@ namespace
         RecordingSink &sink_;
         bool removeDevice_;
         bool extendedData_;
+        // Every image takes the slot of one released before, as soon as that is free.
+        void ReplaceImage()
+        {
+            if (!churnImages)
+                return;
+            constexpr std::array<std::uint8_t, 4> pixel{255, 255, 255, 255};
+            rendering_->ReleaseImage(image_);
+            image_ = {};
+            if (rendered_ >= FramesBeforeRemoval)
+                return;
+            const auto made = rendering_->CreatePixelImage(1, 1, pixel);
+            if (const ImageHandle *const image = std::get_if<ImageHandle>(&made))
+                image_ = *image;
+        }
+
         Visual2DCanvas canvas_{{64, 64}};
+        Visual2DRenderSystem *rendering_{};
+        ImageHandle image_;
+        std::uint64_t rendered_{};
     };
 
     // Each engine run gets its own thread, like the other device tests.
@@ -287,7 +314,13 @@ int TestDeviceLoss()
     // Device removed data is a process-wide switch, so the runs without it come first.
     // A device removed on request has no command list history; the run with the
     // data on checks that the request reaches the report, not what a real hang leaves.
-    if (!CheckHealthyRun() || !CheckLostRun(false) || !CheckLostRun(true))
+    if (!CheckHealthyRun() || !CheckLostRun(false))
+        return EXIT_FAILURE;
+    // The same report and order with image slots in use and waiting for frames a removed device never finishes.
+    churnImages = true;
+    const bool lostWithImages = CheckLostRun(false);
+    churnImages = false;
+    if (!lostWithImages || !CheckLostRun(true))
         return EXIT_FAILURE;
     if (!CheckCrashDumpRequest())
         return EXIT_FAILURE;

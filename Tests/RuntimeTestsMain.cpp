@@ -20,6 +20,7 @@
 #include "App/FileImageTests.h"
 #include "App/ImageLeaseDeviceTests.h"
 #include "App/ReleasedImageDeviceTests.h"
+#include "App/ImageSlotReuseTests.h"
 #include "App/TextBoundaryTests.h"
 #include "App/TextCaretTests.h"
 #include "App/TextPixelTests.h"
@@ -103,7 +104,7 @@ int main(int argc, char** argv)
     if (argc == 2 && std::string_view(argv[1]) == "--scene-manager")
         return TestSceneManager();
     if (argc == 2 && std::string_view(argv[1]) == "--pixel-images")
-        return TestPixelImages();
+        return TestPixelImages() != 0 || TestImageSlotReuse() != 0 ? 1 : 0;
     if (argc == 2 && std::string_view(argv[1]) == "--file-images")
         return TestFileImages();
     if (argc == 2 && std::string_view(argv[1]) == "--image-leases")

@@ -5,6 +5,7 @@
 // backend's initialization or shutdown operations through PhantomCore.h.
 
 #include "Renderer/FrameDrawRecord.h"
+#include "Renderer/FrameFence.h"
 #include "Renderer/GraphicsBindings.h"
 #include "Rendering/ReleasedImageCache.h"
 #include "Visual2D/Visual2DRendering.h"
@@ -28,11 +29,14 @@ public:
     D3D12Visual2DRenderer(const D3D12Visual2DRenderer&) = delete;
     D3D12Visual2DRenderer& operator=(const D3D12Visual2DRenderer&) = delete;
 
+    // frameFence is the owning renderer's; it outlives this renderer and is asked when an image slot is released or
+    // wanted again.
     void Initialize(
         MeshRenderSystem& meshRendering,
         TextRenderSystem& textRendering,
         DXGI_FORMAT depthStencilFormat,
         D3D12Detail::FrameDrawRecorder* frameDraws,
+        const D3D12Detail::FrameFence& frameFence,
         ReleasedImageLimits releasedImages);
     void Shutdown() noexcept;
     void BeginScreenFrame(std::uint64_t renderIndex, std::uint32_t frameIndex);

@@ -108,8 +108,8 @@ public:
         return ImageHandle{};
     }
     // Releases an image made by CreatePixelImage or LoadImageFile; unknown handles are ignored.
-    // Frames already submitted keep sampling it, so its slot is reused only after the frame ring
-    // has passed them (a pixel slot by a pixel image, a file slot by the next file load). Packets
+    // Frames already submitted keep sampling it, so its slot is reused only after the GPU has finished
+    // them and the frame being recorded (a pixel slot by a pixel image, a file slot by the next file load). Packets
     // that still name it after release draw nothing. A released file path loads again as a new handle.
     // Within the limits of EngineConfig::releasedImages the texture of a released file image is kept: loading the
     // path again takes it without reading the file, unless the file changed or is gone (ImageFileStamp).

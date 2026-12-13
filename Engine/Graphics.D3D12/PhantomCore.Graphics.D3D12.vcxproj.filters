@@ -12,6 +12,7 @@
     <ClCompile Include="Renderer\FrameImageFileWriter.cpp"><Filter>Renderer</Filter></ClCompile>
     <ClCompile Include="Renderer\GpuCrashDumps.cpp"><Filter>Renderer</Filter></ClCompile>
     <ClCompile Include="Renderer\FrameDrawRecord.cpp"><Filter>Renderer</Filter></ClCompile>
+    <ClCompile Include="Renderer\FrameFence.cpp"><Filter>Renderer</Filter></ClCompile>
     <ClCompile Include="Renderer\GpuHangTest.cpp"><Filter>Renderer</Filter></ClCompile>
     <ClCompile Include="Renderer\GraphicsDeviceDiagnostics.cpp"><Filter>Renderer</Filter></ClCompile>
     <ClCompile Include="Renderer\GraphicsValidation.cpp"><Filter>Renderer</Filter></ClCompile>
@@ -108,6 +109,7 @@
   <ItemGroup>
     <ClInclude Include="Renderer\D3D12Error.h"><Filter>Renderer</Filter></ClInclude>
     <ClInclude Include="Renderer\FenceWait.h"><Filter>Renderer</Filter></ClInclude>
+    <ClInclude Include="Renderer\FrameFence.h"><Filter>Renderer</Filter></ClInclude>
     <ClInclude Include="Renderer\D3D12ResourceDescriptions.h"><Filter>Renderer</Filter></ClInclude>
     <ClInclude Include="Renderer\FrameResources.h"><Filter>Renderer</Filter></ClInclude>
     <ClInclude Include="Renderer\MappedBuffer.h"><Filter>Renderer</Filter></ClInclude>
