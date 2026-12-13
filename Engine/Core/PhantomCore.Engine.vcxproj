@@ -74,6 +74,7 @@
   <ItemGroup>
     <ClInclude Include="App\Engine.h" />
     <ClInclude Include="App\RenderSchedule.h" />
+    <ClInclude Include="App\WindowFrontWatch.h" />
     <ClInclude Include="App\MainLoopWatch.h" />
     <ClInclude Include="Diagnostics\EngineDiagnostics.h" />
     <ClInclude Include="Rendering\ImageMipChain.h" />
