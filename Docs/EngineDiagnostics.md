@@ -49,6 +49,9 @@ window: 1920x1080 Windowed, display 360 Hz, render rate Display
   `GraphicsDeviceLostError`를 던진다. `std::runtime_error`를 상속하고 문구도 같다(`<호출> failed with HRESULT 0x........`).
 - 예외가 `Run`까지 올라오면 렌더러가 살아 있는 동안 `GraphicsDeviceLossReport`를 만들어 넘긴다. 다른 예외를 처리하다
   끊김을 알게 된 때도 같다(`failedCall`이 비어 있음).
+- D3D12 디버그 레이어가 켜져 있으면 제거된 장치의 `CreateCommandAllocator`는 실패를 돌려주지 않고 레이어 안에서 프로세스를
+  끝낸다. 그래서 allocator는 `Renderer/CommandAllocator.h`에서만 만들고, 만들기 전에 장치 제거 사유를 본다.
+  확인과 호출 사이에 끊기면 막지 못한다. 다른 생성 호출은 스스로 실패를 돌려주므로 확인하지 않는다.
 - 보고서 내용: 실패한 호출, 제거 사유, 마지막 프레임 번호와 크기, 마지막 프레임의 draw call 수, 그래픽 메모리,
   `extendedData`(DRED), GPU 크래시 덤프와 프레임 그리기 기록.
 - 그 뒤는 평소의 실패 종료다: Client `Shutdown` → 엔진 서비스 해제 → `OnFatalError`. 엔진은 끊긴 장치를 되살리지 않는다.
