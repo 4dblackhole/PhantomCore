@@ -79,6 +79,8 @@
     <ClInclude Include="Diagnostics\EngineDiagnostics.h" />
     <ClInclude Include="Rendering\ImageMipChain.h" />
     <ClInclude Include="Rendering\ImageFit.h" />
+    <ClInclude Include="Rendering\ImageFileStamp.h" />
+    <ClInclude Include="Rendering\ReleasedImageCache.h" />
     <ClInclude Include="Rendering\ImageReadback.h" />
     <ClInclude Include="Rendering\ImageFile.h" />
     <ClInclude Include="Client\IGameClient.h" />
@@ -140,6 +142,8 @@
     <ClCompile Include="Text\TextWrap.cpp" />
     <ClCompile Include="Rendering\ImageMipChain.cpp" />
     <ClCompile Include="Rendering\ImageFit.cpp" />
+    <ClCompile Include="Rendering\ImageFileStamp.cpp" />
+    <ClCompile Include="Rendering\ReleasedImageCache.cpp" />
     <ClCompile Include="Text\SearchText.cpp" />
     <ClCompile Include="Text\TextEditCommands.cpp" />
     <ClCompile Include="Visual2D\Visual2DKeyboardRouter.cpp" />

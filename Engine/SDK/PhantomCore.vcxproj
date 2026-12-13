@@ -138,6 +138,8 @@
     <ClInclude Include="..\Graphics.D3D12\Renderer\GraphicsBindings.h" />
     <ClInclude Include="..\Core\Rendering\ImageMipChain.h" />
     <ClInclude Include="..\Core\Rendering\ImageFit.h" />
+    <ClInclude Include="..\Core\Rendering\ImageFileStamp.h" />
+    <ClInclude Include="..\Core\Rendering\ReleasedImageCache.h" />
     <ClInclude Include="..\Core\Rendering\ImageReadback.h" />
     <ClInclude Include="..\Core\Rendering\ImageFile.h" />
     <ClInclude Include="..\Graphics.D3D12\Renderer\FrameImageReadbackQueue.h" />
@@ -219,6 +221,8 @@
     <ClCompile Include="..\Core\Text\TextWrap.cpp" />
     <ClCompile Include="..\Core\Rendering\ImageMipChain.cpp" />
     <ClCompile Include="..\Core\Rendering\ImageFit.cpp" />
+    <ClCompile Include="..\Core\Rendering\ImageFileStamp.cpp" />
+    <ClCompile Include="..\Core\Rendering\ReleasedImageCache.cpp" />
     <ClCompile Include="..\Core\Text\SearchText.cpp" />
     <ClCompile Include="..\Core\Text\TextEditCommands.cpp" />
     <ClCompile Include="..\Core\Visual2D\Visual2DKeyboardRouter.cpp" />
