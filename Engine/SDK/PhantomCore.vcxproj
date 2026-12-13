@@ -342,6 +342,7 @@
     <ClInclude Include="..\Audio\ThirdParty\Signalsmith\signalsmith-stretch\signalsmith-stretch.h" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="..\Graphics.D3D12\Renderer\CommandAllocator.h" />
     <ClInclude Include="..\Graphics.D3D12\Renderer\D3D12Error.h" />
     <ClInclude Include="..\Graphics.D3D12\Renderer\FenceWait.h" />
     <ClInclude Include="..\Graphics.D3D12\Renderer\FrameFence.h" />
