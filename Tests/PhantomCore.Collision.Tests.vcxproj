@@ -129,7 +129,9 @@
     <ClInclude Include="App\PixelImageTests.h" />
     <ClCompile Include="App\FileImageTests.cpp" />
     <ClCompile Include="App\ImageLeaseDeviceTests.cpp" />
+    <ClCompile Include="App\ReleasedImageDeviceTests.cpp" />
     <ClInclude Include="App\ImageLeaseDeviceTests.h" />
+    <ClInclude Include="App\ReleasedImageDeviceTests.h" />
     <ClInclude Include="App\FileImageTests.h" />
     <ClInclude Include="App\ImageReadbackTests.h" />
     <ClInclude Include="App\ImageFileSaveTests.h" />
