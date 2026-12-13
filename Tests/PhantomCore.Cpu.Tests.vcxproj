@@ -82,6 +82,7 @@
     <ClCompile Include="App\RenderScheduleTests.cpp" />
     <ClCompile Include="App\WindowFrontWatchTests.cpp" />
     <ClCompile Include="App\ImageFitTests.cpp" />
+    <ClCompile Include="App\ReleasedImageCacheTests.cpp" />
     <ClCompile Include="App\BorrowedTests.cpp" />
     <ClCompile Include="App\Win32ResourceTests.cpp" />
     <ClCompile Include="App\ImageLeaseTests.cpp" />
@@ -99,6 +100,7 @@
     <ClInclude Include="App\RenderScheduleTests.h" />
     <ClInclude Include="App\WindowFrontWatchTests.h" />
     <ClInclude Include="App\ImageFitTests.h" />
+    <ClInclude Include="App\ReleasedImageCacheTests.h" />
     <ClInclude Include="App\BorrowedTests.h" />
     <ClInclude Include="App\Win32ResourceTests.h" />
     <ClInclude Include="App\ImageLeaseTests.h" />
@@ -135,6 +137,8 @@
     <ClCompile Include="..\Engine\Core\Text\TextWrap.cpp" />
     <ClCompile Include="..\Engine\Core\Rendering\ImageMipChain.cpp" />
     <ClCompile Include="..\Engine\Core\Rendering\ImageFit.cpp" />
+    <ClCompile Include="..\Engine\Core\Rendering\ImageFileStamp.cpp" />
+    <ClCompile Include="..\Engine\Core\Rendering\ReleasedImageCache.cpp" />
     <ClCompile Include="..\Engine\Graphics.D3D12\Texture\ImageFileDecoding.cpp" />
     <ClCompile Include="..\Engine\Graphics.D3D12\Texture\ImageFileEncoding.cpp" />
     <ClCompile Include="..\Engine\Core\Text\SearchText.cpp" />

@@ -4,6 +4,8 @@
     <Filter Include="Rendering" />
     <ClInclude Include="Rendering\ImageMipChain.h"><Filter>Rendering</Filter></ClInclude>
     <ClInclude Include="Rendering\ImageFit.h"><Filter>Rendering</Filter></ClInclude>
+    <ClInclude Include="Rendering\ImageFileStamp.h"><Filter>Rendering</Filter></ClInclude>
+    <ClInclude Include="Rendering\ReleasedImageCache.h"><Filter>Rendering</Filter></ClInclude>
     <ClInclude Include="Rendering\ImageReadback.h"><Filter>Rendering</Filter></ClInclude>
     <ClInclude Include="Rendering\ImageFile.h"><Filter>Rendering</Filter></ClInclude>
     <ClInclude Include="Rendering\RenderContext.h"><Filter>Rendering</Filter></ClInclude>
@@ -134,6 +136,8 @@
     <ClCompile Include="Text\TextWrap.cpp"><Filter>Text</Filter></ClCompile>
     <ClCompile Include="Rendering\ImageMipChain.cpp"><Filter>Rendering</Filter></ClCompile>
     <ClCompile Include="Rendering\ImageFit.cpp"><Filter>Rendering</Filter></ClCompile>
+    <ClCompile Include="Rendering\ImageFileStamp.cpp"><Filter>Rendering</Filter></ClCompile>
+    <ClCompile Include="Rendering\ReleasedImageCache.cpp"><Filter>Rendering</Filter></ClCompile>
     <ClCompile Include="Text\SearchText.cpp"><Filter>Text</Filter></ClCompile>
     <ClCompile Include="Text\TextEditCommands.cpp"><Filter>Text</Filter></ClCompile>
     <ClCompile Include="Visual2D\Visual2DKeyboardRouter.cpp"><Filter>Visual2D</Filter></ClCompile>
