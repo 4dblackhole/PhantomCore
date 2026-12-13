@@ -125,6 +125,29 @@ namespace
               "The edge texel is darker than red (a dark rim): red " + std::to_string(mixed.red));
     }
 
+    // The pixels carry the stamp of the file they were read from, at every step; a file changed afterwards has another.
+    void TestStamp(const std::filesystem::path &directory)
+    {
+        const auto path = directory / "stamped.png";
+        const auto solid = [&path](const std::uint32_t side) {
+            TestPng::Write(path, side, side,
+                           [](std::uint32_t, std::uint32_t) { return TestPng::Rgba{10, 20, 30, 255}; });
+        };
+        solid(128);
+        const auto written = ReadImageFileStamp(path);
+        for (const std::uint32_t step : {0U, 64U})
+        {
+            const auto result = D3D12Detail::DecodeImageFile(path, step);
+            if (const auto *const image = Decoded(result, "The stamped file"))
+                Check(written && image->stamp == written, "The pixels must carry the file's stamp.");
+        }
+        const auto before = D3D12Detail::DecodeImageFile(path, 0);
+        solid(256);
+        const auto *const old = Decoded(before, "The file before it changed");
+        Check(old != nullptr && old->stamp != ReadImageFileStamp(path),
+              "A changed file must outdate the pixels read before.");
+    }
+
     void TestMissing(const std::filesystem::path &directory)
     {
         const auto result = D3D12Detail::DecodeImageFile(directory / "missing.png", 64);
@@ -145,6 +168,7 @@ int TestImageFileDecoding()
         TestReducedFlag(directory);
         TestFaintHue(directory);
         TestEdge(directory);
+        TestStamp(directory);
         TestMissing(directory);
     }
     catch (const std::exception &error)

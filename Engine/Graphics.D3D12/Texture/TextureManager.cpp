@@ -225,6 +225,7 @@ struct TextureManager::Impl final
         std::span<const std::byte> pixels;
         std::span<const MipLevel> levels;
         bool reduced{};
+        std::optional<ImageFileStamp> stamp;
         [[nodiscard]] std::uint16_t MipCount() const noexcept
         {
             return static_cast<std::uint16_t>(levels.empty() ? 1 : levels.size());
@@ -232,7 +233,7 @@ struct TextureManager::Impl final
     };
     [[nodiscard]] static PixelView View(const DecodedImage& image) noexcept
     {
-        return {image.width, image.height, image.pixels, image.levels, image.reduced};
+        return {image.width, image.height, image.pixels, image.levels, image.reduced, image.stamp};
     }
     // An upload buffer that holds each level's rows at the texture's copy footprint for that level.
     struct FilledUpload final
@@ -1204,7 +1205,7 @@ void TextureManager::Impl::RecordTextureUpload(
     // The replaced texture leaves with this upload: its fence is signalled on the render queue after every
     // frame submitted so far, so no queued draw can still read it. Counting frames is the caller's first
     // guard (Visual2D retires the slot through the frame ring); this one does not depend on that count.
-    const TextureInfo info{image.width, image.height, image.MipCount(), image.reduced};
+    const TextureInfo info{image.width, image.height, image.MipCount(), image.reduced, image.stamp};
     if (descriptorIndex < target.Size())
         uploadBuffers.push_back(target.Replace(descriptorIndex, info, std::move(texture)));
     else
