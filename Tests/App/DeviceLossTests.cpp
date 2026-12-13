@@ -1,11 +1,14 @@
 #include "DeviceLossTests.h"
 #include "PhantomCore.h"
+#include "TestPng.h"
 #include <Windows.h>
 #include <array>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -83,20 +86,30 @@ namespace
 
     constexpr std::uint64_t FramesBeforeRemoval = 5;
 
-    // Draws one panel every frame. With removeDevice the engine loses the
-    // device after five frames; without it the run ends at the first
-    // one-second performance sample.
-    // Set for the one run that asks for the driver's GPU crash dumps.
-    bool requestGpuCrashDumps = false;
-    // Set for the one run that makes and releases an image in every Update and Render until the device is removed, and
-    // releases one after that. (A texture made on a removed device would end the process inside D3D12.)
-    bool churnImages = false;
+    // What one engine run does beside drawing its panel.
+    struct RunOptions
+    {
+        // The engine removes the device after five frames. Without it the run ends at the first one-second
+        // performance sample.
+        bool removeDevice = true;
+        bool extendedData = false;
+        // Asks for the driver's GPU crash dumps.
+        bool gpuCrashDumps = false;
+        // Makes and releases an image in every Update and Render until the device is removed, and releases one after
+        // that.
+        bool churnImages = false;
+        // Uploads an image in the first Update after the removal, so the upload meets the removed device before
+        // Present does: this file, or a pixel image while the path is empty.
+        std::optional<std::filesystem::path> imageAfterRemoval;
+        GraphicsValidation validation = GraphicsValidation::Off;
+    };
 
+    // Draws one panel every frame.
     class DiagnosedClient final : public IGameClient
     {
       public:
-        DiagnosedClient(RunLog &log, RecordingSink &sink, const bool removeDevice, const bool extendedData)
-            : log_(log), sink_(sink), removeDevice_(removeDevice), extendedData_(extendedData)
+        DiagnosedClient(RunLog &log, RecordingSink &sink, const RunOptions &options)
+            : log_(log), sink_(sink), options_(options)
         {
         }
         EngineConfig GetEngineConfig() const override
@@ -108,9 +121,10 @@ namespace
             config.renderRateOverrideHz = 240.0;
             config.audio.preferredBackend = AudioOutputBackend::NoSound;
             config.diagnostics.sink = &sink_;
-            config.diagnostics.graphicsDeviceRemovedData = extendedData_;
-            config.diagnostics.gpuCrashDumps = requestGpuCrashDumps;
-            if (removeDevice_)
+            config.diagnostics.graphicsDeviceRemovedData = options_.extendedData;
+            config.diagnostics.gpuCrashDumps = options_.gpuCrashDumps;
+            config.diagnostics.graphics.validation = options_.validation;
+            if (options_.removeDevice)
             {
                 config.diagnostics.removeGraphicsDeviceAfterRenderedFrames = FramesBeforeRemoval;
             }
@@ -120,13 +134,17 @@ namespace
         {
             rendering_ = &services.visual2DRendering;
             static_cast<void>(CreatePanel(canvas_.Root(), {-32, -32, 32, 32}));
+            // The first upload takes the command allocator made at start; the ones after it need their own.
+            if (options_.imageAfterRemoval)
+                Keep(rendering_->CreatePixelImage(1, 1, Pixel));
         }
         bool Update(const UpdateContext &context) override
         {
             if (context.performance)
                 log_.sample = context.performance;
             ReplaceImage();
-            const bool sampled = !removeDevice_ && context.performance.has_value();
+            UploadAfterRemoval();
+            const bool sampled = !options_.removeDevice && context.performance.has_value();
             return !sampled && context.totalSeconds < 10.0;
         }
         void Render(const RenderContext &context) override
@@ -152,22 +170,41 @@ namespace
       private:
         RunLog &log_;
         RecordingSink &sink_;
-        bool removeDevice_;
-        bool extendedData_;
+        const RunOptions &options_;
         // Every image takes the slot of one released before, as soon as that is free.
         void ReplaceImage()
         {
-            if (!churnImages)
+            if (!options_.churnImages)
                 return;
-            constexpr std::array<std::uint8_t, 4> pixel{255, 255, 255, 255};
             rendering_->ReleaseImage(image_);
             image_ = {};
             if (rendered_ >= FramesBeforeRemoval)
                 return;
-            const auto made = rendering_->CreatePixelImage(1, 1, pixel);
+            Keep(rendering_->CreatePixelImage(1, 1, Pixel));
+        }
+        // "upload" says the loss came out of the upload itself, not out of a later Present.
+        void UploadAfterRemoval()
+        {
+            if (!options_.imageAfterRemoval || rendered_ < FramesBeforeRemoval)
+                return;
+            const std::filesystem::path &file = *options_.imageAfterRemoval;
+            try
+            {
+                Keep(file.empty() ? rendering_->CreatePixelImage(1, 1, Pixel) : rendering_->LoadImageFile(file));
+            }
+            catch (const GraphicsDeviceLostError &)
+            {
+                log_.events.emplace_back("upload");
+                throw;
+            }
+        }
+        void Keep(const std::variant<ImageHandle, std::string> &made)
+        {
             if (const ImageHandle *const image = std::get_if<ImageHandle>(&made))
                 image_ = *image;
         }
+
+        static constexpr std::array<std::uint8_t, 4> Pixel{255, 255, 255, 255};
 
         Visual2DCanvas canvas_{{64, 64}};
         Visual2DRenderSystem *rendering_{};
@@ -176,12 +213,11 @@ namespace
     };
 
     // Each engine run gets its own thread, like the other device tests.
-    int RunDiagnosed(RunLog &log, const bool removeDevice, const bool extendedData)
+    int RunDiagnosed(RunLog &log, const RunOptions &options)
     {
         RecordingSink sink(log);
         int result = EXIT_SUCCESS;
-        std::jthread engine(
-            [&] { result = Run(std::make_unique<DiagnosedClient>(log, sink, removeDevice, extendedData)); });
+        std::jthread engine([&] { result = Run(std::make_unique<DiagnosedClient>(log, sink, options)); });
         engine.join();
         return result;
     }
@@ -217,7 +253,7 @@ namespace
     bool CheckHealthyRun()
     {
         RunLog log;
-        if (RunDiagnosed(log, false, false) != EXIT_SUCCESS)
+        if (RunDiagnosed(log, {.removeDevice = false}) != EXIT_SUCCESS)
             return Fail("A run with a diagnostic sink and a working device must succeed.");
         if (!CheckStartRecords(log, false))
             return false;
@@ -255,10 +291,11 @@ namespace
         return true;
     }
 
-    bool CheckLostRun(const bool extendedData)
+    bool CheckLostRun(const RunOptions &options)
     {
+        const bool extendedData = options.extendedData;
         RunLog log;
-        if (RunDiagnosed(log, true, extendedData) != EXIT_FAILURE)
+        if (RunDiagnosed(log, options) != EXIT_FAILURE)
             return Fail("A run whose device was removed must end as a failure.");
         if (!CheckStartRecords(log, extendedData))
             return false;
@@ -266,9 +303,11 @@ namespace
             return Fail("A removed device must be reported once as a loss and once as the fatal error.");
         // The loss is described while the renderer exists, the Client is then
         // shut down, and the fatal error comes last.
-        const std::vector<std::string> expected{"lost", "shutdown", "fatal"};
+        std::vector<std::string> expected{"lost", "shutdown", "fatal"};
+        if (options.imageAfterRemoval)
+            expected.insert(expected.begin(), "upload");
         if (log.events != expected)
-            return Fail("The order must be: loss report, Client shutdown, fatal error.");
+            return Fail("The order must be: failed upload (if any), loss report, Client shutdown, fatal error.");
         // The window is destroyed before the fatal error is reported. Its quit message must be gone by then,
         // or a message box the receiver shows would close at once.
         if (log.quitQueuedAtFatalError)
@@ -292,9 +331,7 @@ namespace
     bool CheckCrashDumpRequest()
     {
         RunLog log;
-        requestGpuCrashDumps = true;
-        const int result = RunDiagnosed(log, true, true);
-        requestGpuCrashDumps = false;
+        const int result = RunDiagnosed(log, {.extendedData = true, .gpuCrashDumps = true});
         if (result != EXIT_FAILURE || log.losses.size() != 1)
             return Fail("A removed device must be reported once when GPU crash dumps were asked for.");
         if (!HasRecord(log, "gpu crash dumps: off (") || !HasRecord(log, "device removed data: on"))
@@ -307,6 +344,19 @@ namespace
         std::cout << "GPU crash dumps requested: " << report.gpuCrashDumpStatus << ".\n";
         return true;
     }
+    // An image uploaded between the removal and the next Present, from pixels and from a file.
+    bool CheckUploadsAfterRemoval(const GraphicsValidation validation)
+    {
+        const std::filesystem::path file = std::filesystem::temp_directory_path() /
+            ("phantomcore-device-loss-" + std::to_string(GetCurrentProcessId()) + ".png");
+        TestPng::Write(file, 1, 1, [](std::uint32_t, std::uint32_t) { return TestPng::Rgba{255, 255, 255, 255}; });
+        bool passed = true;
+        for (const std::filesystem::path &image : {std::filesystem::path{}, file})
+            passed = passed && CheckLostRun({.imageAfterRemoval = image, .validation = validation});
+        std::error_code ignored;
+        std::filesystem::remove(file, ignored);
+        return passed;
+    }
 } // namespace
 
 int TestDeviceLoss()
@@ -314,15 +364,16 @@ int TestDeviceLoss()
     // Device removed data is a process-wide switch, so the runs without it come first.
     // A device removed on request has no command list history; the run with the
     // data on checks that the request reaches the report, not what a real hang leaves.
-    if (!CheckHealthyRun() || !CheckLostRun(false))
+    if (!CheckHealthyRun() || !CheckLostRun({}))
         return EXIT_FAILURE;
     // The same report and order with image slots in use and waiting for frames a removed device never finishes.
-    churnImages = true;
-    const bool lostWithImages = CheckLostRun(false);
-    churnImages = false;
-    if (!lostWithImages || !CheckLostRun(true))
+    if (!CheckLostRun({.churnImages = true}) || !CheckUploadsAfterRemoval(GraphicsValidation::Off))
         return EXIT_FAILURE;
-    if (!CheckCrashDumpRequest())
+    if (!CheckLostRun({.extendedData = true}) || !CheckCrashDumpRequest())
+        return EXIT_FAILURE;
+    // The D3D12 debug layer ends the process when a removed device is asked for a command allocator, unless the engine
+    // asks for the removal first. Once on, the layer stays on for the whole process, so these runs come last.
+    if (!CheckUploadsAfterRemoval(GraphicsValidation::DebugLayer))
         return EXIT_FAILURE;
     std::cout << "Engine diagnostics passed: start records, performance sample, device loss report and order.\n";
     return EXIT_SUCCESS;

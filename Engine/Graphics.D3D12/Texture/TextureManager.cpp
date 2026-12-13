@@ -4,6 +4,7 @@
 #include "Texture/D3D12TextureRendering.h"
 #include "Texture/ImageFileDecoding.h"
 #include "Renderer/D3D12Error.h"
+#include "Renderer/CommandAllocator.h"
 #include "Renderer/FenceWait.h"
 #include "System/UniqueHandle.h"
 #include "Renderer/MappedBuffer.h"
@@ -757,12 +758,7 @@ void TextureManager::Impl::Initialize(
         for (std::uint32_t index = SingleDescriptorStart; index < DescriptorHeapCapacity; ++index)
             WriteNullShaderView(device, descriptorBlocks_->CpuDescriptor(index));
 
-        D3D12Detail::ThrowIfFailed(
-            device.CreateCommandAllocator(
-                D3D12_COMMAND_LIST_TYPE_DIRECT,
-                IID_PPV_ARGS(
-                    uploadAllocator_.ReleaseAndGetAddressOf())),
-            "Create texture upload command allocator");
+        uploadAllocator_ = D3D12Detail::CreateCommandAllocator(device, "Create texture upload command allocator");
         D3D12Detail::SetDebugName(*uploadAllocator_.Get(), L"Texture upload allocator");
         D3D12Detail::ThrowIfFailed(
             device.CreateCommandList(
@@ -1113,9 +1109,7 @@ void TextureManager::Impl::BeginUploadCommands()
     CollectCompletedUploads();
     if (!uploadAllocator_)
     {
-        D3D12Detail::ThrowIfFailed(device_->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,
-                                                      IID_PPV_ARGS(uploadAllocator_.ReleaseAndGetAddressOf())),
-                      "Create texture upload allocator");
+        uploadAllocator_ = D3D12Detail::CreateCommandAllocator(*device_, "Create texture upload allocator");
         D3D12Detail::SetDebugName(*uploadAllocator_.Get(), L"Texture upload allocator");
         D3D12Detail::ThrowIfFailed(device_->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, uploadAllocator_.Get(), nullptr,
                                                  IID_PPV_ARGS(uploadCommandList_.ReleaseAndGetAddressOf())),
