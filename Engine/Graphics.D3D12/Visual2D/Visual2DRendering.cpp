@@ -298,7 +298,8 @@ struct D3D12Visual2DRenderer::Impl
         bool pixels{};
     };
 
-    // A released image slot (pixel or file) waits until every frame that could sample it has completed.
+    // A released image slot (pixel or file) waits until the GPU finished every frame that could sample it: until the
+    // frame fence completes reusableAt.
     struct RetiredImageSlot
     {
         std::uint32_t pageIndex{};
@@ -608,7 +609,8 @@ struct D3D12Visual2DRenderer::Impl
     }
 
     void Initialize(MeshRenderSystem &meshes, TextRenderSystem &text, const DXGI_FORMAT depthStencilFormat,
-                    D3D12Detail::FrameDrawRecorder *const recorder, const ReleasedImageLimits limits)
+                    D3D12Detail::FrameDrawRecorder *const recorder, const D3D12Detail::FrameFence &fence,
+                    const ReleasedImageLimits limits)
     {
         frameDraws = recorder;
         if (initialized)
@@ -621,6 +623,7 @@ struct D3D12Visual2DRenderer::Impl
         }
 
         releasedImages = ReleasedImageCache(limits);
+        frameFence = Borrowed<const D3D12Detail::FrameFence>(fence);
         meshRendering = &meshes;
         screenTextRendering = &text;
         device = MeshRenderingBackend::Device(meshes);
@@ -685,6 +688,7 @@ struct D3D12Visual2DRenderer::Impl
         imageMesh.reset();
         screenTextRendering = nullptr;
         meshRendering = nullptr;
+        frameFence.Reset();
         device = nullptr;
         initialized = false;
     }
@@ -827,10 +831,11 @@ struct D3D12Visual2DRenderer::Impl
         return usage.blocksInUse + ReservedDescriptorBlocks >= usage.blockCapacity;
     }
 
-    // The oldest kept image whose frames have passed gives its slot to the next file image.
+    // The oldest kept image whose frames the GPU has finished gives its slot to the next file image.
     void FreeOldestKeptSlot()
     {
-        if (const std::optional<ReleasedImageCache::Entry> oldest = releasedImages.TakeOldestReusable(screenRenderIndex))
+        const std::uint64_t completed = frameFence->CompletedValue();
+        if (const std::optional<ReleasedImageCache::Entry> oldest = releasedImages.TakeOldestReusable(completed))
             fileSlots.free.push_back(ResourceOf(oldest->slot));
     }
 
@@ -919,10 +924,14 @@ struct D3D12Visual2DRenderer::Impl
         return readStep;
     }
 
-    // Slots released before the frame ring passed are free again.
+    // The slots whose last frame the GPU has finished are free again. Asked when a slot is wanted, so they come back
+    // also while nothing is rendered (a minimized window).
     void ReclaimRetiredSlots(ImageSlotPool& pool) const
     {
-        while (!pool.retired.empty() && pool.retired.front().reusableAt <= screenRenderIndex)
+        if (pool.retired.empty())
+            return;
+        const std::uint64_t completed = frameFence->CompletedValue();
+        while (!pool.retired.empty() && pool.retired.front().reusableAt <= completed)
         {
             pool.free.push_back({pool.retired.front().pageIndex, pool.retired.front().textureIndex});
             pool.retired.pop_front();
@@ -990,9 +999,9 @@ struct D3D12Visual2DRenderer::Impl
         const auto found = imagesByHandle.find(image.value);
         if (found == imagesByHandle.end())
             return;
-        // The frame now being built and the ring before it may still sample the slot.
+        // The frame now being built and those before it may still sample the slot; a later one cannot name the image.
         const ImageResource resource = found->second.slot;
-        const std::uint64_t reusableAt = screenRenderIndex + D3D12Detail::FrameCount + 1;
+        const std::uint64_t reusableAt = frameFence->LastUseValue();
         std::optional<FileImageKey> fileKey = std::move(found->second.fileKey);
         imagesByHandle.erase(found);
         if (!fileKey)
@@ -1035,8 +1044,8 @@ struct D3D12Visual2DRenderer::Impl
             imageHandlesByPath.erase(path);
     }
 
-    // The slot is free for another image at render index reusableAt. The pool gives slots back in the order they came,
-    // so one that waited in releasedImages may come back a little later than it could.
+    // The slot is free for another image once the frame fence completes reusableAt. The pool gives slots back in the
+    // order they came, so one that waited in releasedImages may come back a little later than it could.
     void RetireSlot(const ImageResource resource, ImageSlotPool& pool, const std::uint64_t reusableAt) noexcept
     {
         D3D12Detail::RecordFrameNote(frameDraws, "image slot retired (page, slot)", resource.pageIndex, resource.textureIndex);
@@ -1685,6 +1694,8 @@ struct D3D12Visual2DRenderer::Impl
         renderTargetsInFlight{};
     // Lent by the renderer, which outlives this Visual2D renderer.
     D3D12Detail::FrameDrawRecorder* frameDraws{};
+    // The same renderer's; held from Initialize to Shutdown.
+    Borrowed<const D3D12Detail::FrameFence> frameFence;
     bool initialized{};
     CanvasBatch pendingBatch;
     const TargetPolicy screenTarget{
@@ -1705,9 +1716,11 @@ void D3D12Visual2DRenderer::Initialize(
     TextRenderSystem& textRendering,
     const DXGI_FORMAT depthStencilFormat,
     D3D12Detail::FrameDrawRecorder* const frameDraws,
+    const D3D12Detail::FrameFence& frameFence,
     const ReleasedImageLimits releasedImages)
 {
-    implementation_->Initialize(meshRendering, textRendering, depthStencilFormat, frameDraws, releasedImages);
+    implementation_->Initialize(
+        meshRendering, textRendering, depthStencilFormat, frameDraws, frameFence, releasedImages);
 }
 
 void D3D12Visual2DRenderer::Shutdown() noexcept

@@ -249,6 +249,7 @@
     <ClCompile Include="..\Graphics.D3D12\Renderer\FrameImageFileWriter.cpp" />
     <ClCompile Include="..\Graphics.D3D12\Renderer\GpuCrashDumps.cpp" />
     <ClCompile Include="..\Graphics.D3D12\Renderer\FrameDrawRecord.cpp" />
+    <ClCompile Include="..\Graphics.D3D12\Renderer\FrameFence.cpp" />
     <ClCompile Include="..\Graphics.D3D12\Renderer\GpuHangTest.cpp" />
     <ClCompile Include="..\Graphics.D3D12\Renderer\GraphicsDeviceDiagnostics.cpp" />
     <ClCompile Include="..\Graphics.D3D12\Renderer\GraphicsValidation.cpp" />
@@ -343,6 +344,7 @@
   <ItemGroup>
     <ClInclude Include="..\Graphics.D3D12\Renderer\D3D12Error.h" />
     <ClInclude Include="..\Graphics.D3D12\Renderer\FenceWait.h" />
+    <ClInclude Include="..\Graphics.D3D12\Renderer\FrameFence.h" />
     <ClInclude Include="..\Graphics.D3D12\Renderer\D3D12ResourceDescriptions.h" />
     <ClInclude Include="..\Platform.Win32\Window\WindowControl.h" />
   </ItemGroup>

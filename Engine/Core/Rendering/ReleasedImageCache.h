@@ -35,7 +35,8 @@ public:
         bool reduced{};        // The read came out smaller than the file (TextureInfo::reduced).
         std::uint64_t slot{};  // The renderer's slot that holds the texture.
         std::uint64_t bytes{}; // The texture's size.
-        // When another image may take the slot: frames already recorded may sample it before.
+        // When another image may take the slot, in the counter the caller gives TakeOldestReusable: frames recorded so
+        // far may sample it before.
         std::uint64_t reusableAt{};
         ImageFileStamp stamp; // The file's when it was read.
     };
@@ -61,8 +62,8 @@ public:
     // moment (empty: the file is gone, so every one). Called until it returns nothing.
     [[nodiscard]] std::optional<Entry> TakeStale(std::wstring_view path,
                                                  const std::optional<ImageFileStamp> &now) noexcept;
-    // Takes out the oldest image whose slot another image may take at frame.
-    [[nodiscard]] std::optional<Entry> TakeOldestReusable(std::uint64_t frame) noexcept;
+    // Takes out the oldest image whose slot another image may take: its reusableAt is at most completed.
+    [[nodiscard]] std::optional<Entry> TakeOldestReusable(std::uint64_t completed) noexcept;
     // Forgets every image, for a renderer whose textures are gone. Hits stay.
     void Clear() noexcept;
 

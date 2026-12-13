@@ -186,7 +186,7 @@ D3D12Renderer::D3D12Renderer() = default;
 
 D3D12Renderer::~D3D12Renderer()
 {
-    if (device_ != nullptr && commandQueue_ != nullptr && fence_ != nullptr)
+    if (device_ != nullptr && commandQueue_ != nullptr && idleFence_ != nullptr)
     {
         try
         {
@@ -263,6 +263,7 @@ void D3D12Renderer::Initialize(
         *textRenderSystem_,
         depthStencilFormat_,
         &frameDraws_,
+        frameFence_,
         releasedImages);
     visual2DRenderSystem_ = std::move(visual2DBackend);
     imageReadbacks_ = std::make_unique<FrameImageReadbackQueue>(*device_.Get(), D3D12Detail::FrameCount);
@@ -327,6 +328,9 @@ RenderContext D3D12Renderer::BeginFrame(const ClearColor& clearColor)
     ThrowIfFailed(
         commandList_->Reset(commandAllocators_[frameIndex_].Get(), nullptr),
         "ID3D12GraphicsCommandList::Reset");
+    // The list is open: what is recorded or released from here belongs to this frame. Had one of the calls above
+    // thrown, no frame would have begun.
+    frameFence_.FrameBegun();
     frameBindings_.emplace(*commandList_.Get());
     gpuCrashDumps_.Mark(D3D12Detail::GpuCrashMarker::FrameClear);
 
@@ -379,7 +383,7 @@ RenderContext D3D12Renderer::BeginFrame(const ClearColor& clearColor)
     gpuCrashDumps_.Mark(D3D12Detail::GpuCrashMarker::ClientDraws);
     const std::uint64_t renderIndex = nextRenderIndex_++;
     frameDraws_.BeginFrame(frameIndex_, renderIndex);
-    frameDraws_.DescribeTarget(backBufferIndex_, width_, height_, fence_->GetCompletedValue());
+    frameDraws_.DescribeTarget(backBufferIndex_, width_, height_, frameFence_.CompletedValue());
     MeshRenderingBackend::BeginFrame(*meshRenderSystem_, frameIndex_);
     TextRenderingBackend::BeginFrame(*textRenderSystem_, frameIndex_, renderIndex);
     static_cast<D3D12Visual2DRenderer&>(*visual2DRenderSystem_).BeginScreenFrame(renderIndex, frameIndex_);
@@ -461,10 +465,11 @@ void D3D12Renderer::EndFrame()
 
     // Remember which GPU completion value makes this frame resource safe
     // to reuse on a future BeginFrame.
-    const std::uint64_t signalValue = nextFenceValue_++;
+    const std::uint64_t signalValue = frameFence_.FrameValue();
     ThrowIfFailed(
-        commandQueue_->Signal(fence_.Get(), signalValue),
+        commandQueue_->Signal(frameFence_.Get(), signalValue),
         "ID3D12CommandQueue::Signal");
+    frameFence_.FrameSubmitted();
     frameFenceValues_[frameIndex_] = signalValue;
     frameDraws_.EndFrame(signalValue);
     frameIndex_ = (frameIndex_ + 1) % D3D12Detail::FrameCount;
@@ -500,21 +505,23 @@ void D3D12Renderer::RecordHangIfRequested()
 
 void D3D12Renderer::WaitForGpu()
 {
-    if (commandQueue_ == nullptr || fence_ == nullptr)
+    if (commandQueue_ == nullptr || idleFence_ == nullptr)
     {
         return;
     }
 
     // Full-queue waits are reserved for resize/shutdown, when resource
-    // destruction or swap-chain replacement must be globally safe.
-    const std::uint64_t signalValue = nextFenceValue_++;
+    // destruction or swap-chain replacement must be globally safe. The
+    // frames' own fence stays theirs: a frame being recorded now is not
+    // over when this wait is.
+    const std::uint64_t signalValue = nextIdleValue_++;
     ThrowIfFailed(
-        commandQueue_->Signal(fence_.Get(), signalValue),
+        commandQueue_->Signal(idleFence_.Get(), signalValue),
         "ID3D12CommandQueue::Signal");
 
     // A lost device ends the wait and is reported like any failed call (FenceWait.h).
     ThrowIfFailed(
-        D3D12Detail::WaitForFenceValue(*device_.Get(), *fence_.Get(), fenceEvent_.Get(), signalValue),
+        D3D12Detail::WaitForFenceValue(*device_.Get(), *idleFence_.Get(), fenceEvent_.Get(), signalValue),
         "Wait for the GPU");
     if (imageReadbacks_)
         imageReadbacks_->CompleteAll();
@@ -574,7 +581,8 @@ void D3D12Renderer::ReleaseAllButDevice() noexcept
     visual2DRenderSystem_.reset();
     textRenderSystem_.reset();
     meshRenderSystem_.reset();
-    fence_.Reset();
+    idleFence_.Reset();
+    frameFence_.Reset();
     commandList_.Reset();
     for (auto& allocator : commandAllocators_)
         allocator.Reset();
@@ -791,13 +799,17 @@ void D3D12Renderer::CreateCommandObjects()
         "ID3D12GraphicsCommandList::Close");
     static_cast<void>(commandList_->SetName(L"Frame"));
 
-    ThrowIfFailed(
-        device_->CreateFence(
-            0,
-            D3D12_FENCE_FLAG_NONE,
-            IID_PPV_ARGS(fence_.ReleaseAndGetAddressOf())),
-        "ID3D12Device::CreateFence");
-    Name(*fence_.Get(), L"Frame fence");
+    const auto createFence = [this](const wchar_t* const name)
+    {
+        Microsoft::WRL::ComPtr<ID3D12Fence> fence;
+        ThrowIfFailed(
+            device_->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(fence.ReleaseAndGetAddressOf())),
+            "ID3D12Device::CreateFence");
+        Name(*fence.Get(), name);
+        return fence;
+    };
+    frameFence_.Attach(createFence(L"Frame fence"));
+    idleFence_ = createFence(L"Queue idle fence");
 
     fenceEvent_.Reset(CreateEventW(nullptr, FALSE, FALSE, nullptr));
     if (!fenceEvent_)
@@ -953,13 +965,13 @@ void D3D12Renderer::UpdateViewport() noexcept
 void D3D12Renderer::WaitForFrame(const std::uint32_t frameIndex)
 {
     const std::uint64_t fenceValue = frameFenceValues_[frameIndex];
-    if (fenceValue == 0 || fence_->GetCompletedValue() >= fenceValue)
+    if (fenceValue == 0 || frameFence_.CompletedValue() >= fenceValue)
     {
         return;
     }
 
     ThrowIfFailed(
-        D3D12Detail::WaitForFenceValue(*device_.Get(), *fence_.Get(), fenceEvent_.Get(), fenceValue),
+        D3D12Detail::WaitForFenceValue(*device_.Get(), *frameFence_.Get(), fenceEvent_.Get(), fenceValue),
         "Wait for a frame");
 }
 
