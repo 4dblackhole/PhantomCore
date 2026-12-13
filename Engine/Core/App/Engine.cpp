@@ -635,7 +635,8 @@ namespace
             window.Handle(),
             window.ClientWidth(),
             window.ClientHeight(),
-            config.diagnostics);
+            config.diagnostics,
+            config.releasedImages);
         RecordStart(diagnosticSink, renderer, window, config.renderRateMode);
 
         if (diagnosticsQueue != nullptr)

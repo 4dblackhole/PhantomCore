@@ -34,6 +34,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <variant>
@@ -53,6 +54,9 @@ namespace
         static_cast<float>(MaximumScreenCanvasZOrder + 1);
     // A screen Canvas lays out and rasterizes its text for a window this many pixels high, whatever the window.
     constexpr float ScreenTextWindowHeight = 1080.0F;
+    // Descriptor blocks (TextureManager::DescriptorUsage) left for what cannot be given back: while no more are free,
+    // a new file image takes a kept image's slot instead of a new page.
+    constexpr std::uint32_t ReservedDescriptorBlocks = 4;
     // UTF-16 units of one label that are drawn.
     constexpr std::size_t MaximumLabelUnits = MaximumDrawnTextUnits;
 
@@ -72,6 +76,16 @@ namespace
             return text;
         const bool splitsPair = IS_HIGH_SURROGATE(text[MaximumLabelUnits - 1]);
         return text.substr(0, splitsPair ? MaximumLabelUnits - 1 : MaximumLabelUnits);
+    }
+
+    // The GPU memory of a texture's pixels: RGBA8, every level.
+    [[nodiscard]] std::uint64_t TextureBytes(const TextureInfo& info) noexcept
+    {
+        constexpr std::uint64_t PixelBytes = 4;
+        std::uint64_t pixels = 0;
+        for (std::uint32_t level = 0; level < info.mipLevels; ++level)
+            pixels += static_cast<std::uint64_t>(std::max(info.width >> level, 1U)) * std::max(info.height >> level, 1U);
+        return pixels * PixelBytes;
     }
 
     [[nodiscard]] Float4 ToFloat4(
@@ -594,7 +608,7 @@ struct D3D12Visual2DRenderer::Impl
     }
 
     void Initialize(MeshRenderSystem &meshes, TextRenderSystem &text, const DXGI_FORMAT depthStencilFormat,
-                    D3D12Detail::FrameDrawRecorder *const recorder)
+                    D3D12Detail::FrameDrawRecorder *const recorder, const ReleasedImageLimits limits)
     {
         frameDraws = recorder;
         if (initialized)
@@ -606,6 +620,7 @@ struct D3D12Visual2DRenderer::Impl
             throw std::logic_error("The mesh renderer has no D3D12 device.");
         }
 
+        releasedImages = ReleasedImageCache(limits);
         meshRendering = &meshes;
         screenTextRendering = &text;
         device = MeshRenderingBackend::Device(meshes);
@@ -660,6 +675,7 @@ struct D3D12Visual2DRenderer::Impl
         imagesByHandle.clear();
         imageHandlesByPath.clear();
         fileSlotUses.clear();
+        releasedImages.Clear();
         imagePages.clear();
         fileImagePage.reset();
         pixelSlots.Clear();
@@ -730,15 +746,23 @@ struct D3D12Visual2DRenderer::Impl
         const FileImageKey cacheKey{Visual2DDetail::ImageCacheKey(normalized), ImageFitStep(fit)};
         if (const std::optional<std::uint64_t> held = HeldImage(cacheKey))
             return ImageHandle{*held};
+        DropOutdatedImages(cacheKey.path, normalized);
         // Another step's live image that covers this one lends its slot. The request still gets a handle of its own,
         // so each holder releases only its own (the slot stays while any handle uses it).
         if (const std::optional<ImageResource> covering = CoveringSlot(cacheKey))
-            return RememberFileImage(cacheKey, *covering);
+            return RememberFileImage(cacheKey, *covering, cacheKey.step);
+        // So does a released image that was kept: its slot still holds the texture, whatever frames sample it.
+        if (const std::optional<ReleasedImageCache::Entry> kept = TakeKeptImage(cacheKey))
+            return RememberFileImage(cacheKey, ResourceOf(kept->slot), kept->step);
 
         // File images fill their own pages; pixel pages may sit between them. A released file slot whose
         // frames have completed is filled first, so loading and releasing keeps the descriptor blocks bounded.
         ReclaimRetiredSlots(fileSlots);
         TextureManager& textures = meshRendering->Textures();
+        const bool requiresNewPage = !fileImagePage ||
+            imagePages[*fileImagePage].textures->Size() >= MaxTexturesPerSet;
+        if (requiresNewPage && fileSlots.free.empty() && DescriptorBlocksLow(textures))
+            FreeOldestKeptSlot();
         if (!fileSlots.free.empty())
         {
             const ImageResource resource = fileSlots.free.back();
@@ -748,10 +772,8 @@ struct D3D12Visual2DRenderer::Impl
                 return std::move(*failure);
             }
             fileSlots.free.pop_back();
-            return RememberFileImage(cacheKey, resource);
+            return RememberFileImage(cacheKey, resource, cacheKey.step);
         }
-        const bool requiresNewPage = !fileImagePage ||
-            imagePages[*fileImagePage].textures->Size() >= MaxTexturesPerSet;
         if (requiresNewPage)
         {
             const std::array requests{ImageRequest{normalized, fit}};
@@ -775,18 +797,54 @@ struct D3D12Visual2DRenderer::Impl
         const auto pageIndex = static_cast<std::uint32_t>(*fileImagePage);
         return RememberFileImage(
             cacheKey,
-            ImageResource{pageIndex, static_cast<std::uint32_t>(imagePages[pageIndex].textures->Size() - 1)});
+            ImageResource{pageIndex, static_cast<std::uint32_t>(imagePages[pageIndex].textures->Size() - 1)},
+            cacheKey.step);
     }
 
-    [[nodiscard]] ImageHandle RememberFileImage(const FileImageKey& cacheKey, const ImageResource resource)
+    // Gives up the kept images of a path (its cache key) whose file changed or is gone. Only a kept path asks the
+    // file system, once; a live image stays what its holders see.
+    void DropOutdatedImages(const std::wstring_view path, const std::filesystem::path& file) noexcept
+    {
+        if (!releasedImages.HoldsPath(path))
+            return;
+        const std::optional<ImageFileStamp> now = ReadImageFileStamp(file);
+        while (const std::optional<ReleasedImageCache::Entry> outdated = releasedImages.TakeStale(path, now))
+            RetireSlot(ResourceOf(outdated->slot), fileSlots, outdated->reusableAt);
+    }
+
+    // The kept image that answers the request: its own step, or another that covers it.
+    [[nodiscard]] std::optional<ReleasedImageCache::Entry> TakeKeptImage(const FileImageKey& key) noexcept
+    {
+        std::optional<ReleasedImageCache::Entry> kept = releasedImages.Take(key.path, key.step);
+        return kept ? std::move(kept) : releasedImages.TakeCovering(key.path, key.step);
+    }
+
+    // Whether the next page would take one of the last descriptor blocks. Pages never give theirs back, and glyph
+    // atlases, meshes and pixel images need some too, so kept images make room before it comes to that.
+    [[nodiscard]] static bool DescriptorBlocksLow(const TextureManager& textures) noexcept
+    {
+        const TextureDescriptorUsage usage = textures.DescriptorUsage();
+        return usage.blocksInUse + ReservedDescriptorBlocks >= usage.blockCapacity;
+    }
+
+    // The oldest kept image whose frames have passed gives its slot to the next file image.
+    void FreeOldestKeptSlot()
+    {
+        if (const std::optional<ReleasedImageCache::Entry> oldest = releasedImages.TakeOldestReusable(screenRenderIndex))
+            fileSlots.free.push_back(ResourceOf(oldest->slot));
+    }
+
+    // Gives the key a new handle on the slot. readStep is the step the slot's texture was read at; it counts for the
+    // slot's first handle and is ignored for a slot another live handle lends.
+    [[nodiscard]] ImageHandle RememberFileImage(const FileImageKey& cacheKey, const ImageResource resource,
+                                                const std::uint32_t readStep)
     {
         const std::uint64_t handleValue = nextImageHandle++;
         imageHandlesByPath[cacheKey.path].emplace(cacheKey.step, handleValue);
         imagesByHandle.emplace(handleValue, LiveImage{resource, cacheKey});
-        // The first handle of a slot is the read that filled it; later ones borrow it (CoveringSlot).
         FileSlotUse& use = fileSlotUses[SlotKey(resource)];
         if (use.users == 0)
-            use.readStep = cacheKey.step;
+            use.readStep = readStep;
         ++use.users;
         return ImageHandle{handleValue};
     }
@@ -794,6 +852,11 @@ struct D3D12Visual2DRenderer::Impl
     [[nodiscard]] static std::uint64_t SlotKey(const ImageResource resource) noexcept
     {
         return (static_cast<std::uint64_t>(resource.pageIndex) << 32) | resource.textureIndex;
+    }
+
+    [[nodiscard]] static ImageResource ResourceOf(const std::uint64_t slotKey) noexcept
+    {
+        return {static_cast<std::uint32_t>(slotKey >> 32), static_cast<std::uint32_t>(slotKey)};
     }
 
     // The live image read for exactly this path and step: the same request returns the same handle.
@@ -844,16 +907,16 @@ struct D3D12Visual2DRenderer::Impl
         return smallest ? smallest : fileSize;
     }
 
-    // Drops one file handle's use of its slot: true when no handle uses the slot any more (it is retired then).
-    [[nodiscard]] bool DropFileSlotUser(const ImageResource resource) noexcept
+    // Drops one file handle's use of its slot: the step the slot was read at when no handle uses it any more,
+    // nothing while another still does. Every live file handle has its use (RememberFileImage).
+    [[nodiscard]] std::optional<std::uint32_t> DropFileSlotUser(const ImageResource resource) noexcept
     {
         const auto use = fileSlotUses.find(SlotKey(resource));
-        if (use == fileSlotUses.end())
-            return true;
-        if (--use->second.users != 0)
-            return false;
+        if (use == fileSlotUses.end() || --use->second.users != 0)
+            return std::nullopt;
+        const std::uint32_t readStep = use->second.readStep;
         fileSlotUses.erase(use);
-        return true;
+        return readStep;
     }
 
     // Slots released before the frame ring passed are free again.
@@ -929,15 +992,37 @@ struct D3D12Visual2DRenderer::Impl
             return;
         // The frame now being built and the ring before it may still sample the slot.
         const ImageResource resource = found->second.slot;
-        const bool fileImage = found->second.fileKey.has_value();
-        // The path loads again (a new handle) at this step after this.
-        if (fileImage)
-            ForgetFileImage(*found->second.fileKey);
+        const std::uint64_t reusableAt = screenRenderIndex + D3D12Detail::FrameCount + 1;
+        std::optional<FileImageKey> fileKey = std::move(found->second.fileKey);
         imagesByHandle.erase(found);
-        // A file slot that another step's handle still uses stays (it lent the slot, CoveringSlot).
-        if (fileImage && !DropFileSlotUser(resource))
+        if (!fileKey)
+        {
+            RetireSlot(resource, pixelSlots, reusableAt);
             return;
-        RetireSlot(resource, fileImage ? fileSlots : pixelSlots);
+        }
+        // The path gets a new handle at this step after this.
+        ForgetFileImage(*fileKey);
+        // A file slot that another step's handle still uses stays (it lent the slot, CoveringSlot).
+        const std::optional<std::uint32_t> readStep = DropFileSlotUser(resource);
+        if (readStep && !KeepImage(resource, std::move(fileKey->path), *readStep, reusableAt))
+            RetireSlot(resource, fileSlots, reusableAt);
+    }
+
+    // Keeps the texture of a file slot nobody uses any more for the next load of its path, and gives up the oldest
+    // ones over the limits. False when it is not kept.
+    [[nodiscard]] bool KeepImage(const ImageResource resource, std::wstring path, const std::uint32_t readStep,
+                                 const std::uint64_t reusableAt) noexcept
+    {
+        const TextureInfo& info = imagePages[resource.pageIndex].textures->Info(resource.textureIndex);
+        if (!info.fileStamp)
+            return false;
+        ReleasedImageCache::Entry entry{std::move(path), readStep, info.reduced, SlotKey(resource), TextureBytes(info),
+                                        reusableAt, *info.fileStamp};
+        if (!releasedImages.Keep(std::move(entry)))
+            return false;
+        while (const std::optional<ReleasedImageCache::Entry> evicted = releasedImages.TakeEvicted())
+            RetireSlot(ResourceOf(evicted->slot), fileSlots, evicted->reusableAt);
+        return true;
     }
 
     void ForgetFileImage(const FileImageKey& key) noexcept
@@ -950,13 +1035,14 @@ struct D3D12Visual2DRenderer::Impl
             imageHandlesByPath.erase(path);
     }
 
-    void RetireSlot(const ImageResource resource, ImageSlotPool& pool) noexcept
+    // The slot is free for another image at render index reusableAt. The pool gives slots back in the order they came,
+    // so one that waited in releasedImages may come back a little later than it could.
+    void RetireSlot(const ImageResource resource, ImageSlotPool& pool, const std::uint64_t reusableAt) noexcept
     {
         D3D12Detail::RecordFrameNote(frameDraws, "image slot retired (page, slot)", resource.pageIndex, resource.textureIndex);
         try
         {
-            pool.retired.push_back(
-                {resource.pageIndex, resource.textureIndex, screenRenderIndex + D3D12Detail::FrameCount + 1});
+            pool.retired.push_back({resource.pageIndex, resource.textureIndex, reusableAt});
         }
         catch (...)
         {
@@ -1565,6 +1651,9 @@ struct D3D12Visual2DRenderer::Impl
     ImageSlotPool pixelSlots;
     // Released slots of the file pages, which a later LoadImageFile fills before it appends.
     ImageSlotPool fileSlots;
+    // File slots without a user whose textures are kept for the next load of their path. A slot is in use
+    // (fileSlotUses), kept here, or in fileSlots.
+    ReleasedImageCache releasedImages;
     std::uint64_t nextImageHandle{1};
     std::uint64_t unknownImageDraws{};
     // Reused by D3D12Visual2DRenderer::PrepareImages: the requests not yet loaded.
@@ -1615,9 +1704,10 @@ void D3D12Visual2DRenderer::Initialize(
     MeshRenderSystem& meshRendering,
     TextRenderSystem& textRendering,
     const DXGI_FORMAT depthStencilFormat,
-    D3D12Detail::FrameDrawRecorder* const frameDraws)
+    D3D12Detail::FrameDrawRecorder* const frameDraws,
+    const ReleasedImageLimits releasedImages)
 {
-    implementation_->Initialize(meshRendering, textRendering, depthStencilFormat, frameDraws);
+    implementation_->Initialize(meshRendering, textRendering, depthStencilFormat, frameDraws, releasedImages);
 }
 
 void D3D12Visual2DRenderer::Shutdown() noexcept
@@ -1642,6 +1732,12 @@ void D3D12Visual2DRenderer::ReleaseImage(const ImageHandle image) noexcept
     implementation_->ReleaseImage(image);
 }
 
+ReleasedImageStatistics D3D12Visual2DRenderer::ReleasedImages() const noexcept
+{
+    const ReleasedImageCache& kept = implementation_->releasedImages;
+    return {kept.Count(), kept.Bytes(), kept.Hits()};
+}
+
 std::uint64_t D3D12Visual2DRenderer::UnknownImageDraws() const noexcept
 {
     return implementation_->unknownImageDraws;
@@ -1658,13 +1754,15 @@ ImagePreparationStatus D3D12Visual2DRenderer::PrepareImages(const std::span<cons
     if (!IsInitialized())
         throw std::logic_error("Image preparation requires an initialized Visual2D renderer.");
     // The Client polls this until its images are ready, so the scratch keeps its elements (and their buffers)
-    // between calls and only its first missingCount are this call's. An image a live one covers is not read.
+    // between calls and only its first missingCount are this call's. An image a live or kept one covers is not read;
+    // a kept one whose file changed covers nothing.
     std::vector<ImageRequest> &missing = implementation_->missingImagesScratch;
     std::size_t missingCount = 0;
     for (const auto &request : requests)
     {
         const Impl::FileImageKey key{Visual2DDetail::ImageCacheKey(request.path), ImageFitStep(request.fit)};
-        if (implementation_->CoveringSlot(key))
+        implementation_->DropOutdatedImages(key.path, request.path);
+        if (implementation_->CoveringSlot(key) || implementation_->releasedImages.Covers(key.path, key.step))
             continue;
         if (missingCount < missing.size())
             missing[missingCount] = request;

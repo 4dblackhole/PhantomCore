@@ -130,13 +130,30 @@ context.visual2DRendering->RenderToTexture(curvedCanvas_, panelTarget_, context)
 
 - `Visual2DRenderSystem::ReleaseImage(handle)`는 파일 이미지와 픽셀 이미지를 놓는다. 알 수 없는 handle은 무시한다.
   `ScreenVisual2DManager`에는 놓는 함수가 없다. 마지막 `ImageLease`가 끝날 때(참조 수 0) 경로 cache 항목을 지우고 렌더러에서 놓는다.
-- 놓은 경로의 다음 로드는 새 handle이다. handle 값은 다시 쓰지 않는다.
+- 놓은 경로의 다음 로드는 새 handle이다(보관한 그림이 답해도). handle 값은 다시 쓰지 않는다.
 - 놓은 handle을 가리키는 packet은 아무것도 그리지 않는다.
 - 놓은 칸은 프레임 링을 지난 뒤(놓은 렌더 인덱스 + `FrameCount` + 1)에만 다시 쓴다. 빈 칸이 있으면 새 블록을 잡지 않으므로
-  블록 수는 동시에 살아 있는 이미지 수를 따른다. 깨진 파일은 칸을 바꾸지 않는다.
+  블록 수는 동시에 살아 있거나 보관한 이미지 수를 따른다. 깨진 파일은 칸을 바꾸지 않는다.
 - 놓은 칸의 텍스처 메모리는 그 칸을 다음 이미지가 쓸 때 해제된다.
 
-검증: `PhantomCore.Collision.Tests.exe --file-images`([Testing.md](Testing.md)).
+놓인 그림 보관(`EngineConfig::releasedImages`, 기본은 보관 안 함):
+
+- 마지막 handle이 놓인 파일 이미지의 칸을 한도(`ReleasedImageLimits`: 장 수와 바이트) 안에서 보관한다. 같은 파일을 다시 로드하면
+  읽지 않고 그 칸에 새 handle을 준다. handle, `ImageLease`, 관리자의 참조 수는 보관을 모른다.
+- 한도를 넘으면 가장 오래 안 쓴 칸부터 놓는다. 한도보다 큰 그림 하나와 픽셀 이미지는 보관하지 않는다.
+- 바이트는 칸의 모든 밉 단계를 더한다. 한 칸을 여러 handle이 함께 썼어도 한 번만 센다. 한도를 넘겨 놓은 칸의 메모리도 다음 이미지가
+  그 칸을 쓸 때 해제된다.
+- 보관한 칸은 읽은 단계를 기억하고 그 단계가 맡는 요청에 답한다(위 표). 살아 있는 그림이 맡으면 그것이 먼저다.
+- 파일이 바뀌면 보관한 그림을 쓰지 않는다. 디코드하기 직전의 파일 크기와 수정 시각(`TextureInfo::fileStamp`)을 지금 값과 비교해
+  다르거나 파일이 없으면 그 경로의 바뀐 단계를 모두 놓는다. 파일 조회는 보관 중인 경로를 로드하거나 준비할 때만 한 번이고 파일을
+  열지 않는다. 크기와 수정 시각이 모두 같은 교체는 알아채지 못한다. 살아 있는 그림은 비교하지 않는다.
+- 새 페이지가 필요한데 남은 descriptor 블록이 4개 이하이면, 프레임 링을 지난 가장 오래된 보관 칸에 읽는다. 블록은 페이지가 반납하지 않으므로
+  보관이 더 쓰는 블록은 한도 장 수 ÷ 64(올림)까지다.
+- 렌더러 종료는 보관을 비운다. `Visual2DRenderSystem::ReleasedImages()`가 장 수·바이트·읽지 않고 답한 횟수를 준다.
+- 순서·한도·비교는 `Rendering/ReleasedImageCache`가 맡는다. D3D12·파일·프레임을 모르고, 생성자 밖에서 할당하지 않는다.
+  칸·프레임 링·파일 조회는 렌더러가 맡는다.
+
+검증: `PhantomCore.Collision.Tests.exe --file-images`·`--image-leases`, CPU 테스트 `ReleasedImageCacheTests`([Testing.md](Testing.md)).
 
 ## 픽셀 이미지
 
