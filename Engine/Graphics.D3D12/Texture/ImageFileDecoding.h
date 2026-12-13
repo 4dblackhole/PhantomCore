@@ -1,10 +1,12 @@
 #pragma once
 
+#include "Rendering/ImageFileStamp.h"
 #include "Rendering/ImageMipChain.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
@@ -22,6 +24,9 @@ struct DecodedImage final
     std::vector<std::byte> pixels;
     // Read smaller than at the file's own size, for its step (TextureInfo::reduced).
     bool reduced{};
+    // The file's just before it was opened: a file changed while it is read has another stamp afterwards, so the
+    // pixels are never taken for the newer version.
+    std::optional<ImageFileStamp> stamp;
 };
 // The pixels of an image file, or why the file could not be read or decoded.
 using DecodeResult = std::variant<DecodedImage, std::string>;
