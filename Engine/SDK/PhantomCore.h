@@ -8265,6 +8265,30 @@ class RenderSchedule final
 } // namespace PhantomCore
 // ===== END Engine\Core\App\RenderSchedule.h =====
 
+// ===== BEGIN Engine\Core\App\WindowFrontWatch.h =====
+
+namespace PhantomCore
+{
+// Whether the game window came back in front of other programs' windows. The main loop observes, once a pass, whether
+// the window is in the background (another program is active, or the window is minimized); Observe is true for the
+// first pass after such a stretch ends (UpdateContext::cameToFront). The window starts in front, so the first pass is
+// not a return.
+class WindowFrontWatch final
+{
+  public:
+    [[nodiscard]] constexpr bool Observe(const bool inBackground) noexcept
+    {
+        const bool cameToFront = wasInBackground_ && !inBackground;
+        wasInBackground_ = inBackground;
+        return cameToFront;
+    }
+
+  private:
+    bool wasInBackground_{};
+};
+} // namespace PhantomCore
+// ===== END Engine\Core\App\WindowFrontWatch.h =====
+
 // ===== BEGIN Engine\Core\Diagnostics\EngineDiagnostics.h =====
 
 #include <cstdint>
@@ -8625,6 +8649,9 @@ struct UpdateContext
     AudioSystem& audio;
     // Empty until the first reporting interval has been measured.
     std::optional<PerformanceStatistics> performance;
+    // True for the first Update after the window came back in front of other programs' windows (another program was
+    // active, or the window was minimized), as when the player returns from Explorer.
+    bool cameToFront{};
 };
 
 // Contract implemented by a game-specific Client project.

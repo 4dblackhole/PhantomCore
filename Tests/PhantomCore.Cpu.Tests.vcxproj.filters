@@ -30,6 +30,7 @@
     <ClCompile Include="Collision\CollisionTests.cpp"><Filter>Collision</Filter></ClCompile>
     <ClCompile Include="App\InputStateTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\RenderScheduleTests.cpp"><Filter>App</Filter></ClCompile>
+    <ClCompile Include="App\WindowFrontWatchTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\ImageFitTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\BorrowedTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\Win32ResourceTests.cpp"><Filter>App</Filter></ClCompile>
@@ -46,6 +47,7 @@
     <ClInclude Include="App\InputStateTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\InputStateTestAccess.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\RenderScheduleTests.h"><Filter>App</Filter></ClInclude>
+    <ClInclude Include="App\WindowFrontWatchTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\ImageFitTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\BorrowedTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\Win32ResourceTests.h"><Filter>App</Filter></ClInclude>
