@@ -46,7 +46,7 @@ msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=Debug
 | `--text-caret` | DirectWrite caret stop: 0~끝, 증가, 끝 x = 측정 폭, 서로게이트 쌍·결합 문자는 한 클러스터 |
 | `--text-pixels` | 글자 합성 픽셀 |
 | `--window-width` | 창 폭만 바뀔 때 요소 크기·정렬 픽셀 |
-| `--visual2d-pixels` | Canvas 합성 순서·깊이, 월드 패널 |
+| `--visual2d-pixels` | Canvas 합성 순서·깊이, 월드 패널, 그림의 90° 회전(네 방향과 4·5, uv로 고른 부분, 가로로 긴 `bounds`, 회전 0) |
 | `--pixel-images` | CPU 픽셀 이미지: 색, 잘못된 크기 거부, 용량 상한, 칸 재사용. 이어서 놓은 칸이 돌아오는 때: 기록 중인 프레임에서는 거절, GPU가 일하는 동안 거절하고 끝나면 다음 프레임 전에 돌려줌(그리던 프레임의 픽셀 그대로), 최소화해 렌더링이 멈춘 동안 픽셀 그림 300번과 파일 200개(블록 수 그대로). 창을 잠깐 최소화한다 |
 | `--file-images` | 파일 이미지 4,200장 로드·해제, 재사용 칸, 깨진 파일 거부 |
 | `--image-leases` | `ImageLease`로 descriptor가 찰 때까지 채우기·모두 놓기·다시 채우기(같은 수), 받기·끝내기 1만 회(프레임마다 sprite가 짝의 한쪽 그림을 그리고 다른 쪽 `ImageLease`는 끝남), 원본 읽기의 칸을 함께 쓰는 작은 단계가 원본의 `ImageLease`가 끝나고 프레임 링이 지나도 그려짐·그 뒤 다시 채우기(같은 수), 놓은 그림을 그린 수 0(남겨 둔 sprite는 셈). 이어서 놓인 그림 보관: 다시 받기(새 handle, 읽기 없음), 바뀐·깨진·지운 파일, 함께 쓰는 칸과 단계, 그리던 프레임이 끝나기 전에 밀려난 칸, 한도 4배의 파일을 4,000번 받고 놓기(한도·블록 수), descriptor 블록이 적을 때 보관한 칸에 읽기, 다시 시작한 엔진, 한도 없음 |
