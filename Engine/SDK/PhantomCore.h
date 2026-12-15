@@ -3748,6 +3748,10 @@ struct ImagePacket
     Float2 uvScale{1.0F, 1.0F};
     Float2 uvOffset{};
     float cornerRadius{};
+    // Clockwise quarter turns of the image on screen (taken modulo 4); the packet's bounds are the rectangle it
+    // covers after the turn. An odd turn lays the image's width along the bounds' height: a vertical skin part
+    // drawn across a horizontal lane.
+    std::uint8_t quarterTurns{};
 };
 
 struct TextPacket

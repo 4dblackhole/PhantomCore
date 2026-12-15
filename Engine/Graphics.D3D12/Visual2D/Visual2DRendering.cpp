@@ -1499,6 +1499,31 @@ struct D3D12Visual2DRenderer::Impl
             CornerRadius(rectangle.cornerRadius, bounds)});
     }
 
+    // The quad an image is drawn as and its transform: bounds as they are, or for a turned image the quad before the
+    // turn (an odd turn swaps its sides) rotated about the bounds' centre. The canvas is Y-up, so a clockwise turn on
+    // screen is a negative angle.
+    struct TurnedQuad
+    {
+        Rect bounds;
+        Float4x4 transform;
+    };
+    [[nodiscard]] static TurnedQuad TurnedImage(const Rect bounds, const std::uint8_t quarterTurns,
+                                                const PrimitivePlacement& placed) noexcept
+    {
+        constexpr unsigned TurnsPerCircle = 4;
+        const unsigned turns = quarterTurns % TurnsPerCircle;
+        if (turns == 0)
+            return {bounds, PlacedTransform(placed)};
+        const float centerX = bounds.x + bounds.width * 0.5F, centerY = bounds.y + bounds.height * 0.5F;
+        const bool sideways = turns % 2 == 1;
+        const float width = sideways ? bounds.height : bounds.width, height = sideways ? bounds.width : bounds.height;
+        const auto turn = DirectX::XMMatrixTranslation(-centerX, -centerY, 0.0F) *
+                          DirectX::XMMatrixRotationZ(-DirectX::XM_PIDIV2 * static_cast<float>(turns)) *
+                          DirectX::XMMatrixTranslation(centerX, centerY, 0.0F);
+        return {{centerX - width * 0.5F, centerY - height * 0.5F, width, height},
+                NativeMath::StoreFloat4x4(turn * NativeMath::LoadFloat4x4(PlacedTransform(placed)))};
+    }
+
     // An image whose handle is unknown or released draws nothing; such a draw is counted (UnknownImageDraws).
     void AddImage(const CanvasTarget& target, const DrawPacket& packet, const ImagePacket& image,
                   const PrimitivePlacement& placed)
@@ -1510,10 +1535,10 @@ struct D3D12Visual2DRenderer::Impl
                 ++unknownImageDraws;
             return;
         }
-        const Rect bounds = packet.bounds;
+        const auto [bounds, transform] = TurnedImage(packet.bounds, image.quarterTurns, placed);
         StartImageBatch(target, found->second.slot.pageIndex);
         pendingBatch.images.push_back({{bounds.x, bounds.y, bounds.width, bounds.height}, ToFloat4(packet.color),
-            PlacedTransform(placed),
+            transform,
             {image.uvScale.x, -image.uvScale.y, image.uvOffset.x, image.uvOffset.y + image.uvScale.y},
             placed.clip, {0.0F, 0.0F, bounds.width, bounds.height}, CornerRadius(image.cornerRadius, bounds),
             found->second.slot.textureIndex});
