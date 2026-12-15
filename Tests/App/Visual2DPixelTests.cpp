@@ -401,11 +401,151 @@ namespace
     }
 }
 
+namespace
+{
+    // An image packet turned by quarterTurns over a black panel, on a 64 x 64 canvas that fills the window.
+    struct TurnCase
+    {
+        const char* name;
+        std::uint8_t quarterTurns{};
+        Rect bounds{-32, -32, 64, 64};
+    };
+    class TurnedImageVisual final : public Visual2DComponent
+    {
+    public:
+        TurnedImageVisual(ImageHandle image, const TurnCase& turn) : image_(image), turn_(turn) {}
+        void AppendDrawPackets(std::vector<DrawPacket>& packets) const override
+        {
+            DrawPacket packet{};
+            packet.bounds = turn_.bounds;
+            packet.color = White;
+            // The right half of the image: its four blocks fill the bounds.
+            packet.content = ImagePacket{image_, {.5F, 1.0F}, {.5F, 0.0F}, 0.0F, turn_.quarterTurns};
+            packets.push_back(std::move(packet));
+        }
+    private:
+        ImageHandle image_;
+        const TurnCase& turn_;
+    };
+    class TurnClient final : public IGameClient
+    {
+    public:
+        TurnClient(const TurnCase& turn, std::shared_future<RgbaImage>& capture) : turn_(turn), capture_(capture) {}
+        EngineConfig GetEngineConfig() const override
+        {
+            EngineConfig config;
+            config.showWindow = false;
+            config.windowWidth = config.windowHeight = 64;
+            config.autoExitAfterRenderedFrames = 1;
+            config.audio.preferredBackend = AudioOutputBackend::NoSound;
+            return config;
+        }
+        void Initialize(const EngineServices& services) override
+        {
+            // 8 x 4, rows from the top: the left half black (the uv offset skips it), the right half four 2 x 2
+            // blocks red, green / blue, white.
+            constexpr std::uint32_t Width = 8, Height = 4;
+            std::vector<std::uint8_t> rgba(Width * Height * 4, 0);
+            for (std::uint32_t y = 0; y < Height; ++y)
+                for (std::uint32_t x = Width / 2; x < Width; ++x)
+                {
+                    // Top-left, top-right, bottom-left, bottom-right.
+                    constexpr std::array<std::array<std::uint8_t, 3>, 4> Blocks{
+                        {{255, 0, 0}, {0, 255, 0}, {0, 0, 255}, {255, 255, 255}}};
+                    const std::size_t right = x >= Width * 3 / 4 ? 1 : 0, bottom = y >= Height / 2 ? 2 : 0;
+                    const auto &color = Blocks[bottom + right];
+                    const std::size_t at = (y * Width + x) * 4;
+                    rgba[at] = color[0];
+                    rgba[at + 1] = color[1];
+                    rgba[at + 2] = color[2];
+                }
+            for (std::size_t at = 3; at < rgba.size(); at += 4)
+                rgba[at] = 255;
+            image_ = std::get<ImageHandle>(services.visual2DRendering.CreatePixelImage(Width, Height, rgba));
+            CreatePanel(canvas_.Root(), {-32, -32, 64, 64}).GetComponent<SpriteVisualComponent>()->SetTint({0, 0, 0, 1});
+            canvas_.Root().CreateChild("Turned").AddComponent<TurnedImageVisual>(image_, turn_);
+        }
+        bool Update(const UpdateContext&) override { return true; }
+        void Render(const RenderContext& context) override
+        {
+            canvas_.SetViewportSize({static_cast<float>(context.width), static_cast<float>(context.height)});
+            context.visual2DRendering->SubmitScreen(canvas_, context);
+            capture_ = context.ReadImage();
+        }
+        void OnResize(std::uint32_t, std::uint32_t) override {}
+        void Shutdown() noexcept override {}
+    private:
+        const TurnCase& turn_;
+        std::shared_future<RgbaImage>& capture_;
+        Visual2DCanvas canvas_{Size{64, 64}, CanvasScaleMode::Fixed};
+        ImageHandle image_{};
+    };
+
+    RgbaImage CaptureTurn(const TurnCase& turn)
+    {
+        std::shared_future<RgbaImage> capture;
+        std::packaged_task<int()> run([&] {
+            GraphicsDiagnostics diagnostics;
+            const auto result = RunWithGraphicsDiagnostics(std::make_unique<TurnClient>(turn, capture), diagnostics);
+            for (const auto& message : diagnostics.messages)
+                std::cerr << turn.name << ": " << message.description << '\n';
+            return result || !diagnostics.messages.empty() ? 1 : 0;
+        });
+        auto exitCode = run.get_future();
+        std::jthread(std::move(run)).join();
+        if (exitCode.get() != 0)
+            throw std::runtime_error(std::string("Turned image fixture failed: ") + turn.name);
+        const auto& image = capture.get();
+        if (image.width != 64 || image.height != 64)
+            throw std::runtime_error("Unexpected turned image fixture size.");
+        return image;
+    }
+
+    // ImagePacket::quarterTurns: in each of the four turns (and 4 and 5, which wrap) the image's four corner blocks
+    // stand where a clockwise turn puts them; with uvScale and uvOffset the turn applies to the part they pick; a
+    // turned image wider than tall covers only its bounds; no turn draws the image as it is.
+    void TestQuarterTurns()
+    {
+        using Rgb = std::array<int, 3>;
+        // Clockwise from the top-left: red, green, white, blue.
+        constexpr std::array<Rgb, 4> Corners{{{255, 0, 0}, {0, 255, 0}, {255, 255, 255}, {0, 0, 255}}};
+        const auto sample = [](const RgbaImage& image, std::size_t x, std::size_t y) {
+            const std::size_t at = (y * image.width + x) * 4;
+            return Rgb{image.pixels.at(at), image.pixels.at(at + 1), image.pixels.at(at + 2)};
+        };
+        const auto close = [](const Rgb& a, const Rgb& b) {
+            return std::ranges::all_of(std::array{0, 1, 2}, [&](int c) { return std::abs(a[c] - b[c]) <= 8; });
+        };
+        const auto check = [&](const TurnCase& turn, std::array<std::array<std::size_t, 2>, 4> points) {
+            const auto image = CaptureTurn(turn);
+            for (std::size_t corner = 0; corner < 4; ++corner)
+            {
+                // A clockwise turn moves the block at corner i to corner i + turns.
+                const Rgb expected = Corners[(corner + 4 - turn.quarterTurns % 4) % 4];
+                const Rgb actual = sample(image, points[corner][0], points[corner][1]);
+                if (!close(actual, expected))
+                    throw std::runtime_error(std::string(turn.name) + ": a corner block is not where the turn puts it.");
+            }
+            return image;
+        };
+        const std::array<std::array<std::size_t, 2>, 4> square{{{16, 16}, {48, 16}, {48, 48}, {16, 48}}};
+        for (const TurnCase& turn : {TurnCase{"turn-0", 0}, TurnCase{"turn-1", 1}, TurnCase{"turn-2", 2},
+                                     TurnCase{"turn-3", 3}, TurnCase{"turn-4", 4}, TurnCase{"turn-5", 5}})
+            check(turn, square);
+        // The top half of the canvas (Y-up bounds 0..32): the image's 2:1 part turned to 2:1 again; the rest black.
+        const auto wide = check({"turn-1-wide", 1, {-32, 0, 64, 32}}, {{{16, 8}, {48, 8}, {48, 24}, {16, 24}}});
+        if (!close(sample(wide, 32, 48), Rgb{0, 0, 0}))
+            throw std::runtime_error("A turned image must cover only its bounds.");
+        std::cout << "Visual2D quarter turns: four turns, wrap, uv part, wide bounds passed.\n";
+    }
+} // namespace
+
 int TestVisual2DPixels()
 {
     try
     {
         WhiteImageFile whiteImage;
+        TestQuarterTurns();
         TestWorldPlaneSnapshots(whiteImage.path);
         const PixelCase imageReference{"image-reference", {Image(White)}, {255, 255, 255}};
         if (Sample(Capture(imageReference, whiteImage.path), (Extent / 2) * Extent + Extent / 2) != imageReference.expected)
