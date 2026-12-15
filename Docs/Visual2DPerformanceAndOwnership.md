@@ -97,6 +97,9 @@ Update와 Router의 `Process`는 순회마다 할당하지 않고, 삭제 경로
 - clip 밖의 primitive는 텍스트 shaping과 instance 생성 전에 거른다. Canvas 트리의 수집 비용은 남으므로
   큰 목록은 Client가 보이는 항목만 만든다.
 - `DrawPacket::content`는 `RectanglePacket`, `ImagePacket`, `TextPacket`, `RectangleBatchPacket` 가운데 하나다.
+- `ImagePacket::quarterTurns`는 그림을 화면에서 시계 방향으로 90°씩 돌린다(4로 나눈 나머지). `bounds`는 돌린 뒤 덮는
+  사각형이고, 홀수 번이면 그림의 가로가 `bounds`의 세로로 놓인다. `uvScale`·`uvOffset`이 고른 부분을 돌린다.
+  renderer는 사각형을 `bounds`의 중심에서 돌려 그리므로 셰이더와 instance 크기는 그대로다. 0이면 이전과 같다.
 - 글자는 내용·스타일·배치 영역이 바뀔 때만 shaping한다. 색·transform·clip·offset 변경은 배치를 재사용한다
   ([배치 유지와 Visual2D 계약](TextRendering.md#배치-유지와-visual2d-계약)).
 - `RectangleBatchPacket`은 불변 사각형 목록(`shared_ptr<const vector<RectanglePrimitive>>`)을 공유한다.
