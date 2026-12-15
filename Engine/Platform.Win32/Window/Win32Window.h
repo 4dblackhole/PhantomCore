@@ -6,6 +6,7 @@
 
 #include <Windows.h>
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -52,6 +53,10 @@ public:
     [[nodiscard]] WindowPosition Position() const noexcept override;
     [[nodiscard]] bool SetPosition(std::optional<WindowPosition> position, std::string &error) override;
     [[nodiscard]] std::optional<WindowPosition> TakeUserMove() noexcept override;
+    void RequestPointerShape(PointerShape shape) noexcept override;
+    // Run calls this after each Client Update: shows that Update's request (Arrow without one) and starts the next
+    // Update at Arrow.
+    void ShowRequestedPointer() noexcept;
 
     // The text input host of this window, lent to the Client through EngineServices::textInput.
     [[nodiscard]] ITextInputHost& TextInputHost() noexcept;
@@ -86,6 +91,9 @@ private:
         std::int64_t timestamp);
     void UpdateMouseCapture();
     void UpdateMousePosition() noexcept;
+    // True when the pointer is over this window's client area, not over another window in front of it.
+    [[nodiscard]] bool PointerOverClient() const noexcept;
+    [[nodiscard]] HCURSOR PointerCursor() const noexcept;
     void ReleaseMouseCapture();
     void RefreshDisplayRate() noexcept;
     [[nodiscard]] bool Place(WindowResolution size, WindowMode mode, std::string &error);
@@ -119,6 +127,11 @@ private:
     bool visible_{};
     bool processInFront_{};
     bool mouseCaptured_{};
+    // Shared system cursors (LoadCursorW with no module), which are never destroyed. Indexed by PointerShape.
+    std::array<HCURSOR, 2> pointerCursors_{};
+    // The shape asked for during the current Update, and the one shown.
+    PointerShape requestedPointer_{PointerShape::Arrow};
+    PointerShape pointer_{PointerShape::Arrow};
     double refreshRateHz_{60.0};
     // Changed rate Run has not taken yet.
     std::optional<double> pendingRefreshRateHz_{};

@@ -263,6 +263,18 @@ void Win32Window::Initialize(const WindowConfig& config, InputState& input)
         }
     }
 
+    // The system cursor of each PointerShape, in the enum's order (the IDC_ names are casts, so not constexpr).
+    const std::array<LPCWSTR, std::tuple_size_v<decltype(pointerCursors_)>> pointerCursorNames{IDC_ARROW, IDC_SIZENS};
+    static_assert(pointerCursorNames.size() == static_cast<std::size_t>(PointerShape::ResizeVertical) + 1,
+                  "One system cursor per PointerShape.");
+    for (std::size_t shape = 0; shape < pointerCursorNames.size(); ++shape)
+    {
+        pointerCursors_[shape] = LoadCursorW(nullptr, pointerCursorNames[shape]);
+        if (pointerCursors_[shape] == nullptr)
+            // style-allow(throw): a missing system cursor is a broken Windows install, failed like the window class above
+            throw MakeWin32Error("LoadCursorW");
+    }
+
     WNDCLASSEXW backdropClass{};
     backdropClass.cbSize = sizeof(backdropClass);
     backdropClass.lpfnWndProc = BackdropProcedure;
@@ -863,9 +875,9 @@ LRESULT Win32Window::WindowProcedure(
         break;
 
     case WM_SETCURSOR:
-        if (mouseCaptured_ && LOWORD(lParam) == HTCLIENT)
+        if (LOWORD(lParam) == HTCLIENT)
         {
-            SetCursor(nullptr);
+            SetCursor(PointerCursor());
             return TRUE;
         }
         break;
@@ -1073,6 +1085,43 @@ void Win32Window::ReleaseMouseCapture()
         ReleaseCapture();
     }
     mouseCaptured_ = false;
+}
+
+void Win32Window::RequestPointerShape(const PointerShape shape) noexcept
+{
+    requestedPointer_ = shape;
+}
+
+void Win32Window::ShowRequestedPointer() noexcept
+{
+    const PointerShape shape = std::exchange(requestedPointer_, PointerShape::Arrow);
+    if (shape == pointer_)
+        return;
+    pointer_ = shape;
+    // Windows asks again (WM_SETCURSOR) only when the pointer moves, so a pointer resting over the client area
+    // changes now. Over the frame or another window the next WM_SETCURSOR over the client area shows it.
+    if (PointerOverClient())
+        SetCursor(PointerCursor());
+}
+
+bool Win32Window::PointerOverClient() const noexcept
+{
+    POINT point{};
+    // WindowFromPoint skips the disabled composition pin and finds this window under it.
+    if (window_ == nullptr || !GetCursorPos(&point) || WindowFromPoint(point) != window_)
+        return false;
+    RECT client{};
+    if (!ScreenToClient(window_, &point) || !GetClientRect(window_, &client))
+        return false;
+    return PtInRect(&client, point) != FALSE;
+}
+
+HCURSOR Win32Window::PointerCursor() const noexcept
+{
+    // Right-button look hides the pointer; Raw Input still supplies the movement.
+    if (mouseCaptured_)
+        return nullptr;
+    return pointerCursors_[static_cast<std::size_t>(pointer_)];
 }
 
 void Win32Window::UpdateMousePosition() noexcept
