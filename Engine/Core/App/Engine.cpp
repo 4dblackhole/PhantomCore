@@ -594,6 +594,7 @@ namespace
                 config,
                 rawDeltaSeconds,
                 state);
+            window.ShowRequestedPointer();
             ServiceAudio(audioSystem, state, config.diagnostics.sink);
             if (running)
             {

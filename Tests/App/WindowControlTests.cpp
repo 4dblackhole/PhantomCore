@@ -4,6 +4,7 @@
 #include <Windows.h>
 #include <algorithm>
 #include <stdexcept>
+#include <thread>
 
 using namespace PhantomCore;
 
@@ -300,6 +301,111 @@ namespace
         // The services' live size, lent by Run until Shutdown.
         const IWindowSize *size_{};
     };
+    // Requests a pointer shape in some Updates and checks, in the next Update, the cursor the window sets when
+    // Windows asks (WM_SETCURSOR) over the client area and over the frame.
+    class PointerClient final : public IGameClient
+    {
+      public:
+        explicit PointerClient(bool &finished) : finished_(finished)
+        {
+        }
+        EngineConfig GetEngineConfig() const override
+        {
+            EngineConfig config;
+            config.showWindow = false;
+            config.audio.preferredBackend = AudioOutputBackend::NoSound;
+            return config;
+        }
+        void Initialize(const EngineServices &services) override
+        {
+            window_ = services.windowControl;
+            Check(window_ != nullptr, "Run provides window control.");
+            native_ = FindOwnWindow(L"PhantomCore.D3D12.Window");
+            Check(native_ != nullptr, "The engine window exists.");
+            arrow_ = LoadCursorW(nullptr, IDC_ARROW);
+            vertical_ = LoadCursorW(nullptr, IDC_SIZENS);
+            // Nothing asked yet: the client area shows the arrow.
+            Check(CursorOver(HTCLIENT) == arrow_, "The pointer starts as the arrow.");
+        }
+        bool Update(const UpdateContext &context) override
+        {
+            Check(context.totalSeconds < 10, "The pointer checks finish promptly.");
+            const std::uint64_t step = context.updateIndex;
+            if (step < Steps)
+            {
+                CheckStep(step);
+                return true;
+            }
+            // Many shape changes in a row: each one is shown after its own Update and none outlives it.
+            if (const std::uint64_t stress = step - Steps; stress < StressUpdates)
+            {
+                const bool afterRequest = stress % 2 == 0;
+                Check(CursorOver(HTCLIENT) == (afterRequest ? vertical_ : arrow_),
+                      "Each Update shows only its own request.");
+                if (!afterRequest)
+                    window_->RequestPointerShape(PointerShape::ResizeVertical);
+                return true;
+            }
+            finished_ = true;
+            return false;
+        }
+        void Render(const RenderContext &) override
+        {
+        }
+        void OnResize(std::uint32_t, std::uint32_t) override
+        {
+        }
+        void Shutdown() noexcept override
+        {
+            window_ = nullptr;
+        }
+
+      private:
+        static constexpr std::uint64_t Steps = 4;
+        // Even: after a request (up-and-down arrow), with no new one; odd: after none (arrow), with a new one.
+        static constexpr std::uint64_t StressUpdates = 1000;
+        void CheckStep(const std::uint64_t step)
+        {
+            switch (step)
+            {
+            case 0:
+                // The last request of an Update wins.
+                window_->RequestPointerShape(PointerShape::ResizeVertical);
+                window_->RequestPointerShape(PointerShape::Arrow);
+                window_->RequestPointerShape(PointerShape::ResizeVertical);
+                return;
+            case 1:
+                Check(CursorOver(HTCLIENT) == vertical_, "A request shows after its Update.");
+                // The frame keeps the Windows cursor: the request is for the client area only.
+                Check(CursorOver(HTCAPTION) == arrow_, "The title bar keeps the arrow.");
+                Check(CursorOver(HTBOTTOM) == LoadCursorW(nullptr, IDC_SIZENS), "The bottom border keeps its cursor.");
+                Check(CursorOver(HTLEFT) == LoadCursorW(nullptr, IDC_SIZEWE), "The left border keeps its cursor.");
+                // No request in this Update.
+                return;
+            case 2:
+                Check(CursorOver(HTCLIENT) == arrow_, "An Update without a request returns to the arrow.");
+                window_->RequestPointerShape(PointerShape::ResizeVertical);
+                return;
+            default:
+                Check(CursorOver(HTCLIENT) == vertical_, "A new request shows again.");
+                window_->RequestPointerShape(PointerShape::ResizeVertical);
+                return;
+            }
+        }
+        // The cursor the window sets when Windows asks with the pointer over a part of it (WM_SETCURSOR as a mouse
+        // move would send it). The test sends it, so where the real pointer is does not matter.
+        [[nodiscard]] HCURSOR CursorOver(const WORD part) const
+        {
+            SetCursor(nullptr);
+            SendMessageW(native_, WM_SETCURSOR, reinterpret_cast<WPARAM>(native_), MAKELPARAM(part, WM_MOUSEMOVE));
+            return GetCursor();
+        }
+        bool &finished_;
+        IWindowControl *window_{};
+        HWND native_{};
+        HCURSOR arrow_{};
+        HCURSOR vertical_{};
+    };
 } // namespace
 int TestWindowControl()
 {
@@ -308,6 +414,12 @@ int TestWindowControl()
     const bool completed = report.resized && report.rendered && report.shutdown;
     if (result != 0 || !completed)
         return 1;
-    std::cout << "Native Unicode input/IME lifecycle, window resize, window modes and position, display modes and renderer notification passed.\n";
+    bool pointerFinished = false;
+    int pointerResult = 1;
+    // A thread of its own starts with an empty message queue; the run above leaves its WM_QUIT in this one.
+    std::jthread([&] { pointerResult = Run(std::make_unique<PointerClient>(pointerFinished)); }).join();
+    if (pointerResult != 0 || !pointerFinished)
+        return 1;
+    std::cout << "Native Unicode input/IME lifecycle, window resize, window modes and position, display modes, renderer notification and pointer shapes passed.\n";
     return 0;
 }
