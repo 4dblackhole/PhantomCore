@@ -19,6 +19,7 @@
 | `MonitorSize()`, `Position()` | 모니터 크기(없으면 빈 값), client 영역 왼쪽 위의 모니터 기준 픽셀 위치 |
 | `SetPosition(position, error)` | 위치를 기억하고 옮긴다. 시작 값 `EngineConfig::windowPosition` |
 | `TakeUserMove()` | 사용자가 테두리 있는 창을 끌어 옮기기를 마치면 그 위치를 한 번 준다. 그 위치는 기억된다. 저장은 Client의 일 |
+| `RequestPointerShape(shape)` | 그 Update 동안만 client 영역의 포인터 모양(`PointerShape`: `Arrow`, `ResizeVertical`)을 요청한다. 아래 [포인터 모양](#포인터-모양) |
 
 픽셀과 배율:
 
@@ -54,6 +55,17 @@
 - 크기 변경은 다음 `Run` 루프에서 `renderer.Resize` → `Client.OnResize` 순으로 전달된다. 옵션 콜백 안에서 Scene에 재진입하거나
   GPU 자원을 바꾸지 않는다.
 
+## 포인터 모양
+
+- 요청은 그 Update에만 유효하다. `Run`은 Client `Update`가 돌아오면 마지막 요청을 보이고, 요청이 없던 Update 뒤에는 `Arrow`로 돌아간다.
+  그래서 hover가 끝나거나 Scene이 나가도 모양이 남지 않는다. 모양을 유지하려면 Update마다 요청한다.
+- 한 Update에 여러 번 요청하면 마지막 요청이 이긴다.
+- 모양은 client 영역에만 쓴다. 테두리·제목 표시줄은 Windows 커서를 그대로 쓴다.
+- Windows는 포인터가 움직일 때만 커서를 묻는다(`WM_SETCURSOR`). 그래서 모양이 바뀌는 Update에 포인터가 client 영역 위에 있으면
+  (앞에 다른 창이 없을 때) 바로 바꾼다.
+- 오른쪽 버튼 시점 조작이 마우스를 잡은 동안에는 요청과 상관없이 포인터를 숨긴다.
+- 창이 없는 offscreen/test 구현은 요청을 무시한다(`IWindowControl`의 기본 구현).
+
 ## 글자 입력
 
 글자 입력칸은 엔진이 그린다([키보드 포커스와 입력칸](Visual2DArchitecture.md#키보드-포커스와-입력칸)). 창은 글자·IME 메시지를
@@ -64,4 +76,4 @@
 
 `PhantomCore.Collision.Tests.exe --window-control`(숨김 D3D12/NoSound 실행): 크기 변경과 거부, 모드별 테두리·위치, 화면 채움과
 composition pin, 위치 지정·되돌림·잊기·끌어 옮김, 지원 크기 중복 제거, 지연된 `OnResize`, Per-Monitor V2 인식과
-`MonitorSize()`가 모니터 모드와 같음, `WM_GETDPISCALEDSIZE`와 `WM_DPICHANGED`가 client 크기에 새 배율의 테두리를 더한 크기를 내고 권한 자리에 놓음(시험이 보낸 메시지라 창의 실제 배율은 그대로다. 실제 배율 변경은 사람이 본다).
+`MonitorSize()`가 모니터 모드와 같음, 포인터 모양(Update 뒤에 보임, 마지막 요청이 이김, 요청 없는 Update 뒤 `Arrow`, 테두리는 Windows 커서, 1,000번 바꾸기), `WM_GETDPISCALEDSIZE`와 `WM_DPICHANGED`가 client 크기에 새 배율의 테두리를 더한 크기를 내고 권한 자리에 놓음(시험이 보낸 메시지라 창의 실제 배율은 그대로다. 실제 배율 변경은 사람이 본다).
