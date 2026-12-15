@@ -38,6 +38,14 @@ enum class WindowMode : std::uint8_t
     Borderless,
 };
 
+// The mouse pointer's look over the client area.
+enum class PointerShape : std::uint8_t
+{
+    Arrow,
+    // Up-and-down arrow, for dragging a boundary between areas stacked one above the other.
+    ResizeVertical,
+};
+
 // The window's client size (the game picture) now: a live query, so code laying out for the window reads it when
 // it lays out instead of keeping a copy that a resolution change makes stale. EngineServices::window lends it.
 // Never empty: a minimized window, or one whose client area is dragged down to nothing, keeps its last size.
@@ -120,6 +128,13 @@ class IWindowControl : public IWindowSize
     [[nodiscard]] virtual std::optional<WindowPosition> TakeUserMove() noexcept
     {
         return std::nullopt;
+    }
+    // The pointer shape over the client area for this Update only. Run shows the last request of an Update after
+    // that Update and returns to Arrow after an Update with none, so a shape never outlives the code that asks for
+    // it (a hover that ends, a Scene that leaves). The pointer stays hidden while right-button look captures the
+    // mouse. Offscreen/test implementations show no pointer and ignore it.
+    virtual void RequestPointerShape(PointerShape /*shape*/) noexcept
+    {
     }
 };
 
