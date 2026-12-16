@@ -22,6 +22,7 @@
 #include <stdexcept>
 #include <string>
 #include <tuple>
+#include <utility>
 
 namespace PhantomCore
 {
@@ -383,12 +384,12 @@ struct MeshRenderSystem::Impl final
     D3D12Detail::FrameDrawRecorder* frameDraws_{};
     DXGI_FORMAT renderTargetFormat_{DXGI_FORMAT_R8G8B8A8_UNORM};
     DXGI_FORMAT depthStencilFormat_{DXGI_FORMAT_D32_FLOAT};
+    // The built-in material templates. Shared with every material made from them (MaterialTemplateHandle in the
+    // public API), which may outlive a Shutdown of this system.
     std::shared_ptr<MaterialTemplate> unlitVertexColorTemplate_;
-    std::shared_ptr<MaterialTemplate>
-        unlitVertexColorTextureArrayTemplate_;
-    std::shared_ptr<MaterialTemplate>
-        unlitVertexColorTextureArrayAlphaBlendTemplate_;
-    std::shared_ptr<MaterialTemplate> premultipliedTextureTemplate_;
+    std::shared_ptr<MaterialTemplate> unlitVertexColorTextureArrayTemplate_; // Shared, as above.
+    std::shared_ptr<MaterialTemplate> unlitVertexColorTextureArrayAlphaBlendTemplate_; // Shared, as above.
+    std::shared_ptr<MaterialTemplate> premultipliedTextureTemplate_; // Shared, as above.
     TextureManager textureManager_;
     std::array<FrameInstanceBuffer, D3D12Detail::FrameCount> instanceBuffers_{};
     std::vector<PendingItem> pendingItems_;
@@ -441,7 +442,7 @@ void MeshRenderSystem::Impl::Initialize(
             BuiltInMaterial::UnlitVertexColorTextureArrayAlphaBlend, true, true);
         initialized_ = true;
     }
-    catch (...)
+    catch (...) // style-allow(catch): undoes a half-made initialization; the failure continues to the caller.
     {
         Shutdown();
         throw;
@@ -483,20 +484,18 @@ MaterialInstanceHandle MeshRenderSystem::Impl::CreateMaterial(
             "material.");
     }
 
+    // Each built-in material's template, by the member that holds it.
+    using TemplateMember = std::shared_ptr<MaterialTemplate> Impl::*;
+    constexpr std::array<std::pair<BuiltInMaterial, TemplateMember>, 3> Templates{{
+        {BuiltInMaterial::UnlitVertexColor, &Impl::unlitVertexColorTemplate_},
+        {BuiltInMaterial::UnlitVertexColorTextureArray, &Impl::unlitVertexColorTextureArrayTemplate_},
+        {BuiltInMaterial::UnlitVertexColorTextureArrayAlphaBlend,
+         &Impl::unlitVertexColorTextureArrayAlphaBlendTemplate_},
+    }};
+    const auto found = std::ranges::find(Templates, material, &std::pair<BuiltInMaterial, TemplateMember>::first);
     MaterialTemplateHandle materialTemplate;
-    switch (material)
-    {
-    case BuiltInMaterial::UnlitVertexColor:
-        materialTemplate = unlitVertexColorTemplate_;
-        break;
-    case BuiltInMaterial::UnlitVertexColorTextureArray:
-        materialTemplate = unlitVertexColorTextureArrayTemplate_;
-        break;
-    case BuiltInMaterial::UnlitVertexColorTextureArrayAlphaBlend:
-        materialTemplate =
-            unlitVertexColorTextureArrayAlphaBlendTemplate_;
-        break;
-    }
+    if (found != Templates.end())
+        materialTemplate = this->*(found->second);
 
     if (materialTemplate == nullptr)
     {

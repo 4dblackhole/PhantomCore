@@ -339,7 +339,7 @@ struct TextureManager::Impl final
             record();
             D3D12Detail::ThrowIfFailed(uploadCommandList_->Close(), closeOperation);
         }
-        catch (...)
+        catch (...) // style-allow(catch): closes the list it opened; the failure continues to the caller.
         {
             uploadCommandList_->Close();
             throw;
@@ -396,7 +396,7 @@ struct TextureManager::Impl final
     // Borrowed from D3D12Renderer, which owns the device and queue and releases this manager (through its
     // MeshRenderSystem) before either of them; Shutdown clears both.
     ID3D12Device* device_{};
-    ID3D12CommandQueue* commandQueue_{};
+    ID3D12CommandQueue* commandQueue_{}; // Borrowed, as device_.
     // Lent by the renderer, which outlives this manager.
     D3D12Detail::FrameDrawRecorder* frameDraws_{};
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> descriptorHeap_;
@@ -406,6 +406,8 @@ struct TextureManager::Impl final
     UniqueHandle uploadFenceEvent_;
     std::uint64_t nextUploadFenceValue_{1};
     std::uint32_t descriptorSize_{};
+    // Shared with every descriptor lease (DescriptorBlockPool::Lease), which may outlive this manager or be released on
+    // another thread, and must still return its block to the heap generation it came from.
     std::shared_ptr<DescriptorBlockPool> descriptorBlocks_;
     bool initialized_{};
     std::atomic<DWORD> ownerThreadId_{};
@@ -416,6 +418,7 @@ struct TextureManager::Impl::DescriptorBlockPool final
 {
     struct Lease final
     {
+        // Shared with the manager and the other leases: the pool lives while any of its blocks is leased.
         std::shared_ptr<DescriptorBlockPool> pool;
         std::uint32_t offset{};
         bool single{};
@@ -484,6 +487,7 @@ struct TextureManager::Impl::DescriptorBlockPool final
     ComPtr<ID3D12Device> device;
     std::uint32_t descriptorSize{};
     // Leases are released on any thread; Usage only reads under the lock.
+    // style-allow(mutable): the lock a const reader takes is not part of the pool's value.
     mutable std::mutex mutex;
     std::array<bool, DescriptorBlockCount> used{};
     std::array<bool, SingleDescriptorCapacity> singleUsed{};
@@ -559,6 +563,7 @@ void TextureManager::Impl::PollPreparation()
     {
         finished = preparation_.get();
     }
+    // style-allow(catch): the worker's exception arrives through its future and becomes each image's failure value.
     catch (const std::exception &error)
     {
         // The whole job failed (its COM apartment, the WIC factory, memory): every image it held reports that.
@@ -790,7 +795,7 @@ void TextureManager::Impl::Initialize(
         initialized_ = true;
         ownerThreadId_.store(GetCurrentThreadId(), std::memory_order_release);
     }
-    catch (...)
+    catch (...) // style-allow(catch): undoes a half-made initialization; the failure continues to the caller.
     {
         Shutdown();
         throw;
@@ -807,7 +812,7 @@ void TextureManager::Impl::Shutdown() noexcept
         {
             static_cast<void>(preparation_.get());
         }
-        catch (...)
+        catch (...) // style-allow(catch): Shutdown is noexcept and drops the unfinished job's result, failure included.
         {
         }
     }
