@@ -1196,6 +1196,9 @@ private:
     std::atomic<std::uint64_t> historyStart_{};
     std::atomic<int> sampleRate_{};
     std::atomic<std::int64_t> performanceCounterFrequency_{};
+    // The floor that keeps estimates monotonic across the const queries of every thread: what was already answered,
+    // not the estimator's value.
+    // style-allow(mutable): see above.
     mutable std::atomic<std::uint64_t> lastEstimate_{};
 };
 
@@ -1262,6 +1265,7 @@ struct AudioConfig
     double streamBlockSeconds{PcmBlockStream::BlockSeconds};
     bool fallBackToWasapi{true};
     bool allowNoSoundFallback{true};
+    // The window output plugins attach to (ASIO); borrowed for Initialize, the window outlives the audio system.
     void* nativeWindowHandle{};
     // Borrowed; outlives the audio system. Null when nothing listens.
     IAudioMixObserver* mixObserver{};
@@ -1534,6 +1538,8 @@ private:
     // Counts this initialization's live clips, voices, effects and buses. Each of them holds a copy, since
     // they can outlive the Shutdown that drops this one; Initialize starts a fresh counter.
     std::shared_ptr<std::atomic_size_t> liveObjectCount_;
+    // Clips the Client let go while they still load natively (RetireClip, DiscardClip): shared because a voice or
+    // the Client may hold the same clip; kept until polling finds no native work left (Update).
     std::vector<std::shared_ptr<AudioClip>> retiredClips_;
     // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
     [[msvc::no_unique_address]] BorrowAnchor borrows_;
@@ -1610,12 +1616,15 @@ private:
         void Start(std::shared_ptr<AudioBus> bus) noexcept;
 
     private:
+        // Shared with the Client, which made the bus and may route other voices to it.
         std::array<std::shared_ptr<AudioBus>, SampleChannelRingSize> slots_{};
         std::size_t next_{};
     };
 
     struct Playback
     {
+        // Shared with the Client and its other voices: the voice borrows the clip's native sound, so the clip lives
+        // while the playback does.
         std::shared_ptr<AudioClip> clip;
         StartBuses buses;
         std::unique_ptr<AudioVoice> voice;

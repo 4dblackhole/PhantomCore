@@ -20,6 +20,7 @@ namespace PhantomCore
 {
 struct FmodSystemLifetime
 {
+    // The backend's system (FmodAudioBackend::system_ owns it); null once it is released.
     FMOD::System* system{};
     std::uint64_t generation{};
     double streamBlockSeconds{PcmBlockStream::BlockSeconds};
@@ -127,6 +128,7 @@ public:
     }
 
 private:
+    // Owned: FMOD objects are released, not deleted (Reset), and only while their system generation lives.
     Native* object_{};
     FmodSystemGeneration system_;
 };
@@ -236,6 +238,7 @@ private:
 
     // Null until CreateSystem and after Shutdown, which closes the mixer before this releases the system.
     std::unique_ptr<FMOD::System, FmodSystemRelease> system_;
+    // The system's own master group: FMOD owns it and frees it with system_.
     FMOD::ChannelGroup* masterChannelGroup_{};
     // Records every mixed block for EstimateDspClock. The estimator is a
     // member so it outlives the probe DSP, which is released before close.
@@ -243,6 +246,8 @@ private:
     AudioMixerClockEstimator mixerClock_;
     // Borrowed from AudioConfig, which says it outlives this; the probe is released before it is forgotten.
     IAudioMixObserver* mixObserver_{};
+    // Shared with every native object's FmodSystemGeneration: they can outlive a Shutdown or a new Initialize and
+    // must still see that their generation is gone.
     std::shared_ptr<FmodSystemLifetime> lifetime_;
     AudioOutputBackend requestedOutput_{AudioOutputBackend::Automatic};
     AudioOutputBackend activeOutput_{AudioOutputBackend::NoSound};

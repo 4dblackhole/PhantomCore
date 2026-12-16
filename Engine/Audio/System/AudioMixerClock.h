@@ -114,6 +114,9 @@ private:
     std::atomic<std::uint64_t> historyStart_{};
     std::atomic<int> sampleRate_{};
     std::atomic<std::int64_t> performanceCounterFrequency_{};
+    // The floor that keeps estimates monotonic across the const queries of every thread: what was already answered,
+    // not the estimator's value.
+    // style-allow(mutable): see above.
     mutable std::atomic<std::uint64_t> lastEstimate_{};
 };
 
