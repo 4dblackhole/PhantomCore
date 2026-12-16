@@ -68,12 +68,15 @@ private:
         void Start(std::shared_ptr<AudioBus> bus) noexcept;
 
     private:
+        // Shared with the Client, which made the bus and may route other voices to it.
         std::array<std::shared_ptr<AudioBus>, SampleChannelRingSize> slots_{};
         std::size_t next_{};
     };
 
     struct Playback
     {
+        // Shared with the Client and its other voices: the voice borrows the clip's native sound, so the clip lives
+        // while the playback does.
         std::shared_ptr<AudioClip> clip;
         StartBuses buses;
         std::unique_ptr<AudioVoice> voice;

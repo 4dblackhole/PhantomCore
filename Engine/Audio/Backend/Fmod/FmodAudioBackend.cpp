@@ -19,52 +19,43 @@ namespace PhantomCore
 {
 namespace
 {
+    // The output APIs the engine names: FMOD's output type and the name logs and errors use. The first is also what
+    // anything else maps to (FMOD's autodetect).
+    struct OutputEntry
+    {
+        AudioOutputBackend backend;
+        FMOD_OUTPUTTYPE fmod;
+        // A string literal.
+        const char* name;
+    };
+    constexpr std::array<OutputEntry, 4> Outputs{{
+        {AudioOutputBackend::Automatic, FMOD_OUTPUTTYPE_AUTODETECT, "Automatic"},
+        {AudioOutputBackend::Wasapi, FMOD_OUTPUTTYPE_WASAPI, "WASAPI"},
+        {AudioOutputBackend::Asio, FMOD_OUTPUTTYPE_ASIO, "ASIO"},
+        {AudioOutputBackend::NoSound, FMOD_OUTPUTTYPE_NOSOUND, "NoSound"},
+    }};
+
+    const OutputEntry& OutputOf(const AudioOutputBackend backend) noexcept
+    {
+        const auto found = std::ranges::find(Outputs, backend, &OutputEntry::backend);
+        return found != Outputs.end() ? *found : Outputs.front();
+    }
+
     FMOD_OUTPUTTYPE ToFmodOutput(const AudioOutputBackend backend) noexcept
     {
-        switch (backend)
-        {
-        case AudioOutputBackend::Wasapi:
-            return FMOD_OUTPUTTYPE_WASAPI;
-        case AudioOutputBackend::Asio:
-            return FMOD_OUTPUTTYPE_ASIO;
-        case AudioOutputBackend::NoSound:
-            return FMOD_OUTPUTTYPE_NOSOUND;
-        case AudioOutputBackend::Automatic:
-        default:
-            return FMOD_OUTPUTTYPE_AUTODETECT;
-        }
+        return OutputOf(backend).fmod;
     }
 
     AudioOutputBackend FromFmodOutput(const FMOD_OUTPUTTYPE output) noexcept
     {
-        switch (output)
-        {
-        case FMOD_OUTPUTTYPE_WASAPI:
-            return AudioOutputBackend::Wasapi;
-        case FMOD_OUTPUTTYPE_ASIO:
-            return AudioOutputBackend::Asio;
-        case FMOD_OUTPUTTYPE_NOSOUND:
-            return AudioOutputBackend::NoSound;
-        default:
-            return AudioOutputBackend::Automatic;
-        }
+        const auto found = std::ranges::find(Outputs, output, &OutputEntry::fmod);
+        return found != Outputs.end() ? found->backend : Outputs.front().backend;
     }
 
     const char* OutputBackendName(
         const AudioOutputBackend backend) noexcept
     {
-        switch (backend)
-        {
-        case AudioOutputBackend::Wasapi:
-            return "WASAPI";
-        case AudioOutputBackend::Asio:
-            return "ASIO";
-        case AudioOutputBackend::NoSound:
-            return "NoSound";
-        case AudioOutputBackend::Automatic:
-        default:
-            return "Automatic";
-        }
+        return OutputOf(backend).name;
     }
 
     bool OutputMatchesRequest(

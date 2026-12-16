@@ -335,6 +335,7 @@ namespace
         // An FMOD call's result with the call's name; result FMOD_OK when nothing failed.
         struct ChannelResult
         {
+            // A string literal: the FMOD call's name.
             const char* operation{""};
             FMOD_RESULT result{FMOD_OK};
         };

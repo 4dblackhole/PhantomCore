@@ -1,24 +1,18 @@
 {
  "Engine/Audio/Backend/Fmod/FmodAudioBackend.cpp": {
-  "bool-out-error": 9,
-  "enum-switch": 3
+  "bool-out-error": 9
  },
  "Engine/Audio/Backend/Fmod/FmodAudioBackend.h": {
-  "bool-out-error": 9,
-  "raw-pointer-member": 3,
-  "shared-ptr-reason": 1
+  "bool-out-error": 9
  },
  "Engine/Audio/Backend/Fmod/FmodAudioBus.cpp": {
-  "bool-out-error": 8,
-  "enum-switch": 2
+  "bool-out-error": 8
  },
  "Engine/Audio/Backend/Fmod/FmodAudioBus.h": {
-  "bool-out-error": 7,
-  "shared-ptr-reason": 2
+  "bool-out-error": 7
  },
  "Engine/Audio/Backend/Fmod/FmodAudioClip.cpp": {
-  "bool-out-error": 9,
-  "raw-pointer-member": 1
+  "bool-out-error": 9
  },
  "Engine/Audio/Backend/Fmod/FmodPcmClip.cpp": {
   "bool-out-error": 7,
@@ -29,7 +23,6 @@
   "throw": 4
  },
  "Engine/Audio/Decode/Submodules/MediaFoundationDecode.cpp": {
-  "raw-pointer-member": 1,
   "throw": 4
  },
  "Engine/Audio/Decode/Submodules/Mp3Decode.cpp": {
@@ -39,11 +32,7 @@
   "throw": 5
  },
  "Engine/Audio/Processing/TimeStretch.cpp": {
-  "raw-pointer-member": 2,
   "throw": 2
- },
- "Engine/Audio/System/AudioMixerClock.h": {
-  "mutable": 1
  },
  "Engine/Audio/System/AudioPlayback.cpp": {
   "bool-out-error": 13
@@ -57,8 +46,7 @@
   "throw": 1
  },
  "Engine/Audio/System/AudioPlaybackManager.h": {
-  "bool-out-error": 2,
-  "shared-ptr-reason": 2
+  "bool-out-error": 2
  },
  "Engine/Audio/System/AudioSystem.cpp": {
   "bool-out-error": 9,
@@ -66,9 +54,7 @@
  },
  "Engine/Audio/System/AudioSystem.h": {
   "bool-out-error": 15,
-  "raw-pointer-member": 1,
-  "sentinel-default": 1,
-  "shared-ptr-reason": 1
+  "sentinel-default": 1
  },
  "Engine/Core/App/Engine.cpp": {
   "catch": 7,
