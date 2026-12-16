@@ -387,7 +387,7 @@ namespace
                 const std::array<std::uint8_t, 4> pixel{255, 255, 255, 255};
                 const std::uint32_t capacity = textures_->DescriptorUsage().blockCapacity;
                 while (Blocks() + ReservedBlocks < capacity)
-                    blocks_.push_back(textures_->CreateTextureSet(1, 1, pixel));
+                    blocks_.push_back(std::get<TextureSetHandle>(textures_->TryCreateTextureSet(1, 1, pixel)));
                 Expect(Kept() > 0, "Images are kept when the blocks run low.");
             });
             Wait(RingMargin);
