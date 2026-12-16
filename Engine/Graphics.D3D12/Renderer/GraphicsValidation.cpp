@@ -1,6 +1,7 @@
 #include "Renderer/GraphicsValidation.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <vector>
 
@@ -28,19 +29,23 @@ namespace
         return result;
     }
 
+    // The severities the relay records, by name; any other (info, message) is not recorded.
+    struct SeverityEntry
+    {
+        D3D12_MESSAGE_SEVERITY severity;
+        // A string literal.
+        const char* name;
+    };
+    constexpr std::array<SeverityEntry, 3> Severities{{
+        {D3D12_MESSAGE_SEVERITY_CORRUPTION, "corruption"},
+        {D3D12_MESSAGE_SEVERITY_ERROR, "error"},
+        {D3D12_MESSAGE_SEVERITY_WARNING, "warning"},
+    }};
+
     [[nodiscard]] const char* SeverityName(const D3D12_MESSAGE_SEVERITY severity) noexcept
     {
-        switch (severity)
-        {
-        case D3D12_MESSAGE_SEVERITY_CORRUPTION:
-            return "corruption";
-        case D3D12_MESSAGE_SEVERITY_ERROR:
-            return "error";
-        case D3D12_MESSAGE_SEVERITY_WARNING:
-            return "warning";
-        default:
-            return nullptr;
-        }
+        const auto found = std::ranges::find(Severities, severity, &SeverityEntry::severity);
+        return found != Severities.end() ? found->name : nullptr;
     }
 
     // Reads the queue's message at index into storage. Null when it cannot.
@@ -153,7 +158,7 @@ void ValidationMessageRelay::Forward() noexcept
                 Record(*message);
         }
     }
-    catch (...)
+    catch (...) // style-allow(catch): Forward is noexcept; a failed allocation only drops validation lines.
     {
     }
 }
@@ -191,7 +196,7 @@ void ValidationMessageRelay::Finish(ID3D12Device& device) noexcept
             std::to_string(recorded_) + " recorded, " + std::to_string(lost_) + " dropped by the queue; " +
             std::to_string(liveObjects) + " live object lines at shutdown");
     }
-    catch (...)
+    catch (...) // style-allow(catch): Finish is noexcept; a failed allocation only drops the summary lines.
     {
     }
     queue_.Reset();
@@ -224,7 +229,7 @@ void ValidationMessageRelay::Record(const D3D12_MESSAGE& message) noexcept
         Send(std::string("graphics validation ") + severity + " #" + std::to_string(static_cast<int>(message.ID)) +
             ": " + OneLine(message.pDescription));
     }
-    catch (...)
+    catch (...) // style-allow(catch): Record is noexcept; a failed allocation only drops this validation line.
     {
     }
 }
