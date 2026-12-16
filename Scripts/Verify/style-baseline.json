@@ -122,9 +122,6 @@
  },
  "Engine/Graphics.D3D12/Text/TextRendering.cpp": {
   "catch": 3,
-  "enum-switch": 2,
-  "raw-new": 5,
-  "raw-pointer-member": 1,
   "throw": 21
  },
  "Engine/Graphics.D3D12/Texture/TextureManager.cpp": {
@@ -132,8 +129,6 @@
  },
  "Engine/Graphics.D3D12/Visual2D/Visual2DRendering.cpp": {
   "catch": 1,
-  "enum-switch": 2,
-  "raw-pointer-member": 2,
   "throw": 16
  },
  "Engine/Platform.Win32/Input/Input.cpp": {
