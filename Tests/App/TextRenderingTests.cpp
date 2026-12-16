@@ -1,5 +1,5 @@
 #include "TextRenderingTests.h"
-#include "GraphicsContractTests.h"
+#include "ContractCases.h"
 #include "PhantomCore.h"
 #include <Windows.h>
 #include <cstddef>
@@ -224,7 +224,7 @@ namespace
 int TestTextRendering()
 {
     // A weight the text system refuses ends the program before the layout is looked up (a child process).
-    if (!BreaksGraphicsContract("text:layout-weight-zero", "Text font weight must be in 1..999."))
+    if (!BreaksContract("text:layout-weight-zero"))
         return EXIT_FAILURE;
     bool completed = false;
     GraphicsDiagnostics diagnostics;

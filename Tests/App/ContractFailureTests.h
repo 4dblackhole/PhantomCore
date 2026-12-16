@@ -1,8 +1,10 @@
 #pragma once
 
-#include <string_view>
+#include "ContractCases.h"
 
-// Breaks the contract `kind` names in this process (a child run of the test executable); "none" breaks nothing.
-int RunContractViolation(std::string_view kind);
-// Runs RunContractViolation in child processes and checks their exit codes and reports.
+#include <span>
+
+// The cases of the contract mechanism itself (a precondition broken on purpose).
+[[nodiscard]] std::span<const ContractCase> ContractFailureCases();
+// Runs them in child processes and checks the exit code, the report and its place, and a clean child after them.
 int TestContractFailure();

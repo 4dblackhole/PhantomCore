@@ -48,7 +48,7 @@
 | Geometry | `Engine/Geometry` (`Shape`, `Primitive`) | `Shape`, 정점, 사각형·곡면·정육면체·구 |
 | D3D12 Graphics | `Engine/Graphics.D3D12` (`Renderer`, `Mesh`, `Texture`, `Text`, `Visual2D`, `Shader`) | device·swap chain·프레임 자원, mesh/material, texture, text, Visual2D 그리기, 내장 셰이더 |
 | 통합 SDK | `Engine/SDK` | `PhantomCore.lib`, 생성된 `PhantomCore.h` |
-| 계약 위반 | `Shared/Contract`(헤더 하나), `Engine/Platform.Win32/System` | `FailContract`(버그를 그 자리에서 끝냄)와 실행 파일마다 정의하는 `ReportContractFailure`, 덤프 서비스로 넘기는 `ReportContractFailureToCrashDump`. 표준 라이브러리만 쓰는 엔진 기능의 일부라 엔진을 쓰는 도메인 라이브러리도 엔진 구현 없이 include한다 |
+| 계약 위반 | `Shared/Contract`(헤더 하나), `Engine/Platform.Win32/System` | `FailContract`(버그를 그 자리에서 끝냄)와 실행 파일마다 정의하는 `ReportContractFailure`, 덤프 서비스로 넘기는 `ReportContractFailureToCrashDump`. 표준 라이브러리만 쓰는 엔진 기능의 일부라 엔진을 쓰는 도메인 라이브러리도 엔진 구현 없이 include한다. 엔진 API의 전제 위반(잘못된 인자·상태: Camera·MeshInstance·TransformNode·Visual2D 노드와 컴포넌트·Canvas·표면·Geometry의 Shape)은 이것으로 끝낸다 |
 
 프로젝트와 의존 방향(`ProjectReference` 기준):
 

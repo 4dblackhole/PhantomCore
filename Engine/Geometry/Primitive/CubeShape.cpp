@@ -1,8 +1,8 @@
 #include "Primitive/CubeShape.h"
+#include "Contract/ContractFailure.h"
 
 #include <array>
 #include <cstdint>
-#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -84,7 +84,7 @@ CubeShape::CubeShape(const float sideLength)
 {
     if (sideLength <= 0.0F)
     {
-        throw std::invalid_argument(
+        FailContract(
             "CubeShape side length must be positive.");
     }
 

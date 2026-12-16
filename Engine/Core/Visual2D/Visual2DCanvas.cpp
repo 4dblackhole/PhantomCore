@@ -1,8 +1,8 @@
 #include "Visual2D/Visual2DCanvas.h"
+#include "Contract/ContractFailure.h"
 
 #include <algorithm>
 #include <cmath>
-#include <stdexcept>
 #include <utility>
 
 
@@ -38,7 +38,7 @@ Visual2DCanvas::Visual2DCanvas(
 {
     if (!IsPositiveFinite(referenceSize_))
     {
-        throw std::invalid_argument(
+        FailContract(
             "A Visual2D Canvas requires a positive reference size.");
     }
     root_.SetSize(referenceSize_);
@@ -76,7 +76,7 @@ void Visual2DCanvas::SetViewportSize(const Size viewportSize)
 {
     if (!IsPositiveFinite(viewportSize))
     {
-        throw std::invalid_argument(
+        FailContract(
             "A Visual2D viewport requires a positive size.");
     }
     viewportSize_ = viewportSize;
@@ -101,7 +101,7 @@ void Visual2DCanvas::SetFixedLogicalSize(const Size logicalSize)
 {
     if (!IsPositiveFinite(logicalSize))
     {
-        throw std::invalid_argument(
+        FailContract(
             "A fixed Visual2D Canvas requires a positive size.");
     }
     scaleMode_ = CanvasScaleMode::Fixed;

@@ -1,8 +1,8 @@
 #include "System/TransformNode.h"
 #include "../../Math/DirectXMathBridge.h"
+#include "Contract/ContractFailure.h"
 
 #include <algorithm>
-#include <stdexcept>
 
 namespace PhantomCore
 {
@@ -140,7 +140,7 @@ void TransformNode::SetParent(TransformNode* parent)
     {
         if (ancestor == this)
         {
-            throw std::invalid_argument(
+            FailContract(
                 "A transform hierarchy cannot contain a cycle.");
         }
     }
