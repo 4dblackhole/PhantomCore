@@ -46,12 +46,12 @@ public:
 
     [[nodiscard]] WindowResolution ClientSize() const noexcept override;
     [[nodiscard]] std::vector<WindowResolution> DisplayResolutions() const override;
-    [[nodiscard]] bool SetClientSize(WindowResolution size, std::string &error) override;
+    [[nodiscard]] std::optional<std::string> SetClientSize(WindowResolution size) override;
     [[nodiscard]] WindowMode Mode() const noexcept override;
-    [[nodiscard]] bool SetMode(WindowMode mode, std::string &error) override;
+    [[nodiscard]] std::optional<std::string> SetMode(WindowMode mode) override;
     [[nodiscard]] std::optional<WindowResolution> MonitorSize() const noexcept override;
     [[nodiscard]] WindowPosition Position() const noexcept override;
-    [[nodiscard]] bool SetPosition(std::optional<WindowPosition> position, std::string &error) override;
+    [[nodiscard]] std::optional<std::string> SetPosition(std::optional<WindowPosition> position) override;
     [[nodiscard]] std::optional<WindowPosition> TakeUserMove() noexcept override;
     void RequestPointerShape(PointerShape shape) noexcept override;
     // Run calls this after each Client Update: shows that Update's request (Arrow without one) and starts the next
@@ -96,7 +96,8 @@ private:
     [[nodiscard]] HCURSOR PointerCursor() const noexcept;
     void ReleaseMouseCapture();
     void RefreshDisplayRate() noexcept;
-    [[nodiscard]] bool Place(WindowResolution size, WindowMode mode, std::string &error);
+    // Why the window could not be placed (it keeps its style and mode), or nothing.
+    [[nodiscard]] std::optional<std::string> Place(WindowResolution size, WindowMode mode);
     // The window rectangle (origin at the client's top left) of the current client size with the frame of a scale.
     // Empty if Windows cannot measure the frame.
     [[nodiscard]] std::optional<RECT> FramedClient(UINT dpi) const noexcept;

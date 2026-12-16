@@ -2460,14 +2460,16 @@ class IWindowControl : public IWindowSize
 {
   public:
     [[nodiscard]] virtual std::vector<WindowResolution> DisplayResolutions() const = 0;
-    [[nodiscard]] virtual bool SetClientSize(WindowResolution size, std::string &error) = 0;
+    // Each setter returns why the window refused the change (it keeps what it had), or nothing once it changed.
+    [[nodiscard]] virtual std::optional<std::string> SetClientSize(WindowResolution size) = 0;
     // Optional for offscreen/test implementations, which stay Windowed.
     [[nodiscard]] virtual WindowMode Mode() const noexcept { return WindowMode::Windowed; }
     // Keeps the client size and places the window again for the new mode.
-    [[nodiscard]] virtual bool SetMode(WindowMode mode, std::string &error)
+    [[nodiscard]] virtual std::optional<std::string> SetMode(WindowMode mode)
     {
-        error = "This window cannot change its mode.";
-        return mode == Mode();
+        if (mode == Mode())
+            return std::nullopt;
+        return "This window cannot change its mode.";
     }
     // Pixel size of the monitor the window is on; empty when there is none.
     [[nodiscard]] virtual std::optional<WindowResolution> MonitorSize() const noexcept { return std::nullopt; }
@@ -2479,10 +2481,11 @@ class IWindowControl : public IWindowSize
     // the whole picture on the monitor, Windowed keeps the framed window
     // inside the work area. The remembered position also applies to later
     // size and mode changes.
-    [[nodiscard]] virtual bool SetPosition(std::optional<WindowPosition> position, std::string &error)
+    [[nodiscard]] virtual std::optional<std::string> SetPosition(std::optional<WindowPosition> position)
     {
-        error = "This window cannot be moved.";
-        return !position.has_value();
+        if (!position)
+            return std::nullopt;
+        return "This window cannot be moved.";
     }
     // Once after the user finished dragging the framed window: where it ended
     // up, remembered like SetPosition. Empty otherwise.
