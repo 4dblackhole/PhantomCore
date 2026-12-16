@@ -14,6 +14,8 @@
 // renderer's GpuCrashDumps.
 
 #include "Renderer/FrameResources.h"
+#include "Renderer/GpuCrashDumps.h"
+#include "System/Borrowed.h"
 
 #include <array>
 #include <cstddef>
@@ -26,7 +28,6 @@ namespace PhantomCore
 {
 namespace D3D12Detail
 {
-    class GpuCrashDumps;
     enum class GpuCrashMarker : std::uint8_t;
 
     enum class RecordedDrawKind : std::uint8_t
@@ -74,7 +75,10 @@ namespace D3D12Detail
         [[nodiscard]] bool Enabled() const noexcept { return enabled_; }
         // The crash dumps whose frame command list the draws are recorded into; null: no markers. Borrowed:
         // the renderer declares its GpuCrashDumps before this recorder, so they outlive it.
-        void AttachCrashDumps(const GpuCrashDumps* crashDumps) noexcept { crashDumps_ = crashDumps; }
+        void AttachCrashDumps(const GpuCrashDumps* crashDumps) noexcept
+        {
+            crashDumps_ = Borrowed<const GpuCrashDumps>(crashDumps);
+        }
 
         // frameIndex is the frame ring slot: its buffers are the ones the frame's draws read.
         // Also starts the draw count from zero.
@@ -112,6 +116,7 @@ namespace D3D12Detail
         };
         struct StoredNote
         {
+            // A string literal (Note's what).
             const char* what{};
             std::uint64_t first{};
             std::uint64_t second{};
@@ -142,7 +147,7 @@ namespace D3D12Detail
         std::uint32_t current_{};
         std::array<Frame, RecordedFrames> frames_{};
         std::uint32_t drawCalls_{};
-        const GpuCrashDumps* crashDumps_{};
+        Borrowed<const GpuCrashDumps> crashDumps_;
     };
 
     // The draw sites call these with the recorder their renderer lent them. A backend built without a

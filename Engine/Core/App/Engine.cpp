@@ -136,7 +136,7 @@ namespace
     // Called from a handler, while the renderer still exists: a lost device is
     // described before anything is released. The exception that revealed the
     // loss continues afterwards and ends the run as a fatal error.
-    void ReportDeviceLoss(const D3D12Renderer& renderer, IEngineDiagnosticSink* sink) noexcept
+    void ReportDeviceLoss(D3D12Renderer& renderer, IEngineDiagnosticSink* sink) noexcept
     {
         if (sink == nullptr)
             return;

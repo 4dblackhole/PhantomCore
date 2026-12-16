@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Renderer/FrameImageFileWriter.h"
+#include "System/Borrowed.h"
 #include "Rendering/ImageFile.h"
 #include "Rendering/ImageReadback.h"
 
@@ -37,6 +38,8 @@ public:
     void MarkSubmitted() noexcept;
     void CompleteFrame(std::uint32_t frameIndex);
     void CompleteAll();
+    // The renderer lends the queue to its frame context for the frame's image requests.
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept { return borrows_; }
 
 private:
     // A readback buffer laid out for the frame's back buffer.
@@ -89,6 +92,7 @@ private:
     std::uint32_t frameIndex_{};
     std::uint64_t renderIndex_{};
     bool recording_{};
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore
