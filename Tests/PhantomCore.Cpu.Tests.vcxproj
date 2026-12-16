@@ -111,6 +111,7 @@
     <ClInclude Include="App\TestPng.h" />
     <ClInclude Include="App\ImageMipChainTests.h" />
     <ClCompile Include="..\Engine\Platform.Win32\System\Borrowed.cpp" />
+    <ClCompile Include="..\Engine\Platform.Win32\System\ContractFailureReport.cpp" />
     <ClCompile Include="..\Engine\Platform.Win32\System\CrashDump.cpp" />
     <ClCompile Include="..\Engine\Platform.Win32\System\ComApartment.cpp" />
     <ClCompile Include="..\Engine\Platform.Win32\System\UniqueHandle.cpp" />
@@ -133,6 +134,10 @@
     <ClInclude Include="App\TextMessageTests.h" />
     <ClCompile Include="App\RawKeyTests.cpp" />
     <ClInclude Include="App\RawKeyTests.h" />
+    <ClCompile Include="App\ChildProcess.cpp" />
+    <ClInclude Include="App\ChildProcess.h" />
+    <ClCompile Include="App\ContractFailureTests.cpp" />
+    <ClInclude Include="App\ContractFailureTests.h" />
     <ClCompile Include="..\Engine\Core\Text\CaretGeometry.cpp" />
     <ClCompile Include="..\Engine\Core\Text\TextBoundaries.cpp" />
     <ClCompile Include="..\Engine\Core\Text\TextEditBuffer.cpp" />
