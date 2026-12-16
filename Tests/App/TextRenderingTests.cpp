@@ -1,4 +1,5 @@
 #include "TextRenderingTests.h"
+#include "GraphicsContractTests.h"
 #include "PhantomCore.h"
 #include <Windows.h>
 #include <cstddef>
@@ -41,7 +42,7 @@ namespace
         void Initialize(const EngineServices &services) override
         {
             renderer_ = &services.textRendering;
-            font_ = renderer_->LoadSystemFont(L"Segoe UI");
+            font_ = std::get<FontHandle>(renderer_->TryLoadSystemFont(L"Segoe UI"));
             // Fonts that are not there are results, not exceptions.
             Require(std::holds_alternative<std::string>(renderer_->TryLoadFontFile(L"missing-font-file.ttf")),
                     "A missing font file must be returned as a reason.");
@@ -124,18 +125,6 @@ namespace
                 renderer_->Submit(normal, draw);
                 draw.positionPixels.y += 80;
                 renderer_->Submit(heavy, draw);
-                auto invalid = draw;
-                invalid.style.fontWeight = 0;
-                bool rejected = false;
-                try
-                {
-                    static_cast<void>(renderer_->CreateLayout(L"WWWW", invalid));
-                }
-                catch (const std::invalid_argument &)
-                {
-                    rejected = true;
-                }
-                Require(rejected, "Invalid graphics weights must be rejected before layout lookup.");
                 break;
             }
             }
@@ -234,6 +223,9 @@ namespace
 
 int TestTextRendering()
 {
+    // A weight the text system refuses ends the program before the layout is looked up (a child process).
+    if (!BreaksGraphicsContract("text:layout-weight-zero", "Text font weight must be in 1..999."))
+        return EXIT_FAILURE;
     bool completed = false;
     GraphicsDiagnostics diagnostics;
     const int result = RunWithGraphicsDiagnostics(std::make_unique<TextClient>(completed), diagnostics);

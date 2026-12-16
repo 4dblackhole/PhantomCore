@@ -1,4 +1,5 @@
 #include "Renderer/FrameDrawRecord.h"
+#include "Contract/ContractFailure.h"
 #include "Renderer/GpuCrashDumps.h"
 #include "Renderer/GraphicsBindings.h"
 #include "Text/TextRendering.h"
@@ -59,13 +60,6 @@ namespace
     using D3D12Detail::BufferDescription;
     using D3D12Detail::ThrowIfFailed;
 
-    // The throwing loads: a font that cannot be loaded is reported as before, a std::runtime_error with its reason.
-    [[nodiscard]] FontHandle RequireFont(std::variant<FontHandle, std::string> loaded)
-    {
-        if (std::string* const failure = std::get_if<std::string>(&loaded))
-            throw std::runtime_error(std::move(*failure));
-        return std::get<FontHandle>(std::move(loaded));
-    }
 
     // The owner object handed to DirectWrite's in-memory loader for borrowed font bytes. Without an owner the
     // loader copies the bytes; with one it reads them in place and keeps this object alive as long as it does.
@@ -244,7 +238,7 @@ struct TextLayout::Impl final
     void AppendRun(float originX, float originY, DWRITE_MEASURING_MODE mode, const DWRITE_GLYPH_RUN &source)
     {
         if (source.isSideways)
-            throw std::invalid_argument("Vertical text is not supported by this text renderer.");
+            FailContract("Vertical text is not supported by this text renderer.");
         Run run;
         run.face = source.fontFace;
         ThrowIfFailed(source.fontFace->QueryInterface(IID_PPV_ARGS(run.identity.GetAddressOf())),
@@ -254,6 +248,7 @@ struct TextLayout::Impl final
         DWRITE_FONT_METRICS fontMetrics{};
         source.fontFace->GetMetrics(&fontMetrics);
         if (fontMetrics.designUnitsPerEm == 0)
+            // style-allow(throw): a real error (2-A): a broken font DirectWrite accepted; Engine::Run reports it.
             throw std::invalid_argument("A font must have nonzero design units per em.");
         const float scale = source.fontEmSize / static_cast<float>(fontMetrics.designUnitsPerEm);
         std::vector<DWRITE_GLYPH_METRICS> metrics(source.glyphCount);
@@ -979,7 +974,7 @@ namespace
         {
             const std::optional<AtlasPoint> origin = TryAllocate(atlasPages[pageIndex], width, height);
             if (!origin)
-                throw std::logic_error("A glyph that fits an atlas page must fit an empty one.");
+                FailContract("A glyph that fits an atlas page must fit an empty one.");
             return {pageIndex, *origin};
         }
 
@@ -1085,7 +1080,7 @@ namespace
         {
             constexpr std::size_t alignment = D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT;
             if (value > std::numeric_limits<std::size_t>::max() - (alignment - 1))
-                throw std::length_error("Text upload alignment overflow.");
+                FailContract("Text upload alignment overflow.");
             return (value + alignment - 1) & ~(alignment - 1);
         }
 
@@ -1106,7 +1101,7 @@ namespace
             while (capacity < bytes)
             {
                 if (capacity > std::numeric_limits<std::size_t>::max() / 2)
-                    throw std::length_error("Text upload capacity overflow.");
+                    FailContract("Text upload capacity overflow.");
                 capacity *= 2;
             }
             FrameInstancePage page;
@@ -1144,7 +1139,7 @@ namespace
                 const auto size = static_cast<std::size_t>(rowPitch) * upload.height;
                 bytes = AlignUploadOffset(bytes);
                 if (size > std::numeric_limits<std::size_t>::max() - bytes)
-                    throw std::length_error("Text glyph upload size overflow.");
+                    FailContract("Text glyph upload size overflow.");
                 bytes += size;
             }
             std::size_t bufferOffset = 0;
@@ -1404,7 +1399,7 @@ struct TextRenderSystem::Impl final
     {
         if (initialized)
         {
-            throw std::logic_error(
+            FailContract(
                 "TextRenderSystem is already initialized.");
         }
 
@@ -1458,12 +1453,12 @@ struct TextRenderSystem::Impl final
         RequireInitialized();
         if (frameIndex >= D3D12Detail::FrameCount)
         {
-            throw std::out_of_range(
+            FailContract(
                 "The text frame index is outside the frame ring.");
         }
         if (frameOpen)
         {
-            throw std::logic_error(
+            FailContract(
                 "A text rendering frame is already open.");
         }
 
@@ -1476,16 +1471,17 @@ struct TextRenderSystem::Impl final
 
     static void ValidateLayoutCommand(const TextDrawCommand &command)
     {
+        // The caller's style: Visual2D and the game make it from constants and their own layout, never from user data.
         if (!command.style.font)
-            throw std::invalid_argument("TextStyle requires a valid FontHandle.");
+            FailContract("TextStyle requires a valid FontHandle.");
         if (command.style.fontWeight < 1 || command.style.fontWeight > 999)
-            throw std::invalid_argument("Text font weight must be in 1..999.");
+            FailContract("Text font weight must be in 1..999.");
         if (!std::isfinite(command.style.fontSizePixels) || command.style.fontSizePixels <= 0)
-            throw std::invalid_argument("Text font size must be positive and finite.");
+            FailContract("Text font size must be positive and finite.");
         const auto layout = command.layoutSizePixels;
         const bool finiteLayout = std::isfinite(layout.x) && std::isfinite(layout.y);
         if (!finiteLayout || layout.x <= 0 || layout.y <= 0)
-            throw std::invalid_argument("Text layout size must be positive and finite.");
+            FailContract("Text layout size must be positive and finite.");
     }
 
     TextLayoutHandle CreateLayout(std::wstring_view text, const TextDrawCommand &command)
@@ -1493,7 +1489,7 @@ struct TextRenderSystem::Impl final
         RequireInitialized();
         ValidateLayoutCommand(command);
         if (text.size() > std::numeric_limits<UINT32>::max())
-            throw std::length_error("Text exceeds DirectWrite's string length limit.");
+            FailContract("Text exceeds DirectWrite's string length limit.");
         return layouts.FindOrCreateLayout(text, command, statistics);
     }
 
@@ -1528,7 +1524,7 @@ struct TextRenderSystem::Impl final
     {
         RequireFrameOpen();
         if (!layout)
-            throw std::invalid_argument("A prepared text layout is required.");
+            FailContract("A prepared text layout is required.");
         for (const auto &run : layout->implementation_->runs)
         {
             const float imageEm = std::min(run.size, MaximumGlyphEmPixels);
@@ -1614,7 +1610,7 @@ struct TextRenderSystem::Impl final
     {
         if (!initialized)
         {
-            throw std::logic_error(
+            FailContract(
                 "TextRenderSystem is not initialized.");
         }
     }
@@ -1624,7 +1620,7 @@ struct TextRenderSystem::Impl final
         RequireInitialized();
         if (!frameOpen)
         {
-            throw std::logic_error(
+            FailContract(
                 "Text submission requires an open frame.");
         }
     }
@@ -1741,6 +1737,7 @@ public:
             owner_.AppendRun(baselineOriginX, baselineOriginY, measuringMode, *glyphRun);
             return S_OK;
         }
+        // style-allow(catch): a COM callback must not throw into DirectWrite; the layout rethrows it after Draw.
         catch (...)
         {
             error_ = std::current_exception();
@@ -1838,8 +1835,7 @@ IDWriteFactory5* TextRenderSystem::Impl::LayoutCache::Factory() const noexcept
 {
     if (familyName.empty())
     {
-        throw std::invalid_argument(
-            "A system font family name cannot be empty.");
+        return std::string("A system font family name cannot be empty.");
     }
 
     const std::wstring family(familyName);
@@ -2012,10 +2008,10 @@ ComPtr<IDWriteTextFormat> TextRenderSystem::Impl::LayoutCache::FindOrCreateForma
     {
         formatCache.emplace(std::move(formatKey), FormatEntry{format, formatRecency.begin()});
     }
-    catch (...)
+    catch (...) // style-allow(catch): undoes the recency entry when the cache cannot grow; the failure continues.
     {
         formatRecency.pop_front();
-        throw;
+        throw; // style-allow(throw): the same failure, after the cleanup above.
     }
 
     return format;
@@ -2112,10 +2108,10 @@ TextLayoutHandle TextRenderSystem::Impl::LayoutCache::CompileLayout(std::wstring
         layoutRecency.push_front(&inserted->first);
         inserted->second.recency = layoutRecency.begin();
     }
-    catch (...)
+    catch (...) // style-allow(catch): undoes the cache entry when its recency cannot grow; the failure continues.
     {
         layoutCache.erase(inserted);
-        throw;
+        throw; // style-allow(throw): the same failure, after the cleanup above.
     }
     return handle;
 }
@@ -2167,18 +2163,6 @@ std::variant<FontHandle, std::string> TextRenderSystem::TryLoadFontMemory(
     const std::span<const std::byte> fontBytes)
 {
     return implementation_->LoadFontMemory(fontBytes);
-}
-
-FontHandle TextRenderSystem::LoadSystemFont(
-    const std::wstring_view familyName)
-{
-    return RequireFont(implementation_->LoadSystemFont(familyName));
-}
-
-FontHandle TextRenderSystem::LoadFontFile(
-    const std::filesystem::path& fontFile)
-{
-    return RequireFont(implementation_->LoadFontFile(fontFile));
 }
 
 TextLayout::TextLayout(Key, std::unique_ptr<Impl> implementation) : implementation_(std::move(implementation))

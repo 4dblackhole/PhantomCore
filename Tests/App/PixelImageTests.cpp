@@ -47,9 +47,12 @@ namespace
         void Initialize(const EngineServices &services) override
         {
             rendering_ = &services.visual2DRendering;
-            Expect([&] { static_cast<void>(rendering_->CreatePixelImage(0, 1, {})); }, true, "empty size");
+            // A size the pixels do not fit is a reason, as a full set of slots is; nothing is made.
             const auto short_ = Pixels({{255, 0, 0}});
-            Expect([&] { static_cast<void>(rendering_->CreatePixelImage(2, 1, short_)); }, true, "wrong byte count");
+            const bool emptyRefused = std::holds_alternative<std::string>(rendering_->CreatePixelImage(0, 1, {}));
+            const bool shortRefused = std::holds_alternative<std::string>(rendering_->CreatePixelImage(2, 1, short_));
+            if (!emptyRefused || !shortRefused)
+                failures_.push_back("an empty size and a wrong byte count must be reasons");
             // Left half red, right half blue.
             const auto twoColors = Pixels({{255, 0, 0}, {0, 0, 255}});
             firstImage_ = std::get<ImageHandle>(rendering_->CreatePixelImage(2, 1, twoColors));

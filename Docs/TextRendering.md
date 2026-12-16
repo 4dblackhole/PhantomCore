@@ -21,13 +21,12 @@ Direct2D와 D3D11-on-12는 쓰지 않는다. DirectWrite 타입은 공개 API에
 
 ```cpp
 PhantomCore::FontHandle fileFont = services.textRendering.LoadFontFile(L"assets/fonts/MyFont-Regular.ttf");
-PhantomCore::FontHandle systemFont = services.textRendering.LoadSystemFont(L"Segoe UI");
+std::variant<PhantomCore::FontHandle, std::string> systemFont = services.textRendering.TryLoadSystemFont(L"Segoe UI");
 std::variant<PhantomCore::FontHandle, std::string> memoryFont = services.textRendering.TryLoadFontMemory(fontBytes);
 ```
 
 - 없는 파일, 글꼴이 아닌 파일·bytes, 설치되지 않은 family는 예상할 수 있는 실패다. `TryLoadFontFile`/`TryLoadSystemFont`/
-  `TryLoadFontMemory`는 이유를 `std::variant<FontHandle, std::string>`으로 돌려준다.
-  `LoadFontFile`/`LoadSystemFont`는 같은 이유를 `std::runtime_error`로 던진다(반드시 있어야 하는 글꼴용).
+  `TryLoadFontMemory`는 이유를 `std::variant<FontHandle, std::string>`으로 돌려준다(던지는 형태는 없다).
 - 파일 글꼴은 Windows에 설치하지 않아도 된다. 상대 경로의 기준은 실행 파일의 디렉터리다.
 - 메모리 글꼴은 글꼴 파일 하나의 bytes(`std::span<const std::byte>`)를 복사하지 않고 빌린다.
   **bytes는 그것으로 만든 `FontHandle`과 그 글꼴을 쓰는 모든 레이아웃(`TextLayoutHandle`, LRU 항목 포함)보다 오래 살고
@@ -42,9 +41,9 @@ label.GetComponent<PhantomCore::TextVisualComponent>()->SetFont({PhantomCore::Te
 - `TextFontSource`: `Default`(renderer의 기본 글꼴), `System`(value = family 이름), `File`(value = 실행 파일 기준 경로),
   `Memory`(`bytes` = 빌린 글꼴 파일 bytes. 주소와 크기가 같으면 같은 글꼴).
 - Visual2D renderer는 해석한 글꼴을 종료까지 보관한다. `Memory` bytes는 renderer보다 오래 살아야 한다.
-- 글꼴을 읽지 못하면 renderer는 그 글꼴을 처음 해석할 때 한 번만 이유를 `std::runtime_error`로 던진다.
-  그 뒤 그 글꼴의 글자는 그리지 않고 측정값도 갱신하지 않으며 다시 던지지 않는다. 기본 글꼴로 대체하지 않는다.
-  화면 Canvas에서 던지면 `Run`이 끝난다.
+- 글꼴을 읽지 못하면 예상할 수 있는 실패다. renderer는 그 글꼴을 처음 해석할 때 이유를 진단 sink(`OnEngineRecord`)에
+  한 줄 남기고, 그 글꼴의 글자는 그리지 않으며 측정값도 갱신하지 않는다. 다시 읽지 않고 기본 글꼴로 대체하지 않는다.
+  실행은 계속된다.
 
 ## 문자열 제출
 
