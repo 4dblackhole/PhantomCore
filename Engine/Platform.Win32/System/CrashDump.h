@@ -85,8 +85,8 @@ public:
     // this prefix beyond keepNewest and starts the service. A directory or
     // dump library that cannot be used is expected (a read-only folder, a
     // stripped system): the reason is returned instead and nothing is
-    // installed, so the caller can run on without dumps. Throws
-    // std::logic_error when a service already exists. observer may be null
+    // installed, so the caller can run on without dumps. A service that
+    // already exists is a broken contract (FailContract). observer may be null
     // and must outlive the service. The service stays where it is made
     // (it cannot move): keep the returned variant itself.
     [[nodiscard]] static std::variant<CrashDumpService, std::string> Start(

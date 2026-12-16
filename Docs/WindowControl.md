@@ -4,7 +4,7 @@
 사본을 두지 않는다(Initialize 때 사본은 해상도를 바꾼 뒤 낡는다). `OnResize`는 새 크기를 알린다. `SceneManager`는 Scene에
 들어갈 때마다 `BeginScene` 다음에 지금 크기로 `OnResize`를 부른다. `Run`은 자기 창(`IWindowControl`이 `IWindowSize`를 상속)을
 빌려 준다. 창 없는 실행과 시험은 `FixedWindowSize`를 쓴다: `SetClientSize(size)`로 바꾸고, 창처럼 이어서 `OnResize`를 부른다.
-빈 크기는 시작할 때 `std::invalid_argument`, `SetClientSize`에서는 false이고 앞 크기를 지킨다.
+빈 크기는 시작할 때 계약 위반(`FailContract`), `SetClientSize`에서는 false이고 앞 크기를 지킨다.
 
 `EngineServices::windowControl`은 `Run`이 소유하는 `IWindowControl`(`Engine/Platform.Win32/Window/WindowControl.h`)의
 비소유 포인터다. Initialize부터 Shutdown 시작까지 게임 루프 스레드에서만 쓴다. 창이 없는 offscreen/test context에서는 nullptr일 수 있다.

@@ -1,6 +1,6 @@
 #include "Client/SceneGameClient.h"
+#include "Contract/ContractFailure.h"
 
-#include <stdexcept>
 
 
 namespace PhantomCore
@@ -21,9 +21,7 @@ SceneGameClient::~SceneGameClient() = default;
 void SceneGameClient::Initialize(const EngineServices& services)
 {
     if (initialized_)
-    {
-        throw std::logic_error("SceneGameClient is already initialized.");
-    }
+        FailContract("SceneGameClient is already initialized.");
 
     screenVisuals_.Initialize(
         services.visual2DRendering,
@@ -33,11 +31,9 @@ void SceneGameClient::Initialize(const EngineServices& services)
     try
     {
         RegisterScenes(scenes_);
+        // RegisterScenes registers the scene InitialSceneId names; a game that does not has a bug.
         if (!scenes_.Start(InitialSceneId()))
-        {
-            throw std::runtime_error(
-                "The initial game scene is not registered.");
-        }
+            FailContract("The initial game scene is not registered.");
         OnClientInitialized(services);
         initialized_ = true;
     }

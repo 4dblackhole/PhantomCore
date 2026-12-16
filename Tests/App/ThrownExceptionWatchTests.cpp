@@ -132,22 +132,6 @@ namespace
         return true;
     }
 
-    bool CheckSingleWatch(ThrownExceptionWatch &watch)
-    {
-        bool refused = false;
-        try
-        {
-            ThrownExceptionWatch second;
-        }
-        catch (const std::logic_error &)
-        {
-            refused = true;
-        }
-        if (!refused)
-            return Fail("A second watch is refused while one exists.");
-        watch.Reset();
-        return true;
-    }
 } // namespace
 
 int TestThrownExceptionWatch()
@@ -159,8 +143,6 @@ int TestThrownExceptionWatch()
             return EXIT_FAILURE;
         if (!CheckRethrows(watch) || !CheckLimitAndReset(watch))
             return EXIT_FAILURE;
-        if (!CheckSingleWatch(watch))
-            return EXIT_FAILURE;
     }
     // A later watch starts again; throws between watches are not counted by anyone.
     ThrowAndCatch("unwatched");
@@ -169,6 +151,6 @@ int TestThrownExceptionWatch()
         return EXIT_FAILURE;
     std::cout << "Thrown-exception watch passed: own throws on any thread are counted with type, what() and stack; "
                  "rethrows count again; records stop at "
-              << ThrownExceptionWatch::MaxRecords << "; one watch at a time.\n";
+              << ThrownExceptionWatch::MaxRecords << "; a later watch starts again.\n";
     return EXIT_SUCCESS;
 }

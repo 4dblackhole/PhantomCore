@@ -1,4 +1,5 @@
 #include "System/CrashDump.h"
+#include "Contract/ContractFailure.h"
 
 #include <Windows.h>
 #include <DbgHelp.h>
@@ -11,7 +12,6 @@
 #include <exception>
 #include <memory>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <type_traits>
@@ -479,7 +479,7 @@ std::variant<CrashDumpService, std::string> CrashDumpService::Start(
 {
     using Started = std::variant<CrashDumpService, std::string>;
     if (installed.exchange(true))
-        throw std::logic_error("A CrashDumpService already exists in this process.");
+        FailContract("A CrashDumpService already exists in this process.");
     StartRollback rollback;
     if (std::optional<std::string> failure = PrepareState(directory, filePrefix, keepNewest, observer))
         return Started(std::in_place_type<std::string>, std::move(*failure));

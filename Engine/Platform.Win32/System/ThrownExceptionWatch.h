@@ -37,8 +37,8 @@ class ThrownExceptionWatch final
 public:
     static constexpr std::size_t MaxRecords = 16;
 
-    // Throws std::logic_error when another watch exists and std::runtime_error when the handler cannot be
-    // added; both before the watch counts anything.
+    // Another watch existing is a broken contract (FailContract). Throws std::runtime_error when the handler cannot
+    // be added, before the watch counts anything.
     ThrownExceptionWatch();
     ~ThrownExceptionWatch();
     ThrownExceptionWatch(const ThrownExceptionWatch&) = delete;
