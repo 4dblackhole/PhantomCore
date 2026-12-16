@@ -1,4 +1,5 @@
 #include "PhantomCore.h"
+#include "AudioResults.h"
 #include "AudioPcmTests.h"
 #include "TemporaryWave.h"
 #include <Windows.h>
@@ -149,7 +150,7 @@ namespace
         for (const auto mode : {AudioLoadMode::Sample, AudioLoadMode::StreamAsyncAccurate, AudioLoadMode::StreamAsyncBuffered})
         {
             std::string error;
-            auto clip = audio.LoadSound("missing-audio-file.ogg", mode, error);
+            auto clip = Made(audio.LoadSound("missing-audio-file.ogg", mode), error);
             if (clip)
             {
                 WaitFailed(audio, *clip, error);
@@ -174,7 +175,7 @@ namespace
             for (const auto mode : {AudioLoadMode::StreamAsyncBuffered, AudioLoadMode::StreamAsyncAccurate})
             {
                 std::filesystem::copy_file(source, copy, std::filesystem::copy_options::overwrite_existing);
-                auto clip = audio.LoadSound(copy, mode, error);
+                auto clip = Made(audio.LoadSound(copy, mode), error);
                 Require(clip != nullptr, error);
                 if (mode == AudioLoadMode::StreamAsyncBuffered)
                     WaitReady(audio, *clip);
@@ -200,19 +201,19 @@ namespace
         const ThrownExceptionWatch watch;
         std::string error;
         const auto started = std::chrono::steady_clock::now();
-        auto cancelled = audio.LoadSound(path, AudioLoadMode::StreamAsyncAccurate, error);
+        auto cancelled = Made(audio.LoadSound(path, AudioLoadMode::StreamAsyncAccurate), error);
         Require(cancelled != nullptr, error);
         Require(cancelled->CancelLoading(), "A loading clip accepts cancellation.");
         Require(cancelled->CancelLoading(), "Repeated cancellation reports the cancelled load again.");
-        auto again = audio.LoadSound(path, AudioLoadMode::StreamAsyncAccurate, error);
+        auto again = Made(audio.LoadSound(path, AudioLoadMode::StreamAsyncAccurate), error);
         Require(again != nullptr, error);
         WaitFailed(audio, *cancelled, error);
         const auto cancelledAfter = std::chrono::steady_clock::now() - started;
         Require(error.find("cancelled") != std::string::npos, "A cancelled clip reports the cancellation: " + error);
-        Require(!cancelled->GetDurationMicroseconds(error), "A cancelled clip has no duration.");
+        Require(!Value(cancelled->GetDurationMicroseconds(), error), "A cancelled clip has no duration.");
         AudioPlaybackSettings settings;
         settings.startPaused = true;
-        Require(cancelled->Play(settings, nullptr, error) == nullptr, "A cancelled clip never gets a voice.");
+        Require(Made(cancelled->Play(settings, nullptr), error) == nullptr, "A cancelled clip never gets a voice.");
         const bool stillCancelled = cancelled->CancelLoading();
         Require(stillCancelled && std::holds_alternative<std::string>(cancelled->Poll()),
                 "Cancelling a failed cancelled clip reports the cancellation and leaves it failed.");
@@ -220,22 +221,22 @@ namespace
         // The same file requested again decodes on its own worker to the full source.
         WaitReady(audio, *again);
         const auto fullLoad = std::chrono::steady_clock::now() - started;
-        Require(again->GetDurationMicroseconds(error) == expectedDuration,
+        Require(Value(again->GetDurationMicroseconds(), error) == expectedDuration,
                 "A file loads completely after an earlier load of it was cancelled.");
         // A long source (the optional --audio-pcm path) shows that the worker stopped early, not at the end.
         if (fullLoad > std::chrono::milliseconds{300})
             Require(cancelledAfter < fullLoad / 2, "Cancellation stops decoding before the whole file is read.");
         Require(!again->CancelLoading(), "A Ready clip has nothing left to cancel.");
         Require(again->Poll() == AudioClipStatus{AudioClipLoadState::Ready}, "Cancelling a Ready clip leaves it Ready.");
-        auto voice = again->Play(settings, nullptr, error);
+        auto voice = Made(again->Play(settings, nullptr), error);
         Require(voice != nullptr, error);
         WaitVoice(audio, *voice);
-        Require(voice->Stop(error), error);
+        Require(Done(voice->Stop(), error), error);
         voice.reset();
         again.reset();
 
         // The worker may finish before the cancel arrives; its unpublished PCM is still discarded.
-        auto finished = audio.LoadSound(path, AudioLoadMode::StreamAsyncAccurate, error);
+        auto finished = Made(audio.LoadSound(path, AudioLoadMode::StreamAsyncAccurate), error);
         Require(finished != nullptr, error);
         std::this_thread::sleep_for(std::chrono::milliseconds{200});
         Require(finished->CancelLoading(), "A decoded but unpublished clip can still be cancelled.");
@@ -248,14 +249,14 @@ namespace
         while (true)
         {
             audio.Update();
-            if (audio.SetDspBufferSize(audio.DspBufferLength(), audio.DspBufferCount(), error))
+            if (Done(audio.SetDspBufferSize(audio.DspBufferLength(), audio.DspBufferCount()), error))
                 break;
             Require(std::chrono::steady_clock::now() < deadline, "Retired cancelled clips are released: " + error);
             std::this_thread::sleep_for(std::chrono::milliseconds{1});
         }
 
         // A clip dropped while it still decodes stops its worker in its destructor.
-        auto dropped = audio.LoadSound(path, AudioLoadMode::StreamAsyncAccurate, error);
+        auto dropped = Made(audio.LoadSound(path, AudioLoadMode::StreamAsyncAccurate), error);
         Require(dropped != nullptr, error);
         dropped.reset();
         Require(watch.Count() == 0, "Cancelled and dropped clips throw no exception (worker or caller): " +
@@ -286,7 +287,7 @@ namespace
         {
             const BackgroundWorkObservation observation(recorder);
             std::string error;
-            auto clip = audio.LoadSound(path, AudioLoadMode::StreamAsyncAccurate, error);
+            auto clip = Made(audio.LoadSound(path, AudioLoadMode::StreamAsyncAccurate), error);
             Require(clip != nullptr, error);
             WaitReady(audio, *clip);
         }
@@ -306,34 +307,34 @@ namespace
         AudioConfig config;
         config.preferredBackend = AudioOutputBackend::NoSound;
         std::string error;
-        Require(audio.Initialize(config, CreateFmodAudioBackend, CreateFmodAudioClipBackend, error), error);
+        Require(Done(audio.Initialize(config, CreateFmodAudioBackend, CreateFmodAudioClipBackend), error), error);
         for (double speed : {0.5, 1.5, 2.0})
         {
-            auto clip = audio.LoadSound(path, AudioLoadMode::StreamAsyncAccurate, error);
-            Require(clip && clip->PrepareTimeStretch(speed, error), error);
+            auto clip = Made(audio.LoadSound(path, AudioLoadMode::StreamAsyncAccurate), error);
+            Require(clip && Done(clip->PrepareTimeStretch(speed), error), error);
             WaitReady(audio, *clip);
-            const std::optional<std::uint64_t> sourceDuration = clip->GetDurationMicroseconds(error);
+            const std::optional<std::uint64_t> sourceDuration = Value(clip->GetDurationMicroseconds(), error);
             Require(sourceDuration.has_value(), error);
             const std::uint64_t duration = *sourceDuration;
             Require(duration == static_cast<std::uint64_t>(std::llround(static_cast<long double>(pcm.frames) * 1'000'000 / pcm.rate)),
                     "Stretched clips expose original source duration.");
             AudioPlaybackSettings settings; settings.startPaused = true; settings.startPositionMicroseconds = duration / 3;
-            auto voice = clip->Play(settings, nullptr, error);
+            auto voice = Made(clip->Play(settings, nullptr), error);
             Require(voice != nullptr, error); WaitVoice(audio, *voice);
             settings.startPositionMicroseconds = duration - 1;
-            Require(voice->Restart(settings, nullptr, error), error); WaitVoice(audio, *voice);
+            Require(Done(voice->Restart(settings, nullptr), error), error); WaitVoice(audio, *voice);
             settings.startPositionMicroseconds = duration;
-            Require(!voice->Restart(settings, nullptr, error), "Stretched source seeks reject the source end.");
-            Require(voice->Stop(error), error);
+            Require(!Done(voice->Restart(settings, nullptr), error), "Stretched source seeks reject the source end.");
+            Require(Done(voice->Stop(), error), error);
             voice.reset(); clip.reset();
         }
         for (auto mode : {AudioLoadMode::Sample, AudioLoadMode::SampleAsync, AudioLoadMode::StreamAsyncAccurate,
                           AudioLoadMode::StreamAsyncBuffered})
         {
-            auto clip = audio.LoadSound(path, mode, error);
+            auto clip = Made(audio.LoadSound(path, mode), error);
             Require(clip != nullptr, error);
             WaitReady(audio, *clip);
-            const std::optional<std::uint64_t> sourceDuration = clip->GetDurationMicroseconds(error);
+            const std::optional<std::uint64_t> sourceDuration = Value(clip->GetDurationMicroseconds(), error);
             Require(sourceDuration.has_value(), error);
             const std::uint64_t duration = *sourceDuration;
             const auto expected = static_cast<std::uint64_t>(std::llround(
@@ -342,18 +343,18 @@ namespace
             AudioPlaybackSettings settings;
             settings.startPaused = true;
             settings.startPositionMicroseconds = duration / 3;
-            auto voice = clip->Play(settings, nullptr, error);
+            auto voice = Made(clip->Play(settings, nullptr), error);
             Require(voice != nullptr, error);
             WaitVoice(audio, *voice);
             for (auto position : {std::uint64_t{0}, duration / 2, duration - 1, std::uint64_t{0}})
             {
                 settings.startPositionMicroseconds = position;
-                Require(voice->Restart(settings, nullptr, error), error);
+                Require(Done(voice->Restart(settings, nullptr), error), error);
                 WaitVoice(audio, *voice);
             }
-            Require(voice->Stop(error), error);
+            Require(Done(voice->Stop(), error), error);
             settings.startPositionMicroseconds = duration;
-            Require(clip->Play(settings, nullptr, error) == nullptr,
+            Require(Made(clip->Play(settings, nullptr), error) == nullptr,
                     "The normalized PCM end position is rejected before allocating a voice.");
         }
         VerifyWorkMarks(audio, path);
@@ -362,7 +363,7 @@ namespace
         VerifyMissingFile(audio);
         VerifyReleasingRetiredClips(audio, path);
         // Cancellation/shutdown must not leave a decoder referencing the device.
-        auto cancelled = audio.LoadSound(path, AudioLoadMode::StreamAsyncAccurate, error);
+        auto cancelled = Made(audio.LoadSound(path, AudioLoadMode::StreamAsyncAccurate), error);
         audio.RetireClip(std::move(cancelled));
         audio.Shutdown();
     }

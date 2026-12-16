@@ -97,18 +97,18 @@ namespace
             : voice_(std::move(voice)), rate_(rate), duration_(duration), physicalDuration_(physicalDuration) {}
         AudioPreparationStatus PreparationState() override { return voice_->PreparationState(); }
         bool IsPlaying() const noexcept override { return voice_->IsPlaying(); }
-        bool Restart(const AudioPlaybackSettings &settings, IAudioBusBackend *bus, std::string &error) override
+        std::optional<std::string> Restart(const AudioPlaybackSettings &settings, IAudioBusBackend *bus) override
         {
-            if (settings.startPositionMicroseconds >= duration_) { error = "Source position is past the clip end."; return false; }
+            if (settings.startPositionMicroseconds >= duration_) return "Source position is past the clip end.";
             auto mapped = settings;
             mapped.startPositionMicroseconds = std::min(static_cast<std::uint64_t>(settings.startPositionMicroseconds / rate_), physicalDuration_ - 1);
-            return voice_->Restart(mapped, bus, error);
+            return voice_->Restart(mapped, bus);
         }
-        bool Stop(std::string &e) override { return voice_->Stop(e); }
-        bool SetPaused(bool v, std::string &e) override { return voice_->SetPaused(v, e); }
-        bool SetVolume(float v, std::string &e) override { return voice_->SetVolume(v, e); }
-        bool SetPitch(float v, std::string &e) override { return voice_->SetPitch(v, e); }
-        bool SetDelay(std::uint64_t a, std::optional<std::uint64_t> b, std::string &e) override { return voice_->SetDelay(a, b, e); }
+        std::optional<std::string> Stop() override { return voice_->Stop(); }
+        std::optional<std::string> SetPaused(bool v) override { return voice_->SetPaused(v); }
+        std::optional<std::string> SetVolume(float v) override { return voice_->SetVolume(v); }
+        std::optional<std::string> SetPitch(float v) override { return voice_->SetPitch(v); }
+        std::optional<std::string> SetDelay(std::uint64_t a, std::optional<std::uint64_t> b) override { return voice_->SetDelay(a, b); }
     private:
         std::unique_ptr<IAudioVoiceBackend> voice_;
         double rate_;
@@ -253,19 +253,18 @@ namespace
             return true;
         }
 
-        bool PrepareTimeStretch(double rate, std::string &error) override
+        std::optional<std::string> PrepareTimeStretch(double rate) override
         {
             if (!std::isfinite(rate) || rate < 0.5 || rate > 2.0)
-            { error = "Time-stretch rate must be 0.5..2.0."; return false; }
+                return "Time-stretch rate must be 0.5..2.0.";
             const bool unpolled = std::holds_alternative<DecodingStage>(stage_) || std::holds_alternative<BufferingStage>(stage_);
             if (!unpolled)
-            { error = "Time stretch must be configured before polling the clip."; return false; }
+                return "Time stretch must be configured before polling the clip.";
             stretchRate_ = rate;
             // The stretch works on the whole source.
             if (rate != 1.0)
                 DecodeWhole();
-            error.clear();
-            return true;
+            return std::nullopt;
         }
 
         // Advances the load one step when its work is done: publishes the decoded source, starts the time
@@ -280,36 +279,36 @@ namespace
         }
 
         // Reads the stage the last Poll reached; a finished worker is not published here.
-        std::optional<std::uint64_t> GetDurationMicroseconds(std::string& error) const override
+        std::variant<std::uint64_t, std::string> GetDurationMicroseconds() const override
         {
             if (auto reason = WhyNotOpen(ReachedState()))
-            {
-                error = std::move(*reason);
-                return std::nullopt;
-            }
-            error.clear();
+                return std::move(*reason);
             // Neither loading nor failed: the sound is open.
             return std::get<OpenedStage>(stage_).sourceDuration;
         }
 
-        std::unique_ptr<IAudioVoiceBackend> Play(const AudioPlaybackSettings& settings,
-                                                IAudioBusBackend* bus, std::string& error) override
+        std::variant<std::unique_ptr<IAudioVoiceBackend>, std::string> Play(const AudioPlaybackSettings& settings,
+                                                IAudioBusBackend* bus) override
         {
             if (auto reason = WhyNotOpen(Poll()))
-            {
-                error = std::move(*reason);
-                return nullptr;
-            }
+                return std::move(*reason);
             const OpenedStage& opened = std::get<OpenedStage>(stage_);
             if (settings.startPositionMicroseconds >= opened.sourceDuration)
-            { error = "Source position is past the clip end."; return nullptr; }
-            const std::optional<std::uint64_t> physicalDuration = opened.clip->GetDurationMicroseconds(error);
-            if (!physicalDuration || *physicalDuration == 0) return nullptr;
+                return "Source position is past the clip end.";
+            const auto duration = opened.clip->GetDurationMicroseconds();
+            if (const auto* const failed = std::get_if<std::string>(&duration))
+                return *failed;
+            const std::uint64_t physicalDuration = std::get<std::uint64_t>(duration);
+            // A physical duration of zero leaves no place to play: no voice and no reason, as before.
+            if (physicalDuration == 0)
+                return std::string{};
             auto mapped = settings;
-            mapped.startPositionMicroseconds = std::min(static_cast<std::uint64_t>(settings.startPositionMicroseconds / stretchRate_), *physicalDuration - 1);
-            auto voice = opened.clip->Play(mapped, bus, error);
-            if (!voice || stretchRate_ == 1.0) return voice;
-            return std::make_unique<StretchedVoice>(std::move(voice), stretchRate_, opened.sourceDuration, *physicalDuration);
+            mapped.startPositionMicroseconds = std::min(static_cast<std::uint64_t>(settings.startPositionMicroseconds / stretchRate_), physicalDuration - 1);
+            auto voice = opened.clip->Play(mapped, bus);
+            if (std::holds_alternative<std::string>(voice) || stretchRate_ == 1.0)
+                return voice;
+            return std::make_unique<StretchedVoice>(std::get<std::unique_ptr<IAudioVoiceBackend>>(std::move(voice)),
+                                                    stretchRate_, opened.sourceDuration, physicalDuration);
         }
 
     private:
@@ -561,9 +560,9 @@ namespace
     };
 }
 
-std::unique_ptr<IAudioClipBackend> CreateFmodPcmClip(
+std::variant<std::unique_ptr<IAudioClipBackend>, std::string> CreateFmodPcmClip(
     FmodAudioBackend& backend, const std::filesystem::path& path,
-    const AudioLoadMode mode, std::string& error)
+    const AudioLoadMode mode)
 {
     try
     {
@@ -572,18 +571,13 @@ std::unique_ptr<IAudioClipBackend> CreateFmodPcmClip(
         {
             auto status = result->Poll();
             if (std::string* const reason = std::get_if<std::string>(&status))
-            {
-                error = std::move(*reason);
-                return nullptr;
-            }
+                return std::move(*reason);
         }
-        error.clear();
         return result;
     }
     catch (const std::exception& exception)
     {
-        error = exception.what();
-        return nullptr;
+        return std::string(exception.what());
     }
 }
 

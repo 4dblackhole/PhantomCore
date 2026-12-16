@@ -22,22 +22,19 @@ AudioPlaybackManager::~AudioPlaybackManager()
     StopAll();
 }
 
-std::optional<AudioPlaybackId> AudioPlaybackManager::Play(
+std::variant<AudioPlaybackId, std::string> AudioPlaybackManager::Play(
     std::shared_ptr<AudioClip> clip,
     const AudioPlaybackSettings& settings,
-    std::shared_ptr<AudioBus> bus,
-    std::string& errorMessage)
+    std::shared_ptr<AudioBus> bus)
 {
     const bool validClip = clip != nullptr && clip->IsValid();
     if (!validClip || (bus != nullptr && !bus->IsValid()))
     {
-        errorMessage = "Playback requires a valid clip and optional bus.";
-        return std::nullopt;
+        return "Playback requires a valid clip and optional bus.";
     }
     if (!nextId_)
     {
-        errorMessage = "Audio playback IDs are exhausted.";
-        return std::nullopt;
+        return "Audio playback IDs are exhausted.";
     }
 
     // Allocate the owning entry before starting native playback.
@@ -50,20 +47,19 @@ std::optional<AudioPlaybackId> AudioPlaybackManager::Play(
     try
     {
         Playback& playback = entry->second;
-        playback.voice = playback.clip->Play(
-            settings, bus.get(), errorMessage);
-        if (playback.voice == nullptr)
+        auto voice = playback.clip->Play(settings, bus.get());
+        if (auto* const failed = std::get_if<std::string>(&voice))
         {
             playbacks_.erase(entry);
-            return std::nullopt;
+            return std::move(*failed);
         }
+        playback.voice = std::get<std::unique_ptr<AudioVoice>>(std::move(voice));
     }
     catch (...)
     {
         playbacks_.erase(entry);
         throw;
     }
-    errorMessage.clear();
     return id;
 }
 
@@ -80,61 +76,61 @@ const AudioVoice* AudioPlaybackManager::FindVoice(
     return entry == playbacks_.end() ? nullptr : entry->second.voice.get();
 }
 
-bool AudioPlaybackManager::Restart(
+std::optional<std::string> AudioPlaybackManager::Restart(
     const AudioPlaybackId id,
     const AudioPlaybackSettings& settings,
-    std::shared_ptr<AudioBus> bus,
-    std::string& errorMessage)
+    std::shared_ptr<AudioBus> bus)
 {
     const auto entry = playbacks_.find(id);
     if (entry == playbacks_.end())
     {
-        errorMessage = "The audio playback ID is no longer active.";
-        return false;
+        return "The audio playback ID is no longer active.";
     }
     if (bus != nullptr && !bus->IsValid())
     {
-        errorMessage = "Playback restart requires a valid optional bus.";
-        return false;
+        return "Playback restart requires a valid optional bus.";
     }
     auto& playback = entry->second;
-    const bool wasPlaying = playback.voice->IsPlaying();
-    if (wasPlaying && playback.voice->Restart(settings, bus.get(), errorMessage))
+    std::optional<std::string> restartError;
+    if (playback.voice->IsPlaying())
     {
-        playback.buses.Start(std::move(bus));
-        errorMessage.clear();
-        return true;
+        restartError = playback.voice->Restart(settings, bus.get());
+        if (!restartError)
+        {
+            playback.buses.Start(std::move(bus));
+            return std::nullopt;
+        }
     }
     // The mixer may finish or steal a sample after IsPlaying. Recreate only
-    // an ended voice; preserve errors on a still-controllable channel.
+    // an ended voice; preserve errors on a still-controllable channel (a channel that started sounding meanwhile
+    // has no restart error: the failure then has no reason).
     if (playback.voice->IsPlaying())
-        return false;
-    auto replacement = playback.clip->Play(settings, bus.get(), errorMessage);
-    if (!replacement)
-        return false;
-    playback.voice = std::move(replacement);
+        return restartError.value_or(std::string{});
+    auto replacement = playback.clip->Play(settings, bus.get());
+    if (auto* const failed = std::get_if<std::string>(&replacement))
+        return std::move(*failed);
+    playback.voice = std::get<std::unique_ptr<AudioVoice>>(std::move(replacement));
     playback.buses = StartBuses(std::move(bus));
-    errorMessage.clear();
-    return true;
+    return std::nullopt;
 }
 
-bool AudioPlaybackManager::Stop(
-    const AudioPlaybackId id, std::string& errorMessage)
+std::optional<std::string> AudioPlaybackManager::Stop(
+    const AudioPlaybackId id)
 {
     const auto entry = playbacks_.find(id);
     if (entry == playbacks_.end())
     {
-        errorMessage = "The audio playback ID is no longer active.";
-        return false;
+        return "The audio playback ID is no longer active.";
     }
     AudioVoice& voice = *entry->second.voice;
-    if (voice.IsPlaying() && !voice.Stop(errorMessage) && voice.IsPlaying())
+    if (voice.IsPlaying())
     {
-        return false;
+        auto failed = voice.Stop();
+        if (failed && voice.IsPlaying())
+            return failed;
     }
     playbacks_.erase(entry);
-    errorMessage.clear();
-    return true;
+    return std::nullopt;
 }
 
 void AudioPlaybackManager::StopAll() noexcept
@@ -144,10 +140,9 @@ void AudioPlaybackManager::StopAll() noexcept
         static_cast<void>(id);
         try
         {
-            std::string ignoredError;
             if (playback.voice->IsPlaying())
             {
-                static_cast<void>(playback.voice->Stop(ignoredError));
+                static_cast<void>(playback.voice->Stop());
             }
         }
         catch (...)

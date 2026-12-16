@@ -60,18 +60,15 @@ namespace
         return found != Effects.end() ? found->dsp : FMOD_DSP_TYPE_UNKNOWN;
     }
 
-    [[nodiscard]] bool ApplyChannelControlResult(
+    [[nodiscard]] std::optional<std::string> ApplyChannelControlResult(
         const char* operation,
-        const FMOD_RESULT result,
-        std::string& errorMessage)
+        const FMOD_RESULT result)
     {
         if (result != FMOD_OK)
         {
-            errorMessage = FmodDetail::MakeFmodError(operation, result);
-            return false;
+            return FmodDetail::MakeFmodError(operation, result);
         }
-        errorMessage.clear();
-        return true;
+        return std::nullopt;
     }
 }
 
@@ -102,42 +99,35 @@ AudioEffectType FmodAudioEffect::Type() const noexcept
     return type_;
 }
 
-bool FmodAudioEffect::SetBypass(
-    const bool bypass,
-    std::string& errorMessage)
+std::optional<std::string> FmodAudioEffect::SetBypass(
+    const bool bypass)
 {
     if (dsp_.Get() == nullptr || !HasLiveSystem())
     {
-        errorMessage = "The FMOD effect is no longer valid.";
-        return false;
+        return "The FMOD effect is no longer valid.";
     }
     return ApplyChannelControlResult(
         "FMOD::DSP::setBypass",
-        dsp_.Get()->setBypass(bypass),
-        errorMessage);
+        dsp_.Get()->setBypass(bypass));
 }
 
-bool FmodAudioEffect::SetParameter(
+std::optional<std::string> FmodAudioEffect::SetParameter(
     const AudioEffectParameter parameter,
-    const float value,
-    std::string& errorMessage)
+    const float value)
 {
     if (dsp_.Get() == nullptr || !HasLiveSystem())
     {
-        errorMessage = "The FMOD effect is no longer valid.";
-        return false;
+        return "The FMOD effect is no longer valid.";
     }
 
     const int index = ParameterIndex(parameter);
     if (index < 0)
     {
-        errorMessage = "The requested parameter is not supported by this effect.";
-        return false;
+        return "The requested parameter is not supported by this effect.";
     }
     return ApplyChannelControlResult(
         "FMOD::DSP::setParameterFloat",
-        dsp_.Get()->setParameterFloat(index, value),
-        errorMessage);
+        dsp_.Get()->setParameterFloat(index, value));
 }
 
 bool FmodAudioEffect::HasLiveSystem() const noexcept
@@ -169,61 +159,50 @@ std::string_view FmodAudioBus::Name() const noexcept
     return name_;
 }
 
-bool FmodAudioBus::SetVolume(
-    const float volume,
-    std::string& errorMessage)
+std::optional<std::string> FmodAudioBus::SetVolume(
+    const float volume)
 {
     if (!HasLiveSystem())
     {
-        errorMessage = "The FMOD bus is no longer valid.";
-        return false;
+        return "The FMOD bus is no longer valid.";
     }
     return ApplyChannelControlResult(
         "FMOD::ChannelGroup::setVolume",
-        busLifetime_->group.Get()->setVolume(volume),
-        errorMessage);
+        busLifetime_->group.Get()->setVolume(volume));
 }
 
-bool FmodAudioBus::SetPitch(
-    const float pitch,
-    std::string& errorMessage)
+std::optional<std::string> FmodAudioBus::SetPitch(
+    const float pitch)
 {
     if (!HasLiveSystem())
     {
-        errorMessage = "The FMOD bus is no longer valid.";
-        return false;
+        return "The FMOD bus is no longer valid.";
     }
     return ApplyChannelControlResult(
         "FMOD::ChannelGroup::setPitch",
-        busLifetime_->group.Get()->setPitch(pitch),
-        errorMessage);
+        busLifetime_->group.Get()->setPitch(pitch));
 }
 
-bool FmodAudioBus::SetMuted(
-    const bool muted,
-    std::string& errorMessage)
+std::optional<std::string> FmodAudioBus::SetMuted(
+    const bool muted)
 {
     if (!HasLiveSystem())
     {
-        errorMessage = "The FMOD bus is no longer valid.";
-        return false;
+        return "The FMOD bus is no longer valid.";
     }
     return ApplyChannelControlResult(
         "FMOD::ChannelGroup::setMute",
-        busLifetime_->group.Get()->setMute(muted),
-        errorMessage);
+        busLifetime_->group.Get()->setMute(muted));
 }
 
-bool FmodAudioBus::AddFadePoint(
+std::optional<std::string> FmodAudioBus::AddFadePoint(
     const std::uint64_t dspClock,
     const float volume,
-    const bool ramp,
-    std::string& errorMessage)
+    const bool ramp)
 {
     if (!HasLiveSystem())
     {
-        errorMessage = "The FMOD bus is no longer valid.";
-        return false;
+        return "The FMOD bus is no longer valid.";
     }
     const FMOD_RESULT result = ramp
         ? busLifetime_->group.Get()->setFadePointRamp(dspClock, volume)
@@ -232,34 +211,28 @@ bool FmodAudioBus::AddFadePoint(
         ramp
             ? "FMOD::ChannelGroup::setFadePointRamp"
             : "FMOD::ChannelGroup::addFadePoint",
-        result,
-        errorMessage);
+        result);
 }
 
-bool FmodAudioBus::ClearFadePoints(
+std::optional<std::string> FmodAudioBus::ClearFadePoints(
     const std::uint64_t beginDspClock,
-    const std::uint64_t endDspClock,
-    std::string& errorMessage)
+    const std::uint64_t endDspClock)
 {
     if (!HasLiveSystem())
     {
-        errorMessage = "The FMOD bus is no longer valid.";
-        return false;
+        return "The FMOD bus is no longer valid.";
     }
     return ApplyChannelControlResult(
         "FMOD::ChannelGroup::removeFadePoints",
-        busLifetime_->group.Get()->removeFadePoints(beginDspClock, endDspClock),
-        errorMessage);
+        busLifetime_->group.Get()->removeFadePoints(beginDspClock, endDspClock));
 }
 
-std::unique_ptr<IAudioEffectBackend> FmodAudioBus::AddEffect(
-    const AudioEffectType type,
-    std::string& errorMessage)
+std::variant<std::unique_ptr<IAudioEffectBackend>, std::string> FmodAudioBus::AddEffect(
+    const AudioEffectType type)
 {
     if (!HasLiveSystem())
     {
-        errorMessage = "The FMOD bus is no longer valid.";
-        return nullptr;
+        return "The FMOD bus is no longer valid.";
     }
 
     const FmodSystemGeneration& system = busLifetime_->group.System();
@@ -269,8 +242,7 @@ std::unique_ptr<IAudioEffectBackend> FmodAudioBus::AddEffect(
         &created);
     if (result != FMOD_OK || created == nullptr)
     {
-        errorMessage = FmodDetail::MakeFmodError("FMOD::System::createDSPByType", result);
-        return nullptr;
+        return FmodDetail::MakeFmodError("FMOD::System::createDSPByType", result);
     }
     // Released here if adding it or making its wrapper fails.
     FmodHandle<FMOD::DSP> dsp(created, system);
@@ -278,11 +250,9 @@ std::unique_ptr<IAudioEffectBackend> FmodAudioBus::AddEffect(
     result = busLifetime_->group.Get()->addDSP(0, dsp.Get());
     if (result != FMOD_OK)
     {
-        errorMessage = FmodDetail::MakeFmodError("FMOD::ChannelGroup::addDSP", result);
-        return nullptr;
+        return FmodDetail::MakeFmodError("FMOD::ChannelGroup::addDSP", result);
     }
 
-    errorMessage.clear();
     return std::make_unique<FmodAudioEffect>(
         busLifetime_,
         std::move(dsp),

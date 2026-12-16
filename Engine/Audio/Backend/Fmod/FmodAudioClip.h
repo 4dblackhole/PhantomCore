@@ -30,12 +30,11 @@ public:
     // FMOD opens the sound by itself, so polling only reads its open state.
     AudioClipStatus Poll() override;
     [[nodiscard]] AudioClipStatus OpenState() const;
-    std::optional<std::uint64_t> GetDurationMicroseconds(std::string& errorMessage) const override;
+    std::variant<std::uint64_t, std::string> GetDurationMicroseconds() const override;
 
-    [[nodiscard]] std::unique_ptr<IAudioVoiceBackend> Play(
+    [[nodiscard]] std::variant<std::unique_ptr<IAudioVoiceBackend>, std::string> Play(
         const AudioPlaybackSettings& settings,
-        IAudioBusBackend* bus,
-        std::string& errorMessage) override;
+        IAudioBusBackend* bus) override;
 
 private:
     // The sound is never null; it is released with this clip while its generation lives.

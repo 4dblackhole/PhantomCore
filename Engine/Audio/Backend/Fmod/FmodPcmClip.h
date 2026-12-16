@@ -3,8 +3,8 @@
 
 namespace PhantomCore
 {
-[[nodiscard]] std::unique_ptr<IAudioClipBackend> CreateFmodPcmClip(
+[[nodiscard]] std::variant<std::unique_ptr<IAudioClipBackend>, std::string> CreateFmodPcmClip(
     FmodAudioBackend& backend, const std::filesystem::path& path,
-    AudioLoadMode mode, std::string& error);
+    AudioLoadMode mode);
 
 } // namespace PhantomCore

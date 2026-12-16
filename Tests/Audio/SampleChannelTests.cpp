@@ -1,4 +1,5 @@
 #include "PhantomCore.h"
+#include "AudioResults.h"
 #include "SampleChannelTests.h"
 #include "TemporaryWave.h"
 
@@ -68,7 +69,7 @@ namespace
     std::unique_ptr<AudioClip> LoadReady(AudioSystem& audio, const TemporaryWave& wave, const AudioLoadMode mode)
     {
         std::string error;
-        auto clip = audio.LoadSound(wave.path, mode, error);
+        auto clip = Made(audio.LoadSound(wave.path, mode), error);
         Require(clip != nullptr, error);
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
         while (true)
@@ -87,7 +88,7 @@ namespace
     std::unique_ptr<AudioVoice> Start(AudioClip& clip, const AudioPlaybackSettings& settings = {})
     {
         std::string error;
-        auto voice = clip.Play(settings, nullptr, error);
+        auto voice = Made(clip.Play(settings, nullptr), error);
         Require(voice != nullptr, error);
         return voice;
     }
@@ -95,7 +96,7 @@ namespace
     void Restart(AudioVoice& voice, const AudioPlaybackSettings& settings = {})
     {
         std::string error;
-        Require(voice.Restart(settings, nullptr, error), error);
+        Require(Done(voice.Restart(settings, nullptr), error), error);
     }
 
     void WaitReady(AudioSystem& audio, AudioVoice& voice)
@@ -146,7 +147,7 @@ namespace
             audio.Update();
             silent += voice->IsPlaying() ? 0 : 1;
             std::string error;
-            static_cast<void>(voice->Stop(error));
+            static_cast<void>(Done(voice->Stop(), error));
         }
         std::cout << "Restarts around the end: " << restarted << " of " << SweepQuarterMilliseconds
                   << " while still playing, " << silent << " silent.\n";
@@ -173,7 +174,7 @@ namespace
                         std::to_string(voice->SoundingChannels()) + ".");
         }
         std::string error;
-        Require(voice->Stop(error), error);
+        Require(Done(voice->Stop(), error), error);
         audio.Update();
         Require(voice->SoundingChannels() == 0 && !voice->IsPlaying(), "Stop stops every channel.");
     }
@@ -190,19 +191,19 @@ namespace
         Restart(*voice);
         audio.Update();
         Require(voice->SoundingChannels() == SampleChannelRingSize, "Two starts sound on two channels.");
-        Require(voice->SetPaused(true, error), error);
+        Require(Done(voice->SetPaused(true), error), error);
         SleepFor(SettleMilliseconds);
         audio.Update();
         Require(voice->SoundingChannels() == SampleChannelRingSize, "Pausing holds both channels.");
-        Require(voice->SetVolume(0.5F, error), error);
-        Require(voice->SetPaused(false, error), error);
+        Require(Done(voice->SetVolume(0.5F), error), error);
+        Require(Done(voice->SetPaused(false), error), error);
         SleepFor(SettleMilliseconds);
         audio.Update();
         Require(voice->SoundingChannels() == 0, "Resuming plays both channels to the end.");
 
         voice = Start(*clip);
         Restart(*voice);
-        Require(voice->SetPitch(FastPitch, error), error);
+        Require(Done(voice->SetPitch(FastPitch), error), error);
         SleepFor(FastSettleMilliseconds);
         audio.Update();
         Require(voice->SoundingChannels() == 0, "Pitch speeds up both channels.");
@@ -215,17 +216,17 @@ namespace
         SleepFor(SettleMilliseconds);
         audio.Update();
         Require(voice->SoundingChannels() == 1, "The restart's pitch applies to the new channel only.");
-        Require(voice->Stop(error), "Stop after the pitch check: " + error);
+        Require(Done(voice->Stop(), error), "Stop after the pitch check: " + error);
 
         // A restart on a bus plays its new channel through that bus: a bus at FastPitch ends it early.
-        const auto fastBus = audio.CreateBus("fast", nullptr, error);
-        Require(fastBus != nullptr && fastBus->SetPitch(FastPitch, error), error);
+        const auto fastBus = Made(audio.CreateBus("fast", nullptr), error);
+        Require(fastBus != nullptr && Done(fastBus->SetPitch(FastPitch), error), error);
         const auto busVoice = Start(*longClip);
-        Require(busVoice->Restart({}, fastBus.get(), error), error);
+        Require(Done(busVoice->Restart({}, fastBus.get()), error), error);
         SleepFor(SettleMilliseconds);
         audio.Update();
         Require(busVoice->SoundingChannels() == 1, "The restart's bus applies to the new channel only.");
-        Require(busVoice->Stop(error), "Stop after the bus check: " + error);
+        Require(Done(busVoice->Stop(), error), "Stop after the bus check: " + error);
     }
 
     // A paused earlier tail and a restart that seeks: the tail never comes back cut off, and only the seeking start
@@ -239,7 +240,7 @@ namespace
 
         // Restarting a paused voice stops the paused tail; resuming later plays only the new start.
         auto voice = Start(*clip);
-        Require(voice->SetPaused(true, error), error);
+        Require(Done(voice->SetPaused(true), error), error);
         Restart(*voice);
         audio.Update();
         Require(voice->SoundingChannels() == 1, "A restart stops the paused earlier channel.");
@@ -259,7 +260,7 @@ namespace
         SleepFor(SettleMilliseconds);
         audio.Update();
         Require(voice->SoundingChannels() == 1, "The earlier tail was not paused by the seek; the new start waits.");
-        Require(voice->SetPaused(false, error), error);
+        Require(Done(voice->SetPaused(false), error), error);
         SleepFor(SettleMilliseconds);
         audio.Update();
         Require(voice->SoundingChannels() == 0, "Resuming plays the held start to the end, with no cut-off tail.");
@@ -269,7 +270,7 @@ namespace
         voice = Start(*clip);
         AudioPlaybackSettings pastEnd;
         pastEnd.startPositionMicroseconds = static_cast<std::uint64_t>(LongToneMilliseconds) * 1000;
-        Require(!voice->Restart(pastEnd, nullptr, error) && !error.empty(), "A restart past the end fails.");
+        Require(!Done(voice->Restart(pastEnd, nullptr), error) && !error.empty(), "A restart past the end fails.");
         audio.Update();
         Require(voice->SoundingChannels() == 1, "The failed restart's channel is stopped; the earlier one plays on.");
         // The failed start took a slot, so the next start takes the earlier tail's slot, as a third start would.
@@ -278,7 +279,7 @@ namespace
         Require(voice->PreparationState() == AudioPreparationStatus{AudioPreparationState::Ready} &&
                     voice->SoundingChannels() == 1,
                 "The same voice restarts again after the failure.");
-        Require(voice->SetPaused(false, error), error);
+        Require(Done(voice->SetPaused(false), error), error);
         SleepFor(SettleMilliseconds);
         audio.Update();
         Require(voice->SoundingChannels() == 0, "Nothing from the failed restart sounds later.");
@@ -292,28 +293,28 @@ namespace
         std::shared_ptr<AudioClip> clip = LoadReady(audio, wave, AudioLoadMode::SampleAsync);
         AudioPlaybackManager manager;
         std::string error;
-        const auto id = manager.Play(clip, {}, nullptr, error);
+        const auto id = Value(manager.Play(clip, {}, nullptr), error);
         Require(id.has_value(), error);
         for (int start = 0; start < 3; ++start)
-            Require(manager.Restart(*id, {}, nullptr, error), error);
+            Require(Done(manager.Restart(*id, {}, nullptr), error), error);
         audio.Update();
         manager.Update();
         const AudioVoice* const voice = manager.FindVoice(*id);
         Require(manager.PlaybackCount() == 1 && voice != nullptr && voice->SoundingChannels() == SampleChannelRingSize,
                 "Restarts through the manager keep one playback and two channels.");
-        Require(manager.Stop(*id, error) && manager.PlaybackCount() == 0, error);
+        Require(Done(manager.Stop(*id), error) && manager.PlaybackCount() == 0, error);
 
-        std::shared_ptr<AudioBus> first = audio.CreateBus("first", nullptr, error);
+        std::shared_ptr<AudioBus> first = Made(audio.CreateBus("first", nullptr), error);
         Require(first != nullptr, error);
         const std::weak_ptr<AudioBus> firstHeld = first;
-        const auto busId = manager.Play(clip, {}, std::move(first), error);
+        const auto busId = Value(manager.Play(clip, {}, std::move(first)), error);
         Require(busId.has_value(), error);
-        const std::shared_ptr<AudioBus> second = audio.CreateBus("second", nullptr, error);
-        Require(second != nullptr && manager.Restart(*busId, {}, second, error), error);
+        const std::shared_ptr<AudioBus> second = Made(audio.CreateBus("second", nullptr), error);
+        Require(second != nullptr && Done(manager.Restart(*busId, {}, second), error), error);
         Require(!firstHeld.expired(), "The earlier tail keeps its bus after a restart on another bus.");
-        Require(manager.Restart(*busId, {}, second, error), error);
+        Require(Done(manager.Restart(*busId, {}, second), error), error);
         Require(firstHeld.expired(), "The start that replaced the earlier tail releases its bus.");
-        Require(manager.Stop(*busId, error), error);
+        Require(Done(manager.Stop(*busId), error), error);
     }
 
     // A stream still seeks its one channel.
@@ -328,7 +329,7 @@ namespace
         audio.Update();
         Require(voice->SoundingChannels() == 1, "A restarted stream sounds on one channel.");
         std::string error;
-        Require(voice->Stop(error), error);
+        Require(Done(voice->Stop(), error), error);
     }
 
     // Many restarts as Buzz ticks make them: never more channels than the limit, and the cost of one restart.
@@ -354,7 +355,7 @@ namespace
         Require(most == SampleChannelRingSize && voice->SoundingChannels() == SampleChannelRingSize,
                 "Repeated restarts keep two channels, most " + std::to_string(most) + ".");
         std::string error;
-        Require(voice->Stop(error), error);
+        Require(Done(voice->Stop(), error), error);
         audio.Update();
         Require(voice->SoundingChannels() == 0, "Stop after the stress leaves no channel.");
         const auto microseconds = std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count();
@@ -371,7 +372,7 @@ int TestSampleChannels()
         AudioConfig config;
         config.preferredBackend = AudioOutputBackend::NoSound;
         std::string error;
-        Require(audio.Initialize(config, CreateFmodAudioBackend, CreateFmodAudioClipBackend, error), error);
+        Require(Done(audio.Initialize(config, CreateFmodAudioBackend, CreateFmodAudioClipBackend), error), error);
         VerifyRestartAroundEnd(audio);
         VerifyRing(audio);
         VerifyChannelControl(audio);
