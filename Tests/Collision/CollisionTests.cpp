@@ -261,6 +261,38 @@ namespace
               "LH orthographic projection preserves clip-space bounds and depth");
     }
 
+    // A derived value is made once until its owner says that what it derives from changed, and a container keeps its
+    // storage when it is made again.
+    void TestLazyValue()
+    {
+        LazyValue<std::vector<int>> value;
+        const LazyValue<std::vector<int>>& readOnly = value;
+        int fills = 0;
+        const auto fill = [&fills](std::vector<int>& values)
+        {
+            ++fills;
+            values.assign(3, fills);
+        };
+        Check(readOnly.IsStale(), "a new lazy value is stale");
+        const std::vector<int>& first = readOnly.Get(fill);
+        Check(fills == 1 && first.size() == 3 && first.front() == 1 && !readOnly.IsStale(),
+              "the first read makes the value");
+        static_cast<void>(readOnly.Get(fill));
+        Check(fills == 1, "a read of a fresh value does not make it again");
+        value.Invalidate();
+        Check(readOnly.IsStale(), "Invalidate makes the value stale");
+        const std::vector<int>& second = readOnly.Get(fill);
+        Check(fills == 2 && second.front() == 2 && &second == &first && second.data() == first.data(),
+              "a stale value is made again in place");
+        for (int i = 0; i < 100000; ++i)
+        {
+            value.Invalidate();
+            static_cast<void>(value.Get(fill));
+        }
+        Check(fills == 100002 && value.Get(fill).front() == 100002 && !value.IsStale(),
+              "a hundred thousand invalidations make the value each time and leave it fresh");
+    }
+
     void TestCameraMatrices()
     {
 
@@ -1355,6 +1387,7 @@ int TestCollisionAndVisual2D()
     failureCount += TestInputState();
     TestManagedScreenVisual2D();
     TestPublicMathTransforms();
+    TestLazyValue();
     TestCameraMatrices();
     TestPerspectiveFrustum();
     TestOrthographicFrustum();
