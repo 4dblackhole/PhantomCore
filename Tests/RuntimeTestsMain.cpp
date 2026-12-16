@@ -37,8 +37,16 @@
 #include "Collision/CollisionTests.h"
 #include "Audio/ManagedPlaybackTests.h"
 #include "TestFailureReporting.h"
+#include "PhantomCore.h"
 #include <string>
 #include <string_view>
+
+// This program's report of a broken contract (Contract/ContractFailure.h): stderr and the debugger, and the crash cause
+// when a crash dump service runs.
+void ReportContractFailure(const std::string_view report) noexcept
+{
+    PhantomCore::ReportContractFailureToCrashDump(report);
+}
 
 int main(int argc, char** argv)
 {

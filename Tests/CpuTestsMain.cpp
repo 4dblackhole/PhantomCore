@@ -1,4 +1,5 @@
 #include "App/BorrowedTests.h"
+#include "App/ContractFailureTests.h"
 #include "App/FrameFenceTests.h"
 #include "App/ImageFileDecodingTests.h"
 #include "App/ImageFileEncodingTests.h"
@@ -22,6 +23,16 @@
 #include "Collision/Visual2DTextFieldTests.h"
 #include "Text/TextEditTests.h"
 #include "TestFailureReporting.h"
+#include "PhantomCore.h"
+
+#include <string_view>
+
+// This program's report of a broken contract (Contract/ContractFailure.h): stderr and the debugger, and the crash cause
+// when a crash dump service runs.
+void ReportContractFailure(const std::string_view report) noexcept
+{
+    PhantomCore::ReportContractFailureToCrashDump(report);
+}
 
 int main(int argc, char** argv)
 {
@@ -29,11 +40,14 @@ int main(int argc, char** argv)
     // TestBorrowed runs each lifetime violation in a child process of this executable.
     if (argc == 3 && std::string_view(argv[1]) == "--borrow-violation")
         return RunBorrowViolation(argv[2]);
+    // TestContractFailure does the same for a broken contract.
+    if (argc == 3 && std::string_view(argv[1]) == "--contract-violation")
+        return RunContractViolation(argv[2]);
     const int cpuResult = TestCollisionAndVisual2D();
     const int audioResult = TestAudioMixerClockEstimator() + TestSampleChannelRing();
     const int renderingResult = TestRenderSchedule() + TestWindowFrontWatch() + TestImageMipChain() + TestImageFit() + TestImageFileDecoding() +
                                 TestImageFileEncoding() +
-                                TestReleasedImageCache() + TestFrameFence() + TestImageLeases() + TestBorrowed() + TestWin32Resources() + TestRawKeys();
+                                TestReleasedImageCache() + TestFrameFence() + TestImageLeases() + TestBorrowed() + TestContractFailure() + TestWin32Resources() + TestRawKeys();
     const int textResult = TestCaretGeometry() + TestTextEditBoundaries() + TestTextEditBuffer() + TestTextMessages() +
                            TestVisual2DTextField() + TestVisual2DControls() + TestVisual2DDropdown() +
                            TestVisual2DButtons() +

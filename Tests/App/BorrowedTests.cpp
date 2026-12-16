@@ -1,7 +1,6 @@
 #include "BorrowedTests.h"
+#include "ChildProcess.h"
 #include "PhantomCore.h"
-
-#include <Windows.h>
 
 #include <chrono>
 #include <functional>
@@ -21,7 +20,6 @@ namespace
 {
     int failureCount = 0;
     constexpr bool ChecksBorrows = PHANTOMCORE_CHECK_BORROWS != 0;
-    constexpr DWORD ChildWaitMilliseconds = 60000;
 
     void Check(const bool condition, const std::string_view description)
     {
@@ -299,55 +297,6 @@ namespace
         Check(twice < single * 3.0 + 20.0, "Borrowing nodes takes time linear in their count.");
     }
 
-    struct ChildResult
-    {
-        DWORD exitCode{};
-        std::string errors;
-    };
-
-    // Runs this executable with --borrow-violation kind and collects what it wrote to stderr.
-    std::optional<ChildResult> RunChild(const std::string_view kind)
-    {
-        SECURITY_ATTRIBUTES inherit{static_cast<DWORD>(sizeof(SECURITY_ATTRIBUTES)), nullptr, TRUE};
-        HANDLE readEnd{};
-        HANDLE writeEnd{};
-        if (!CreatePipe(&readEnd, &writeEnd, &inherit, 0))
-            return std::nullopt;
-        const std::unique_ptr<void, decltype(&CloseHandle)> reader(readEnd, &CloseHandle);
-        std::unique_ptr<void, decltype(&CloseHandle)> writer(writeEnd, &CloseHandle);
-        SetHandleInformation(readEnd, HANDLE_FLAG_INHERIT, 0);
-        wchar_t executable[MAX_PATH]{};
-        GetModuleFileNameW(nullptr, executable, MAX_PATH);
-        std::wstring command = L"\"" + std::wstring(executable) + L"\" --borrow-violation " +
-                               std::wstring(kind.begin(), kind.end());
-        STARTUPINFOW startup{};
-        startup.cb = sizeof(startup);
-        startup.dwFlags = STARTF_USESTDHANDLES;
-        startup.hStdError = writeEnd;
-        startup.hStdOutput = writeEnd;
-        startup.hStdInput = nullptr;
-        PROCESS_INFORMATION process{};
-        if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr,
-                            &startup, &process))
-            return std::nullopt;
-        const std::unique_ptr<void, decltype(&CloseHandle)> processHandle(process.hProcess, &CloseHandle);
-        const std::unique_ptr<void, decltype(&CloseHandle)> threadHandle(process.hThread, &CloseHandle);
-        // The child holds its own copy; closing ours lets ReadFile see the end once the child is gone.
-        writer.reset();
-        ChildResult result;
-        char buffer[4096]{};
-        DWORD read = 0;
-        while (ReadFile(readEnd, buffer, sizeof(buffer), &read, nullptr) && read > 0)
-            result.errors.append(buffer, read);
-        if (WaitForSingleObject(process.hProcess, ChildWaitMilliseconds) != WAIT_OBJECT_0)
-        {
-            TerminateProcess(process.hProcess, 99);
-            return std::nullopt;
-        }
-        GetExitCodeProcess(process.hProcess, &result.exitCode);
-        return result;
-    }
-
     struct Violation
     {
         std::string_view kind;
@@ -379,7 +328,7 @@ namespace
             if (!stops && !violation.runsWithoutChecks)
                 continue;
             const std::string kind(violation.kind);
-            const auto child = RunChild(violation.kind);
+            const auto child = RunThisExecutable("--borrow-violation", violation.kind);
             if (!child)
             {
                 Check(false, kind + ": the child did not run or did not end in time.");
@@ -388,9 +337,9 @@ namespace
             Check(stops == (child->exitCode != 0), kind + ": exit code " + std::to_string(child->exitCode) + ".");
             if (!stops)
                 continue;
-            const bool named = child->errors.find(violation.expected) != std::string::npos;
-            Check(named && child->errors.find(violation.secondExpected) != std::string::npos,
-                  kind + ": the report names the object and the borrow: " + child->errors);
+            const bool named = child->output.find(violation.expected) != std::string::npos;
+            Check(named && child->output.find(violation.secondExpected) != std::string::npos,
+                  kind + ": the report names the object and the borrow: " + child->output);
         }
     }
 } // namespace

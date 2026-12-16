@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <Filter Include="Shared" />
+    <Filter Include="Shared\Contract" />
     <Filter Include="Core\Rendering" />
     <Filter Include="Core\Diagnostics" />
     <Filter Include="Platform.Win32">
@@ -187,6 +189,8 @@
     <ClInclude Include="..\Core\Diagnostics\EngineDiagnostics.h"><Filter>Core\Diagnostics</Filter></ClInclude>
     <ClInclude Include="..\Core\System\Camera.h"><Filter>Core\System</Filter></ClInclude>
     <ClInclude Include="..\Platform.Win32\System\Borrowed.h"><Filter>Platform.Win32\System</Filter></ClInclude>
+    <ClInclude Include="..\Platform.Win32\System\ContractFailureReport.h"><Filter>Platform.Win32\System</Filter></ClInclude>
+    <ClInclude Include="..\..\Shared\Contract\ContractFailure.h"><Filter>Shared\Contract</Filter></ClInclude>
     <ClInclude Include="..\Core\System\HighResolutionClock.h"><Filter>Core\System</Filter></ClInclude>
     <ClInclude Include="..\Core\System\MeshInstance.h"><Filter>Core\System</Filter></ClInclude>
     <ClInclude Include="..\Core\System\LazyValue.h"><Filter>Core\System</Filter></ClInclude>
@@ -273,6 +277,7 @@
     <ClCompile Include="..\Core\App\MainLoopWatch.cpp"><Filter>Core\App</Filter></ClCompile>
     <ClCompile Include="..\Core\System\Camera.cpp"><Filter>Core\System</Filter></ClCompile>
     <ClCompile Include="..\Platform.Win32\System\Borrowed.cpp"><Filter>Platform.Win32\System</Filter></ClCompile>
+    <ClCompile Include="..\Platform.Win32\System\ContractFailureReport.cpp"><Filter>Platform.Win32\System</Filter></ClCompile>
     <ClCompile Include="..\Core\System\HighResolutionClock.cpp"><Filter>Core\System</Filter></ClCompile>
     <ClCompile Include="..\Core\System\MeshInstance.cpp"><Filter>Core\System</Filter></ClCompile>
     <ClCompile Include="..\Core\System\TransformNode.cpp"><Filter>Core\System</Filter></ClCompile>

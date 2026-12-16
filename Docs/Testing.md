@@ -22,6 +22,8 @@
   크기·trivially copyable, 자식 프로세스(`--borrow-violation <종류>`)로 힙·지역 대상 소멸, 복사가 남은 소멸, 빌림 둘, 빈 역참조는
   보고 줄과 함께 멈추고 먼저 리셋하면 통과. 엔진 대상: 노드·Canvas 빌림 수, null 포인터 빌림, Update 중 자기 제거, 빌린 노드·부모
   제거·Update 중 미뤄진 제거·Canvas 소멸 위반, 노드 1만·2만 개를 빌리고 놓는 시간이 거의 선형, 그 뒤 Canvas가 모두 없앰).
+  계약 위반(`ContractFailureTests`: 자식 프로세스(`--contract-violation <종류>`)가 `FailContract`로 종료 코드 3과
+  `contract failed: <무엇> at <파일>(<줄>) in <함수>` 보고를 남기고, 이어서 아무것도 깨지 않는 자식은 종료 코드 0·보고 없음).
 - SDK 프로젝트를 참조하지 않고 엔진 CPU 소스를 직접 빌드한다. FMOD와 장치를 쓰지 않는다. 본문은 통합 테스트와 공유한다.
 - CPU CI는 Debug·Release·QA에서 없는 `FmodRoot`로 빌드·실행하고 스타일 검사도 돌린다. 실제 GPU·오디오 검증을 대신하지 않는다.
 - CPU 소스를 더하면 이 프로젝트의 소스·필터 목록도 고친다. 장치가 필요한 검사는 통합 테스트에 둔다.
