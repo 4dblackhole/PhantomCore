@@ -1,4 +1,5 @@
 #include "Visual2D/D3D12Visual2DRenderer.h"
+#include "Contract/ContractFailure.h"
 #include "../../Math/DirectXMathBridge.h"
 #include "Visual2D/ImageCacheKey.h"
 #include "Texture/D3D12TextureRendering.h"
@@ -498,15 +499,25 @@ struct D3D12Visual2DRenderer::Impl
         return rendering.TryLoadFontFile(std::filesystem::path(font.value));
     }
 
-    // A font that does not load (an uninstalled family, a missing file, bytes that are not a font) is reported
-    // once: the first resolve throws its reason as std::runtime_error, as it did before failures were kept, and
-    // the cache keeps an empty handle for it, so later resolves return that empty handle and its text is not
-    // drawn rather than failing every frame. No other font takes its place.
+    // A font that does not load (an uninstalled family, a missing file, bytes that are not a font) is an expected
+    // failure: its reason goes once to the run's diagnostics, and the cache keeps an empty handle for it, so its
+    // text is not drawn and later resolves do not read it again. No other font takes its place.
+    // The renderer's default font, Segoe UI, which every supported Windows has.
+    [[nodiscard]] static FontHandle RequireDefaultFont(TextRenderSystem& rendering)
+    {
+        auto loaded = rendering.TryLoadSystemFont(L"Segoe UI");
+        if (const std::string* const failure = std::get_if<std::string>(&loaded))
+            // style-allow(throw): a real error (2-A): a Windows without Segoe UI cannot start; Engine::Run reports it.
+            throw std::runtime_error(*failure);
+        return std::get<FontHandle>(std::move(loaded));
+    }
+
     [[nodiscard]] static FontHandle ResolveFont(
         TextRenderSystem& rendering,
         const FontHandle& defaultFont,
         std::unordered_map<std::wstring, FontHandle>& cache,
-        const TextFont& font)
+        const TextFont& font,
+        IEngineDiagnosticSink* const diagnostics)
     {
         if (UsesDefaultFont(font))
         {
@@ -520,10 +531,12 @@ struct D3D12Visual2DRenderer::Impl
         }
 
         std::variant<FontHandle, std::string> loaded = LoadFont(rendering, font);
-        if (std::string* const failure = std::get_if<std::string>(&loaded))
+        if (const std::string* const failure = std::get_if<std::string>(&loaded))
         {
             cache.emplace(std::move(key), FontHandle{});
-            throw std::runtime_error(std::move(*failure));
+            if (diagnostics != nullptr)
+                diagnostics->OnEngineRecord("Visual2D font not loaded, its text is not drawn: " + *failure);
+            return {};
         }
         FontHandle resolved = std::get<FontHandle>(std::move(loaded));
         cache.emplace(std::move(key), resolved);
@@ -572,16 +585,16 @@ struct D3D12Visual2DRenderer::Impl
 
     static TextLayoutHandle ResolveLayout(TextRenderSystem &rendering, TextPath &path,
                                           const TextContentHandle &source, TextDrawCommand &command,
-                                          std::uint64_t renderIndex)
+                                          std::uint64_t renderIndex, IEngineDiagnosticSink* const diagnostics)
     {
         if (!source)
-            throw std::invalid_argument("A Visual2D text packet requires content.");
+            FailContract("A Visual2D text packet requires content.");
         auto &retained = path.cache[source.get()];
         if (retained.source.expired())
         {
             // Publish only after font resolution succeeds, so a failed
             // file/font lookup cannot leave a partially initialized entry.
-            auto font = ResolveFont(rendering, path.defaultFont, path.fonts, source->font);
+            auto font = ResolveFont(rendering, path.defaultFont, path.fonts, source->font, diagnostics);
             retained = {};
             retained.source = source;
             retained.font = std::move(font);
@@ -611,16 +624,17 @@ struct D3D12Visual2DRenderer::Impl
 
     void Initialize(MeshRenderSystem &meshes, TextRenderSystem &text, const DXGI_FORMAT depthStencilFormat,
                     D3D12Detail::FrameDrawRecorder *const recorder, const D3D12Detail::FrameFence &fence,
-                    const ReleasedImageLimits limits)
+                    const ReleasedImageLimits limits, IEngineDiagnosticSink *const sink)
     {
         frameDraws = recorder;
+        diagnostics = sink;
         if (initialized)
         {
-            throw std::logic_error("The D3D12 Visual2D renderer is already initialized.");
+            FailContract("The D3D12 Visual2D renderer is already initialized.");
         }
         if (MeshRenderingBackend::Device(meshes) == nullptr)
         {
-            throw std::logic_error("The mesh renderer has no D3D12 device.");
+            FailContract("The mesh renderer has no D3D12 device.");
         }
 
         releasedImages = ReleasedImageCache(limits);
@@ -635,7 +649,7 @@ struct D3D12Visual2DRenderer::Impl
         const RectangleShape rectangle(1.0F, 1.0F);
         imageMesh = meshes.CreateMesh<
             VertexPositionUvColor>(rectangle);
-        screenText.defaultFont = text.LoadSystemFont(L"Segoe UI");
+        screenText.defaultFont = RequireDefaultFont(text);
 
         TextRenderingBackend::Initialize(
             textureTextRendering,
@@ -643,7 +657,7 @@ struct D3D12Visual2DRenderer::Impl
             meshes.Textures(),
             frameDraws,
             DXGI_FORMAT_R8G8B8A8_UNORM);
-        textureText.defaultFont = textureTextRendering.LoadSystemFont(L"Segoe UI");
+        textureText.defaultFont = RequireDefaultFont(textureTextRendering);
         CreateRectanglePipeline(depthStencilFormat);
         CreateVisualPipeline(depthStencilFormat);
         initialized = true;
@@ -741,11 +755,11 @@ struct D3D12Visual2DRenderer::Impl
     [[nodiscard]] std::variant<ImageHandle, std::string> LoadImageFile(
         const std::filesystem::path& path, const ImageFit fit)
     {
-        if (!initialized || meshRendering == nullptr || path.empty())
-        {
-            throw std::invalid_argument(
-                "Loading a Visual2D image requires an initialized renderer and path.");
-        }
+        if (!initialized || meshRendering == nullptr)
+            FailContract("Loading a Visual2D image requires an initialized renderer.");
+        // An empty path can come from content (a skin entry left blank): a reason, as a file that does not load.
+        if (path.empty())
+            return std::string("Loading a Visual2D image requires a path.");
 
         const std::filesystem::path normalized = path.lexically_normal();
         const FileImageKey cacheKey{Visual2DDetail::ImageCacheKey(normalized), ImageFitStep(fit)};
@@ -943,15 +957,11 @@ struct D3D12Visual2DRenderer::Impl
         const std::uint32_t width, const std::uint32_t height, const std::span<const std::uint8_t> rgba8)
     {
         if (!initialized || meshRendering == nullptr)
-        {
-            throw std::logic_error("Creating a pixel image requires an initialized renderer.");
-        }
+            FailContract("Creating a pixel image requires an initialized renderer.");
+        // The pixels are the caller's computed image (a waveform, a graph): a size that does not fit is a reason.
         const std::uint64_t byteCount = static_cast<std::uint64_t>(width) * height * 4;
         if (width == 0 || height == 0 || rgba8.size() != byteCount)
-        {
-            throw std::invalid_argument(
-                "A pixel image needs a positive size and exactly width * height * 4 RGBA8 bytes.");
-        }
+            return std::string("A pixel image needs a positive size and exactly width * height * 4 RGBA8 bytes.");
         ReclaimRetiredSlots(pixelSlots);
         TextureManager& textures = meshRendering->Textures();
         ImageResource resource{};
@@ -1550,7 +1560,7 @@ struct D3D12Visual2DRenderer::Impl
     {
         if (!text.text)
         {
-            throw std::invalid_argument("A text packet requires content.");
+            FailContract("A text packet requires content.");
         }
         StartTextBatch(target);
         const Rect bounds = packet.bounds;
@@ -1643,13 +1653,13 @@ struct D3D12Visual2DRenderer::Impl
     [[nodiscard]] TextLayoutHandle ResolveScreenText(const TextContentHandle& source, TextDrawCommand& command,
                                                      const std::uint64_t renderIndex)
     {
-        return ResolveLayout(*screenTextRendering, screenText, source, command, renderIndex);
+        return ResolveLayout(*screenTextRendering, screenText, source, command, renderIndex, diagnostics);
     }
 
     [[nodiscard]] TextLayoutHandle ResolveTextureText(const TextContentHandle& source, TextDrawCommand& command,
                                                       const std::uint64_t renderIndex)
     {
-        return ResolveLayout(textureTextRendering, textureText, source, command, renderIndex);
+        return ResolveLayout(textureTextRendering, textureText, source, command, renderIndex, diagnostics);
     }
 
     void DrawScreenText(const CanvasTarget& target)
@@ -1671,6 +1681,8 @@ struct D3D12Visual2DRenderer::Impl
 
     // Borrowed siblings and device: D3D12Renderer owns them and declares this system after them, so it is
     // destroyed (and shut down) first.
+    // Borrowed: the run's diagnostic sink (EngineConfig), which outlives the renderer; null without one.
+    IEngineDiagnosticSink* diagnostics{};
     Borrowed<MeshRenderSystem> meshRendering;
     Borrowed<TextRenderSystem> screenTextRendering;
     ID3D12Device* device{}; // Borrowed (a COM object), as above.
@@ -1743,10 +1755,11 @@ void D3D12Visual2DRenderer::Initialize(
     const DXGI_FORMAT depthStencilFormat,
     D3D12Detail::FrameDrawRecorder* const frameDraws,
     const D3D12Detail::FrameFence& frameFence,
-    const ReleasedImageLimits releasedImages)
+    const ReleasedImageLimits releasedImages,
+    IEngineDiagnosticSink* const diagnostics)
 {
     implementation_->Initialize(
-        meshRendering, textRendering, depthStencilFormat, frameDraws, frameFence, releasedImages);
+        meshRendering, textRendering, depthStencilFormat, frameDraws, frameFence, releasedImages, diagnostics);
 }
 
 void D3D12Visual2DRenderer::Shutdown() noexcept
@@ -1791,7 +1804,7 @@ std::optional<Size> D3D12Visual2DRenderer::GetImageSize(
 ImagePreparationStatus D3D12Visual2DRenderer::PrepareImages(const std::span<const ImageRequest> requests)
 {
     if (!IsInitialized())
-        throw std::logic_error("Image preparation requires an initialized Visual2D renderer.");
+        FailContract("Image preparation requires an initialized Visual2D renderer.");
     // The Client polls this until its images are ready, so the scratch keeps its elements (and their buffers)
     // between calls and only its first missingCount are this call's. An image a live or kept one covers is not read;
     // a kept one whose file changed covers nothing.
@@ -1829,7 +1842,7 @@ void D3D12Visual2DRenderer::BeginScreenFrame(
     const std::uint64_t renderIndex, const std::uint32_t frameIndex)
 {
     if (frameIndex >= D3D12Detail::FrameCount)
-        throw std::logic_error("The Visual2D frame index is invalid.");
+        FailContract("The Visual2D frame index is invalid.");
     // BeginFrame already waited for this slot. Release retired targets even
     // when no Canvas texture pass is submitted in the new frame.
     auto& targets = implementation_->renderTargetsInFlight[frameIndex];
@@ -1852,7 +1865,7 @@ void D3D12Visual2DRenderer::SubmitScreen(
         context.meshRendering == state.meshRendering && context.textRendering == state.screenTextRendering;
     if (!initialized || !sameServices || context.renderIndex != state.screenRenderIndex)
     {
-        throw std::logic_error("The D3D12 Visual2D renderer is not initialized for this context.");
+        FailContract("The D3D12 Visual2D renderer is not initialized for this context.");
     }
 
     if (state.screenCanvasCount == state.screenCanvases.size())
@@ -1912,14 +1925,14 @@ void D3D12Visual2DRenderer::SubmitPlane(
     const bool openFrame = frame != nullptr && frame->commandList != nullptr &&
         context.frameIndex < D3D12Detail::FrameCount;
     if (!initialized || !screenContext || !openFrame)
-        throw std::logic_error("The world Canvas requires an active renderer frame.");
+        FailContract("The world Canvas requires an active renderer frame.");
     if (!IsPositiveFinite(surfaceWorldSize))
-        throw std::invalid_argument("A world UI plane must have positive finite size.");
+        FailContract("A world UI plane must have positive finite size.");
 
     const Size canvasSize = canvas.LogicalSize();
     if (!IsPositiveFinite(canvasSize) || canvasSize.width > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION ||
         canvasSize.height > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION)
-        throw std::invalid_argument("The world Canvas exceeds the texture dimensions.");
+        FailContract("The world Canvas exceeds the texture dimensions.");
     canvas.CollectDrawList(state.textureDrawing.commands);
     const Impl::RecordedPackets recorded(state.textureDrawing.commands);
     if (recorded.packets.empty()) return;
@@ -1955,7 +1968,7 @@ RenderTargetTextureHandle D3D12Visual2DRenderer::CreateCanvasRenderTarget(
 {
     if (!IsInitialized())
     {
-        throw std::logic_error(
+        FailContract(
             "The D3D12 Visual2D renderer must be initialized first.");
     }
     return implementation_->meshRendering->Textures().
@@ -1985,7 +1998,7 @@ void D3D12Visual2DRenderer::RecordCanvasTexture(
         context.frameIndex < D3D12Detail::FrameCount;
     if (!ready || !openFrame)
     {
-        throw std::invalid_argument(
+        FailContract(
             "The Canvas texture pass received an invalid context.");
     }
 

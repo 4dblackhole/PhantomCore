@@ -266,7 +266,8 @@ void D3D12Renderer::Initialize(
         depthStencilFormat_,
         &frameDraws_,
         frameFence_,
-        releasedImages);
+        releasedImages,
+        diagnostics.sink);
     visual2DRenderSystem_ = std::move(visual2DBackend);
     imageReadbacks_ = std::make_unique<FrameImageReadbackQueue>(*device_.Get(), D3D12Detail::FrameCount);
 }

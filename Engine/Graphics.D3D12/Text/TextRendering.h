@@ -175,10 +175,6 @@ public:
     // it are gone (an executable resource lives as long as the process).
     [[nodiscard]] std::variant<FontHandle, std::string> TryLoadFontMemory(
         std::span<const std::byte> fontBytes);
-    [[nodiscard]] FontHandle LoadSystemFont(
-        std::wstring_view familyName);
-    [[nodiscard]] FontHandle LoadFontFile(
-        const std::filesystem::path& fontFile);
 
     [[nodiscard]] TextLayoutHandle CreateLayout(std::wstring_view text, const TextDrawCommand &command);
     // Uses the prepared font/size/alignment; command contributes only

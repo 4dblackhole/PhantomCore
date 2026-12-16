@@ -344,7 +344,7 @@ namespace
         }
         void Initialize(const EngineServices &services) override
         {
-            font_ = services.textRendering.LoadSystemFont(L"Segoe UI");
+            font_ = std::get<FontHandle>(services.textRendering.TryLoadSystemFont(L"Segoe UI"));
             load_->Initialize(services, font_);
         }
         bool Update(const UpdateContext &context) override
