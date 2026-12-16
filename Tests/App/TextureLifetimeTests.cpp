@@ -1,10 +1,12 @@
 #include "TextureLifetimeTests.h"
+#include "GraphicsContractTests.h"
 #include "PhantomCore.h"
 #include <array>
 #include <chrono>
 #include <future>
 #include <vector>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -105,14 +107,6 @@ namespace
             Require(!firstUpload_.expired(), "A submitted upload must retain its descriptor lease until its fence.");
             report_.retained = RequireTextures(textures_->TryLoadTextureSet(paths));
             const auto originalSize = report_.retained->Size();
-            auto wrongThread = std::async(std::launch::async, [this]
-            {
-                try { static_cast<void>(textures_->TryAppendTexture(report_.retained, imagePath_)); }
-                catch (const std::logic_error&) { return true; }
-                return false;
-            });
-            Require(wrongThread.get() && report_.retained->Size() == originalSize,
-                "A foreign thread must be rejected before texture mutation.");
             const auto missing = textures_->TryAppendTexture(report_.retained, imagePath_.parent_path() / L"missing.png");
             Require(std::holds_alternative<std::string>(missing) && report_.retained->Size() == originalSize,
                 "A missing image file must be returned as a reason and leave the set unchanged.");
@@ -201,10 +195,6 @@ namespace
         void Initialize(const EngineServices& services) override
         {
             auto& textures = services.meshRendering.Textures();
-            bool rejected = false;
-            try { static_cast<void>(textures.TryAppendTexture(old_, "missing-texture-generation.bmp")); }
-            catch (const std::invalid_argument&) { rejected = true; }
-            Require(rejected, "An old-generation handle must be rejected before decoding its path.");
             bool filled = false;
             auto live = FillDescriptorHeap(textures, filled);
             Require(filled && !live.empty(), "The new heap must fill with live targets.");
@@ -222,6 +212,30 @@ namespace
         void Shutdown() noexcept override {}
     private:
         TextureSetHandle& old_;
+    };
+
+    // A headless engine whose Initialize hands its texture manager to `initialize`; it ends after the first Update.
+    class TextureContractClient final : public IGameClient
+    {
+    public:
+        explicit TextureContractClient(std::function<void(TextureManager&)> initialize)
+            : initialize_(std::move(initialize))
+        {
+        }
+        EngineConfig GetEngineConfig() const override
+        {
+            EngineConfig config;
+            config.showWindow = false;
+            config.audio.preferredBackend = AudioOutputBackend::NoSound;
+            return config;
+        }
+        void Initialize(const EngineServices& services) override { initialize_(services.meshRendering.Textures()); }
+        bool Update(const UpdateContext&) override { return false; }
+        void Render(const RenderContext&) override {}
+        void OnResize(std::uint32_t, std::uint32_t) override {}
+        void Shutdown() noexcept override {}
+    private:
+        std::function<void(TextureManager&)> initialize_;
     };
 
     int RunOnFreshThread(std::unique_ptr<IGameClient> client, GraphicsDiagnostics& diagnostics)
@@ -260,10 +274,36 @@ int TestTextureLifetime()
                     right == std::array<std::uint8_t, 3>{0, 0, 255},
                 "Red and blue targets must retain independent contents through presentation.");
     }
+    Require(BreaksGraphicsContract("texture-foreign-thread", "Texture operations require the renderer owner thread."),
+            "A texture call from a foreign thread must end the program before texture mutation.");
+    Require(BreaksGraphicsContract("texture-old-generation",
+                                   "The texture set does not belong to this texture manager generation."),
+            "An old-generation handle must end the program before its path is decoded.");
     GraphicsDiagnostics nextDiagnostics;
     if (RunOnFreshThread(std::make_unique<NextGenerationClient>(report.retained), nextDiagnostics) != 0) return 1;
     std::cout << "Owner-thread rejection, append slot preservation and renderer-generation isolation passed.\n";
     std::cout << "Descriptor reuse: 200 released targets, live-capacity limit "
                  "and 64 GPU frames with independent target colors passed.\n";
+    return 0;
+}
+
+int RunTextureContractViolation(const std::string_view kind)
+{
+    constexpr std::array<std::uint8_t, 4> White{255, 255, 255, 255};
+    TextureSetHandle kept;
+    const auto make = [&kept, &White](TextureManager& textures) { kept = textures.CreateTextureSet(1, 1, White); };
+    if (kind == "texture-foreign-thread")
+        return Run(std::make_unique<TextureContractClient>([&](TextureManager& textures) {
+            make(textures);
+            std::async(std::launch::async, [&] { static_cast<void>(textures.TryAppendTexture(kept, "x.png")); }).get();
+        }));
+    if (kind == "texture-old-generation")
+    {
+        // The set of an engine that ended, offered to the next one.
+        static_cast<void>(Run(std::make_unique<TextureContractClient>(make)));
+        return Run(std::make_unique<TextureContractClient>([&](TextureManager& textures) {
+            static_cast<void>(textures.TryAppendTexture(kept, "missing-texture-generation.bmp"));
+        }));
+    }
     return 0;
 }

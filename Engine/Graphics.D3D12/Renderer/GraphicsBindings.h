@@ -1,12 +1,12 @@
 #pragma once
 
+#include "Contract/ContractFailure.h"
 #include "System/Borrowed.h"
 
 #include <d3d12.h>
 
 #include <array>
 #include <cstdint>
-#include <stdexcept>
 
 namespace PhantomCore::D3D12Detail
 {
@@ -64,7 +64,7 @@ public:
     void Table(const std::uint32_t parameter, const D3D12_GPU_DESCRIPTOR_HANDLE start)
     {
         if (parameter >= tables_.size())
-            throw std::out_of_range("A tracked descriptor table uses a root parameter past the tracked range.");
+            FailContract("A tracked descriptor table uses a root parameter past the tracked range.");
         if (tables_[parameter] == start.ptr)
             return;
         commands_->SetGraphicsRootDescriptorTable(parameter, start);

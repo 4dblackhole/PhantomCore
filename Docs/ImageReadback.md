@@ -26,7 +26,7 @@ if (capture.valid() && capture.wait_for(std::chrono::seconds(0)) == std::future_
 - 요청한 프레임을 제출한 뒤, 이후 프레임이나 resize·종료의 GPU 대기에서 완료된다. 캡처 때문에 GPU 대기를 더하지 않는다.
 - `Render`/`Update`에서는 future를 기다리지 말고 준비 여부만 본다(기다리면 렌더 루프가 멈춰 완료되지 않는다).
 - 정상 종료에서는 `Client::Shutdown` 전에 완료된다.
-- 열린 프레임이 아닌 context의 요청과 자원 할당 실패는 호출할 때 예외를 던진다.
+- 열린 프레임이 아닌 context의 요청은 계약 위반(`FailContract`)이고, 자원 할당 실패는 호출할 때 예외를 던진다.
 - 요청 뒤 프레임 제출이 취소되거나, 복사가 끝나기 전에 장치를 잃거나, CPU 읽기가 실패하면 future의 `get()`이 예외를 던진다.
   장치를 잃으면 fence 대기가 GPU가 끝난 것처럼 돌아오므로 그때 끝나는 프레임은 그리지 않은 것으로 본다.
 
@@ -61,6 +61,6 @@ if (capture.valid() && capture.wait_for(std::chrono::seconds(0)) == std::future_
 - 예상할 수 있는 실패(디스크 가득 참, 권한 없음, 파일 있음)는 결과 값이다. 예외를 던지지 않는다.
 - 쓰기 스레드는 엔진이 끝날 때 남은 파일을 다 쓰고 끝난다. 아직 제출되지 않은 요청은 `Cancelled`로 끝난다.
   `Run`이 돌아오면 모든 결과가 끝나 있다.
-- 열린 프레임이 아닌 context의 요청은 `ReadImage`처럼 `std::logic_error`를 던진다.
+- 열린 프레임이 아닌 context의 요청은 `ReadImage`처럼 계약 위반(`FailContract`)이다.
 
 검증: `--image-files`, CPU 테스트의 `ImageFileEncodingTests`. 렌더 루프 비용은 `--image-file-timing <폭> <높이>`로 잰다.

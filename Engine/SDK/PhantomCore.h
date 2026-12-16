@@ -7708,8 +7708,8 @@ public:
     [[nodiscard]] std::variant<TextureSetHandle, std::string> TryAppendTexture(
         const TextureSetHandle& textureSet, const std::filesystem::path& path, ImageFit fit = {});
     // Pixel textures: tightly packed RGBA8 rows, top row first, exactly width * height * 4 bytes.
-    // The pixels are copied. Like files, they must be created on the render thread; a wrong size
-    // throws std::invalid_argument before any upload is recorded.
+    // The pixels are copied. Like files, they must be created on the render thread; another thread or a wrong size
+    // is a broken contract (FailContract) before any upload is recorded.
     [[nodiscard]] TextureSetHandle CreateTextureSet(
         std::uint32_t width, std::uint32_t height, std::span<const std::uint8_t> rgba8);
     [[nodiscard]] TextureSetHandle AppendTexture(const TextureSetHandle& textureSet,

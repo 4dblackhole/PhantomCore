@@ -1,6 +1,7 @@
 #include "Shader/ShaderCompiler.h"
 
 #include "Shader/Generated/BuiltInShaders.inl"
+#include "Contract/ContractFailure.h"
 
 #include <d3dcompiler.h>
 
@@ -37,7 +38,7 @@ namespace
     {
         const auto found = std::ranges::find(ShaderSources, shader, &ShaderSource::shader);
         if (found == ShaderSources.end())
-            throw std::invalid_argument("The requested built-in shader is unknown.");
+            FailContract("The requested built-in shader is unknown.");
         return *found;
     }
 }
@@ -70,18 +71,16 @@ Microsoft::WRL::ComPtr<ID3DBlob> CompileShader(
         byteCode.ReleaseAndGetAddressOf(),
         errors.ReleaseAndGetAddressOf());
 
-    if (FAILED(result))
+    if (FAILED(result) && errors != nullptr)
     {
-        const std::string details = errors != nullptr
-            ? std::string(
-                static_cast<const char*>(errors->GetBufferPointer()),
-                errors->GetBufferSize())
-            : "No compiler diagnostics were returned.";
-        throw std::runtime_error(
-            "Shader compilation failed for " +
-            std::string(source.name) + ":\n" +
-            details);
+        // The built-in source did not compile: a bug in it, named with the compiler's diagnostics.
+        const std::string details(static_cast<const char*>(errors->GetBufferPointer()), errors->GetBufferSize());
+        FailContract("Shader compilation failed for " + std::string(source.name) + ":\n" + details);
     }
+    if (FAILED(result))
+        // style-allow(throw): a real error (2-A): the compiler failed without diagnostics; Engine::Run reports it.
+        throw std::runtime_error(
+            "Shader compilation failed for " + std::string(source.name) + ":\nNo compiler diagnostics were returned.");
 
     return byteCode;
 }

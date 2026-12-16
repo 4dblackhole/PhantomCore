@@ -3,6 +3,7 @@
 #include "Text/D3D12TextRendering.h"
 #include "Renderer/FrameImageReadbackQueue.h"
 #include "Renderer/D3D12Error.h"
+#include "Contract/ContractFailure.h"
 #include "Renderer/CommandAllocator.h"
 #include "Renderer/FenceWait.h"
 #include "Renderer/FrameDrawRecord.h"
@@ -168,7 +169,7 @@ namespace
     {
         const auto* frame = RenderFrameContext::Find(context);
         if (frame == nullptr || frame->imageReadbacks == nullptr)
-            throw std::logic_error("A frame image request requires an active engine RenderContext.");
+            FailContract("A frame image request requires an active engine RenderContext.");
         return *frame->imageReadbacks;
     }
 } // namespace
@@ -312,9 +313,7 @@ void D3D12Renderer::Resize(
 RenderContext D3D12Renderer::BeginFrame(const ClearColor& clearColor)
 {
     if (frameOpen_)
-    {
-        throw std::logic_error("A D3D12 frame is already open.");
-    }
+        FailContract("A D3D12 frame is already open.");
 
     // This is the normal per-frame synchronization point.  It waits only
     // when the allocator/back buffer selected for reuse is still in use;
@@ -413,9 +412,7 @@ RenderContext D3D12Renderer::BeginFrame(const ClearColor& clearColor)
 void D3D12Renderer::EndFrame()
 {
     if (!frameOpen_)
-    {
-        throw std::logic_error("No D3D12 frame is open.");
-    }
+        FailContract("No D3D12 frame is open.");
 
     // Client scenes only submit high-level MeshInstances.  The renderer
     // resolves material pipelines, batches instances, and records draws
@@ -650,6 +647,7 @@ void D3D12Renderer::RemoveDeviceForDiagnosticsTest()
 {
     Microsoft::WRL::ComPtr<ID3D12Device5> device;
     if (device_ == nullptr || FAILED(device_.As(&device)))
+        // style-allow(throw): a real error (2-A): the PC cannot run this diagnostics test; Engine::Run reports it.
         throw std::runtime_error("This Windows version cannot remove the D3D12 device on request.");
     device->RemoveDevice();
 }
@@ -811,9 +809,8 @@ void D3D12Renderer::CreateCommandObjects()
 
     fenceEvent_.Reset(CreateEventW(nullptr, FALSE, FALSE, nullptr));
     if (!fenceEvent_)
-    {
+        // style-allow(throw): a real error (2-A): Windows has no event left at start; Engine::Run reports it.
         throw std::runtime_error("CreateEventW failed for the D3D12 fence.");
-    }
 }
 
 void D3D12Renderer::CreateSwapChain(const HWND window)
