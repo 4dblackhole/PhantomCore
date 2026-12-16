@@ -80,6 +80,10 @@
     <ClInclude Include="App\TextMessageTests.h"><Filter>App</Filter></ClInclude>
     <ClCompile Include="App\RawKeyTests.cpp"><Filter>App</Filter></ClCompile>
     <ClInclude Include="App\RawKeyTests.h"><Filter>App</Filter></ClInclude>
+    <ClCompile Include="App\ChildProcess.cpp"><Filter>App</Filter></ClCompile>
+    <ClInclude Include="App\ChildProcess.h"><Filter>App</Filter></ClInclude>
+    <ClCompile Include="App\ContractFailureTests.cpp"><Filter>App</Filter></ClCompile>
+    <ClInclude Include="App\ContractFailureTests.h"><Filter>App</Filter></ClInclude>
     <ClCompile Include="..\Engine\Core\Text\CaretGeometry.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Text\TextBoundaries.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Text\TextEditBuffer.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>

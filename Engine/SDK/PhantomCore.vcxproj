@@ -172,6 +172,8 @@
     <ClInclude Include="..\Core\Diagnostics\EngineDiagnostics.h" />
     <ClInclude Include="..\Core\System\Camera.h" />
     <ClInclude Include="..\Platform.Win32\System\Borrowed.h" />
+    <ClInclude Include="..\Platform.Win32\System\ContractFailureReport.h" />
+    <ClInclude Include="..\..\Shared\Contract\ContractFailure.h" />
     <ClInclude Include="..\Core\System\HighResolutionClock.h" />
     <ClInclude Include="..\Core\System\MeshInstance.h" />
     <ClInclude Include="..\Core\System\LazyValue.h" />
@@ -267,6 +269,7 @@
     <ClCompile Include="..\Core\App\MainLoopWatch.cpp" />
     <ClCompile Include="..\Core\System\Camera.cpp" />
     <ClCompile Include="..\Platform.Win32\System\Borrowed.cpp" />
+    <ClCompile Include="..\Platform.Win32\System\ContractFailureReport.cpp" />
     <ClCompile Include="..\Core\System\HighResolutionClock.cpp" />
     <ClCompile Include="..\Core\System\MeshInstance.cpp" />
     <ClCompile Include="..\Core\System\TransformNode.cpp" />

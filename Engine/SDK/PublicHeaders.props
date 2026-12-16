@@ -4,6 +4,7 @@
        repository-relative entries in declaration order: quoted includes are
        removed when the public facade is generated. -->
   <ItemGroup>
+    <CorePublicHeader Include="Engine\Platform.Win32\System\ContractFailureReport.h" />
     <CorePublicHeader Include="Engine\Platform.Win32\System\Borrowed.h" />
     <CorePublicHeader Include="Engine\Platform.Win32\System\ComApartment.h" />
     <CorePublicHeader Include="Engine\Platform.Win32\System\UniqueHandle.h" />

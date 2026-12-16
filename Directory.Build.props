@@ -14,6 +14,14 @@
     <FmodLibraryDir>$(FmodRoot)\api\core\lib\x64</FmodLibraryDir>
   </PropertyGroup>
 
+  <!-- Shared: engine headers that need no engine implementation. Shared/Contract/ContractFailure.h has FailContract and the
+       ReportContractFailure every executable defines; code includes "Contract/ContractFailure.h". -->
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(PhantomCoreRoot)Shared;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
+
   <!-- NVIDIA Nsight Aftermath (GPU crash dumps). Off unless a build asks with /p:PhantomCoreAftermath=true.
        The SDK is not in this repository: AftermathRoot or NSIGHT_AFTERMATH_SDK names its folder (the one
        holding include\GFSDK_Aftermath.h). Only the headers are used at build time; the library is opened

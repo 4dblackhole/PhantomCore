@@ -51,8 +51,8 @@ struct BorrowRecord
     void (*describe)(const BorrowRecord&, std::string&){};
 };
 
-// Writes the report to stderr and to the debugger, notes it as the crash cause (NoteCrashCause: the dump's comment
-// and the dump observer's report), then calls std::terminate (a crash dump service writes its dump).
+// Hands the report to the program's ReportContractFailure (Contract/ContractFailure.h), as FailContract does, then calls
+// std::terminate (a crash dump service writes its dump). A game forwards it to ReportContractFailureToCrashDump.
 [[noreturn]] void FailBorrowCheck(std::string_view report) noexcept;
 #else
 struct BorrowRecord

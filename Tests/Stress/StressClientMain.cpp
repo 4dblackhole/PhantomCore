@@ -396,6 +396,13 @@ namespace
     }
 } // namespace
 
+// This program's report of a broken contract (Contract/ContractFailure.h): stderr and the debugger, and the crash cause
+// when a crash dump service runs.
+void ReportContractFailure(const std::string_view report) noexcept
+{
+    PhantomCore::ReportContractFailureToCrashDump(report);
+}
+
 int main(const int argc, char **argv)
 {
     const Options options = Parse(argc, argv);

@@ -16,6 +16,9 @@
 - 사용 프로젝트는 `Engine/SDK/PhantomCore.vcxproj` 하나다. `PhantomCore.lib`를 빌드하고 단일 공개 헤더 `PhantomCore.h`를 생성한다.
 - 공개 API에 FMOD·D3D12 구현 전용 타입을 노출하지 않는다.
 - 공개 헤더와 선언 순서는 `Engine/SDK/PublicHeaders.props` 한 곳에 적는다. 생성된 `Engine/SDK/PhantomCore.h`를 손으로 고치지 않는다.
+- `Shared/`는 엔진 기능 가운데 엔진 구현 없이 쓰는 헤더를 둔다. 지금은 헤더 하나 `Shared/Contract/ContractFailure.h`(`FailContract`)다.
+  표준 라이브러리만 include하고, 엔진을 쓰는 프로그램과 도메인 라이브러리가 엔진 구현 없이 `Shared`를 include 경로로 쓴다.
+  공개 헤더에서는 꺾쇠로 include한다(`#include <Contract/ContractFailure.h>`: `PhantomCore.h`에 복사되지 않고 그 파일을 include한다).
 - FMOD SDK 파일·import library·런타임 DLL을 커밋하지 않는다.
 
 ## 코드
