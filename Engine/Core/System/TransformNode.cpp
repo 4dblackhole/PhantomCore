@@ -29,11 +29,6 @@ namespace
     }
 }
 
-TransformNode::TransformNode()
-{
-    world_ = NativeMath::StoreFloat4x4(XMMatrixIdentity());
-}
-
 TransformNode::~TransformNode()
 {
     SetParent(nullptr);
@@ -184,13 +179,25 @@ std::span<const TransformNode* const> TransformNode::Children() const noexcept
 
 const Float4x4& TransformNode::WorldMatrix() const
 {
-    UpdateWorld();
-    return world_;
+    return world_.Get(
+        [this](Float4x4& world)
+        {
+            const XMMATRIX local =
+                XMMatrixTranslation(-pivot_.x, -pivot_.y, -pivot_.z) *
+                XMMatrixScaling(scale_.x, scale_.y, scale_.z) *
+                XMMatrixRotationQuaternion(NativeMath::LoadFloat4(rotation_)) *
+                XMMatrixTranslation(
+                    position_.x + pivot_.x,
+                    position_.y + pivot_.y,
+                    position_.z + pivot_.z);
+            world = NativeMath::StoreFloat4x4(
+                parent_ != nullptr ? local * NativeMath::LoadFloat4x4(parent_->WorldMatrix()) : local);
+        });
 }
 
 void TransformNode::UpdateWorldRecursive() const
 {
-    UpdateWorld();
+    static_cast<void>(WorldMatrix());
     for (const TransformNode* child : children_)
     {
         child->UpdateWorldRecursive();
@@ -201,44 +208,15 @@ void TransformNode::MarkWorldDirty() noexcept
 {
     // A parent transform affects every descendant world matrix, so defer
     // recomputation until WorldMatrix()/UpdateWorldRecursive is requested.
-    if (worldDirty_)
+    if (world_.IsStale())
     {
         return;
     }
-    worldDirty_ = true;
+    world_.Invalidate();
     for (TransformNode* child : children_)
     {
         child->MarkWorldDirty();
     }
-}
-
-void TransformNode::UpdateWorld() const
-{
-    if (!worldDirty_)
-    {
-        return;
-    }
-
-    const XMMATRIX local =
-        XMMatrixTranslation(-pivot_.x, -pivot_.y, -pivot_.z) *
-        XMMatrixScaling(scale_.x, scale_.y, scale_.z) *
-        XMMatrixRotationQuaternion(NativeMath::LoadFloat4(rotation_)) *
-        XMMatrixTranslation(
-            position_.x + pivot_.x,
-            position_.y + pivot_.y,
-            position_.z + pivot_.z);
-
-    if (parent_ != nullptr)
-    {
-        parent_->UpdateWorld();
-        world_ = NativeMath::StoreFloat4x4(local * NativeMath::LoadFloat4x4(parent_->world_));
-    }
-    else
-    {
-        world_ = NativeMath::StoreFloat4x4(local);
-    }
-
-    worldDirty_ = false;
 }
 
 } // namespace PhantomCore

@@ -6,6 +6,7 @@
 #include "Input/Input.h"
 #include "Input/TextInputHost.h"
 #include "System/Borrowed.h"
+#include "System/LazyValue.h"
 #include "System/TransformNode.h"
 #include "Text/CaretGeometry.h"
 
@@ -279,6 +280,7 @@ struct TextPacket
 // only this handle. Primitive order, transform and clipping are preserved.
 struct RectangleBatchPacket
 {
+    // Shared on purpose: this is the handle the paragraph above says collection copies; the rectangles stay immutable.
     std::shared_ptr<const std::vector<RectanglePrimitive>> rectangles;
 };
 
@@ -694,22 +696,14 @@ public:
         requires std::is_base_of_v<Visual2DComponent, ComponentType>
     [[nodiscard]] ComponentType* GetComponent() noexcept
     {
-        for (const std::unique_ptr<Visual2DComponent>& component :
-            components_)
-        {
-            if (auto* result = dynamic_cast<ComponentType*>(component.get()))
-            {
-                return result;
-            }
-        }
-        return nullptr;
+        return FindComponent<ComponentType>(components_);
     }
 
     template <typename ComponentType>
         requires std::is_base_of_v<Visual2DComponent, ComponentType>
     [[nodiscard]] const ComponentType* GetComponent() const noexcept
     {
-        return const_cast<Visual2DNode*>(this)->GetComponent<ComponentType>();
+        return FindComponent<const ComponentType>(components_);
     }
 
     template <typename ComponentType>
@@ -738,6 +732,7 @@ private:
 
     struct HitResult
     {
+        // Not owned: a node of the tested tree, valid until the tree changes.
         Visual2DNode* node{};
         Point localPosition{};
     };
@@ -768,8 +763,10 @@ private:
         bool updating{};
         std::size_t removalRevision{};
         std::unique_ptr<Visual2DComponent> components;
+        // Not owned: the last element of the chain above, kept so that appending is constant time.
         Visual2DComponent* componentTail{};
         std::unique_ptr<Visual2DNode> nodes;
+        // Not owned: as componentTail, for the chain of nodes.
         Visual2DNode* nodeTail{};
     };
 
@@ -815,7 +812,24 @@ private:
         std::vector<Action>& actions,
         const RemovalContext& context);
     void InvalidatePaintOrder() noexcept;
-    void EnsurePaintOrder() const;
+    // The children in paint order (by z index, creation order among equals), made again after a change.
+    [[nodiscard]] const std::vector<Visual2DNode*>& PaintOrder() const;
+    // The first component of type Wanted among components (Wanted is const for a node that is read), or null.
+    template <typename Wanted, typename Components>
+    [[nodiscard]] static Wanted* FindComponent(Components& components) noexcept
+    {
+        for (const std::unique_ptr<Visual2DComponent>& component : components)
+        {
+            if (auto* result = dynamic_cast<Wanted*>(component.get()))
+            {
+                return result;
+            }
+        }
+        return nullptr;
+    }
+    // The node of node's subtree (node included) with id, or null: Find for a node that is changed or read.
+    template <typename Node>
+    [[nodiscard]] static Node* FindIn(Node& node, NodeId id) noexcept;
     void SetHovered(bool hovered) noexcept;
     void SetPressed(bool pressed) noexcept;
     void UpdateTransformLayout() noexcept;
@@ -839,8 +853,7 @@ private:
     bool retired_{};
     bool updatePending_{};
     std::vector<std::unique_ptr<Visual2DNode>> children_;
-    mutable std::vector<Visual2DNode*> paintOrder_;
-    mutable bool paintOrderDirty_{true};
+    LazyValue<std::vector<Visual2DNode*>> paintOrder_;
     std::vector<std::unique_ptr<Visual2DComponent>> components_;
     std::optional<Rect> clipRect_;
     bool visible_{true};

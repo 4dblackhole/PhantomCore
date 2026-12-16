@@ -3,6 +3,7 @@
 // System feature: backend-neutral view and projection matrices.
 
 #include "Query/Collision.h"
+#include "System/LazyValue.h"
 
 #include "../../Math/Math.h"
 
@@ -80,10 +81,9 @@ private:
     [[nodiscard]] static float ClampPitch(float pitchRadians) noexcept;
     void MarkViewDirty() noexcept;
     void MarkProjectionDirty() noexcept;
-    void UpdateViewMatrix() const noexcept;
-    void UpdateProjectionMatrix() const noexcept;
-    void UpdateViewProjectionMatrix() const noexcept;
-    void UpdateFrustum() const noexcept;
+    [[nodiscard]] const Float4x4& View() const noexcept;
+    [[nodiscard]] const Float4x4& Projection() const noexcept;
+    [[nodiscard]] const Float4x4& ViewProjection() const noexcept;
 
     Float3 position_{};
     float yawRadians_{};
@@ -95,14 +95,10 @@ private:
     float orthographicHeight_{1.0F};
     float nearPlane_{0.1F};
     float farPlane_{1000.0F};
-    mutable Float4x4 viewMatrix_{};
-    mutable Float4x4 projectionMatrix_{};
-    mutable Float4x4 viewProjectionMatrix_{};
-    mutable ViewFrustum frustum_{};
-    mutable bool viewDirty_{true};
-    mutable bool projectionDirty_{true};
-    mutable bool viewProjectionDirty_{true};
-    mutable bool frustumDirty_{true};
+    LazyValue<Float4x4> view_;
+    LazyValue<Float4x4> projection_;
+    LazyValue<Float4x4> viewProjection_;
+    LazyValue<ViewFrustum> frustum_;
 };
 
 } // namespace PhantomCore

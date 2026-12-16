@@ -3109,9 +3109,55 @@ public:
 } // namespace PhantomCore
 // ===== END Engine\Geometry\Primitive\SphereShape.h =====
 
+// ===== BEGIN Engine\Core\System\LazyValue.h =====
+
+// System feature: a value derived from other state, computed on first use after that state changed.
+
+#include <utility>
+
+namespace PhantomCore
+{
+// Holds a derived value and whether it is stale. The owner calls Invalidate when what the value derives from changes;
+// the next Get makes it again. Reading is const because the value is not part of the owner's logical state (it is
+// the same function of the same state), so a read is not thread-safe against another read of the same owner: readers
+// share the owner's thread, as for the owner's other functions.
+template <class T> class LazyValue final
+{
+public:
+    void Invalidate() noexcept
+    {
+        stale_ = true;
+    }
+    [[nodiscard]] bool IsStale() const noexcept
+    {
+        return stale_;
+    }
+    // The value. When it is stale, fill(value) makes it first: fill gets the stored value to overwrite in place, so
+    // a container keeps its capacity.
+    template <class Fill> const T& Get(Fill&& fill) const
+    {
+        if (stale_)
+        {
+            std::forward<Fill>(fill)(value_);
+            stale_ = false;
+        }
+        return value_;
+    }
+
+private:
+    // style-allow(mutable): a lazily made value is a cache of the owner's state, not part of it (see the class).
+    mutable T value_{};
+    // style-allow(mutable): as value_.
+    mutable bool stale_{true};
+};
+
+} // namespace PhantomCore
+// ===== END Engine\Core\System\LazyValue.h =====
+
 // ===== BEGIN Engine\Core\System\TransformNode.h =====
 
 // System feature: reusable hierarchical local and world transforms.
+
 
 
 #include <span>
@@ -3124,7 +3170,7 @@ namespace PhantomCore
 class TransformNode final
 {
 public:
-    TransformNode();
+    TransformNode() = default;
     ~TransformNode();
 
     TransformNode(const TransformNode&) = delete;
@@ -3166,16 +3212,15 @@ public:
 
 private:
     void MarkWorldDirty() noexcept;
-    void UpdateWorld() const;
 
     Float3 position_{0.0F, 0.0F, 0.0F};
     Float3 scale_{1.0F, 1.0F, 1.0F};
     Float3 pivot_{};
     Float4 rotation_{0.0F, 0.0F, 0.0F, 1.0F};
-    mutable Float4x4 world_{};
+    LazyValue<Float4x4> world_;
+    // Not owned: the link is two-way and neither end owns the other (see SetParent); a destroyed node unlinks itself.
     TransformNode* parent_{};
     std::vector<TransformNode*> children_;
-    mutable bool worldDirty_{true};
 };
 
 } // namespace PhantomCore
@@ -3781,6 +3826,7 @@ struct TextPacket
 // only this handle. Primitive order, transform and clipping are preserved.
 struct RectangleBatchPacket
 {
+    // Shared on purpose: this is the handle the paragraph above says collection copies; the rectangles stay immutable.
     std::shared_ptr<const std::vector<RectanglePrimitive>> rectangles;
 };
 
@@ -4196,22 +4242,14 @@ public:
         requires std::is_base_of_v<Visual2DComponent, ComponentType>
     [[nodiscard]] ComponentType* GetComponent() noexcept
     {
-        for (const std::unique_ptr<Visual2DComponent>& component :
-            components_)
-        {
-            if (auto* result = dynamic_cast<ComponentType*>(component.get()))
-            {
-                return result;
-            }
-        }
-        return nullptr;
+        return FindComponent<ComponentType>(components_);
     }
 
     template <typename ComponentType>
         requires std::is_base_of_v<Visual2DComponent, ComponentType>
     [[nodiscard]] const ComponentType* GetComponent() const noexcept
     {
-        return const_cast<Visual2DNode*>(this)->GetComponent<ComponentType>();
+        return FindComponent<const ComponentType>(components_);
     }
 
     template <typename ComponentType>
@@ -4240,6 +4278,7 @@ private:
 
     struct HitResult
     {
+        // Not owned: a node of the tested tree, valid until the tree changes.
         Visual2DNode* node{};
         Point localPosition{};
     };
@@ -4270,8 +4309,10 @@ private:
         bool updating{};
         std::size_t removalRevision{};
         std::unique_ptr<Visual2DComponent> components;
+        // Not owned: the last element of the chain above, kept so that appending is constant time.
         Visual2DComponent* componentTail{};
         std::unique_ptr<Visual2DNode> nodes;
+        // Not owned: as componentTail, for the chain of nodes.
         Visual2DNode* nodeTail{};
     };
 
@@ -4317,7 +4358,24 @@ private:
         std::vector<Action>& actions,
         const RemovalContext& context);
     void InvalidatePaintOrder() noexcept;
-    void EnsurePaintOrder() const;
+    // The children in paint order (by z index, creation order among equals), made again after a change.
+    [[nodiscard]] const std::vector<Visual2DNode*>& PaintOrder() const;
+    // The first component of type Wanted among components (Wanted is const for a node that is read), or null.
+    template <typename Wanted, typename Components>
+    [[nodiscard]] static Wanted* FindComponent(Components& components) noexcept
+    {
+        for (const std::unique_ptr<Visual2DComponent>& component : components)
+        {
+            if (auto* result = dynamic_cast<Wanted*>(component.get()))
+            {
+                return result;
+            }
+        }
+        return nullptr;
+    }
+    // The node of node's subtree (node included) with id, or null: Find for a node that is changed or read.
+    template <typename Node>
+    [[nodiscard]] static Node* FindIn(Node& node, NodeId id) noexcept;
     void SetHovered(bool hovered) noexcept;
     void SetPressed(bool pressed) noexcept;
     void UpdateTransformLayout() noexcept;
@@ -4341,8 +4399,7 @@ private:
     bool retired_{};
     bool updatePending_{};
     std::vector<std::unique_ptr<Visual2DNode>> children_;
-    mutable std::vector<Visual2DNode*> paintOrder_;
-    mutable bool paintOrderDirty_{true};
+    LazyValue<std::vector<Visual2DNode*>> paintOrder_;
     std::vector<std::unique_ptr<Visual2DComponent>> components_;
     std::optional<Rect> clipRect_;
     bool visible_{true};
@@ -8073,8 +8130,11 @@ struct RenderContext
     std::uint32_t frameIndex{};
     // Monotonic frame sequence, distinct from the reusable frame slot.
     std::uint64_t renderIndex{};
+    // Not owned: the engine's systems, valid while this frame's callback runs (the context lives for that call).
     MeshRenderSystem* meshRendering{};
+    // Not owned, as meshRendering.
     TextRenderSystem* textRendering{};
+    // Not owned, as meshRendering.
     Visual2DRenderSystem* visual2DRendering{};
 
     // Request the final RGBA image of this frame on the rendering thread.
@@ -8089,6 +8149,7 @@ struct RenderContext
 
 private:
     friend struct RenderFrameContext;
+    // Not owned: the renderer's record of this frame, valid while the frame's callback runs.
     const RenderFrameContext* frame_{};
 };
 
@@ -8942,10 +9003,9 @@ private:
     [[nodiscard]] static float ClampPitch(float pitchRadians) noexcept;
     void MarkViewDirty() noexcept;
     void MarkProjectionDirty() noexcept;
-    void UpdateViewMatrix() const noexcept;
-    void UpdateProjectionMatrix() const noexcept;
-    void UpdateViewProjectionMatrix() const noexcept;
-    void UpdateFrustum() const noexcept;
+    [[nodiscard]] const Float4x4& View() const noexcept;
+    [[nodiscard]] const Float4x4& Projection() const noexcept;
+    [[nodiscard]] const Float4x4& ViewProjection() const noexcept;
 
     Float3 position_{};
     float yawRadians_{};
@@ -8957,14 +9017,10 @@ private:
     float orthographicHeight_{1.0F};
     float nearPlane_{0.1F};
     float farPlane_{1000.0F};
-    mutable Float4x4 viewMatrix_{};
-    mutable Float4x4 projectionMatrix_{};
-    mutable Float4x4 viewProjectionMatrix_{};
-    mutable ViewFrustum frustum_{};
-    mutable bool viewDirty_{true};
-    mutable bool projectionDirty_{true};
-    mutable bool viewProjectionDirty_{true};
-    mutable bool frustumDirty_{true};
+    LazyValue<Float4x4> view_;
+    LazyValue<Float4x4> projection_;
+    LazyValue<Float4x4> viewProjection_;
+    LazyValue<ViewFrustum> frustum_;
 };
 
 } // namespace PhantomCore
