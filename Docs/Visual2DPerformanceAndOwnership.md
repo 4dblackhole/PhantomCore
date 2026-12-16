@@ -75,6 +75,10 @@ Update와 Router의 `Process`는 순회마다 할당하지 않고, 삭제 경로
 - 업로드는 이미지별로 GPU를 기다리지 않는다. 업로드 자원은 완료 fence까지 보관된다.
 - `TextureSet`은 64칸 SRV 블록 하나를 빌리고 마지막 참조가 없어지면 반환한다. 프레임 참조가 GPU fence까지 블록을 잡으므로
   사용 중인 descriptor는 재사용되지 않는다.
+- 블록은 64개다(`TextureManager::DescriptorUsage`). 모두 빌려 있으면 새 `TextureSet`은 예상할 수 있는 실패다:
+  `TryCreateTextureSet`·`TryLoadTextureSet(s)`와 Visual2D `CreatePixelImage`·`LoadImageFile`이 이유를 돌려주고 실행은
+  계속된다. 기존 세트에 추가·교체하는 것은 블록을 새로 빌리지 않는다. 렌더 타깃은 단일 descriptor 256개를 먼저 쓰고,
+  그것도 블록도 없으면 실제 오류로 던진다.
 - 다른 `TextureManager`나 이전 세대의 `TextureSet`에 추가하면 계약 위반(`FailContract`)이다.
 - 파일에서 디코드한 텍스처는 1×1까지 작은 단계(밉맵)를 함께 갖는다(`TextureInfo::mipLevels`, `Rendering/ImageMipChain.h`).
   디코드 직후 CPU에서 만든다(준비를 쓰면 worker). 각 단계는 앞 단계를 덮는 면적의 평균이고, 색은 알파로 가중해
@@ -83,7 +87,7 @@ Update와 Router의 `Process`는 순회마다 할당하지 않고, 삭제 경로
   두 변이 짝수면 정수 2:1 경로, 아니면 가중 일반 경로다. 값은 저장된 값 그대로(sRGB 변환 없음)
   평균하고 가장 가까운 정수로 반올림한다. GPU 메모리는 그림마다 약 1/3 늘고 SRV는 하나 그대로다. 샘플러는
   삼선형이라 작게 그린 그림은 그 크기에 가까운 단계를 읽는다.
-- 픽셀 그림(`CreatePixelImage`·`CreateTextureSet` 등)·렌더 타깃·글리프 아틀라스는 단계가 하나다(자주 바뀌거나
+- 픽셀 그림(`CreatePixelImage`·`TryCreateTextureSet` 등)·렌더 타깃·글리프 아틀라스는 단계가 하나다(자주 바뀌거나
   그릴 크기로 만든다).
 - 추가는 같은 handle과 기존 슬롯을 유지한다. `Info()`가 돌려준 참조는 추가 뒤 무효일 수 있다.
 - `TextureSet`, `RenderTargetTexture`, `GpuMesh`, `MaterialTemplate`은 메타데이터와 수명만 공개한다.

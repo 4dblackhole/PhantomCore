@@ -150,10 +150,11 @@ public:
         const TextureSetHandle& textureSet, const std::filesystem::path& path, ImageFit fit = {});
     // Pixel textures: tightly packed RGBA8 rows, top row first, exactly width * height * 4 bytes.
     // The pixels are copied. Like files, they must be created on the render thread; another thread or a wrong size
-    // is a broken contract (FailContract) before any upload is recorded.
-    [[nodiscard]] TextureSetHandle CreateTextureSet(
+    // is a broken contract (FailContract) before any upload is recorded. A new set needs a free descriptor block:
+    // while every block is taken (DescriptorUsage) it, and TryLoadTextureSet, return that reason instead.
+    [[nodiscard]] std::variant<TextureSetHandle, std::string> TryCreateTextureSet(
         std::uint32_t width, std::uint32_t height, std::span<const std::uint8_t> rgba8);
-    [[nodiscard]] TextureSetHandle AppendTexture(const TextureSetHandle& textureSet,
+    [[nodiscard]] std::variant<TextureSetHandle, std::string> TryAppendTexture(const TextureSetHandle& textureSet,
         std::uint32_t width, std::uint32_t height, std::span<const std::uint8_t> rgba8);
     // Puts new pixels in slot index of a set. The caller guarantees that no submitted frame still
     // samples that slot (Visual2D retires released image slots through its frame ring first).
