@@ -2,6 +2,9 @@
 #include "ContractCases.h"
 #include "PhantomCore.h"
 
+#include <Windows.h>
+#include <objbase.h>
+
 #include <filesystem>
 #include <iostream>
 #include <memory>
@@ -61,6 +64,7 @@ namespace
         {"start-before-initialize", "SceneManager must be initialized before it is started."},
         {"initial-scene-missing", "The initial game scene is not registered."},
         {"factory-null", "A registered Scene factory returned null."},
+        {"com-model-changed", "The current thread already uses an incompatible COM apartment model."},
     };
 
     // Where the second-crash-dump child keeps its dumps; the parent removes it.
@@ -90,6 +94,11 @@ namespace
         {
             const ThrownExceptionWatch first;
             const ThrownExceptionWatch second;
+        }
+        if (kind == "com-model-changed")
+        {
+            const ComApartment single(COINIT_APARTMENTTHREADED);
+            const ComApartment multi(COINIT_MULTITHREADED);
         }
         SceneManager scenes;
         const SceneManager::SceneFactory none;
