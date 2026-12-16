@@ -2,6 +2,8 @@
 
 #include "System/Borrowed.h"
 
+#include <Contract/ContractFailure.h>
+
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -70,16 +72,15 @@ class IWindowSize
 class FixedWindowSize final : public IWindowSize
 {
   public:
-    // Throws std::invalid_argument for an empty size: a caller's mistake, not a window state.
+    // An empty size is a caller's mistake, not a window state: FailContract.
     explicit FixedWindowSize(const WindowResolution size) : size_(size)
     {
         if (IsEmpty(size))
-            // style-allow(throw): a fixture or headless run asked for an empty window, which no window reports
-            throw std::invalid_argument("A window client size is never empty.");
+            FailContract("A window client size is never empty.");
     }
     [[nodiscard]] WindowResolution ClientSize() const noexcept override { return size_; }
     // Keeps the last size and returns false for an empty one, as a window keeps it. Unlike the constructor it does
-    // not throw: a resize to nothing is what a window can be asked for (see Win32Window), a size to start from is not.
+    // not end the process: a resize to nothing is what a window can be asked for (see Win32Window), a size to start from is not.
     bool SetClientSize(const WindowResolution size) noexcept
     {
         if (IsEmpty(size))
