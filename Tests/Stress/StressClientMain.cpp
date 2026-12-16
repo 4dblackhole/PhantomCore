@@ -253,8 +253,9 @@ namespace
             {
                 mesh_ = services.meshRendering.CreateMesh<VertexPositionUvColor>(RectangleShape{});
                 const std::vector<std::uint8_t> light(16 * 16 * 4, 230), dark(16 * 16 * 4, 120);
-                const TextureSetHandle first = services.meshRendering.Textures().CreateTextureSet(16, 16, light);
-                const TextureSetHandle second = services.meshRendering.Textures().CreateTextureSet(16, 16, dark);
+                TextureManager &textures = services.meshRendering.Textures();
+                const TextureSetHandle first = std::get<TextureSetHandle>(textures.TryCreateTextureSet(16, 16, light));
+                const TextureSetHandle second = std::get<TextureSetHandle>(textures.TryCreateTextureSet(16, 16, dark));
                 for (std::size_t index = 0; index < options_.draws; ++index)
                 {
                     auto material = services.meshRendering.CreateMaterial(BuiltInMaterial::UnlitVertexColorTextureArray);

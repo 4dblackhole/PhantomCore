@@ -304,7 +304,7 @@ namespace
                     failures_.push_back(std::string(file.name) + " does not keep its whole chain.");
             }
             const std::vector<std::uint8_t> pixels(4 * 4 * 4, 128);
-            const auto pixelSet = textures_->CreateTextureSet(4, 4, pixels);
+            const auto pixelSet = std::get<TextureSetHandle>(textures_->TryCreateTextureSet(4, 4, pixels));
             if (pixelSet->Info(0).mipLevels != 1)
                 failures_.push_back("A pixel texture has one level.");
             if (!info.fileStamp || info.fileStamp != ReadImageFileStamp(paths.front()) || pixelSet->Info(0).fileStamp)

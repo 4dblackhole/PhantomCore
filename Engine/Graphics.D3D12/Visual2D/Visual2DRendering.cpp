@@ -989,12 +989,19 @@ struct D3D12Visual2DRenderer::Impl
             if (open)
             {
                 ImagePage& page = imagePages[*open];
-                page.textures = textures.AppendTexture(page.textures, width, height, rgba8);
+                // A slot of an open page takes no descriptor block, so this cannot return a reason.
+                page.textures =
+                    std::get<TextureSetHandle>(textures.TryAppendTexture(page.textures, width, height, rgba8));
                 resource = {static_cast<std::uint32_t>(*open), static_cast<std::uint32_t>(page.textures->Size() - 1)};
             }
             else
             {
-                imagePages.push_back({textures.CreateTextureSet(width, height, rgba8), true});
+                // A new page needs a descriptor block; while none is free its reason is this image's.
+                std::variant<TextureSetHandle, std::string> created =
+                    textures.TryCreateTextureSet(width, height, rgba8);
+                if (std::string* const failure = std::get_if<std::string>(&created))
+                    return std::move(*failure);
+                imagePages.push_back({std::get<TextureSetHandle>(std::move(created)), true});
                 resource = {static_cast<std::uint32_t>(imagePages.size() - 1), 0};
             }
         }
