@@ -64,7 +64,7 @@
   <ItemDefinitionGroup>
     <ClCompile>
       <AdditionalIncludeDirectories>$(IntDir)PublicSdk;$(ProjectDir)..\Engine\Core;$(ProjectDir)..\Engine\Collision;$(ProjectDir)..\Engine\Geometry;$(ProjectDir)..\Engine\Platform.Win32;$(ProjectDir)..\Engine\Graphics.D3D12;$(ProjectDir)..\Engine\Audio;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <PreprocessorDefinitions>PHANTOMCORE_NO_AUTOLINK;WIN32_LEAN_AND_MEAN;NOMINMAX;UNICODE;_UNICODE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>PHANTOMCORE_NO_AUTOLINK;PHANTOMCORE_CPU_TESTS;WIN32_LEAN_AND_MEAN;NOMINMAX;UNICODE;_UNICODE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <WarningLevel>Level4</WarningLevel>
       <SDLCheck>true</SDLCheck>
       <ConformanceMode>true</ConformanceMode>
@@ -76,7 +76,10 @@
     <ClCompile Include="CpuTestsMain.cpp" />
     <ClInclude Include="TestFailureReporting.h" />
     <ClCompile Include="Collision\CollisionTests.cpp" />
+    <ClCompile Include="Collision\CoreContractTests.cpp" />
     <ClCompile Include="Collision\Visual2DUpdateTests.cpp" />
+    <ClInclude Include="Collision\CoreContractTests.h" />
+    <ClInclude Include="Collision\TestVisual2DRenderer.h" />
     <ClInclude Include="Collision\Visual2DUpdateTests.h" />
     <ClCompile Include="App\InputStateTests.cpp" />
     <ClCompile Include="App\RenderScheduleTests.cpp" />
@@ -136,6 +139,8 @@
     <ClInclude Include="App\RawKeyTests.h" />
     <ClCompile Include="App\ChildProcess.cpp" />
     <ClInclude Include="App\ChildProcess.h" />
+    <ClCompile Include="App\ContractCases.cpp" />
+    <ClInclude Include="App\ContractCases.h" />
     <ClCompile Include="App\ContractFailureTests.cpp" />
     <ClInclude Include="App\ContractFailureTests.h" />
     <ClCompile Include="..\Engine\Core\Text\CaretGeometry.cpp" />

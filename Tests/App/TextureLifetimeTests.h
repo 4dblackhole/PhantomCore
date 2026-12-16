@@ -1,7 +1,10 @@
 #pragma once
-#include <string_view>
+
+#include "ContractCases.h"
+
+#include <span>
 
 int TestTextureLifetime();
-// A texture precondition broken on purpose in a child process (GraphicsContractTests): "texture-foreign-thread" or
+// Texture preconditions broken on purpose, each in a child process: "texture-foreign-thread" and
 // "texture-old-generation".
-int RunTextureContractViolation(std::string_view kind);
+[[nodiscard]] std::span<const ContractCase> TextureContractCases();

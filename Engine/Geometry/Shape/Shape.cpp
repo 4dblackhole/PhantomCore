@@ -1,7 +1,7 @@
 #include "Shape/Shape.h"
+#include "Contract/ContractFailure.h"
 
 #include <algorithm>
-#include <stdexcept>
 #include <utility>
 
 namespace PhantomCore
@@ -34,7 +34,7 @@ void Shape::SetMeshData(
 {
     if (vertices.empty() || indices.empty())
     {
-        throw std::invalid_argument(
+        FailContract(
             "Shape mesh data must contain vertices and indices.");
     }
 
@@ -46,7 +46,7 @@ void Shape::SetMeshData(
         });
     if (hasInvalidIndex)
     {
-        throw std::out_of_range(
+        FailContract(
             "Shape mesh data contains an out-of-range index.");
     }
 

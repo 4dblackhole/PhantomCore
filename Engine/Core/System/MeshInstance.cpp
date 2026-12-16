@@ -1,6 +1,6 @@
 #include "System/MeshInstance.h"
+#include "Contract/ContractFailure.h"
 
-#include <stdexcept>
 #include <utility>
 
 namespace PhantomCore
@@ -20,7 +20,7 @@ void MeshInstance::SetMesh(GpuMeshHandle mesh)
 {
     if (mesh == nullptr)
     {
-        throw std::invalid_argument(
+        FailContract(
             "A MeshInstance mesh cannot be null.");
     }
     mesh_ = std::move(mesh);
@@ -31,7 +31,7 @@ void MeshInstance::SetMaterial(
 {
     if (material == nullptr)
     {
-        throw std::invalid_argument(
+        FailContract(
             "A MeshInstance material cannot be null.");
     }
     material_ = std::move(material);
@@ -130,7 +130,7 @@ MeshInstance::LocalBoundingSphere() const
 {
     if (mesh_ == nullptr)
     {
-        throw std::logic_error(
+        FailContract(
             "MeshInstance must have a mesh before reading its bounds.");
     }
     return mesh_->LocalBoundingSphere();
@@ -160,12 +160,12 @@ void MeshInstance::Submit(
 {
     if (!IsReady())
     {
-        throw std::logic_error(
+        FailContract(
             "MeshInstance must have a mesh and material before Submit.");
     }
     if (context.meshRendering == nullptr)
     {
-        throw std::logic_error(
+        FailContract(
             "RenderContext has no mesh rendering service.");
     }
 

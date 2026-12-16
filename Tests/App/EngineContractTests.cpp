@@ -1,19 +1,17 @@
 #include "EngineContractTests.h"
-#include "ChildProcess.h"
+#include "ContractCases.h"
 #include "PhantomCore.h"
 
 #include <filesystem>
 #include <iostream>
 #include <memory>
 #include <string>
+#include <vector>
 
 using namespace PhantomCore;
 
 namespace
 {
-    // std::terminate ends an automated run through abort(): exit code 3, no window (ReportTestFailuresWithoutWindows).
-    constexpr unsigned long AbortExitCode = 3;
-
     class QuietObserver final : public IBackgroundWorkObserver
     {
     public:
@@ -70,73 +68,61 @@ namespace
     {
         return std::filesystem::temp_directory_path() / "phantomcore-engine-contract-dumps";
     }
-
-    bool Check(const bool condition, const std::string &message)
+    // Breaks the contract `kind` names in this process and returns what Run (or 0) gave when it did not end.
+    int Break(const std::string_view kind)
     {
-        if (!condition)
-            std::cerr << "Engine contract test failed: " << message << '\n';
-        return condition;
+        if (kind == "fixed-size-empty")
+            static_cast<void>(FixedWindowSize{{0, 720}});
+        QuietObserver observer;
+        if (kind == "second-observation")
+        {
+            const BackgroundWorkObservation first(observer);
+            const BackgroundWorkObservation second(observer);
+        }
+        if (kind == "second-crash-dump")
+        {
+            const auto first = CrashDumpService::Start(DumpFolder(), L"contract", 1, nullptr);
+            if (!std::holds_alternative<CrashDumpService>(first))
+                return 2; // The first service could not start here: nothing to check.
+            static_cast<void>(CrashDumpService::Start(DumpFolder(), L"contract", 1, nullptr));
+        }
+        if (kind == "second-watch")
+        {
+            const ThrownExceptionWatch first;
+            const ThrownExceptionWatch second;
+        }
+        SceneManager scenes;
+        const SceneManager::SceneFactory none;
+        if (kind == "register-before-initialize")
+            static_cast<void>(scenes.RegisterScene("Start", SceneRetention::KeepAlive, none));
+        if (kind == "start-before-initialize")
+            static_cast<void>(scenes.Start("Start"));
+        if (kind == "initial-scene-missing")
+            return Run(std::make_unique<BrokenStartClient>(none));
+        if (kind == "factory-null")
+            return Run(std::make_unique<BrokenStartClient>([] { return std::unique_ptr<GameScene>{}; }));
+        return 0;
+    }
+
+    [[nodiscard]] std::vector<ContractCase> MakeCases()
+    {
+        std::vector<ContractCase> cases;
+        for (const Violation &violation : Violations)
+            cases.emplace_back(std::string(violation.kind), violation.report, [kind = violation.kind] { return Break(kind); });
+        return cases;
     }
 } // namespace
 
-int RunEngineContractViolation(const std::string_view kind)
+std::span<const ContractCase> EngineContractCases()
 {
-    if (kind == "fixed-size-empty")
-        static_cast<void>(FixedWindowSize{{0, 720}});
-    QuietObserver observer;
-    if (kind == "second-observation")
-    {
-        const BackgroundWorkObservation first(observer);
-        const BackgroundWorkObservation second(observer);
-    }
-    if (kind == "second-crash-dump")
-    {
-        const auto first = CrashDumpService::Start(DumpFolder(), L"contract", 1, nullptr);
-        if (!std::holds_alternative<CrashDumpService>(first))
-            return 2; // The first service could not start here: nothing to check.
-        static_cast<void>(CrashDumpService::Start(DumpFolder(), L"contract", 1, nullptr));
-    }
-    if (kind == "second-watch")
-    {
-        const ThrownExceptionWatch first;
-        const ThrownExceptionWatch second;
-    }
-    SceneManager scenes;
-    const SceneManager::SceneFactory none;
-    if (kind == "register-before-initialize")
-        static_cast<void>(scenes.RegisterScene("Start", SceneRetention::KeepAlive, none));
-    if (kind == "start-before-initialize")
-        static_cast<void>(scenes.Start("Start"));
-    if (kind == "initial-scene-missing")
-        return Run(std::make_unique<BrokenStartClient>(none));
-    if (kind == "factory-null")
-        return Run(std::make_unique<BrokenStartClient>([] { return std::unique_ptr<GameScene>{}; }));
-    return 0;
+    static const std::vector<ContractCase> cases = MakeCases();
+    return cases;
 }
 
 int TestEngineContracts()
 {
-    bool passed = true;
-    for (const Violation &violation : Violations)
-    {
-        const std::string kind(violation.kind);
-        const auto child = RunThisExecutable("--contract-violation", violation.kind);
-        if (!Check(child.has_value(), kind + ": the child did not run or did not end in time."))
-        {
-            passed = false;
-            continue;
-        }
-        const std::string expected = "contract failed: " + std::string(violation.report) + " at ";
-        passed = Check(child->exitCode == AbortExitCode, kind + ": exit code " + std::to_string(child->exitCode)) && passed;
-        passed = Check(child->output.find(expected) != std::string::npos, kind + ": the report: " + child->output) && passed;
-    }
+    const bool passed = BreaksEveryContract(EngineContractCases(), "Engine contracts");
     std::error_code ignored;
     std::filesystem::remove_all(DumpFolder(), ignored);
-    // After the broken ones, a child that keeps every contract ends cleanly and reports nothing.
-    const auto kept = RunThisExecutable("--contract-violation", "none");
-    passed = Check(kept && kept->exitCode == 0 && kept->output.empty(), "a child that keeps every contract ends cleanly.") && passed;
-    if (passed)
-        std::cout << "Engine contracts: " << std::size(Violations)
-                  << " broken contracts end with exit code 3 and their report; a clean child after them passes.\n";
     return passed ? 0 : 1;
 }

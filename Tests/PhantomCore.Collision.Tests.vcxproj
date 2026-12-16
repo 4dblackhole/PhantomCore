@@ -79,7 +79,10 @@
     <ClCompile Include="RuntimeTestsMain.cpp" />
     <ClInclude Include="TestFailureReporting.h" />
     <ClCompile Include="Collision\CollisionTests.cpp" />
+    <ClCompile Include="Collision\CoreContractTests.cpp" />
     <ClCompile Include="Collision\Visual2DUpdateTests.cpp" />
+    <ClInclude Include="Collision\CoreContractTests.h" />
+    <ClInclude Include="Collision\TestVisual2DRenderer.h" />
     <ClInclude Include="Collision\Visual2DUpdateTests.h" />
     <ClCompile Include="Audio\ManagedPlaybackTests.cpp" />
     <ClCompile Include="Audio\AudioMixerClockTests.cpp" />
@@ -119,6 +122,8 @@
     <ClCompile Include="App\TextRenderingTests.cpp" />
     <ClCompile Include="App\TextPixelTests.cpp" />
     <ClCompile Include="App\ChildProcess.cpp" />
+    <ClCompile Include="App\ContractCases.cpp" />
+    <ClInclude Include="App\ContractCases.h" />
     <ClCompile Include="App\GraphicsContractTests.cpp" />
     <ClCompile Include="App\ImageReadbackTests.cpp" />
     <ClCompile Include="App\ImageFileSaveTests.cpp" />

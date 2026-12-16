@@ -1,5 +1,5 @@
 #include "ImageFileSaveTests.h"
-#include "GraphicsContractTests.h"
+#include "ContractCases.h"
 #include "PhantomCore.h"
 
 #include <Windows.h>
@@ -478,7 +478,7 @@ int TestImageFileSaves()
 {
     try
     {
-        Require(BreaksGraphicsContract("save-image", "A frame image request requires an active engine RenderContext."),
+        Require(BreaksContract("save-image"),
                 "An inactive RenderContext must end the program on a frame image file request.");
 
         const auto folder = TestFolder(L"PhantomCoreImageFileSaves");

@@ -1,4 +1,5 @@
 #include "Visual2D/Visual2DComponents.h"
+#include "Contract/ContractFailure.h"
 
 #include <algorithm>
 #include <cmath>
@@ -50,7 +51,7 @@ namespace
     {
         if (!std::isfinite(value) || value <= 0.0F)
         {
-            throw std::invalid_argument(message);
+            FailContract(message);
         }
     }
 
@@ -60,12 +61,12 @@ namespace
         if (font.source == TextFontSource::Memory)
         {
             if (font.bytes.empty())
-                throw std::invalid_argument("Visual2D memory fonts require their bytes.");
+                FailContract("Visual2D memory fonts require their bytes.");
             return;
         }
         if (font.source != TextFontSource::Default && font.value.empty())
         {
-            throw std::invalid_argument(
+            FailContract(
                 "Visual2D system and file fonts require a name or path.");
         }
     }
@@ -106,7 +107,7 @@ void SpriteVisualComponent::SetCornerRadius(const float radius)
 {
     if (!std::isfinite(radius) || radius < 0.0F)
     {
-        throw std::invalid_argument(
+        FailContract(
             "A Sprite corner radius must be finite and non-negative.");
     }
     cornerRadius_ = radius;
@@ -297,7 +298,7 @@ std::uint16_t TextVisualComponent::FontWeight() const noexcept
 void TextVisualComponent::SetFontWeight(const std::uint16_t weight)
 {
     if (weight < 1 || weight > 999)
-        throw std::invalid_argument("Visual2D font weight must be in 1..999.");
+        FailContract("Visual2D font weight must be in 1..999.");
     if (fontWeight_ == weight)
         return;
     fontWeight_ = weight;
@@ -332,7 +333,7 @@ void TextVisualComponent::SetContentBounds(const Rect bounds)
 {
     if (!IsFiniteNonNegative(bounds))
     {
-        throw std::invalid_argument(
+        FailContract(
             "Visual2D text bounds must be finite and non-negative.");
     }
     contentBounds_ = bounds;
@@ -376,14 +377,14 @@ std::span<const CaretStop> TextVisualComponent::CaretStops() const noexcept
 void TextVisualComponent::SetTextOffset(Point offset)
 {
     if (!std::isfinite(offset.x) || !std::isfinite(offset.y))
-        throw std::invalid_argument("Visual2D text offset must be finite.");
+        FailContract("Visual2D text offset must be finite.");
     textOffset_ = offset;
 }
 
 void TextVisualComponent::SetRepeatOffset(std::optional<Point> offset)
 {
     if (offset && (!std::isfinite(offset->x) || !std::isfinite(offset->y)))
-        throw std::invalid_argument("Visual2D repeat offset must be finite.");
+        FailContract("Visual2D repeat offset must be finite.");
     repeatOffset_ = offset;
 }
 
@@ -397,7 +398,7 @@ void RectangleCollider2DComponent::SetLocalBounds(const Rect localBounds)
 {
     if (!IsFiniteNonNegative(localBounds))
     {
-        throw std::invalid_argument(
+        FailContract(
             "A Visual2D collider requires finite non-negative bounds.");
     }
     localBounds_ = localBounds;
@@ -439,7 +440,7 @@ void CircleCollider2DComponent::SetCircle(
     const bool validRadius = std::isfinite(radius) && radius >= 0.0F;
     if (!finiteCenter || !validRadius)
     {
-        throw std::invalid_argument(
+        FailContract(
             "A Visual2D circle collider requires finite values.");
     }
     center_ = center;
@@ -460,7 +461,7 @@ CustomCollider2DComponent::CustomCollider2DComponent(
 {
     if (!handler_)
     {
-        throw std::invalid_argument(
+        FailContract(
             "A custom Visual2D collider requires a hit-test strategy.");
     }
 }
@@ -469,7 +470,7 @@ void CustomCollider2DComponent::SetHandler(HitTestHandler handler)
 {
     if (!handler)
     {
-        throw std::invalid_argument(
+        FailContract(
             "A custom Visual2D collider requires a hit-test strategy.");
     }
     handler_ = std::move(handler);

@@ -22,8 +22,7 @@
   크기·trivially copyable, 자식 프로세스(`--borrow-violation <종류>`)로 힙·지역 대상 소멸, 복사가 남은 소멸, 빌림 둘, 빈 역참조는
   보고 줄과 함께 멈추고 먼저 리셋하면 통과. 엔진 대상: 노드·Canvas 빌림 수, null 포인터 빌림, Update 중 자기 제거, 빌린 노드·부모
   제거·Update 중 미뤄진 제거·Canvas 소멸 위반, 노드 1만·2만 개를 빌리고 놓는 시간이 거의 선형, 그 뒤 Canvas가 모두 없앰).
-  계약 위반(`ContractFailureTests`: 자식 프로세스(`--contract-violation <종류>`)가 `FailContract`로 종료 코드 3과
-  `contract failed: <무엇> at <파일>(<줄>) in <함수>` 보고를 남기고, 이어서 아무것도 깨지 않는 자식은 종료 코드 0·보고 없음).
+  계약 위반([계약 위반 시험](#계약-위반-시험)의 CPU 표).
 - SDK 프로젝트를 참조하지 않고 엔진 CPU 소스를 직접 빌드한다. FMOD와 장치를 쓰지 않는다. 본문은 통합 테스트와 공유한다.
 - CPU CI는 Debug·Release·QA에서 없는 `FmodRoot`로 빌드·실행하고 스타일 검사도 돌린다. 실제 GPU·오디오 검증을 대신하지 않는다.
 - CPU 소스를 더하면 이 프로젝트의 소스·필터 목록도 고친다. 장치가 필요한 검사는 통합 테스트에 둔다.
@@ -37,8 +36,7 @@ msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=Debug
 
 `PhantomCore.Collision.Tests.exe`를 인자 없이 한 번(CPU 검사 + FMOD NoSound 재생 관리), 이어서 옵션마다 별도 프로세스로 한 번씩 돌린다.
 다른 빌드·테스트가 PC를 쓰는 동안에는 돌리지 않는다.
-그래픽 계약 위반(`GraphicsContractTests`)은 몇 옵션이 이 실행 파일을 자식 프로세스(`--graphics-contract <종류>`)로 다시 띄워
-확인한다: `FailContract`로 종료 코드 3과 `contract failed: <문구>` 보고. 이 인자는 직접 돌리는 옵션이 아니다.
+계약 위반 시험은 [아래 표](#계약-위반-시험)다.
 
 | 옵션 | 검사 |
 | --- | --- |
@@ -63,7 +61,7 @@ msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=Debug
 | `--heap-binds` | 이미지·글자를 번갈아 그려도 프레임당 `SetDescriptorHeaps` 한 번 |
 | `--render-rate` | 실행 중 렌더 속도 모드 전환(1배·2배·무제한) |
 | `--scene-manager` | 지연 전환, 보존 정책, 종료 순서 |
-| `--engine-contracts` | 엔진 계약 위반 8가지(빈 `FixedWindowSize`, 두 번째 `BackgroundWorkObservation`·`CrashDumpService`·`ThrownExceptionWatch`, 초기화 전 `SceneManager` 등록·시작, 등록 안 된 첫 Scene, null을 돌려준 Scene 팩토리)가 자식 프로세스(`--contract-violation <종류>`)를 종료 코드 3과 보고 줄로 끝내고, 이어서 깨지 않는 자식은 0 |
+| `--engine-contracts` | 엔진 계약 위반 8가지(빈 `FixedWindowSize`, 두 번째 `BackgroundWorkObservation`·`CrashDumpService`·`ThrownExceptionWatch`, 초기화 전 `SceneManager` 등록·시작, 등록 안 된 첫 Scene, null을 돌려준 Scene 팩토리). [계약 위반 시험](#계약-위반-시험) |
 | `--window-control` | 창 크기·모드·위치, 해상도 조회, 포인터 모양 |
 | `--audio-clock` | 기본 출력의 clock 스냅샷 흔들림 |
 | `--headless-error` | 숨김 실행에서 Update 예외 뒤의 정리와 비차단 종료 |
@@ -79,6 +77,20 @@ msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=Debug
 | `--audio-pcm [경로]` | PCM 디코딩·속도 변환, 반복 디코드, 비동기 Clip 로딩 취소(던진 예외 0개), `ReleaseRetiredClips` 뒤 바로 파일 이동·삭제(블록 재생·디코딩 중 Clip, 25회) |
 
 GPU를 쓰는 검사는 GPU 오류·손상 진단의 수집 성공·불가·실패를 구분한다. 수집 불가는 오류 없음이 아니다.
+
+## 계약 위반 시험
+
+`FailContract`로 끝나야 하는 전제 위반은 사례 표(`ContractCase`, `Tests/App/ContractCases.h`) 하나로 둔다. 사례마다 시험 실행 파일이 자기 자신을
+`--contract <사례>` 자식 프로세스로 다시 띄워 종료 코드 3과 `contract failed: <전제> at <파일>(<줄>) in <함수>` 보고를 확인하고, 이어서 사례를
+가리키지 않는 자식이 종료 코드 0·보고 없음으로 끝나는지 본다. `--contract`는 직접 돌리는 옵션이 아니다. 새 전제는 그 영역의 표에 사례만 더한다.
+실행 파일마다 `ContractTables()`(main 파일)가 자기가 돌릴 표를 모은다.
+
+| 표(`Tests/`) | 사례 | 도는 곳 |
+| --- | --- | --- |
+| `App/ContractFailureTests` | 계약 위반 장치 자체(깨진 전제 하나, 보고가 자기 자리를 가리킴) | CPU |
+| `Collision/CoreContractTests` | Core System·Visual2D·Geometry 52(Camera·MeshInstance·TransformNode·화면 관리자·Canvas·노드·컴포넌트·표면·Shape). MeshInstance 4개는 SDK 라이브러리가 필요해 CPU에서는 뺀 48 | CPU, 장치 인자 없음 |
+| `App/EngineContractTests` | App·Platform·Scene 8 | 장치 `--engine-contracts` |
+| `App/GraphicsContractTests`(`TextureLifetimeTests`·`TextBoundaryTests`의 사례 포함) | 프레임 이미지 2, texture 2, text 18 | 장치: 이미지·texture·text 옵션이 사례마다 `BreaksContract` |
 
 ## 글자 스트레스
 

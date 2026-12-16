@@ -1,9 +1,9 @@
 #include "System/Camera.h"
 #include "../../Math/DirectXMathBridge.h"
+#include "Contract/ContractFailure.h"
 
 #include <algorithm>
 #include <cmath>
-#include <stdexcept>
 
 namespace PhantomCore
 {
@@ -34,7 +34,7 @@ namespace
             fieldOfViewRadians <= 0.0F ||
             fieldOfViewRadians >= Pi)
         {
-            throw std::invalid_argument(
+            FailContract(
                 "The camera vertical field of view is invalid.");
         }
     }
@@ -62,7 +62,7 @@ namespace
             IsFinitePositive(nearPlane) && IsFarBeyondNear(nearPlane, farPlane);
         if (!validShape || !validDepth)
         {
-            throw std::invalid_argument(
+            FailContract(
                 "Perspective camera parameters are invalid.");
         }
     }
@@ -77,7 +77,7 @@ namespace
         const bool validNear = std::isfinite(nearPlane) && nearPlane >= 0.0F;
         if (!validSize || !validNear || !IsFarBeyondNear(nearPlane, farPlane))
         {
-            throw std::invalid_argument(
+            FailContract(
                 "Orthographic camera parameters are invalid.");
         }
     }
@@ -223,7 +223,7 @@ void Camera::SetPerspectiveAspectRatio(const float aspectRatio)
 {
     if (!IsFinitePositive(aspectRatio))
     {
-        throw std::invalid_argument(
+        FailContract(
             "The camera perspective aspect ratio is invalid.");
     }
     if (perspectiveAspectRatio_ == aspectRatio)

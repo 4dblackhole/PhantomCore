@@ -82,6 +82,8 @@
     <ClInclude Include="App\RawKeyTests.h"><Filter>App</Filter></ClInclude>
     <ClCompile Include="App\ChildProcess.cpp"><Filter>App</Filter></ClCompile>
     <ClInclude Include="App\ChildProcess.h"><Filter>App</Filter></ClInclude>
+    <ClCompile Include="App\ContractCases.cpp"><Filter>App</Filter></ClCompile>
+    <ClInclude Include="App\ContractCases.h"><Filter>App</Filter></ClInclude>
     <ClCompile Include="App\ContractFailureTests.cpp"><Filter>App</Filter></ClCompile>
     <ClInclude Include="App\ContractFailureTests.h"><Filter>App</Filter></ClInclude>
     <ClCompile Include="..\Engine\Core\Text\CaretGeometry.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>
@@ -136,7 +138,10 @@
     <ClCompile Include="..\Engine\Audio\System\AudioMixerClock.cpp"><Filter>Engine\Audio\System</Filter></ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="Collision\CoreContractTests.cpp"><Filter>Collision</Filter></ClCompile>
     <ClCompile Include="Collision\Visual2DUpdateTests.cpp"><Filter>Collision</Filter></ClCompile>
+    <ClInclude Include="Collision\CoreContractTests.h"><Filter>Collision</Filter></ClInclude>
+    <ClInclude Include="Collision\TestVisual2DRenderer.h"><Filter>Collision</Filter></ClInclude>
     <ClInclude Include="Collision\Visual2DUpdateTests.h"><Filter>Collision</Filter></ClInclude>
   </ItemGroup>
   <ItemGroup>
