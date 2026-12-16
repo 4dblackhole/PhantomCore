@@ -2,6 +2,7 @@
 
 이 저장소 전체에 적용한다. 절차(브랜치·PR·병합 요청)는 Client 저장소(YOUMU)의 `Docs/Contributing/Workflow.md`,
 코드 원칙의 원본은 Client의 `Docs/Design/Principles.md`("코드 구조 원칙")다.
+지시가 불명확하다고 느끼면 짐작해서 진행하지 말고 바로 묻는다(해석이 둘 이상이면 나란히 보인다). 작업 세션은 지휘 세션에 묻는다.
 
 ## 읽는 순서
 
