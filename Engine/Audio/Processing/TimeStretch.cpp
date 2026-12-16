@@ -2,8 +2,8 @@
 #include <signalsmith-stretch/signalsmith-stretch.h>
 #include <algorithm>
 #include <cmath>
-#include <limits>
-#include <stdexcept>
+
+#include <Contract/ContractFailure.h>
 
 namespace PhantomCore
 {
@@ -52,22 +52,25 @@ namespace
         return std::isfinite(rate) && rate >= 0.5 && rate <= 2.0;
     }
 }
+std::uint64_t TimeStretchedFrames(const std::uint64_t frames, const double playbackRate) noexcept
+{
+    return static_cast<std::uint64_t>(std::llround(static_cast<double>(frames) / playbackRate));
+}
+
 std::optional<std::vector<float>> TimeStretchPcm(const std::span<const float> source, const std::uint32_t channels,
                                                  const std::uint32_t sampleRate, const double rate,
                                                  const std::stop_token stop)
 {
-    if (!IsValidSource(source, channels, sampleRate) || !IsSupportedRate(rate))
-        throw std::invalid_argument("Invalid PCM time-stretch parameters.");
+    if (!IsValidSource(source, channels, sampleRate))
+        FailContract("PCM to time-stretch needs whole frames of 1..32 channels at a known sample rate.");
+    if (!IsSupportedRate(rate))
+        FailContract("The time-stretch rate must be 0.5..2.0.");
     if (stop.stop_requested())
         return std::nullopt;
     if (rate == 1.0)
         return std::vector<float>(source.begin(), source.end());
     const auto frames = source.size() / channels;
-    const double outputFrames = std::round(static_cast<double>(frames) / rate);
-    constexpr auto maximumSamples = std::numeric_limits<unsigned int>::max() / sizeof(float);
-    if (outputFrames < 1 || outputFrames > maximumSamples / channels)
-        throw std::runtime_error("Time-stretched PCM exceeds the backend byte-length range.");
-    const auto count = static_cast<std::size_t>(outputFrames);
+    const auto count = static_cast<std::size_t>(TimeStretchedFrames(frames, rate));
     signalsmith::stretch::SignalsmithStretch<float> stretch(0);
     stretch.presetDefault(static_cast<int>(channels), static_cast<float>(sampleRate));
     // Prime source lookahead, then remove precisely the documented output

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stop_token>
 #include <string>
@@ -18,7 +19,8 @@ struct PcmFormat
     std::uint64_t frames{};
 };
 
-// Reads a file's PCM from any frame, sample for sample what DecodeAudioPcm gives there. One thread uses it at a time.
+// Reads a file's PCM from any frame, sample for sample what TryDecodeAudioPcm gives there. One thread uses it at a time.
+// Data that does not decode ends the reader: Read gives no more frames, Seek fails, and Failure says why.
 class ISeekablePcm
 {
 public:
@@ -28,11 +30,12 @@ public:
     [[nodiscard]] virtual std::size_t Read(std::span<float> samples) = 0;
     // Makes `frame` the next one read. False when the source ends before it or the reader was stopped.
     [[nodiscard]] virtual bool Seek(std::uint64_t frame) = 0;
+    // Why the data stopped decoding; nothing while it decodes.
+    [[nodiscard]] virtual const std::optional<std::string>& Failure() const noexcept = 0;
 };
 
 // The reader, null for a codec that cannot be read this way (the whole file has to be decoded), or the reason the
-// file could not be opened. Throws std::runtime_error on data that does not decode, as DecodeAudioPcm does. `stop`
-// ends a call of the reader early; what it gave is then not used.
+// file does not open or decode. `stop` ends a call of the reader early; what it gave is then not used.
 [[nodiscard]] std::variant<std::unique_ptr<ISeekablePcm>, std::string> OpenSeekablePcm(
     const std::filesystem::path& path, std::stop_token stop);
 

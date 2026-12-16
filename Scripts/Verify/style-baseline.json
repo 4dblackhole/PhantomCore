@@ -1,30 +1,4 @@
 {
- "Engine/Audio/Backend/Fmod/FmodPcmClip.cpp": {
-  "catch": 2,
-  "throw": 4
- },
- "Engine/Audio/Decode/AudioPcmDecoder.cpp": {
-  "throw": 4
- },
- "Engine/Audio/Decode/Submodules/MediaFoundationDecode.cpp": {
-  "throw": 4
- },
- "Engine/Audio/Decode/Submodules/Mp3Decode.cpp": {
-  "throw": 3
- },
- "Engine/Audio/Decode/Submodules/VorbisDecode.cpp": {
-  "throw": 5
- },
- "Engine/Audio/Processing/TimeStretch.cpp": {
-  "throw": 2
- },
- "Engine/Audio/System/AudioPlaybackManager.cpp": {
-  "catch": 2,
-  "throw": 1
- },
- "Engine/Audio/System/AudioSystem.cpp": {
-  "catch": 1
- },
  "Engine/Core/App/Engine.cpp": {
   "catch": 7,
   "enum-switch": 3,

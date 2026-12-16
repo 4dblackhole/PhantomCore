@@ -5,7 +5,7 @@
 #include <mfreadwrite.h>
 #include <wrl/client.h>
 #include <algorithm>
-#include <stdexcept>
+#include <optional>
 #include <string>
 
 #pragma comment(lib, "mfplat.lib")
@@ -17,10 +17,12 @@ namespace PhantomCore
 {
 namespace
 {
-    void Check(const HRESULT result)
+    // Why Media Foundation failed, or nothing when it succeeded.
+    [[nodiscard]] std::optional<std::string> Failed(const HRESULT result)
     {
         if (FAILED(result))
-            throw std::runtime_error("PCM decoding failed (Media Foundation): " + std::to_string(result));
+            return "PCM decoding failed (Media Foundation): " + std::to_string(result);
+        return std::nullopt;
     }
     // Media Foundation counts MFStartup calls: the call that starts it from zero creates its work queues, and the
     // last MFShutdown tears them down, leaving thread pool handles behind each time. One reference taken after the
@@ -52,89 +54,113 @@ namespace
         MediaPlatformReference() noexcept : held_(SUCCEEDED(MFStartup(MF_VERSION))) {}
         bool held_{};
     };
-    struct MediaRuntime
+    // COM and Media Foundation on this thread for one decode, ended as it goes. Failure says why they did not start.
+    class MediaRuntime
     {
+    public:
         MediaRuntime()
         {
             const auto com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+            ownsCom_ = SUCCEEDED(com);
+            // A thread already in another apartment model still runs Media Foundation.
             if (com != RPC_E_CHANGED_MODE)
-                Check(com);
-            ownsCom = SUCCEEDED(com);
-            const auto media = MFStartup(MF_VERSION);
-            if (FAILED(media))
-            {
-                if (ownsCom)
-                    CoUninitialize();
-                Check(media);
-            }
+                failure_ = Failed(com);
+            if (failure_)
+                return;
+            failure_ = Failed(MFStartup(MF_VERSION));
+            started_ = !failure_;
             // Each decode keeps its own reference as well, so one still running at process exit outlives the held
             // reference's MFShutdown.
-            MediaPlatformReference::Hold();
+            if (started_)
+                MediaPlatformReference::Hold();
         }
         ~MediaRuntime()
         {
-            MFShutdown();
-            if (ownsCom)
+            if (started_)
+                MFShutdown();
+            if (ownsCom_)
                 CoUninitialize();
         }
         MediaRuntime(const MediaRuntime&) = delete;
         MediaRuntime& operator=(const MediaRuntime&) = delete;
-        bool ownsCom{};
+
+        [[nodiscard]] const std::optional<std::string>& Failure() const noexcept { return failure_; }
+
+    private:
+        bool ownsCom_{}, started_{};
+        std::optional<std::string> failure_;
     };
     struct LockedBuffer
     {
-        explicit LockedBuffer(IMFMediaBuffer& source) : buffer(source)
+        explicit LockedBuffer(IMFMediaBuffer& source) : buffer(source), result(buffer.Lock(&data, nullptr, nullptr)) {}
+        ~LockedBuffer()
         {
-            Check(buffer.Lock(&data, nullptr, nullptr));
+            if (SUCCEEDED(result))
+                static_cast<void>(buffer.Unlock());
         }
-        ~LockedBuffer() { static_cast<void>(buffer.Unlock()); }
         LockedBuffer(const LockedBuffer&) = delete;
         LockedBuffer& operator=(const LockedBuffer&) = delete;
         IMFMediaBuffer& buffer;
-        // The buffer's bytes, valid while this lock lives.
+        // The buffer's bytes, valid while this lock lives. Declared before result, which the lock writes it with.
         BYTE* data{};
+        const HRESULT result;
     };
 }
 
-void DecodeMediaFoundation(const std::filesystem::path& path, const std::stop_token stop,
-                           const AudioPcmConsumer& consume)
+std::optional<std::string> DecodeMediaFoundation(const std::filesystem::path& path, const std::stop_token stop,
+                                                 const AudioPcmConsumer& consume)
 {
     const MediaRuntime runtime;
+    if (runtime.Failure())
+        return runtime.Failure();
     using Microsoft::WRL::ComPtr;
     constexpr DWORD stream = static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM);
     ComPtr<IMFSourceReader> reader;
-    Check(MFCreateSourceReaderFromURL(path.c_str(), nullptr, &reader));
-    Check(reader->SetStreamSelection(static_cast<DWORD>(MF_SOURCE_READER_ALL_STREAMS), FALSE));
-    Check(reader->SetStreamSelection(stream, TRUE));
+    if (auto failed = Failed(MFCreateSourceReaderFromURL(path.c_str(), nullptr, &reader)))
+        return failed;
+    if (auto failed = Failed(reader->SetStreamSelection(static_cast<DWORD>(MF_SOURCE_READER_ALL_STREAMS), FALSE)))
+        return failed;
+    if (auto failed = Failed(reader->SetStreamSelection(stream, TRUE)))
+        return failed;
     ComPtr<IMFMediaType> type;
-    Check(MFCreateMediaType(&type));
-    Check(type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio));
-    Check(type->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_Float));
-    Check(reader->SetCurrentMediaType(stream, nullptr, type.Get()));
+    if (auto failed = Failed(MFCreateMediaType(&type)))
+        return failed;
+    if (auto failed = Failed(type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio)))
+        return failed;
+    if (auto failed = Failed(type->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_Float)))
+        return failed;
+    if (auto failed = Failed(reader->SetCurrentMediaType(stream, nullptr, type.Get())))
+        return failed;
     type.Reset();
-    Check(reader->GetCurrentMediaType(stream, &type));
+    if (auto failed = Failed(reader->GetCurrentMediaType(stream, &type)))
+        return failed;
     const auto channels = MFGetAttributeUINT32(type.Get(), MF_MT_AUDIO_NUM_CHANNELS, 0);
     const auto rate = MFGetAttributeUINT32(type.Get(), MF_MT_AUDIO_SAMPLES_PER_SECOND, 0);
     if (channels == 0 || channels > 32 || rate == 0)
-        throw std::runtime_error("PCM decoding returned an invalid format.");
+        return "PCM decoding returned an invalid format.";
     consume(channels, rate, {});
 
     while (!stop.stop_requested())
     {
         DWORD flags{};
         ComPtr<IMFSample> sample;
-        Check(reader->ReadSample(stream, 0, nullptr, &flags, nullptr, &sample));
+        if (auto failed = Failed(reader->ReadSample(stream, 0, nullptr, &flags, nullptr, &sample)))
+            return failed;
         if (flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED)
-            throw std::runtime_error("Changing PCM formats are not supported.");
+            return "Changing PCM formats are not supported.";
         if (sample)
         {
             ComPtr<IMFMediaBuffer> buffer;
-            Check(sample->ConvertToContiguousBuffer(&buffer));
+            if (auto failed = Failed(sample->ConvertToContiguousBuffer(&buffer)))
+                return failed;
             DWORD bytes{};
-            Check(buffer->GetCurrentLength(&bytes));
+            if (auto failed = Failed(buffer->GetCurrentLength(&bytes)))
+                return failed;
             if (bytes % (sizeof(float) * channels) != 0)
-                throw std::runtime_error("PCM decoding returned an incomplete sample frame.");
+                return "PCM decoding returned an incomplete sample frame.";
             const LockedBuffer locked(*buffer.Get());
+            if (auto failed = Failed(locked.result))
+                return failed;
             auto samples = std::span{reinterpret_cast<const float*>(locked.data), bytes / sizeof(float)};
             while (!samples.empty() && !stop.stop_requested())
             {
@@ -146,6 +172,7 @@ void DecodeMediaFoundation(const std::filesystem::path& path, const std::stop_to
         if (flags & MF_SOURCE_READERF_ENDOFSTREAM)
             break;
     }
+    return std::nullopt;
 }
 
 } // namespace PhantomCore

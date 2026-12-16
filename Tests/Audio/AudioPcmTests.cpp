@@ -29,8 +29,8 @@ namespace
     PcmProbe Probe(const std::filesystem::path& path)
     {
         PcmProbe pcm;
-        DecodeAudioPcm(path, {}, [&](std::uint32_t channels, std::uint32_t rate,
-                                               std::span<const float> samples)
+        const auto failed = TryDecodeAudioPcm(path, {}, [&](std::uint32_t channels, std::uint32_t rate,
+                                                            std::span<const float> samples)
         {
             Require(channels > 0 && rate > 0 && samples.size() % channels == 0,
                     "Decoder provides complete PCM frames and a source format.");
@@ -43,6 +43,7 @@ namespace
             pcm.frames += samples.size() / channels;
             pcm.samples.insert(pcm.samples.end(), samples.begin(), samples.end());
         });
+        Require(!failed, failed.value_or(""));
         return pcm;
     }
     void WaitReady(AudioSystem& audio, AudioClip& clip)
@@ -160,6 +161,93 @@ namespace
                     "A missing audio file reports why it did not load: " + error);
         }
         Require(watch.Count() == 0, "A missing audio file throws no exception.");
+    }
+    // A file in the temp folder with the given bytes, named after the test and process; removed again when it goes.
+    struct TemporaryFile
+    {
+        TemporaryFile(const std::string& name, const std::string_view bytes)
+            : path(std::filesystem::temp_directory_path() /
+                   ("PhantomCore-" + std::to_string(GetCurrentProcessId()) + "-" + name))
+        {
+            std::ofstream output(path, std::ios::binary);
+            output.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+            Require(static_cast<bool>(output), "Could not write the temporary file " + name + ".");
+        }
+        ~TemporaryFile()
+        {
+            std::error_code ignored;
+            std::filesystem::remove(path, ignored);
+        }
+        TemporaryFile(const TemporaryFile&) = delete;
+        TemporaryFile& operator=(const TemporaryFile&) = delete;
+        std::filesystem::path path;
+    };
+    // Why decoding the file failed; the frames it gave before are counted in `frames`.
+    std::string DecodeFailure(const std::filesystem::path& path, std::uint64_t& frames)
+    {
+        const auto failed = TryDecodeAudioPcm(path, {}, [&](auto channels, auto, auto samples) {
+            frames += samples.size() / channels;
+        });
+        return failed.value_or("");
+    }
+    // Data that does not decode is a reason, as a file that does not open is: for the decoder, the seekable reader,
+    // the block stream and every clip mode, with no exception thrown on the way.
+    void VerifyBrokenFiles(AudioSystem& audio)
+    {
+        const ThrownExceptionWatch watch;
+        using namespace std::string_view_literals;
+        const TemporaryFile shortHeader("short.ogg", "Og"sv);
+        const TemporaryFile badTag("bad-tag.mp3", "ID3\x03\x00\x00\x80\x00\x00\x00"sv);
+        const TemporaryFile ogg("broken.ogg", "OggS" + std::string(60, '\0'));
+        const TemporaryFile mp3("broken.mp3", "\xFF\xFB\x90\x00" + std::string(60, '\0'));
+        const TemporaryFile other("broken.wav", "RIFF\x10\x00\x00\x00WAVEjunkjunk"sv);
+        const struct
+        {
+            const TemporaryFile& file;
+            std::string_view reason;
+        } broken[]{{shortHeader, "incomplete header"}, {badTag, "Invalid ID3 size"}, {ogg, "Ogg Vorbis"},
+                   {mp3, "MP3 PCM decoding"}, {other, "Media Foundation"}};
+        for (const auto& [file, reason] : broken)
+        {
+            std::uint64_t frames{};
+            const std::string failed = DecodeFailure(file.path, frames);
+            Require(failed.find(reason) != std::string::npos && frames == 0,
+                    "Data that does not decode is returned as its reason (" + std::string(reason) + "): " + failed);
+        }
+        for (const TemporaryFile* const seekable : {&ogg, &mp3})
+        {
+            auto opened = OpenSeekablePcm(seekable->path, {});
+            Require(std::holds_alternative<std::string>(opened), "A seekable reader of broken data is its reason.");
+            PcmBlockStream stream(seekable->path, 1.0);
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
+            while (std::holds_alternative<PcmBlockStream::Opening>(stream.Current()))
+            {
+                Require(std::chrono::steady_clock::now() < deadline, "The block stream of broken data does not end.");
+                std::this_thread::sleep_for(std::chrono::milliseconds{1});
+            }
+            Require(std::holds_alternative<std::string>(stream.Current()), "A block stream of broken data is its reason.");
+        }
+        const TemporaryWave silent("no-frames", 1, 44100, {});
+        const struct
+        {
+            const std::filesystem::path& path;
+            std::string_view reason;
+        } clips[]{{ogg.path, "Ogg Vorbis"}, {silent.path, "no audio frames"}};
+        for (const auto& [path, reason] : clips)
+            for (const auto mode : {AudioLoadMode::Sample, AudioLoadMode::StreamAsyncAccurate, AudioLoadMode::StreamAsyncBuffered})
+            {
+                std::string error;
+                auto clip = Made(audio.LoadSound(path, mode), error);
+                if (clip)
+                {
+                    WaitFailed(audio, *clip, error);
+                    audio.RetireClip(std::move(clip));
+                }
+                Require(error.find(reason) != std::string::npos,
+                        "A clip of data that does not decode fails with its reason (" + std::string(reason) + "): " + error);
+            }
+        audio.ReleaseRetiredClips();
+        Require(watch.Count() == 0, "Data that does not decode throws no exception.");
     }
     // ReleaseRetiredClips closes a discarded clip's file in the same frame, so the file can be deleted at once: a
     // streamed clip that reads its file while it plays, and a decoding clip whose decode stops on the discard. Repeated,
@@ -361,6 +449,7 @@ namespace
         VerifyCancellation(audio, path, static_cast<std::uint64_t>(std::llround(
                                             static_cast<long double>(pcm.frames) * 1'000'000 / pcm.rate)));
         VerifyMissingFile(audio);
+        VerifyBrokenFiles(audio);
         VerifyReleasingRetiredClips(audio, path);
         // Cancellation/shutdown must not leave a decoder referencing the device.
         auto cancelled = Made(audio.LoadSound(path, AudioLoadMode::StreamAsyncAccurate), error);
@@ -430,20 +519,20 @@ int TestAudioPcm(const char* source)
         std::stop_source stop;
         stop.request_stop();
         bool called{};
-        DecodeAudioPcm("must-not-open-a-cancelled-file", stop.get_token(),
-                                  [&](auto, auto, auto) { called = true; });
-        Require(!called, "Cancelled reads do not open the file or invoke consumers.");
+        const auto cancelled = TryDecodeAudioPcm("must-not-open-a-cancelled-file", stop.get_token(),
+                                                 [&](auto, auto, auto) { called = true; });
+        Require(!cancelled && !called, "Cancelled reads do not open the file or invoke consumers.");
         const auto unopened = TryDecodeAudioPcm("missing-audio-file.ogg", {}, [&](auto, auto, auto) { called = true; });
         Require(unopened.has_value() && !called, "A file that cannot be opened is returned as a reason, unread.");
         std::stop_source partial;
         std::uint64_t frames{};
-        DecodeAudioPcm(fixture, partial.get_token(), [&](auto channels, auto, auto samples)
+        const auto stopped = TryDecodeAudioPcm(fixture, partial.get_token(), [&](auto channels, auto, auto samples)
         {
             frames += samples.size() / channels;
             if (frames)
                 partial.request_stop();
         });
-        Require(frames == 4096, "Cancellation stops after the first delivered PCM block.");
+        Require(!stopped && frames == 4096, "Cancellation stops after the first delivered PCM block.");
         if (source)
         {
             const std::filesystem::path path(std::u8string_view{reinterpret_cast<const char8_t*>(source)});
