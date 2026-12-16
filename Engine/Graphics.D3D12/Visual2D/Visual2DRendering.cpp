@@ -94,18 +94,16 @@ namespace
         return {color.red, color.green, color.blue, color.alpha};
     }
 
-    [[nodiscard]] TextHorizontalAlignment ToTextAlignment(
-        const TextAlignment alignment) noexcept
+    // The text system's alignment for each Visual2D alignment; anything else is leading.
+    constexpr std::array<std::pair<TextAlignment, TextHorizontalAlignment>, 2> TextAlignments{{
+        {TextAlignment::Center, TextHorizontalAlignment::Center},
+        {TextAlignment::Trailing, TextHorizontalAlignment::Trailing},
+    }};
+
+    [[nodiscard]] TextHorizontalAlignment ToTextAlignment(const TextAlignment alignment) noexcept
     {
-        switch (alignment)
-        {
-        case TextAlignment::Center:
-            return TextHorizontalAlignment::Center;
-        case TextAlignment::Trailing:
-            return TextHorizontalAlignment::Trailing;
-        default:
-            return TextHorizontalAlignment::Leading;
-        }
+        const auto found = std::ranges::find(TextAlignments, alignment, &decltype(TextAlignments)::value_type::first);
+        return found != TextAlignments.end() ? found->second : TextHorizontalAlignment::Leading;
     }
 
     [[nodiscard]] Float4 ToPixelClipRect(
@@ -486,15 +484,18 @@ struct D3D12Visual2DRenderer::Impl
     [[nodiscard]] static std::variant<FontHandle, std::string> LoadFont(
         TextRenderSystem& rendering, const TextFont& font)
     {
-        switch (font.source)
-        {
-        case TextFontSource::System:
-            return rendering.TryLoadSystemFont(font.value);
-        case TextFontSource::Memory:
-            return rendering.TryLoadFontMemory(font.bytes);
-        default:
-            return rendering.TryLoadFontFile(std::filesystem::path(font.value));
-        }
+        // How each font source loads; a source not listed is a file, as TextFontSource::File.
+        using FontLoader = std::variant<FontHandle, std::string> (*)(TextRenderSystem&, const TextFont&);
+        constexpr std::array<std::pair<TextFontSource, FontLoader>, 2> FontLoaders{{
+            {TextFontSource::System,
+             [](TextRenderSystem& rendering, const TextFont& font) { return rendering.TryLoadSystemFont(font.value); }},
+            {TextFontSource::Memory,
+             [](TextRenderSystem& rendering, const TextFont& font) { return rendering.TryLoadFontMemory(font.bytes); }},
+        }};
+        const auto found = std::ranges::find(FontLoaders, font.source, &decltype(FontLoaders)::value_type::first);
+        if (found != FontLoaders.end())
+            return found->second(rendering, font);
+        return rendering.TryLoadFontFile(std::filesystem::path(font.value));
     }
 
     // A font that does not load (an uninstalled family, a missing file, bytes that are not a font) is reported
@@ -624,8 +625,8 @@ struct D3D12Visual2DRenderer::Impl
 
         releasedImages = ReleasedImageCache(limits);
         frameFence = Borrowed<const D3D12Detail::FrameFence>(fence);
-        meshRendering = &meshes;
-        screenTextRendering = &text;
+        meshRendering = meshes;
+        screenTextRendering = text;
         device = MeshRenderingBackend::Device(meshes);
 
         // Visual2D world matrices scale this mesh directly to the requested
@@ -686,8 +687,8 @@ struct D3D12Visual2DRenderer::Impl
         renderTargetsInFlight = {};
         nextImageHandle = 1;
         imageMesh.reset();
-        screenTextRendering = nullptr;
-        meshRendering = nullptr;
+        screenTextRendering.Reset();
+        meshRendering.Reset();
         frameFence.Reset();
         device = nullptr;
         initialized = false;
@@ -1670,9 +1671,9 @@ struct D3D12Visual2DRenderer::Impl
 
     // Borrowed siblings and device: D3D12Renderer owns them and declares this system after them, so it is
     // destroyed (and shut down) first.
-    MeshRenderSystem* meshRendering{};
-    TextRenderSystem* screenTextRendering{};
-    ID3D12Device* device{};
+    Borrowed<MeshRenderSystem> meshRendering;
+    Borrowed<TextRenderSystem> screenTextRendering;
+    ID3D12Device* device{}; // Borrowed (a COM object), as above.
     GpuMeshHandle imageMesh;
     std::unordered_map<std::uint64_t, LiveImage> imagesByHandle;
     // Live file images by path key, then by the size step each was read at.
