@@ -4,6 +4,8 @@
 #include "Decode/PcmBlockStream.h"
 #include "Processing/TimeStretch.h"
 #include "System/BackgroundWork.h"
+
+#include <Contract/ContractFailure.h>
 #include <cmath>
 #include <algorithm>
 
@@ -13,7 +15,7 @@
 #include <future>
 #include <limits>
 #include <optional>
-#include <stdexcept>
+#include <new>
 #include <stop_token>
 #include <string>
 #include <variant>
@@ -32,11 +34,12 @@ namespace
     {
     };
     // A worker's result: the PCM, a cancelled load, or the reason the file could not be opened (missing, locked,
-    // no access). Those are expected outcomes, so they are values and not exceptions; data that does not decode
-    // still throws and fails the clip.
+    // no access) or does not decode into a source this backend plays. All are expected outcomes, so they are values.
     using SourceResult = std::variant<SourcePcm, SourceCancelled, std::string>;
     constexpr const char* CancelledMessage = "PCM source loading was cancelled.";
     constexpr long double MicrosecondsPerSecond = 1'000'000;
+    // The most samples one FMOD sound takes: its length is a byte count in an unsigned int.
+    constexpr std::size_t MaxSourceSamples = std::numeric_limits<unsigned int>::max() / sizeof(float);
 
     [[nodiscard]] bool IsSupportedFormat(const std::uint32_t channels, const std::uint32_t rate) noexcept
     {
@@ -55,32 +58,58 @@ namespace
         return pcm.rate == 0 || !formatChanged;
     }
 
+    // Why a decoded block cannot join the source, or nothing when it can.
+    [[nodiscard]] std::optional<std::string> RefuseBlock(const SourcePcm& pcm, const std::uint32_t channels,
+                                                         const std::uint32_t rate, const std::size_t sampleCount)
+    {
+        if (!IsValidBlock(pcm, channels, rate, sampleCount))
+            return "PCM source has an invalid or changing format.";
+        if (sampleCount > MaxSourceSamples - pcm.samples.size())
+            return "PCM source exceeds the backend's byte-length range.";
+        return std::nullopt;
+    }
+
     SourceResult ReadSource(const std::filesystem::path& path, const std::stop_token stop)
     {
         BackgroundWork work("read sound");
         SourcePcm pcm;
-        std::optional<std::string> unopened = TryDecodeAudioPcm(path, stop, [&](const std::uint32_t channels,
-                                                                                 const std::uint32_t rate,
-                                                                                 const std::span<const float> samples)
+        // A refused block stops the decoder through its own token; the clip's cancellation reaches the same token.
+        std::stop_source refusal;
+        const std::stop_callback cancelled(stop, [&refusal] { refusal.request_stop(); });
+        std::optional<std::string> refused;
+        std::optional<std::string> failed = TryDecodeAudioPcm(path, refusal.get_token(), [&](const std::uint32_t channels,
+                                                                                          const std::uint32_t rate,
+                                                                                          const std::span<const float> samples)
         {
-            if (!IsValidBlock(pcm, channels, rate, samples.size()))
-                throw std::runtime_error("PCM source has an invalid or changing format.");
+            if (refused)
+                return;
+            refused = RefuseBlock(pcm, channels, rate, samples.size());
+            if (refused)
+            {
+                refusal.request_stop();
+                return;
+            }
             pcm.channels = channels;
             pcm.rate = rate;
-            constexpr auto maxSamples = std::numeric_limits<unsigned int>::max() / sizeof(float);
-            if (samples.size() > maxSamples - pcm.samples.size())
-                throw std::runtime_error("PCM source exceeds the backend's byte-length range.");
             pcm.samples.insert(pcm.samples.end(), samples.begin(), samples.end());
         });
-        if (unopened)
-            return std::move(*unopened);
+        if (refused)
+            failed = std::move(refused);
+        if (failed)
+        {
+            work.Failed();
+            return std::move(*failed);
+        }
         if (stop.stop_requested())
         {
             work.Cancelled();
             return SourceCancelled{};
         }
         if (pcm.samples.empty())
-            throw std::runtime_error("PCM source contains no audio frames.");
+        {
+            work.Failed();
+            return std::string("PCM source contains no audio frames.");
+        }
         return pcm;
     }
 
@@ -471,31 +500,46 @@ namespace
                     stage_ = FailedStage{CancelledMessage};
                     return;
                 }
-                if (std::string* const unopened = std::get_if<std::string>(&result))
+                if (std::string* const failed = std::get_if<std::string>(&result))
                 {
-                    stage_ = FailedStage{std::move(*unopened)};
+                    stage_ = FailedStage{std::move(*failed)};
                     return;
                 }
                 SourcePcm pcm = std::get<SourcePcm>(std::move(result));
                 if (const StretchingStage* const stretching = std::get_if<StretchingStage>(&stage_))
                 {
-                    OpenPcm(std::move(pcm), stretching->sourceDuration);
+                    Open(std::move(pcm), stretching->sourceDuration);
                     return;
                 }
                 // The decoded source comes first: its duration is the clip's, and a stretch starts from it.
                 const auto sourceDuration = static_cast<std::uint64_t>(std::llround(
                     static_cast<long double>(pcm.samples.size() / pcm.channels) * MicrosecondsPerSecond / pcm.rate));
-                if (stretchRate_ != 1.0)
+                if (stretchRate_ == 1.0)
                 {
-                    StartTimeStretch(std::move(pcm), sourceDuration);
+                    Open(std::move(pcm), sourceDuration);
                     return;
                 }
-                OpenPcm(std::move(pcm), sourceDuration);
+                const std::uint64_t stretchedFrames = TimeStretchedFrames(pcm.samples.size() / pcm.channels, stretchRate_);
+                if (stretchedFrames > MaxSourceSamples / pcm.channels)
+                {
+                    stage_ = FailedStage{"Time-stretched PCM exceeds the backend byte-length range."};
+                    return;
+                }
+                StartTimeStretch(std::move(pcm), sourceDuration);
             }
-            catch (const std::exception& exception)
+            // A source too large for memory fails this clip, as one too long for the backend does.
+            // style-allow(catch): a worker's end, out of memory only
+            catch (const std::bad_alloc& exception)
             {
                 stage_ = FailedStage{exception.what()};
             }
+        }
+
+        // Opens the native sound, or fails the clip with why it does not open.
+        void Open(SourcePcm source, const std::uint64_t sourceDuration)
+        {
+            if (std::optional<std::string> failed = OpenPcm(std::move(source), sourceDuration))
+                stage_ = FailedStage{std::move(*failed)};
         }
 
         // Hands the decoded source to a worker that stretches it; Poll takes its result as it took the decoding's.
@@ -518,7 +562,7 @@ namespace
                 sourceDuration};
         }
 
-        void OpenPcm(SourcePcm source, const std::uint64_t sourceDuration)
+        [[nodiscard]] std::optional<std::string> OpenPcm(SourcePcm source, const std::uint64_t sourceDuration)
         {
             OpenedStage opened{sourceDuration, nullptr, std::move(source), nullptr};
             const SourcePcm& pcm = opened.pcm;
@@ -535,14 +579,17 @@ namespace
             FMOD::Sound* sound{};
             const auto result = system_.Native().createSound(
                 reinterpret_cast<const char*>(pcm.samples.data()), flags, &info, &sound);
+            // This clip made every parameter from a decoded source of a supported format and length.
+            if (result == FMOD_ERR_INVALID_PARAM)
+                FailContract("FMOD refused the parameters of a PCM source.");
             if (result != FMOD_OK || !sound)
-                throw std::runtime_error(std::string("FMOD PCM source creation failed: ") +
-                                         FMOD_ErrorString(result));
+                return std::string("FMOD PCM source creation failed: ") + FMOD_ErrorString(result);
             // The handle releases the sound if allocating its wrapper fails.
             FmodHandle<FMOD::Sound> owned(sound, system_);
             opened.clip = std::make_unique<FmodAudioClip>(std::move(owned));
             // Moving the samples' vector keeps the buffer the sound was opened from.
             stage_ = std::move(opened);
+            return std::nullopt;
         }
 
         // Frames FMOD asks the blocks for at once; it keeps two of these ahead of the mixer.
@@ -564,21 +611,14 @@ std::variant<std::unique_ptr<IAudioClipBackend>, std::string> CreateFmodPcmClip(
     FmodAudioBackend& backend, const std::filesystem::path& path,
     const AudioLoadMode mode)
 {
-    try
+    auto result = std::make_unique<FmodPcmClip>(backend.Lifetime(), path, mode);
+    if (!IsAsync(mode))
     {
-        auto result = std::make_unique<FmodPcmClip>(backend.Lifetime(), path, mode);
-        if (!IsAsync(mode))
-        {
-            auto status = result->Poll();
-            if (std::string* const reason = std::get_if<std::string>(&status))
-                return std::move(*reason);
-        }
-        return result;
+        auto status = result->Poll();
+        if (std::string* const reason = std::get_if<std::string>(&status))
+            return std::move(*reason);
     }
-    catch (const std::exception& exception)
-    {
-        return std::string(exception.what());
-    }
+    return result;
 }
 
 } // namespace PhantomCore

@@ -1,4 +1,5 @@
 #include "Audio/AudioClockSnapshotTests.h"
+#include "Audio/AudioContractTests.h"
 #include "Audio/AudioMixerClockTests.h"
 #include "Audio/AudioPcmTests.h"
 #include "Audio/BlockPlaybackTests.h"
@@ -50,8 +51,8 @@
 // The contract cases this program can run (ContractCases.h).
 std::span<const std::span<const ContractCase>> ContractTables()
 {
-    static const std::array<std::span<const ContractCase>, 3> tables{GraphicsContractCases(), EngineContractCases(),
-                                                                     CoreContractCases()};
+    static const std::array<std::span<const ContractCase>, 4> tables{GraphicsContractCases(), EngineContractCases(),
+                                                                     CoreContractCases(), AudioContractCases()};
     return tables;
 }
 
@@ -65,7 +66,7 @@ void ReportContractFailure(const std::string_view report) noexcept
 int main(int argc, char** argv)
 {
     ReportTestFailuresWithoutWindows();
-    // The contract tests (graphics, engine and core) run each broken contract in a child process of this executable.
+    // The contract tests (graphics, engine, core and audio) run each broken contract in a child process of this executable.
     if (argc == 3 && std::string_view(argv[1]) == "--contract")
         return RunContractCase(argv[2]);
     if (argc == 2 && std::string_view(argv[1]) == "--engine-contracts")
@@ -141,7 +142,7 @@ int main(int argc, char** argv)
     if (argc == 2 && std::string_view(argv[1]) == "--visual2d-pixels")
         return TestVisual2DPixels();
     const int cpuResult = TestCollisionAndVisual2D();
-    const int audioResult = TestManagedPlayback();
+    const int audioResult = TestManagedPlayback() + TestAudioContracts();
     const int audioClockResult = TestAudioMixerClockEstimator();
     const int renderingResult = TestRenderSchedule() + TestImageMipChain() + TestImageFit() + TestImageLeases();
     const bool failed = cpuResult != 0 || audioResult != 0;

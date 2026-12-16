@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
-#include <stdexcept>
+#include <new>
 #include <utility>
 
 namespace PhantomCore
@@ -52,6 +52,7 @@ void PcmBlockStream::Run(const std::stop_token& stop)
         auto opened = OpenSeekablePcm(path_, stop);
         if (std::string* const reason = std::get_if<std::string>(&opened))
         {
+            work.Failed();
             publish(std::move(*reason));
             return;
         }
@@ -71,17 +72,22 @@ void PcmBlockStream::Run(const std::stop_token& stop)
             neededFrames_ = blockFrames_;
             state_ = format;
         }
-        Load(*reader, stop);
+        if (std::optional<std::string> failed = Load(*reader, stop))
+        {
+            work.Failed();
+            publish(std::move(*failed));
+        }
     }
-    // style-allow(catch): the worker's end; data that does not decode becomes this stream's state
-    catch (const std::exception& exception)
+    // Blocks that do not fit in memory are this stream's state, as a file that does not decode is.
+    // style-allow(catch): the worker's end, out of memory only
+    catch (const std::bad_alloc& exception)
     {
         work.Failed();
         publish(std::string(exception.what()));
     }
 }
 
-void PcmBlockStream::Load(ISeekablePcm& reader, const std::stop_token& stop)
+std::optional<std::string> PcmBlockStream::Load(ISeekablePcm& reader, const std::stop_token& stop)
 {
     const std::uint32_t channels = reader.Format().channels;
     const auto rest = [rate = reader.Format().rate](const std::size_t frames) {
@@ -103,7 +109,7 @@ void PcmBlockStream::Load(ISeekablePcm& reader, const std::stop_token& stop)
             });
         }
         if (!fill)
-            return;
+            return std::nullopt;
         Block& block = blocks_[fill->block];
         if (!block.samples)
             block.samples = std::make_unique_for_overwrite<float[]>(static_cast<std::size_t>(blockFrames_) * channels);
@@ -112,7 +118,9 @@ void PcmBlockStream::Load(ISeekablePcm& reader, const std::stop_token& stop)
         const bool there = next == fill->first || reader.Seek(fill->first);
         const std::size_t read = there ? reader.Read(target) : 0;
         if (stop.stop_requested())
-            return;
+            return std::nullopt;
+        if (reader.Failure())
+            return reader.Failure();
         // The rest of a file that holds less than it says is silence, as after the end of any source.
         std::ranges::fill(target.subspan(read * channels), 0.0F);
         next = read < fill->count ? std::nullopt : std::optional{fill->first + read};
@@ -133,6 +141,7 @@ void PcmBlockStream::Load(ISeekablePcm& reader, const std::stop_token& stop)
         std::unique_lock lock(mutex_);
         static_cast<void>(changed_.wait_until(lock, stop, due, [this] { return !IsThere(position_); }));
     }
+    return std::nullopt;
 }
 
 std::optional<std::size_t> PcmBlockStream::BlockAt(const std::uint64_t frame) const noexcept

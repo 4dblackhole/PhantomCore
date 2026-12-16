@@ -1,10 +1,11 @@
 #include "AudioPcmDecoder.h"
 #include "Submodules/PcmDecoders.h"
 
+#include <Contract/ContractFailure.h>
+
 #include <algorithm>
 #include <array>
 #include <fstream>
-#include <stdexcept>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -30,7 +31,7 @@ namespace
         Other, // Media Foundation decides.
     };
 
-    // The codec of the file, from its content, or the reason it could not be opened.
+    // The codec of the file, from its content, or the reason it could not be opened or its header does not read.
     std::variant<AudioCodec, std::string> ProbeCodec(const std::filesystem::path& path)
     {
         std::ifstream input(path, std::ios::binary);
@@ -39,7 +40,7 @@ namespace
         FileHeader header{};
         input.read(reinterpret_cast<char*>(header.data()), header.size());
         if (input.gcount() < 4)
-            throw std::runtime_error("Audio file has an incomplete header.");
+            return "Audio file has an incomplete header.";
         if (StartsWith(header, "OggS"))
             return AudioCodec::Vorbis;
 
@@ -51,7 +52,7 @@ namespace
             for (std::size_t i = 6; i < 10; ++i)
             {
                 if (header[i] & 0x80)
-                    throw std::runtime_error("Invalid ID3 size in the audio header.");
+                    return "Invalid ID3 size in the audio header.";
                 bytes = (bytes << 7) | header[i];
             }
             const auto footer = header[3] == 4 && (header[5] & 0x10) ? 10 : 0;
@@ -73,17 +74,15 @@ std::optional<std::string> TryDecodeAudioPcm(const std::filesystem::path& path,
     if (stop.stop_requested())
         return std::nullopt;
     if (!consume)
-        throw std::invalid_argument("PCM decoding requires a consumer.");
+        FailContract("PCM decoding requires a consumer.");
     auto codec = ProbeCodec(path);
     if (std::string* const unopened = std::get_if<std::string>(&codec))
         return std::move(*unopened);
     if (std::get<AudioCodec>(codec) == AudioCodec::Vorbis)
-        DecodeVorbis(path, stop, consume);
-    else if (std::get<AudioCodec>(codec) == AudioCodec::Mp3)
-        DecodeMp3(path, stop, consume);
-    else
-        DecodeMediaFoundation(path, stop, consume);
-    return std::nullopt;
+        return DecodeVorbis(path, stop, consume);
+    if (std::get<AudioCodec>(codec) == AudioCodec::Mp3)
+        return DecodeMp3(path, stop, consume);
+    return DecodeMediaFoundation(path, stop, consume);
 }
 
 std::variant<std::unique_ptr<ISeekablePcm>, std::string> OpenSeekablePcm(const std::filesystem::path& path,
@@ -97,13 +96,6 @@ std::variant<std::unique_ptr<ISeekablePcm>, std::string> OpenSeekablePcm(const s
     if (std::get<AudioCodec>(codec) == AudioCodec::Mp3)
         return OpenSeekableMp3(path, stop);
     return std::unique_ptr<ISeekablePcm>{};
-}
-
-void DecodeAudioPcm(const std::filesystem::path& path,
-                    const std::stop_token stop, const AudioPcmConsumer& consume)
-{
-    if (std::optional<std::string> failure = TryDecodeAudioPcm(path, stop, consume))
-        throw std::runtime_error(std::move(*failure));
 }
 
 } // namespace PhantomCore

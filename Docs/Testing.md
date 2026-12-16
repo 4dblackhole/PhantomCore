@@ -74,7 +74,7 @@ msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=Debug
 | `--pcm-blocks [경로]` | 칸으로 나눠 푼 PCM이 통째로 푼 것과 샘플까지 같은지, 이동·멈춤·해제, `BackgroundRelease::WaitUntilIdle`이 넘긴 값이 모두 없어진 뒤 돌아옴(200회) |
 | `--block-playback [경로]` | 칸 단위 실제 재생이 원본과 샘플까지 같은지, 2배속. 30초쯤 |
 | `--sample-channels` | 샘플 voice의 다시 시작: 소리 끝 ±8 ms를 0.25 ms씩 훑어 아직 재생 중일 때 다시 시작하면 모두 울림(채널을 되감으면 빠짐), 1~6번 시작에 울리는 채널 1·2·2·2·2·2(세 번째부터 가장 오래된 칸을 멈춤), 멈춤·일시정지·음량·피치가 앞 채널에도 닿음, 다시 시작의 피치·버스는 새 채널에만, 일시정지된 voice의 다시 시작은 멈춘 앞 꼬리를 남기지 않음, 위치를 지정한 일시정지 다시 시작은 새 채널만 붙잡음, 새 채널을 연 뒤 실패한 다시 시작은 그 채널을 멈춤, manager의 ID 하나와 앞 꼬리의 bus 보관, 스트림은 채널 하나, 다시 시작 3,000회와 한 번에 1,000회 뒤 채널 2개. NoSound 출력이라 소리가 나지 않음 |
-| `--audio-pcm [경로]` | PCM 디코딩·속도 변환, 반복 디코드, 비동기 Clip 로딩 취소(던진 예외 0개), `ReleaseRetiredClips` 뒤 바로 파일 이동·삭제(블록 재생·디코딩 중 Clip, 25회) |
+| `--audio-pcm [경로]` | PCM 디코딩·속도 변환, 반복 디코드, 비동기 Clip 로딩 취소(던진 예외 0개), 깨진 데이터(잘린 머리, ID3 크기, Ogg·MP3·Media Foundation 오류)와 PCM 없는 WAV가 디코더·seek reader·블록 스트림·Clip 모드마다 이유로 끝남(던진 예외 0개), `ReleaseRetiredClips` 뒤 바로 파일 이동·삭제(블록 재생·디코딩 중 Clip, 25회) |
 
 GPU를 쓰는 검사는 GPU 오류·손상 진단의 수집 성공·불가·실패를 구분한다. 수집 불가는 오류 없음이 아니다.
 
@@ -91,6 +91,7 @@ GPU를 쓰는 검사는 GPU 오류·손상 진단의 수집 성공·불가·실�
 | `Collision/CoreContractTests` | Core System·Visual2D·Geometry 52(Camera·MeshInstance·TransformNode·화면 관리자·Canvas·노드·컴포넌트·표면·Shape). MeshInstance 4개는 SDK 라이브러리가 필요해 CPU에서는 뺀 48 | CPU, 장치 인자 없음 |
 | `App/EngineContractTests` | App·Platform·Scene 8 | 장치 `--engine-contracts` |
 | `App/GraphicsContractTests`(`TextureLifetimeTests`·`TextBoundaryTests`의 사례 포함) | 프레임 이미지 2, texture 2, text 18 | 장치: 이미지·texture·text 옵션이 사례마다 `BreaksContract` |
+| `Audio/AudioContractTests` | consumer 없는 디코딩 1, 속도 변환 인자(채널 수·온전하지 않은 frame·rate) 3 | 장치 인자 없음 |
 
 ## 글자 스트레스
 

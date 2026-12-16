@@ -84,7 +84,8 @@ private:
         bool urgent{};
     };
     void Run(const std::stop_token& stop);
-    void Load(ISeekablePcm& reader, const std::stop_token& stop);
+    // Fills blocks until stopped; why the data stopped decoding, if it did.
+    [[nodiscard]] std::optional<std::string> Load(ISeekablePcm& reader, const std::stop_token& stop);
     // Call the rest with mutex_ held. NextFill gives a block to other frames when one is needed; nothing when what
     // follows is all there.
     [[nodiscard]] std::optional<Fill> NextFill();
