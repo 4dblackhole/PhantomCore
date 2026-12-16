@@ -1,4 +1,5 @@
 #include "ImageReadbackTests.h"
+#include "GraphicsContractTests.h"
 #include "PhantomCore.h"
 
 #include <array>
@@ -88,10 +89,8 @@ int TestImageReadback()
 {
     try
     {
-        bool rejected = false;
-        try { (void)RenderContext{}.ReadImage(); }
-        catch (const std::logic_error&) { rejected = true; }
-        Require(rejected, "An inactive RenderContext must reject frame image requests.");
+        Require(BreaksGraphicsContract("read-image", "A frame image request requires an active engine RenderContext."),
+                "An inactive RenderContext must end the program on a frame image request.");
 
         CaptureState state;
         Require(Run(std::make_unique<CaptureClient>(state, false)) == 0, "Frame image run failed.");

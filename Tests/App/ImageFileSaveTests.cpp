@@ -1,4 +1,5 @@
 #include "ImageFileSaveTests.h"
+#include "GraphicsContractTests.h"
 #include "PhantomCore.h"
 
 #include <Windows.h>
@@ -477,10 +478,8 @@ int TestImageFileSaves()
 {
     try
     {
-        bool rejected = false;
-        try { (void)RenderContext{}.SaveImageFile("never.png"); }
-        catch (const std::logic_error&) { rejected = true; }
-        Require(rejected, "An inactive RenderContext must reject frame image file requests.");
+        Require(BreaksGraphicsContract("save-image", "A frame image request requires an active engine RenderContext."),
+                "An inactive RenderContext must end the program on a frame image file request.");
 
         const auto folder = TestFolder(L"PhantomCoreImageFileSaves");
         std::vector<SaveRecord> records;

@@ -37,6 +37,8 @@
     <ClCompile Include="App\TextCaretTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\TextRenderingTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\TextPixelTests.cpp"><Filter>App</Filter></ClCompile>
+    <ClCompile Include="App\ChildProcess.cpp"><Filter>App</Filter></ClCompile>
+    <ClCompile Include="App\GraphicsContractTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\ImageReadbackTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\ImageFileSaveTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\PointerClaimTests.cpp"><Filter>App</Filter></ClCompile>
@@ -54,6 +56,8 @@
     <ClInclude Include="App\ReleasedImageDeviceTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\ImageSlotReuseTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\FileImageTests.h"><Filter>App</Filter></ClInclude>
+    <ClInclude Include="App\ChildProcess.h"><Filter>App</Filter></ClInclude>
+    <ClInclude Include="App\GraphicsContractTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\ImageReadbackTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\ImageFileSaveTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\PointerClaimTests.h"><Filter>App</Filter></ClInclude>
