@@ -62,6 +62,7 @@ struct AudioConfig
     double streamBlockSeconds{PcmBlockStream::BlockSeconds};
     bool fallBackToWasapi{true};
     bool allowNoSoundFallback{true};
+    // The window output plugins attach to (ASIO); borrowed for Initialize, the window outlives the audio system.
     void* nativeWindowHandle{};
     // Borrowed; outlives the audio system. Null when nothing listens.
     IAudioMixObserver* mixObserver{};
@@ -334,6 +335,8 @@ private:
     // Counts this initialization's live clips, voices, effects and buses. Each of them holds a copy, since
     // they can outlive the Shutdown that drops this one; Initialize starts a fresh counter.
     std::shared_ptr<std::atomic_size_t> liveObjectCount_;
+    // Clips the Client let go while they still load natively (RetireClip, DiscardClip): shared because a voice or
+    // the Client may hold the same clip; kept until polling finds no native work left (Update).
     std::vector<std::shared_ptr<AudioClip>> retiredClips_;
     // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
     [[msvc::no_unique_address]] BorrowAnchor borrows_;

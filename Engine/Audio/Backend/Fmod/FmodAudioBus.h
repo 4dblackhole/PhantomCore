@@ -44,6 +44,7 @@ private:
     [[nodiscard]] int ParameterIndex(
         AudioEffectParameter parameter) const noexcept;
 
+    // Shared with the bus and its other effects (FmodBusLifetime): the group outlives the last effect.
     std::shared_ptr<FmodBusLifetime> busLifetime_;
     // Declared after busLifetime_: it is released after the destructor removed it from the group.
     FmodHandle<FMOD::DSP> dsp_;
@@ -87,6 +88,7 @@ public:
     [[nodiscard]] bool HasLiveSystem() const noexcept;
 
 private:
+    // Shared with this bus's effects (FmodBusLifetime): the group outlives the last effect.
     std::shared_ptr<FmodBusLifetime> busLifetime_;
     std::string name_;
 };

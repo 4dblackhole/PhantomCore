@@ -91,6 +91,7 @@ namespace
         LockedBuffer(const LockedBuffer&) = delete;
         LockedBuffer& operator=(const LockedBuffer&) = delete;
         IMFMediaBuffer& buffer;
+        // The buffer's bytes, valid while this lock lives.
         BYTE* data{};
     };
 }

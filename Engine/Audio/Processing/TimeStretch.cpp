@@ -24,11 +24,14 @@ namespace
         };
         Channel operator[](int channel) const { return {*this, static_cast<std::size_t>(channel)}; }
     };
+    // Views of the caller's output block for one process call.
     struct Output
     {
+        // The block's interleaved samples.
         float *samples; std::size_t channels;
         struct Channel
         {
+            // The channel's first sample in the block.
             float *samples; std::size_t stride;
             float &operator[](int index) const { return samples[static_cast<std::size_t>(index) * stride]; }
         };
