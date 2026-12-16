@@ -101,31 +101,13 @@
  "Engine/Graphics.D3D12/Renderer/D3D12Error.h": {
   "throw": 2
  },
- "Engine/Graphics.D3D12/Renderer/D3D12Renderer.cpp": {
-  "throw": 5
- },
- "Engine/Graphics.D3D12/Renderer/FrameImageReadbackQueue.cpp": {
-  "throw": 3
- },
  "Engine/Graphics.D3D12/Renderer/GpuCrashDumps.cpp": {
   "catch": 1,
   "enum-switch": 2
  },
- "Engine/Graphics.D3D12/Renderer/GpuHangTest.cpp": {
-  "throw": 1
- },
- "Engine/Graphics.D3D12/Renderer/GraphicsBindings.h": {
-  "throw": 1
- },
- "Engine/Graphics.D3D12/Shader/ShaderCompiler.cpp": {
-  "throw": 2
- },
  "Engine/Graphics.D3D12/Text/TextRendering.cpp": {
   "catch": 3,
   "throw": 21
- },
- "Engine/Graphics.D3D12/Texture/TextureManager.cpp": {
-  "throw": 31
  },
  "Engine/Graphics.D3D12/Visual2D/Visual2DRendering.cpp": {
   "catch": 1,

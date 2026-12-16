@@ -1,5 +1,6 @@
 #include "Renderer/GpuHangTest.h"
 #include "Renderer/D3D12Error.h"
+#include "Contract/ContractFailure.h"
 
 #include <d3dcompiler.h>
 
@@ -56,13 +57,13 @@ float4 PixelMain(float4 position : SV_Position) : SV_Target
             0,
             byteCode.ReleaseAndGetAddressOf(),
             errors.ReleaseAndGetAddressOf());
+        // The source is the engine's: diagnostics mean a bug in it.
+        if (FAILED(result) && errors != nullptr)
+            FailContract(std::string("The GPU hang test shader did not compile: ") +
+                         static_cast<const char*>(errors->GetBufferPointer()));
         if (FAILED(result))
-        {
-            std::string message = "The GPU hang test shader did not compile";
-            if (errors != nullptr)
-                message += std::string(": ") + static_cast<const char*>(errors->GetBufferPointer());
-            throw std::runtime_error(message);
-        }
+            // style-allow(throw): a real error (2-A): the compiler itself failed; Engine::Run reports it.
+            throw std::runtime_error("The GPU hang test shader did not compile");
         return byteCode;
     }
 
