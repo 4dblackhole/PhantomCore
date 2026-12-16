@@ -38,9 +38,9 @@ AudioClip::~AudioClip()
     }
 }
 
-bool AudioClip::PrepareTimeStretch(double rate, std::string &error)
+std::optional<std::string> AudioClip::PrepareTimeStretch(double rate)
 {
-    return implementation_->PrepareTimeStretch(rate, error);
+    return implementation_->PrepareTimeStretch(rate);
 }
 
 bool AudioClip::IsValid() const noexcept
@@ -58,34 +58,31 @@ bool AudioClip::CancelLoading() noexcept
     return implementation_->CancelLoading();
 }
 
-std::optional<std::uint64_t> AudioClip::GetDurationMicroseconds(std::string& errorMessage) const
+std::variant<std::uint64_t, std::string> AudioClip::GetDurationMicroseconds() const
 {
-    return implementation_->GetDurationMicroseconds(errorMessage);
+    return implementation_->GetDurationMicroseconds();
 }
 
-bool AudioClip::Play(std::string& errorMessage)
+std::optional<std::string> AudioClip::Play()
 {
-    return Play(AudioPlaybackSettings{}, nullptr, errorMessage) != nullptr;
+    auto voice = Play(AudioPlaybackSettings{}, nullptr);
+    if (auto* const failed = std::get_if<std::string>(&voice))
+        return std::move(*failed);
+    return std::nullopt;
 }
 
-std::unique_ptr<AudioVoice> AudioClip::Play(
+std::variant<std::unique_ptr<AudioVoice>, std::string> AudioClip::Play(
     const AudioPlaybackSettings& settings,
-    AudioBus* const bus,
-    std::string& errorMessage)
+    AudioBus* const bus)
 {
     IAudioBusBackend* const busImplementation =
         bus != nullptr ? bus->implementation_.get() : nullptr;
-    std::unique_ptr<IAudioVoiceBackend> voice = implementation_->Play(
-        settings,
-        busImplementation,
-        errorMessage);
-    if (voice == nullptr)
-    {
-        return nullptr;
-    }
+    auto voice = implementation_->Play(settings, busImplementation);
+    if (auto* const failed = std::get_if<std::string>(&voice))
+        return std::move(*failed);
     return std::make_unique<AudioVoice>(
         AudioCreationKey<AudioClip>{},
-        std::move(voice),
+        std::get<std::unique_ptr<IAudioVoiceBackend>>(std::move(voice)),
         liveObjectCount_);
 }
 
@@ -94,11 +91,10 @@ AudioSystem::~AudioSystem()
     Shutdown();
 }
 
-bool AudioSystem::Initialize(
+std::optional<std::string> AudioSystem::Initialize(
     const AudioConfig& config,
     const AudioBackendFactory backendFactory,
-    const AudioClipBackendFactory clipFactory,
-    std::string& errorMessage)
+    const AudioClipBackendFactory clipFactory)
 {
     Shutdown();
 
@@ -113,15 +109,11 @@ bool AudioSystem::Initialize(
             : nullptr);
     liveObjectCount_ = std::make_shared<std::atomic_size_t>(0);
 
-    if (InitializeExactBackend(
-            config,
-            selectedBackendFactory,
-            errorMessage))
-    {
-        return true;
-    }
+    const std::optional<std::string> exactError = InitializeExactBackend(config, selectedBackendFactory);
+    if (!exactError)
+        return std::nullopt;
 
-    std::string combinedError = errorMessage;
+    std::string combinedError = *exactError;
     if (config.preferredBackend == AudioOutputBackend::Asio &&
         config.fallBackToWasapi)
     {
@@ -130,16 +122,10 @@ bool AudioSystem::Initialize(
         // Driver indices belong to one output API and cannot be reused
         // when falling back to another API.
         fallback.driverIndex.reset();
-        std::string fallbackError;
-        if (InitializeExactBackend(
-                fallback,
-                selectedBackendFactory,
-                fallbackError))
-        {
-            errorMessage.clear();
-            return true;
-        }
-        combinedError += " | WASAPI fallback: " + fallbackError;
+        const std::optional<std::string> fallbackError = InitializeExactBackend(fallback, selectedBackendFactory);
+        if (!fallbackError)
+            return std::nullopt;
+        combinedError += " | WASAPI fallback: " + *fallbackError;
     }
 
     if (config.allowNoSoundFallback)
@@ -147,22 +133,15 @@ bool AudioSystem::Initialize(
         AudioConfig fallback = config;
         fallback.preferredBackend = AudioOutputBackend::NoSound;
         fallback.driverIndex.reset();
-        std::string fallbackError;
-        if (InitializeExactBackend(
-                fallback,
-                selectedBackendFactory,
-                fallbackError))
-        {
-            errorMessage.clear();
-            return true;
-        }
-        combinedError += " | no-sound fallback: " + fallbackError;
+        const std::optional<std::string> fallbackError = InitializeExactBackend(fallback, selectedBackendFactory);
+        if (!fallbackError)
+            return std::nullopt;
+        combinedError += " | no-sound fallback: " + *fallbackError;
     }
 
-    errorMessage = std::move(combinedError);
     clipFactory_ = nullptr;
     liveObjectCount_.reset();
-    return false;
+    return combinedError;
 }
 
 std::vector<std::string> AudioSystem::TakeRecords()
@@ -252,20 +231,16 @@ AudioOutputBackend AudioSystem::ActiveOutput() const noexcept
         : AudioOutputBackend::NoSound;
 }
 
-bool AudioSystem::SetOutputBackend(
-    const AudioOutputBackend backend,
-    std::string& errorMessage)
+std::optional<std::string> AudioSystem::SetOutputBackend(
+    const AudioOutputBackend backend)
 {
     if (backend_ == nullptr)
     {
-        errorMessage = "The audio system is not initialized.";
-        return false;
+        return "The audio system is not initialized.";
     }
-    if (!backend_->SetOutputBackend(backend, errorMessage))
-    {
-        return false;
-    }
-    return true;
+    if (auto failed = backend_->SetOutputBackend(backend))
+        return failed;
+    return std::nullopt;
 }
 
 int AudioSystem::DriverCount() const noexcept
@@ -285,20 +260,16 @@ std::optional<int> AudioSystem::ActiveDriverIndex() const noexcept
     return backend_ != nullptr ? backend_->ActiveDriverIndex() : std::nullopt;
 }
 
-bool AudioSystem::SetOutputDriver(
-    const int driverIndex,
-    std::string& errorMessage)
+std::optional<std::string> AudioSystem::SetOutputDriver(
+    const int driverIndex)
 {
     if (backend_ == nullptr)
     {
-        errorMessage = "The audio system is not initialized.";
-        return false;
+        return "The audio system is not initialized.";
     }
-    if (!backend_->SetOutputDriver(driverIndex, errorMessage))
-    {
-        return false;
-    }
-    return true;
+    if (auto failed = backend_->SetOutputDriver(driverIndex))
+        return failed;
+    return std::nullopt;
 }
 
 std::optional<int> AudioSystem::RequestedSampleRate() const noexcept
@@ -328,38 +299,27 @@ double AudioSystem::EstimatedDspLatencyMilliseconds() const noexcept
         : 0.0;
 }
 
-bool AudioSystem::SetSampleRate(
-    const int sampleRate,
-    std::string& errorMessage)
+std::optional<std::string> AudioSystem::SetSampleRate(
+    const int sampleRate)
 {
-    if (!CanRestartMixer(errorMessage))
-    {
-        return false;
-    }
-    if (!backend_->SetSampleRate(sampleRate, errorMessage))
-    {
-        return false;
-    }
-    return true;
+    if (auto failed = CanRestartMixer())
+        return failed;
+    if (auto failed = backend_->SetSampleRate(sampleRate))
+        return failed;
+    return std::nullopt;
 }
 
-bool AudioSystem::SetDspBufferSize(
+std::optional<std::string> AudioSystem::SetDspBufferSize(
     const std::uint32_t bufferLength,
-    const int bufferCount,
-    std::string& errorMessage)
+    const int bufferCount)
 {
-    if (!CanRestartMixer(errorMessage))
-    {
-        return false;
-    }
-    if (!backend_->SetDspBufferSize(
+    if (auto failed = CanRestartMixer())
+        return failed;
+    if (auto failed = backend_->SetDspBufferSize(
             bufferLength,
-            bufferCount,
-            errorMessage))
-    {
-        return false;
-    }
-    return true;
+            bufferCount))
+        return failed;
+    return std::nullopt;
 }
 
 std::uint64_t AudioSystem::DspClock() const noexcept
@@ -384,70 +344,57 @@ AudioClockSnapshot AudioSystem::CaptureClockSnapshot() const noexcept
         clock.smoothed};
 }
 
-std::unique_ptr<AudioClip> AudioSystem::LoadSound(
+std::variant<std::unique_ptr<AudioClip>, std::string> AudioSystem::LoadSound(
     const std::filesystem::path& path,
-    const AudioLoadMode loadMode,
-    std::string& errorMessage)
+    const AudioLoadMode loadMode)
 {
     if (backend_ == nullptr)
     {
-        errorMessage = "The audio system is not initialized.";
-        return nullptr;
+        return "The audio system is not initialized.";
     }
     if (clipFactory_ == nullptr)
     {
-        errorMessage = "The selected audio backend has no clip factory.";
-        return nullptr;
+        return "The selected audio backend has no clip factory.";
     }
 
-    std::unique_ptr<IAudioClipBackend> implementation =
-        clipFactory_(*backend_, path, loadMode, errorMessage);
-    if (implementation == nullptr)
-    {
-        return nullptr;
-    }
+    auto implementation = clipFactory_(*backend_, path, loadMode);
+    if (auto* const failed = std::get_if<std::string>(&implementation))
+        return std::move(*failed);
     return std::make_unique<AudioClip>(
         AudioCreationKey<AudioSystem>{},
-        std::move(implementation),
+        std::get<std::unique_ptr<IAudioClipBackend>>(std::move(implementation)),
         liveObjectCount_);
 }
 
-std::unique_ptr<AudioClip> AudioSystem::LoadSound(
-    const std::filesystem::path& path,
-    std::string& errorMessage)
+std::variant<std::unique_ptr<AudioClip>, std::string> AudioSystem::LoadSound(
+    const std::filesystem::path& path)
 {
-    return LoadSound(path, AudioLoadMode::Sample, errorMessage);
+    return LoadSound(path, AudioLoadMode::Sample);
 }
 
-std::unique_ptr<AudioBus> AudioSystem::CreateBus(
+std::variant<std::unique_ptr<AudioBus>, std::string> AudioSystem::CreateBus(
     const std::string_view name,
-    AudioBus* const parent,
-    std::string& errorMessage)
+    AudioBus* const parent)
 {
     if (backend_ == nullptr)
     {
-        errorMessage = "The audio system is not initialized.";
-        return nullptr;
+        return "The audio system is not initialized.";
     }
 
     IAudioBusBackend* const parentImplementation =
         parent != nullptr ? parent->implementation_.get() : nullptr;
-    std::unique_ptr<IAudioBusBackend> implementation =
-        backend_->CreateBus(name, parentImplementation, errorMessage);
-    if (implementation == nullptr)
-    {
-        return nullptr;
-    }
+    auto implementation = backend_->CreateBus(name, parentImplementation);
+    if (auto* const failed = std::get_if<std::string>(&implementation))
+        return std::move(*failed);
     return std::make_unique<AudioBus>(
         AudioCreationKey<AudioSystem>{},
-        std::move(implementation),
+        std::get<std::unique_ptr<IAudioBusBackend>>(std::move(implementation)),
         liveObjectCount_);
 }
 
-bool AudioSystem::InitializeExactBackend(
+std::optional<std::string> AudioSystem::InitializeExactBackend(
     const AudioConfig& config,
-    const AudioBackendFactory factory,
-    std::string& errorMessage)
+    const AudioBackendFactory factory)
 {
     if (backend_ != nullptr)
     {
@@ -458,37 +405,33 @@ bool AudioSystem::InitializeExactBackend(
     backend_ = factory != nullptr ? factory() : nullptr;
     if (backend_ == nullptr)
     {
-        errorMessage = "The audio backend factory returned null.";
-        return false;
+        return "The audio backend factory returned null.";
     }
 
     // A backend is kept only when it initialized, so backend_ alone says whether the system is initialized.
-    if (!backend_->Initialize(config, errorMessage))
+    if (auto failed = backend_->Initialize(config))
     {
         backend_->Shutdown();
         backend_.reset();
-        return false;
+        return failed;
     }
-    return true;
+    return std::nullopt;
 }
 
-bool AudioSystem::CanRestartMixer(std::string& errorMessage) const
+std::optional<std::string> AudioSystem::CanRestartMixer() const
 {
     if (backend_ == nullptr)
     {
-        errorMessage = "The audio system is not initialized.";
-        return false;
+        return "The audio system is not initialized.";
     }
     if (liveObjectCount_ != nullptr &&
         liveObjectCount_->load(std::memory_order_acquire) != 0)
     {
-        errorMessage =
-            "Release all Client-owned audio clips, voices, buses, and "
+        return "Release all Client-owned audio clips, voices, buses, and "
             "effects before changing "
             "the sample rate or DSP buffer size.";
-        return false;
     }
-    return true;
+    return std::nullopt;
 }
 
 } // namespace PhantomCore

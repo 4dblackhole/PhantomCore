@@ -124,10 +124,9 @@ namespace
 int TestAudioClockSnapshot()
 {
     AudioSystem audio;
-    std::string error;
-    if (!audio.Initialize(AudioConfig{}, nullptr, nullptr, error))
+    if (const auto error = audio.Initialize(AudioConfig{}, nullptr, nullptr))
     {
-        std::cerr << "FAILED: audio initialization: " << error << '\n';
+        std::cerr << "FAILED: audio initialization: " << *error << '\n';
         return 1;
     }
     const int sampleRate = audio.SampleRate();

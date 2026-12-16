@@ -7,6 +7,8 @@
 #include <cstddef>
 #include <map>
 #include <optional>
+#include <string>
+#include <variant>
 
 
 namespace PhantomCore
@@ -31,12 +33,11 @@ public:
     // Retains the clip and optional bus until playback ends or is stopped.
     // A restart's earlier tail keeps its own bus (see Restart).
     // The caller must keep any parent buses and attached effects alive.
-    // Empty, with the reason in errorMessage, when playback could not start.
-    [[nodiscard]] std::optional<AudioPlaybackId> Play(
+    // The reason instead when playback could not start.
+    [[nodiscard]] std::variant<AudioPlaybackId, std::string> Play(
         std::shared_ptr<AudioClip> clip,
         const AudioPlaybackSettings& settings,
-        std::shared_ptr<AudioBus> bus,
-        std::string& errorMessage);
+        std::shared_ptr<AudioBus> bus);
     // Borrowed pointer, invalidated by Stop, StopAll, a later Update, or a
     // Restart that replaces an ended channel. Reacquire it after Restart.
     [[nodiscard]] AudioVoice* FindVoice(AudioPlaybackId id) noexcept;
@@ -46,12 +47,11 @@ public:
     // under the same ID. Retains the clip and the new bus, and keeps the bus of
     // each earlier start the voice may still sound (SampleChannelRingSize
     // starts in all) until the voice ends. Active-channel errors propagate.
-    [[nodiscard]] bool Restart(
+    [[nodiscard]] std::optional<std::string> Restart(
         AudioPlaybackId id,
         const AudioPlaybackSettings& settings,
-        std::shared_ptr<AudioBus> bus,
-        std::string& errorMessage);
-    [[nodiscard]] bool Stop(AudioPlaybackId id, std::string& errorMessage);
+        std::shared_ptr<AudioBus> bus);
+    [[nodiscard]] std::optional<std::string> Stop(AudioPlaybackId id);
     // Best-effort stop of every voice; also used during Client shutdown.
     void StopAll() noexcept;
     void Update();

@@ -31,13 +31,11 @@ public:
     ~FmodAudioEffect() override;
 
     [[nodiscard]] AudioEffectType Type() const noexcept override;
-    [[nodiscard]] bool SetBypass(
-        bool bypass,
-        std::string& errorMessage) override;
-    [[nodiscard]] bool SetParameter(
+    [[nodiscard]] std::optional<std::string> SetBypass(
+        bool bypass) override;
+    [[nodiscard]] std::optional<std::string> SetParameter(
         AudioEffectParameter parameter,
-        float value,
-        std::string& errorMessage) override;
+        float value) override;
 
 private:
     [[nodiscard]] bool HasLiveSystem() const noexcept;
@@ -60,27 +58,21 @@ public:
     ~FmodAudioBus() override;
 
     [[nodiscard]] std::string_view Name() const noexcept override;
-    [[nodiscard]] bool SetVolume(
-        float volume,
-        std::string& errorMessage) override;
-    [[nodiscard]] bool SetPitch(
-        float pitch,
-        std::string& errorMessage) override;
-    [[nodiscard]] bool SetMuted(
-        bool muted,
-        std::string& errorMessage) override;
-    [[nodiscard]] bool AddFadePoint(
+    [[nodiscard]] std::optional<std::string> SetVolume(
+        float volume) override;
+    [[nodiscard]] std::optional<std::string> SetPitch(
+        float pitch) override;
+    [[nodiscard]] std::optional<std::string> SetMuted(
+        bool muted) override;
+    [[nodiscard]] std::optional<std::string> AddFadePoint(
         std::uint64_t dspClock,
         float volume,
-        bool ramp,
-        std::string& errorMessage) override;
-    [[nodiscard]] bool ClearFadePoints(
+        bool ramp) override;
+    [[nodiscard]] std::optional<std::string> ClearFadePoints(
         std::uint64_t beginDspClock,
-        std::uint64_t endDspClock,
-        std::string& errorMessage) override;
-    [[nodiscard]] std::unique_ptr<IAudioEffectBackend> AddEffect(
-        AudioEffectType type,
-        std::string& errorMessage) override;
+        std::uint64_t endDspClock) override;
+    [[nodiscard]] std::variant<std::unique_ptr<IAudioEffectBackend>, std::string> AddEffect(
+        AudioEffectType type) override;
 
     [[nodiscard]] FMOD::ChannelGroup* NativeGroup() const noexcept;
     [[nodiscard]] const std::shared_ptr<FmodBusLifetime>&
