@@ -4,6 +4,7 @@
 #include <fmod_dsp_effects.h>
 #include <fmod_errors.h>
 
+#include <algorithm>
 #include <array>
 #include <string>
 #include <utility>
@@ -13,23 +14,50 @@ namespace PhantomCore
 {
 namespace
 {
+    // Each effect type with its FMOD DSP, and each parameter an effect takes with its FMOD parameter index. A pair
+    // that is not here has no index (ParameterIndex gives -1).
+    struct EffectEntry
+    {
+        AudioEffectType type;
+        FMOD_DSP_TYPE dsp;
+    };
+    constexpr std::array<EffectEntry, 5> Effects{{
+        {AudioEffectType::LowPass, FMOD_DSP_TYPE_LOWPASS},
+        {AudioEffectType::HighPass, FMOD_DSP_TYPE_HIGHPASS},
+        {AudioEffectType::Compressor, FMOD_DSP_TYPE_COMPRESSOR},
+        {AudioEffectType::Delay, FMOD_DSP_TYPE_DELAY},
+        {AudioEffectType::Reverb, FMOD_DSP_TYPE_SFXREVERB},
+    }};
+    struct ParameterEntry
+    {
+        AudioEffectType type;
+        AudioEffectParameter parameter;
+        int index;
+    };
+    constexpr std::array<ParameterEntry, 17> Parameters{{
+        {AudioEffectType::LowPass, AudioEffectParameter::CutoffHz, FMOD_DSP_LOWPASS_CUTOFF},
+        {AudioEffectType::LowPass, AudioEffectParameter::Resonance, FMOD_DSP_LOWPASS_RESONANCE},
+        {AudioEffectType::HighPass, AudioEffectParameter::CutoffHz, FMOD_DSP_HIGHPASS_CUTOFF},
+        {AudioEffectType::HighPass, AudioEffectParameter::Resonance, FMOD_DSP_HIGHPASS_RESONANCE},
+        {AudioEffectType::Compressor, AudioEffectParameter::ThresholdDb, FMOD_DSP_COMPRESSOR_THRESHOLD},
+        {AudioEffectType::Compressor, AudioEffectParameter::Ratio, FMOD_DSP_COMPRESSOR_RATIO},
+        {AudioEffectType::Compressor, AudioEffectParameter::AttackMilliseconds, FMOD_DSP_COMPRESSOR_ATTACK},
+        {AudioEffectType::Compressor, AudioEffectParameter::ReleaseMilliseconds, FMOD_DSP_COMPRESSOR_RELEASE},
+        {AudioEffectType::Delay, AudioEffectParameter::DelayMilliseconds, FMOD_DSP_DELAY_CH0},
+        {AudioEffectType::Reverb, AudioEffectParameter::DecayTimeMilliseconds, FMOD_DSP_SFXREVERB_DECAYTIME},
+        {AudioEffectType::Reverb, AudioEffectParameter::EarlyDelayMilliseconds, FMOD_DSP_SFXREVERB_EARLYDELAY},
+        {AudioEffectType::Reverb, AudioEffectParameter::LateDelayMilliseconds, FMOD_DSP_SFXREVERB_LATEDELAY},
+        {AudioEffectType::Reverb, AudioEffectParameter::WetLevelDb, FMOD_DSP_SFXREVERB_WETLEVEL},
+        {AudioEffectType::Reverb, AudioEffectParameter::DryLevelDb, FMOD_DSP_SFXREVERB_DRYLEVEL},
+        {AudioEffectType::Reverb, AudioEffectParameter::DiffusionPercent, FMOD_DSP_SFXREVERB_DIFFUSION},
+        {AudioEffectType::Reverb, AudioEffectParameter::DensityPercent, FMOD_DSP_SFXREVERB_DENSITY},
+    }};
+
     [[nodiscard]] FMOD_DSP_TYPE ToFmodEffectType(
         const AudioEffectType type) noexcept
     {
-        switch (type)
-        {
-        case AudioEffectType::LowPass:
-            return FMOD_DSP_TYPE_LOWPASS;
-        case AudioEffectType::HighPass:
-            return FMOD_DSP_TYPE_HIGHPASS;
-        case AudioEffectType::Compressor:
-            return FMOD_DSP_TYPE_COMPRESSOR;
-        case AudioEffectType::Delay:
-            return FMOD_DSP_TYPE_DELAY;
-        case AudioEffectType::Reverb:
-            return FMOD_DSP_TYPE_SFXREVERB;
-        }
-        return FMOD_DSP_TYPE_UNKNOWN;
+        const auto found = std::ranges::find(Effects, type, &EffectEntry::type);
+        return found != Effects.end() ? found->dsp : FMOD_DSP_TYPE_UNKNOWN;
     }
 
     [[nodiscard]] bool ApplyChannelControlResult(
@@ -121,84 +149,9 @@ bool FmodAudioEffect::HasLiveSystem() const noexcept
 int FmodAudioEffect::ParameterIndex(
     const AudioEffectParameter parameter) const noexcept
 {
-    switch (type_)
-    {
-    case AudioEffectType::LowPass:
-        if (parameter == AudioEffectParameter::CutoffHz)
-        {
-            return FMOD_DSP_LOWPASS_CUTOFF;
-        }
-        if (parameter == AudioEffectParameter::Resonance)
-        {
-            return FMOD_DSP_LOWPASS_RESONANCE;
-        }
-        break;
-    case AudioEffectType::HighPass:
-        if (parameter == AudioEffectParameter::CutoffHz)
-        {
-            return FMOD_DSP_HIGHPASS_CUTOFF;
-        }
-        if (parameter == AudioEffectParameter::Resonance)
-        {
-            return FMOD_DSP_HIGHPASS_RESONANCE;
-        }
-        break;
-    case AudioEffectType::Compressor:
-        if (parameter == AudioEffectParameter::ThresholdDb)
-        {
-            return FMOD_DSP_COMPRESSOR_THRESHOLD;
-        }
-        if (parameter == AudioEffectParameter::Ratio)
-        {
-            return FMOD_DSP_COMPRESSOR_RATIO;
-        }
-        if (parameter == AudioEffectParameter::AttackMilliseconds)
-        {
-            return FMOD_DSP_COMPRESSOR_ATTACK;
-        }
-        if (parameter == AudioEffectParameter::ReleaseMilliseconds)
-        {
-            return FMOD_DSP_COMPRESSOR_RELEASE;
-        }
-        break;
-    case AudioEffectType::Delay:
-        if (parameter == AudioEffectParameter::DelayMilliseconds)
-        {
-            return FMOD_DSP_DELAY_CH0;
-        }
-        break;
-    case AudioEffectType::Reverb:
-        if (parameter == AudioEffectParameter::DecayTimeMilliseconds)
-        {
-            return FMOD_DSP_SFXREVERB_DECAYTIME;
-        }
-        if (parameter == AudioEffectParameter::EarlyDelayMilliseconds)
-        {
-            return FMOD_DSP_SFXREVERB_EARLYDELAY;
-        }
-        if (parameter == AudioEffectParameter::LateDelayMilliseconds)
-        {
-            return FMOD_DSP_SFXREVERB_LATEDELAY;
-        }
-        if (parameter == AudioEffectParameter::WetLevelDb)
-        {
-            return FMOD_DSP_SFXREVERB_WETLEVEL;
-        }
-        if (parameter == AudioEffectParameter::DryLevelDb)
-        {
-            return FMOD_DSP_SFXREVERB_DRYLEVEL;
-        }
-        if (parameter == AudioEffectParameter::DiffusionPercent)
-        {
-            return FMOD_DSP_SFXREVERB_DIFFUSION;
-        }
-        if (parameter == AudioEffectParameter::DensityPercent)
-        {
-            return FMOD_DSP_SFXREVERB_DENSITY;
-        }
-        break;
-    }
-    return -1;
+    const auto found = std::ranges::find_if(Parameters, [this, parameter](const ParameterEntry& entry)
+        { return entry.type == type_ && entry.parameter == parameter; });
+    return found != Parameters.end() ? found->index : -1;
 }
 
 FmodAudioBus::FmodAudioBus(
