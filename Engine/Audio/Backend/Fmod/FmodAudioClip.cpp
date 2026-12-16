@@ -151,7 +151,7 @@ namespace
         {
         }
 
-        bool BeginSeek(std::uint64_t position, bool paused, std::string& error)
+        std::optional<std::string> BeginSeek(std::uint64_t position, bool paused)
         {
             sourcePosition_ = position;
             pausedAfterSeek_ = paused;
@@ -159,10 +159,9 @@ namespace
             sourceReady_ = false;
             preparationError_.reset();
             auto status = PreparationState();
-            std::string* const failure = std::get_if<std::string>(&status);
-            if (failure != nullptr)
-                error = std::move(*failure);
-            return failure == nullptr;
+            if (std::string* const failure = std::get_if<std::string>(&status))
+                return std::move(*failure);
+            return std::nullopt;
         }
 
         AudioPreparationStatus PreparationState() override
@@ -213,17 +212,15 @@ namespace
             return channels_.SoundingCount();
         }
 
-        [[nodiscard]] bool Restart(
+        [[nodiscard]] std::optional<std::string> Restart(
             const AudioPlaybackSettings& settings,
-            IAudioBusBackend* const bus,
-            std::string& errorMessage) override
+            IAudioBusBackend* const bus) override
         {
             if (!HasLiveSystem())
             {
                 return Apply(
                     "FMOD::Channel::setPosition",
-                    FMOD_ERR_INVALID_HANDLE,
-                    errorMessage);
+                    FMOD_ERR_INVALID_HANDLE);
             }
 
             FMOD::ChannelGroup* nativeBus = nullptr;
@@ -232,9 +229,7 @@ namespace
                 auto* const fmodBus = dynamic_cast<FmodAudioBus*>(bus);
                 if (fmodBus == nullptr || !fmodBus->HasLiveSystem())
                 {
-                    errorMessage =
-                        "The audio bus belongs to another backend or is invalid.";
-                    return false;
+                    return "The audio bus belongs to another backend or is invalid.";
                 }
                 nativeBus = fmodBus->NativeGroup();
             }
@@ -246,14 +241,11 @@ namespace
                 {
                     return Apply(
                         "FMOD::System::getMasterChannelGroup",
-                        masterResult,
-                        errorMessage);
+                        masterResult);
                 }
                 if (nativeBus == nullptr)
                 {
-                    errorMessage =
-                        "FMOD::System::getMasterChannelGroup returned no bus.";
-                    return false;
+                    return "FMOD::System::getMasterChannelGroup returned no bus.";
                 }
             }
 
@@ -261,33 +253,29 @@ namespace
             {
                 const ChannelResult started = StartNextChannel(nativeBus, settings);
                 if (started.result != FMOD_OK)
-                    return Apply(started.operation, started.result, errorMessage);
-                const bool begun = settings.startPositionMicroseconds != 0
-                    ? BeginSeek(settings.startPositionMicroseconds, settings.startPaused, errorMessage)
-                    : Apply("FMOD::Channel::setPaused", Newest()->setPaused(settings.startPaused), errorMessage);
-                if (!begun)
+                    return Apply(started.operation, started.result);
+                auto failed = settings.startPositionMicroseconds != 0
+                    ? BeginSeek(settings.startPositionMicroseconds, settings.startPaused)
+                    : Apply("FMOD::Channel::setPaused", Newest()->setPaused(settings.startPaused));
+                if (failed)
                     AbandonNewest();
-                return begun;
+                return failed;
             }
-            if (!ApplyChannelSettings(nativeBus, settings, errorMessage))
-            {
-                return false;
-            }
+            if (auto failed = ApplyChannelSettings(nativeBus, settings))
+                return failed;
 
-            return BeginSeek(settings.startPositionMicroseconds, settings.startPaused, errorMessage);
+            return BeginSeek(settings.startPositionMicroseconds, settings.startPaused);
         }
 
-        [[nodiscard]] bool Stop(
-            std::string& errorMessage) override
+        [[nodiscard]] std::optional<std::string> Stop() override
         {
             seekStage_ = SeekStage::None;
             const bool sounding = IsPlaying();
-            return Apply("FMOD::Channel::stop", ChannelsResult(sounding, channels_.Stop()), errorMessage);
+            return Apply("FMOD::Channel::stop", ChannelsResult(sounding, channels_.Stop()));
         }
 
-        [[nodiscard]] bool SetPaused(
-            const bool paused,
-            std::string& errorMessage) override
+        [[nodiscard]] std::optional<std::string> SetPaused(
+            const bool paused) override
         {
             const bool sounding = IsPlaying();
             if (seekStage_ != SeekStage::None)
@@ -298,35 +286,33 @@ namespace
                 const std::optional<int> earlier = channels_.SetEarlierPaused(paused);
                 const SampleChannelResult held = channels_.Newest().SetPaused(true);
                 return Apply(
-                    "FMOD::Channel::setPaused", ChannelsResult(sounding, earlier ? earlier : held.error), errorMessage);
+                    "FMOD::Channel::setPaused", ChannelsResult(sounding, earlier ? earlier : held.error));
             }
             return Apply(
-                "FMOD::Channel::setPaused", ChannelsResult(sounding, channels_.SetPaused(paused)), errorMessage);
+                "FMOD::Channel::setPaused", ChannelsResult(sounding, channels_.SetPaused(paused)));
         }
 
-        [[nodiscard]] bool SetVolume(
-            const float volume,
-            std::string& errorMessage) override
+        [[nodiscard]] std::optional<std::string> SetVolume(
+            const float volume) override
         {
             const bool sounding = IsPlaying();
             return Apply(
-                "FMOD::Channel::setVolume", ChannelsResult(sounding, channels_.SetVolume(volume)), errorMessage);
+                "FMOD::Channel::setVolume", ChannelsResult(sounding, channels_.SetVolume(volume)));
         }
 
-        [[nodiscard]] bool SetPitch(
-            const float pitch,
-            std::string& errorMessage) override
+        [[nodiscard]] std::optional<std::string> SetPitch(
+            const float pitch) override
         {
             const bool sounding = IsPlaying();
             return Apply(
-                "FMOD::Channel::setPitch", ChannelsResult(sounding, channels_.SetPitch(pitch)), errorMessage);
+                "FMOD::Channel::setPitch", ChannelsResult(sounding, channels_.SetPitch(pitch)));
         }
 
-        bool SetDelay(const std::uint64_t start, const std::optional<std::uint64_t> end, std::string& error) override
+        std::optional<std::string> SetDelay(const std::uint64_t start, const std::optional<std::uint64_t> end) override
         {
             const std::uint64_t endClock = end.value_or(0);
             return Apply("FMOD::Channel::setDelay", HasLiveSystem()
-                ? Newest()->setDelay(start, endClock, endClock != 0) : FMOD_ERR_INVALID_HANDLE, error);
+                ? Newest()->setDelay(start, endClock, endClock != 0) : FMOD_ERR_INVALID_HANDLE);
         }
 
     private:
@@ -404,25 +390,23 @@ namespace
 
         // Pauses the stream's channel and applies bus, volume, pitch and DSP delay in this
         // order; the first FMOD failure stops the rest and fills the error.
-        [[nodiscard]] bool ApplyChannelSettings(
+        [[nodiscard]] std::optional<std::string> ApplyChannelSettings(
             FMOD::ChannelGroup* const nativeBus,
-            const AudioPlaybackSettings& settings,
-            std::string& errorMessage)
+            const AudioPlaybackSettings& settings)
         {
             FMOD::Channel* const channel = Newest();
-            if (!Apply("FMOD::Channel::setPaused", channel->setPaused(true), errorMessage))
-                return false;
-            if (!Apply("FMOD::Channel::setChannelGroup", channel->setChannelGroup(nativeBus), errorMessage))
-                return false;
-            if (!Apply("FMOD::Channel::setVolume", channel->setVolume(settings.volume), errorMessage))
-                return false;
-            if (!Apply("FMOD::Channel::setPitch", channel->setPitch(settings.pitch), errorMessage))
-                return false;
+            if (auto failed = Apply("FMOD::Channel::setPaused", channel->setPaused(true)))
+                return failed;
+            if (auto failed = Apply("FMOD::Channel::setChannelGroup", channel->setChannelGroup(nativeBus)))
+                return failed;
+            if (auto failed = Apply("FMOD::Channel::setVolume", channel->setVolume(settings.volume)))
+                return failed;
+            if (auto failed = Apply("FMOD::Channel::setPitch", channel->setPitch(settings.pitch)))
+                return failed;
             const std::uint64_t endClock = settings.endDspClock.value_or(0);
             return Apply(
                 "FMOD::Channel::setDelay",
-                channel->setDelay(settings.startDspClock.value_or(0), endClock, endClock != 0),
-                errorMessage);
+                channel->setDelay(settings.startDspClock.value_or(0), endClock, endClock != 0));
         }
 
         AudioPreparationStatus FailPreparation(const FMOD_RESULT result)
@@ -452,18 +436,15 @@ namespace
             return Newest() != nullptr;
         }
 
-        [[nodiscard]] static bool Apply(
+        [[nodiscard]] static std::optional<std::string> Apply(
             const char* operation,
-            const FMOD_RESULT result,
-            std::string& errorMessage)
+            const FMOD_RESULT result)
         {
             if (result != FMOD_OK)
             {
-                errorMessage = FmodDetail::MakeFmodError(operation, result);
-                return false;
+                return FmodDetail::MakeFmodError(operation, result);
             }
-            errorMessage.clear();
-            return true;
+            return std::nullopt;
         }
 
         // Declared before channels_, whose handles borrow it, so it outlives them.
@@ -492,28 +473,25 @@ FmodAudioClip::FmodAudioClip(FmodHandle<FMOD::Sound> sound, IFmodSeekSource* con
 {
 }
 
-std::unique_ptr<IAudioVoiceBackend> FmodAudioClip::Play(
+std::variant<std::unique_ptr<IAudioVoiceBackend>, std::string> FmodAudioClip::Play(
     const AudioPlaybackSettings& settings,
-    IAudioBusBackend* const bus,
-    std::string& errorMessage)
+    IAudioBusBackend* const bus)
 {
     if (!sound_.IsLive())
     {
-        errorMessage = "The FMOD sound is no longer valid.";
-        return nullptr;
+        return "The FMOD sound is no longer valid.";
     }
 
     // Validate against the loaded source before playSound can initiate an
     // implicit async rewind. Invalid requests must not allocate a channel.
     if (settings.startPositionMicroseconds != 0)
     {
-        const std::optional<std::uint64_t> duration = GetDurationMicroseconds(errorMessage);
-        if (!duration)
-            return nullptr;
-        if (settings.startPositionMicroseconds >= *duration)
+        const auto duration = GetDurationMicroseconds();
+        if (const auto* const failed = std::get_if<std::string>(&duration))
+            return *failed;
+        if (settings.startPositionMicroseconds >= std::get<std::uint64_t>(duration))
         {
-            errorMessage = FmodDetail::MakeFmodError("FMOD source position", FMOD_ERR_INVALID_POSITION);
-            return nullptr;
+            return FmodDetail::MakeFmodError("FMOD source position", FMOD_ERR_INVALID_POSITION);
         }
     }
 
@@ -523,9 +501,7 @@ std::unique_ptr<IAudioVoiceBackend> FmodAudioClip::Play(
         auto* const fmodBus = dynamic_cast<FmodAudioBus*>(bus);
         if (fmodBus == nullptr || !fmodBus->HasLiveSystem())
         {
-            errorMessage =
-                "The audio bus belongs to another backend or is invalid.";
-            return nullptr;
+            return "The audio bus belongs to another backend or is invalid.";
         }
         nativeBus = fmodBus->NativeGroup();
     }
@@ -538,8 +514,7 @@ std::unique_ptr<IAudioVoiceBackend> FmodAudioClip::Play(
         &channel);
     if (result != FMOD_OK || channel == nullptr)
     {
-        errorMessage = FmodDetail::MakeFmodError("FMOD::System::playSound", result);
-        return nullptr;
+        return FmodDetail::MakeFmodError("FMOD::System::playSound", result);
     }
 
     const auto failPlayback = [&](
@@ -547,8 +522,7 @@ std::unique_ptr<IAudioVoiceBackend> FmodAudioClip::Play(
         const FMOD_RESULT failure)
     {
         static_cast<void>(channel->stop());
-        errorMessage = FmodDetail::MakeFmodError(operation, failure);
-        return std::unique_ptr<IAudioVoiceBackend>{};
+        return FmodDetail::MakeFmodError(operation, failure);
     };
 
     // A new voice already starts at zero. Avoid flushing an async stream
@@ -580,10 +554,10 @@ std::unique_ptr<IAudioVoiceBackend> FmodAudioClip::Play(
     // The start of a source that is not all loaded is a place to load like any other.
     if (settings.startPositionMicroseconds != 0 || seekSource_ != nullptr)
     {
-        if (!voice->BeginSeek(settings.startPositionMicroseconds, settings.startPaused, errorMessage))
+        if (auto failed = voice->BeginSeek(settings.startPositionMicroseconds, settings.startPaused))
         {
             static_cast<void>(channel->stop());
-            return nullptr;
+            return std::move(*failed);
         }
         return voice;
     }
@@ -593,7 +567,6 @@ std::unique_ptr<IAudioVoiceBackend> FmodAudioClip::Play(
         return failPlayback("FMOD::Channel::setPaused", result);
     }
 
-    errorMessage.clear();
     return voice;
 }
 
@@ -617,46 +590,40 @@ AudioClipStatus FmodAudioClip::OpenState() const
     return AudioClipLoadState::Loading;
 }
 
-std::optional<std::uint64_t> FmodAudioClip::GetDurationMicroseconds(std::string& error) const
+std::variant<std::uint64_t, std::string> FmodAudioClip::GetDurationMicroseconds() const
 {
     if (!sound_.IsLive())
     {
-        error = "The audio clip no longer belongs to a live audio system.";
-        return std::nullopt;
+        return "The audio clip no longer belongs to a live audio system.";
     }
     unsigned int frames = 0;
     float frequency = 0;
     const auto result = SoundTiming(sound_.Get(), frames, frequency);
     if (result != FMOD_OK)
     {
-        error = FmodDetail::MakeFmodError("FMOD sound timing", result);
-        return std::nullopt;
+        return FmodDetail::MakeFmodError("FMOD sound timing", result);
     }
     const long double microseconds = std::round(static_cast<long double>(frames) * 1'000'000 / frequency);
     if (microseconds >= static_cast<long double>(std::numeric_limits<std::uint64_t>::max()))
     {
-        error = "The audio duration exceeds the microsecond range.";
-        return std::nullopt;
+        return "The audio duration exceeds the microsecond range.";
     }
-    error.clear();
     return static_cast<std::uint64_t>(microseconds);
 }
 
-std::unique_ptr<IAudioClipBackend> CreateFmodAudioClipBackend(
+std::variant<std::unique_ptr<IAudioClipBackend>, std::string> CreateFmodAudioClipBackend(
     IAudioBackend& backend,
     const std::filesystem::path& path,
-    const AudioLoadMode loadMode,
-    std::string& errorMessage)
+    const AudioLoadMode loadMode)
 {
     auto* fmodBackend = dynamic_cast<FmodAudioBackend*>(&backend);
     const bool hasSystem = fmodBackend != nullptr && fmodBackend->NativeSystem() != nullptr;
     if (!hasSystem || !fmodBackend->IsMixerInitialized() || fmodBackend->Lifetime() == nullptr)
     {
-        errorMessage = "The FMOD backend is not initialized.";
-        return nullptr;
+        return "The FMOD backend is not initialized.";
     }
 
-    return CreateFmodPcmClip(*fmodBackend, path, loadMode, errorMessage);
+    return CreateFmodPcmClip(*fmodBackend, path, loadMode);
 }
 
 } // namespace PhantomCore

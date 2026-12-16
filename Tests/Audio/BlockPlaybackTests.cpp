@@ -1,6 +1,7 @@
 #include "BlockPlaybackTests.h"
 #include "LongMp3.h"
 #include "PhantomCore.h"
+#include "AudioResults.h"
 
 #include <algorithm>
 #include <atomic>
@@ -96,7 +97,7 @@ namespace
         config.streamBlockSeconds = BlockSeconds;
         config.mixObserver = &tap;
         std::string error;
-        Require(audio.Initialize(config, CreateFmodAudioBackend, CreateFmodAudioClipBackend, error), error);
+        Require(Done(audio.Initialize(config, CreateFmodAudioBackend, CreateFmodAudioClipBackend), error), error);
         const auto until = [&](const auto& reached) {
             while (!reached())
             {
@@ -104,21 +105,21 @@ namespace
                 std::this_thread::sleep_for(std::chrono::milliseconds{1});
             }
         };
-        auto clip = audio.LoadSound(path, mode, error);
+        auto clip = Made(audio.LoadSound(path, mode), error);
         Require(clip != nullptr, error);
         until([&] { return clip->Poll() != AudioClipStatus{AudioClipLoadState::Loading}; });
         AudioPlaybackSettings settings;
         settings.startPaused = true;
         settings.pitch = pitch;
-        auto voice = clip->Play(settings, nullptr, error);
+        auto voice = Made(clip->Play(settings, nullptr), error);
         Require(voice != nullptr, error);
         until([&] { return voice->PreparationState() != AudioPreparationStatus{AudioPreparationState::Loading}; });
         const auto started = std::chrono::steady_clock::now();
         tap.Start();
-        Require(voice->SetPaused(false, error), error);
+        Require(Done(voice->SetPaused(false), error), error);
         until([&] { return tap.Full(); });
         const std::chrono::duration<double> took = std::chrono::steady_clock::now() - started;
-        Require(voice->Stop(error), error);
+        Require(Done(voice->Stop(), error), error);
         voice.reset();
         clip.reset();
         Played played{tap.Samples(), audio.TakeRecords(), took.count()};

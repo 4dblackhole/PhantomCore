@@ -147,9 +147,8 @@ class FmodAudioBackend final : public IAudioBackend
 public:
     ~FmodAudioBackend() override;
 
-    [[nodiscard]] bool Initialize(
-        const AudioConfig& config,
-        std::string& errorMessage) override;
+    [[nodiscard]] std::optional<std::string> Initialize(
+        const AudioConfig& config) override;
     void Update() override;
     [[nodiscard]] std::vector<std::string> TakeRecords() override;
     void FinishReleases() override;
@@ -158,38 +157,33 @@ public:
     [[nodiscard]] std::string_view Name() const noexcept override;
     [[nodiscard]] AudioOutputBackend RequestedOutput() const noexcept override;
     [[nodiscard]] AudioOutputBackend ActiveOutput() const noexcept override;
-    [[nodiscard]] bool SetOutputBackend(
-        AudioOutputBackend backend,
-        std::string& errorMessage) override;
+    [[nodiscard]] std::optional<std::string> SetOutputBackend(
+        AudioOutputBackend backend) override;
 
     [[nodiscard]] int DriverCount() const noexcept override;
     [[nodiscard]] const std::vector<AudioDeviceInfo>&
         OutputDrivers() const noexcept override;
     [[nodiscard]] std::optional<int> ActiveDriverIndex() const noexcept override;
-    [[nodiscard]] bool SetOutputDriver(
-        int driverIndex,
-        std::string& errorMessage) override;
+    [[nodiscard]] std::optional<std::string> SetOutputDriver(
+        int driverIndex) override;
 
     [[nodiscard]] std::optional<int> RequestedSampleRate() const noexcept override;
     [[nodiscard]] int SampleRate() const noexcept override;
     [[nodiscard]] std::uint32_t DspBufferLength() const noexcept override;
     [[nodiscard]] int DspBufferCount() const noexcept override;
     [[nodiscard]] double EstimatedDspLatencyMilliseconds() const noexcept override;
-    [[nodiscard]] bool SetSampleRate(
-        int sampleRate,
-        std::string& errorMessage) override;
-    [[nodiscard]] bool SetDspBufferSize(
+    [[nodiscard]] std::optional<std::string> SetSampleRate(
+        int sampleRate) override;
+    [[nodiscard]] std::optional<std::string> SetDspBufferSize(
         std::uint32_t bufferLength,
-        int bufferCount,
-        std::string& errorMessage) override;
+        int bufferCount) override;
 
     [[nodiscard]] std::uint64_t DspClock() const noexcept override;
     [[nodiscard]] AudioMixerClockEstimate EstimateDspClock(
         std::int64_t performanceCounterTicks) const noexcept override;
-    [[nodiscard]] std::unique_ptr<IAudioBusBackend> CreateBus(
+    [[nodiscard]] std::variant<std::unique_ptr<IAudioBusBackend>, std::string> CreateBus(
         std::string_view name,
-        IAudioBusBackend* parent,
-        std::string& errorMessage) override;
+        IAudioBusBackend* parent) override;
 
     // Internal FMOD feature accessors. These are not selected for the
     // generated Client SDK and avoid friend-based coupling between the
@@ -206,24 +200,23 @@ private:
     // The steps of Initialize after its checks: the reason the first failed step gave, or empty when all
     // succeeded. A failed step leaves what it opened for Shutdown.
     [[nodiscard]] std::optional<std::string> OpenConfiguredSystem(const AudioConfig& config);
-    [[nodiscard]] bool CreateSystem(std::string& errorMessage);
-    [[nodiscard]] bool InitializeMixer(
+    [[nodiscard]] std::optional<std::string> CreateSystem();
+    [[nodiscard]] std::optional<std::string> InitializeMixer(
         AudioOutputBackend output,
         std::optional<int> sampleRate,
         std::uint32_t bufferLength,
         int bufferCount,
-        std::optional<int> driverIndex,
-        std::string& errorMessage);
-    [[nodiscard]] bool RestartMixer(
+        std::optional<int> driverIndex);
+    [[nodiscard]] std::optional<std::string> RestartMixer(
         std::optional<int> sampleRate,
         std::uint32_t bufferLength,
-        int bufferCount,
-        std::string& errorMessage);
-    void RestoreOutputAfterFailedSwitch(
+        int bufferCount);
+    // Puts the last requested output back after a switch FMOD did not honour; the switch's failure with how the
+    // restore went.
+    [[nodiscard]] std::string RestoreOutputAfterFailedSwitch(
         AudioOutputBackend previousRequestedOutput,
-        const std::string& switchError,
-        std::string& errorMessage);
-    [[nodiscard]] bool EnumerateCurrentDrivers(std::string& errorMessage);
+        const std::string& switchError);
+    [[nodiscard]] std::optional<std::string> EnumerateCurrentDrivers();
     void FollowDeviceListChange();
     void RefreshRuntimeState() noexcept;
     void InvalidateNativeObjects() noexcept;

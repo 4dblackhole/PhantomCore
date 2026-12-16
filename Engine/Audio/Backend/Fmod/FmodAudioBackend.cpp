@@ -152,26 +152,22 @@ FmodAudioBackend::~FmodAudioBackend()
     Shutdown();
 }
 
-bool FmodAudioBackend::Initialize(
-    const AudioConfig& config,
-    std::string& errorMessage)
+std::optional<std::string> FmodAudioBackend::Initialize(
+    const AudioConfig& config)
 {
     Shutdown();
     if (config.sampleRate && !IsSupportedSampleRate(*config.sampleRate))
     {
-        errorMessage = "The FMOD mixer sample rate must be between 8000 and 192000 Hz.";
-        return false;
+        return "The FMOD mixer sample rate must be between 8000 and 192000 Hz.";
     }
     if (config.dspBufferLength == 0 || config.dspBufferCount <= 0)
     {
-        errorMessage = "The FMOD DSP buffer length and count must be positive.";
-        return false;
+        return "The FMOD DSP buffer length and count must be positive.";
     }
 
     if (!std::isfinite(config.streamBlockSeconds) || config.streamBlockSeconds <= 0)
     {
-        errorMessage = "The length of a stream block must be positive.";
-        return false;
+        return "The length of a stream block must be positive.";
     }
 
     requestedOutput_ = config.preferredBackend;
@@ -184,38 +180,29 @@ bool FmodAudioBackend::Initialize(
 
     if (std::optional<std::string> failure = OpenConfiguredSystem(config))
     {
-        errorMessage = std::move(*failure);
         Shutdown();
-        return false;
+        return failure;
     }
-    errorMessage.clear();
-    return true;
+    return std::nullopt;
 }
 
 std::optional<std::string> FmodAudioBackend::OpenConfiguredSystem(const AudioConfig& config)
 {
-    // Every step that fails says why in error.
-    std::string error;
-    if (!CreateSystem(error) ||
-        !InitializeMixer(
-            requestedOutput_,
-            requestedSampleRate_,
-            dspBufferLength_,
-            dspBufferCount_,
-            std::nullopt,
-            error))
-    {
-        return error;
-    }
+    // Every step that fails says why.
+    if (auto failed = CreateSystem())
+        return failed;
+    if (auto failed = InitializeMixer(requestedOutput_, requestedSampleRate_, dspBufferLength_, dspBufferCount_,
+                                      std::nullopt))
+        return failed;
 
     lifetime_->streamBlockSeconds = config.streamBlockSeconds;
 
     // The first driver query occurs only after System::init succeeds and
     // is scoped to the one output API that FMOD actually selected.
-    if (!EnumerateCurrentDrivers(error))
-        return error;
-    if (config.driverIndex.has_value() && !SetOutputDriver(*config.driverIndex, error))
-        return error;
+    if (auto failed = EnumerateCurrentDrivers())
+        return failed;
+    if (config.driverIndex.has_value())
+        return SetOutputDriver(*config.driverIndex);
     return std::nullopt;
 }
 
@@ -241,10 +228,9 @@ void FmodAudioBackend::FollowDeviceListChange()
     const bool hadDevice = activeDriverIndex_.has_value() && *activeDriverIndex_ < static_cast<int>(currentDrivers_.size());
     const std::string previous = hadDevice ? currentDrivers_[static_cast<std::size_t>(*activeDriverIndex_)].name
                                            : std::string{};
-    std::string error;
-    if (!EnumerateCurrentDrivers(error))
+    if (const auto failed = EnumerateCurrentDrivers())
     {
-        records_.push_back("output device list changed; the devices could not be read: " + error);
+        records_.push_back("output device list changed; the devices could not be read: " + *failed);
         return;
     }
     RefreshRuntimeState();
@@ -327,46 +313,35 @@ AudioOutputBackend FmodAudioBackend::ActiveOutput() const noexcept
     return activeOutput_;
 }
 
-bool FmodAudioBackend::SetOutputBackend(
-    const AudioOutputBackend backend,
-    std::string& errorMessage)
+std::optional<std::string> FmodAudioBackend::SetOutputBackend(
+    const AudioOutputBackend backend)
 {
     if (!initialized_ || system_ == nullptr)
     {
-        errorMessage = "FMOD is not initialized.";
-        return false;
+        return "FMOD is not initialized.";
     }
     if (backend == requestedOutput_)
     {
-        errorMessage.clear();
-        return true;
+        return std::nullopt;
     }
 
     const AudioOutputBackend previousRequestedOutput = requestedOutput_;
     const FMOD_RESULT result = system_->setOutput(ToFmodOutput(backend));
     if (result != FMOD_OK)
     {
-        errorMessage = FmodDetail::MakeFmodError("FMOD::System::setOutput", result);
-        return false;
+        return FmodDetail::MakeFmodError("FMOD::System::setOutput", result);
     }
 
     RefreshRuntimeState();
     if (!OutputMatchesRequest(backend, activeOutput_))
     {
-        RestoreOutputAfterFailedSwitch(
-            previousRequestedOutput,
-            MakeOutputMismatchError(backend, activeOutput_),
-            errorMessage);
-        return false;
+        return RestoreOutputAfterFailedSwitch(previousRequestedOutput, MakeOutputMismatchError(backend, activeOutput_));
     }
 
     requestedOutput_ = backend;
-    if (!EnumerateCurrentDrivers(errorMessage))
-    {
-        return false;
-    }
-    errorMessage.clear();
-    return true;
+    if (auto failed = EnumerateCurrentDrivers())
+        return failed;
+    return std::nullopt;
 }
 
 int FmodAudioBackend::DriverCount() const noexcept
@@ -385,35 +360,29 @@ std::optional<int> FmodAudioBackend::ActiveDriverIndex() const noexcept
     return activeDriverIndex_;
 }
 
-bool FmodAudioBackend::SetOutputDriver(
-    const int driverIndex,
-    std::string& errorMessage)
+std::optional<std::string> FmodAudioBackend::SetOutputDriver(
+    const int driverIndex)
 {
     if (!initialized_ || system_ == nullptr)
     {
-        errorMessage = "FMOD is not initialized.";
-        return false;
+        return "FMOD is not initialized.";
     }
     if (driverIndex < 0 || driverIndex >= driverCount_)
     {
-        errorMessage = "The selected FMOD output driver index is invalid.";
-        return false;
+        return "The selected FMOD output driver index is invalid.";
     }
     if (driverIndex == activeDriverIndex_)
     {
-        errorMessage.clear();
-        return true;
+        return std::nullopt;
     }
 
     const FMOD_RESULT result = system_->setDriver(driverIndex);
     if (result != FMOD_OK)
     {
-        errorMessage = FmodDetail::MakeFmodError("FMOD::System::setDriver", result);
-        return false;
+        return FmodDetail::MakeFmodError("FMOD::System::setDriver", result);
     }
     RefreshRuntimeState();
-    errorMessage.clear();
-    return true;
+    return std::nullopt;
 }
 
 std::optional<int> FmodAudioBackend::RequestedSampleRate() const noexcept
@@ -450,48 +419,40 @@ double FmodAudioBackend::EstimatedDspLatencyMilliseconds() const noexcept
         static_cast<double>(sampleRate_);
 }
 
-bool FmodAudioBackend::SetSampleRate(
-    const int sampleRate,
-    std::string& errorMessage)
+std::optional<std::string> FmodAudioBackend::SetSampleRate(
+    const int sampleRate)
 {
     if (!IsSupportedSampleRate(sampleRate))
     {
-        errorMessage = "The FMOD mixer sample rate must be between 8000 and 192000 Hz.";
-        return false;
+        return "The FMOD mixer sample rate must be between 8000 and 192000 Hz.";
     }
     if (sampleRate == requestedSampleRate_)
     {
-        errorMessage.clear();
-        return true;
+        return std::nullopt;
     }
     return RestartMixer(
         sampleRate,
         dspBufferLength_,
-        dspBufferCount_,
-        errorMessage);
+        dspBufferCount_);
 }
 
-bool FmodAudioBackend::SetDspBufferSize(
+std::optional<std::string> FmodAudioBackend::SetDspBufferSize(
     const std::uint32_t bufferLength,
-    const int bufferCount,
-    std::string& errorMessage)
+    const int bufferCount)
 {
     if (bufferLength == 0 || bufferCount <= 0)
     {
-        errorMessage = "The FMOD DSP buffer length and count must be positive.";
-        return false;
+        return "The FMOD DSP buffer length and count must be positive.";
     }
     if (bufferLength == dspBufferLength_ &&
         bufferCount == dspBufferCount_)
     {
-        errorMessage.clear();
-        return true;
+        return std::nullopt;
     }
     return RestartMixer(
         requestedSampleRate_,
         bufferLength,
-        bufferCount,
-        errorMessage);
+        bufferCount);
 }
 
 std::uint64_t FmodAudioBackend::DspClock() const noexcept
@@ -518,20 +479,17 @@ AudioMixerClockEstimate FmodAudioBackend::EstimateDspClock(
     return mixerClock_.Estimate(performanceCounterTicks, DspClock());
 }
 
-std::unique_ptr<IAudioBusBackend> FmodAudioBackend::CreateBus(
+std::variant<std::unique_ptr<IAudioBusBackend>, std::string> FmodAudioBackend::CreateBus(
     const std::string_view name,
-    IAudioBusBackend* const parent,
-    std::string& errorMessage)
+    IAudioBusBackend* const parent)
 {
     if (!initialized_ || system_ == nullptr || masterChannelGroup_ == nullptr)
     {
-        errorMessage = "FMOD is not initialized.";
-        return nullptr;
+        return "FMOD is not initialized.";
     }
     if (name.empty())
     {
-        errorMessage = "An audio bus name cannot be empty.";
-        return nullptr;
+        return "An audio bus name cannot be empty.";
     }
 
     FMOD::ChannelGroup* parentGroup = masterChannelGroup_;
@@ -540,8 +498,7 @@ std::unique_ptr<IAudioBusBackend> FmodAudioBackend::CreateBus(
         auto* const fmodParent = dynamic_cast<FmodAudioBus*>(parent);
         if (fmodParent == nullptr || !fmodParent->HasLiveSystem())
         {
-            errorMessage = "The parent audio bus belongs to another backend or is invalid.";
-            return nullptr;
+            return "The parent audio bus belongs to another backend or is invalid.";
         }
         parentGroup = fmodParent->NativeGroup();
     }
@@ -553,10 +510,9 @@ std::unique_ptr<IAudioBusBackend> FmodAudioBackend::CreateBus(
         &created);
     if (result != FMOD_OK || created == nullptr)
     {
-        errorMessage = FmodDetail::MakeFmodError(
+        return FmodDetail::MakeFmodError(
             "FMOD::System::createChannelGroup",
             result);
-        return nullptr;
     }
     // Released here if adding it or making the bus fails.
     FmodHandle<FMOD::ChannelGroup> group(created, FmodSystemGeneration(lifetime_));
@@ -564,13 +520,11 @@ std::unique_ptr<IAudioBusBackend> FmodAudioBackend::CreateBus(
     result = parentGroup->addGroup(group.Get());
     if (result != FMOD_OK)
     {
-        errorMessage = FmodDetail::MakeFmodError(
+        return FmodDetail::MakeFmodError(
             "FMOD::ChannelGroup::addGroup",
             result);
-        return nullptr;
     }
 
-    errorMessage.clear();
     return std::make_unique<FmodAudioBus>(
         std::move(group),
         ownedName);
@@ -592,14 +546,13 @@ bool FmodAudioBackend::IsMixerInitialized() const noexcept
     return initialized_ && system_ != nullptr;
 }
 
-bool FmodAudioBackend::CreateSystem(std::string& errorMessage)
+std::optional<std::string> FmodAudioBackend::CreateSystem()
 {
     FMOD::System* created = nullptr;
     FMOD_RESULT result = FMOD::System_Create(&created);
     if (result != FMOD_OK || created == nullptr)
     {
-        errorMessage = FmodDetail::MakeFmodError("FMOD::System_Create", result);
-        return false;
+        return FmodDetail::MakeFmodError("FMOD::System_Create", result);
     }
     system_.reset(created);
 
@@ -607,10 +560,9 @@ bool FmodAudioBackend::CreateSystem(std::string& errorMessage)
     result = system_->getVersion(&runtimeVersion);
     if (result != FMOD_OK || runtimeVersion < FMOD_VERSION)
     {
-        errorMessage = result != FMOD_OK
+        return result != FMOD_OK
             ? FmodDetail::MakeFmodError("FMOD::System::getVersion", result)
             : "The FMOD runtime DLL is older than the FMOD headers.";
-        return false;
     }
 
     // Losing the device in use must not go unnoticed: Update follows the new list (FollowDeviceListChange).
@@ -621,23 +573,20 @@ bool FmodAudioBackend::CreateSystem(std::string& errorMessage)
         DebugLog(FmodDetail::MakeFmodError("FMOD::System::setCallback", result));
 
     lifetime_ = std::make_shared<FmodSystemLifetime>();
-    errorMessage.clear();
-    return true;
+    return std::nullopt;
 }
 
-bool FmodAudioBackend::InitializeMixer(
+std::optional<std::string> FmodAudioBackend::InitializeMixer(
     const AudioOutputBackend output,
     const std::optional<int> sampleRate,
     const std::uint32_t bufferLength,
     const int bufferCount,
-    const std::optional<int> driverIndex,
-    std::string& errorMessage)
+    const std::optional<int> driverIndex)
 {
     FMOD_RESULT result = system_->setOutput(ToFmodOutput(output));
     if (result != FMOD_OK)
     {
-        errorMessage = FmodDetail::MakeFmodError("FMOD::System::setOutput", result);
-        return false;
+        return FmodDetail::MakeFmodError("FMOD::System::setOutput", result);
     }
 
     if (sampleRate)
@@ -648,20 +597,18 @@ bool FmodAudioBackend::InitializeMixer(
             0);
         if (result != FMOD_OK)
         {
-            errorMessage = FmodDetail::MakeFmodError(
+            return FmodDetail::MakeFmodError(
                 "FMOD::System::setSoftwareFormat",
                 result);
-            return false;
         }
     }
 
     result = system_->setDSPBufferSize(bufferLength, bufferCount);
     if (result != FMOD_OK)
     {
-        errorMessage = FmodDetail::MakeFmodError(
+        return FmodDetail::MakeFmodError(
             "FMOD::System::setDSPBufferSize",
             result);
-        return false;
     }
 
     if (driverIndex.has_value() && output != AudioOutputBackend::NoSound)
@@ -669,8 +616,7 @@ bool FmodAudioBackend::InitializeMixer(
         result = system_->setDriver(*driverIndex);
         if (result != FMOD_OK)
         {
-            errorMessage = FmodDetail::MakeFmodError("FMOD::System::setDriver", result);
-            return false;
+            return FmodDetail::MakeFmodError("FMOD::System::setDriver", result);
         }
     }
 
@@ -682,8 +628,7 @@ bool FmodAudioBackend::InitializeMixer(
         nativeWindowHandle_);
     if (result != FMOD_OK)
     {
-        errorMessage = FmodDetail::MakeFmodError("FMOD::System::init", result);
-        return false;
+        return FmodDetail::MakeFmodError("FMOD::System::init", result);
     }
 
     initialized_ = true;
@@ -694,27 +639,25 @@ bool FmodAudioBackend::InitializeMixer(
     RefreshRuntimeState();
     if (!OutputMatchesRequest(output, activeOutput_))
     {
-        errorMessage = MakeOutputMismatchError(output, activeOutput_);
+        std::string mismatch = MakeOutputMismatchError(output, activeOutput_);
 
         // System::init succeeded but resolved an exact request to another
         // output. Close that mixer so callers can retry a fallback safely.
         const FMOD_RESULT closeResult = CloseMixer();
         if (closeResult != FMOD_OK)
         {
-            errorMessage += " " +
+            mismatch += " " +
                 FmodDetail::MakeFmodError("FMOD::System::close", closeResult);
         }
-        return false;
+        return mismatch;
     }
     AttachMixerClockProbe();
-    errorMessage.clear();
-    return true;
+    return std::nullopt;
 }
 
-void FmodAudioBackend::RestoreOutputAfterFailedSwitch(
+std::string FmodAudioBackend::RestoreOutputAfterFailedSwitch(
     const AudioOutputBackend previousRequestedOutput,
-    const std::string& switchError,
-    std::string& errorMessage)
+    const std::string& switchError)
 {
     // A failed exact switch can leave FMOD on NoSound. Restore the last
     // requested output so the running game keeps usable audio.
@@ -723,35 +666,29 @@ void FmodAudioBackend::RestoreOutputAfterFailedSwitch(
     RefreshRuntimeState();
     requestedOutput_ = previousRequestedOutput;
 
-    std::string enumerationError;
-    const bool enumerated = EnumerateCurrentDrivers(enumerationError);
+    const std::optional<std::string> enumerationError = EnumerateCurrentDrivers();
     if (restoreResult != FMOD_OK)
     {
-        errorMessage = switchError + " Restore failed: " +
+        return switchError + " Restore failed: " +
             FmodDetail::MakeFmodError("FMOD::System::setOutput", restoreResult);
     }
-    else if (!enumerated)
+    if (enumerationError)
     {
-        errorMessage = switchError +
+        return switchError +
             " The previous output was restored, but driver enumeration failed: " +
-            enumerationError;
+            *enumerationError;
     }
-    else
-    {
-        errorMessage = switchError + " The previous output was restored.";
-    }
+    return switchError + " The previous output was restored.";
 }
 
-bool FmodAudioBackend::RestartMixer(
+std::optional<std::string> FmodAudioBackend::RestartMixer(
     const std::optional<int> sampleRate,
     const std::uint32_t bufferLength,
-    const int bufferCount,
-    std::string& errorMessage)
+    const int bufferCount)
 {
     if (!initialized_ || system_ == nullptr)
     {
-        errorMessage = "FMOD is not initialized.";
-        return false;
+        return "FMOD is not initialized.";
     }
 
     const std::optional<int> previousSampleRate = requestedSampleRate_;
@@ -764,69 +701,49 @@ bool FmodAudioBackend::RestartMixer(
     const FMOD_RESULT closeResult = CloseMixer();
     if (closeResult != FMOD_OK)
     {
-        errorMessage = FmodDetail::MakeFmodError("FMOD::System::close", closeResult);
-        return false;
+        return FmodDetail::MakeFmodError("FMOD::System::close", closeResult);
     }
 
-    std::string requestedError;
-    if (InitializeMixer(
-            requestedOutput_,
-            sampleRate,
-            bufferLength,
-            bufferCount,
-            previousDriver,
-            requestedError))
+    const std::optional<std::string> requestedError =
+        InitializeMixer(requestedOutput_, sampleRate, bufferLength, bufferCount, previousDriver);
+    if (!requestedError)
     {
         requestedSampleRate_ = sampleRate;
-        if (activeOutput_ != previousActiveOutput &&
-            !EnumerateCurrentDrivers(errorMessage))
-        {
-            return false;
-        }
-        errorMessage.clear();
-        return true;
+        if (activeOutput_ != previousActiveOutput)
+            return EnumerateCurrentDrivers();
+        return std::nullopt;
     }
 
     // Restore the last working configuration when the new mixer values
     // are rejected. No clips can be alive while AudioSystem calls here.
-    std::string recoveryError;
-    if (InitializeMixer(
-            requestedOutput_,
-            previousSampleRate.value_or(previousActualSampleRate),
-            previousBufferLength,
-            previousBufferCount,
-            previousDriver,
-            recoveryError))
+    const std::optional<std::string> recoveryError =
+        InitializeMixer(requestedOutput_, previousSampleRate.value_or(previousActualSampleRate), previousBufferLength,
+                        previousBufferCount, previousDriver);
+    if (!recoveryError)
     {
         requestedSampleRate_ = previousSampleRate;
-        errorMessage = requestedError + " Previous mixer settings were restored.";
-        return false;
+        return *requestedError + " Previous mixer settings were restored.";
     }
 
-    errorMessage = requestedError + " | Recovery failed: " + recoveryError;
+    std::string failure = *requestedError + " | Recovery failed: " + *recoveryError;
     Shutdown();
-    return false;
+    return failure;
 }
 
-bool FmodAudioBackend::EnumerateCurrentDrivers(
-    std::string& errorMessage)
+std::optional<std::string> FmodAudioBackend::EnumerateCurrentDrivers()
 {
     currentDrivers_.clear();
     driverCount_ = 0;
     if (activeOutput_ == AudioOutputBackend::NoSound)
     {
-        errorMessage.clear();
-        return true;
+        return std::nullopt;
     }
 
     FMOD_RESULT result = system_->getNumDrivers(&driverCount_);
     if (result != FMOD_OK)
     {
-        errorMessage = FmodDetail::MakeFmodError(
-            "FMOD::System::getNumDrivers",
-            result);
         driverCount_ = 0;
-        return false;
+        return FmodDetail::MakeFmodError("FMOD::System::getNumDrivers", result);
     }
 
     currentDrivers_.reserve(static_cast<std::size_t>(driverCount_));
@@ -867,8 +784,7 @@ bool FmodAudioBackend::EnumerateCurrentDrivers(
         " enumeration found " +
         std::to_string(currentDrivers_.size()) + " of " +
         std::to_string(driverCount_) + " FMOD drivers.");
-    errorMessage.clear();
-    return true;
+    return std::nullopt;
 }
 
 void FmodAudioBackend::RefreshRuntimeState() noexcept

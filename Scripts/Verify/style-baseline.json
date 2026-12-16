@@ -1,21 +1,5 @@
 {
- "Engine/Audio/Backend/Fmod/FmodAudioBackend.cpp": {
-  "bool-out-error": 9
- },
- "Engine/Audio/Backend/Fmod/FmodAudioBackend.h": {
-  "bool-out-error": 9
- },
- "Engine/Audio/Backend/Fmod/FmodAudioBus.cpp": {
-  "bool-out-error": 8
- },
- "Engine/Audio/Backend/Fmod/FmodAudioBus.h": {
-  "bool-out-error": 7
- },
- "Engine/Audio/Backend/Fmod/FmodAudioClip.cpp": {
-  "bool-out-error": 9
- },
  "Engine/Audio/Backend/Fmod/FmodPcmClip.cpp": {
-  "bool-out-error": 7,
   "catch": 2,
   "throw": 4
  },
@@ -34,27 +18,12 @@
  "Engine/Audio/Processing/TimeStretch.cpp": {
   "throw": 2
  },
- "Engine/Audio/System/AudioPlayback.cpp": {
-  "bool-out-error": 13
- },
- "Engine/Audio/System/AudioPlayback.h": {
-  "bool-out-error": 26
- },
  "Engine/Audio/System/AudioPlaybackManager.cpp": {
-  "bool-out-error": 2,
   "catch": 2,
   "throw": 1
  },
- "Engine/Audio/System/AudioPlaybackManager.h": {
-  "bool-out-error": 2
- },
  "Engine/Audio/System/AudioSystem.cpp": {
-  "bool-out-error": 9,
   "catch": 1
- },
- "Engine/Audio/System/AudioSystem.h": {
-  "bool-out-error": 15,
-  "sentinel-default": 1
  },
  "Engine/Core/App/Engine.cpp": {
   "catch": 7,
