@@ -144,11 +144,11 @@ namespace
         }
 
         UINT32 length = 0;
-        ThrowIfFailed(
+        RequireSucceeded(
             strings.GetStringLength(index, &length),
             "IDWriteLocalizedStrings::GetStringLength");
         std::wstring value(length + 1U, L'\0');
-        ThrowIfFailed(
+        RequireSucceeded(
             strings.GetString(index, value.data(), length + 1U),
             "IDWriteLocalizedStrings::GetString");
         value.resize(length);
@@ -1801,7 +1801,7 @@ void TextRenderSystem::Impl::LayoutCache::Initialize()
     ThrowIfFailed(
         directWriteFactory->CreateInMemoryFontFileLoader(memoryFontLoader.ReleaseAndGetAddressOf()),
         "IDWriteFactory5::CreateInMemoryFontFileLoader");
-    ThrowIfFailed(
+    RequireSucceeded(
         directWriteFactory->RegisterFontFileLoader(memoryFontLoader.Get()),
         "IDWriteFactory::RegisterFontFileLoader");
 }
@@ -1992,11 +1992,11 @@ ComPtr<IDWriteTextFormat> TextRenderSystem::Impl::LayoutCache::FindOrCreateForma
                       DWRITE_FONT_STRETCH_NORMAL, command.style.fontSizePixels, L"ko-kr",
                       format.ReleaseAndGetAddressOf()),
                   "IDWriteFactory::CreateTextFormat");
-    ThrowIfFailed(format->SetTextAlignment(ToDirectWrite(command.horizontalAlignment)),
-                  "IDWriteTextFormat::SetTextAlignment");
-    ThrowIfFailed(format->SetParagraphAlignment(ToDirectWrite(command.verticalAlignment)),
-                  "IDWriteTextFormat::SetParagraphAlignment");
-    ThrowIfFailed(format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP), "IDWriteTextFormat::SetWordWrapping");
+    RequireSucceeded(format->SetTextAlignment(ToDirectWrite(command.horizontalAlignment)),
+                     "IDWriteTextFormat::SetTextAlignment");
+    RequireSucceeded(format->SetParagraphAlignment(ToDirectWrite(command.verticalAlignment)),
+                     "IDWriteTextFormat::SetParagraphAlignment");
+    RequireSucceeded(format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP), "IDWriteTextFormat::SetWordWrapping");
 
     if (formatCache.size() >= CachedLayoutLimit)
     {

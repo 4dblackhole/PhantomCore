@@ -1,5 +1,6 @@
 #include "Renderer/GpuHangTest.h"
 #include "Renderer/D3D12Error.h"
+#include "Renderer/D3D12ResourceDescriptions.h"
 #include "Contract/ContractFailure.h"
 
 #include <d3dcompiler.h>
@@ -79,15 +80,9 @@ float4 PixelMain(float4 position : SV_Position) : SV_Target
         description.NumParameters = 1;
         description.pParameters = &step;
 
-        Microsoft::WRL::ComPtr<ID3DBlob> serialized;
-        Microsoft::WRL::ComPtr<ID3DBlob> errors;
-        ThrowIfFailed(
-            D3D12SerializeRootSignature(
-                &description,
-                D3D_ROOT_SIGNATURE_VERSION_1,
-                serialized.GetAddressOf(),
-                errors.GetAddressOf()),
-            "D3D12SerializeRootSignature");
+        const Microsoft::WRL::ComPtr<ID3DBlob> serialized = SerializeRootSignature(
+            description, "GPU hang test root signature serialization failed: ",
+            "No serialization diagnostics were returned.");
         Microsoft::WRL::ComPtr<ID3D12RootSignature> rootSignature;
         ThrowIfFailed(
             device.CreateRootSignature(

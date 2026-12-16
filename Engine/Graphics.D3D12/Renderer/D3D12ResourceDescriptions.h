@@ -1,10 +1,11 @@
 #pragma once
 
+#include "Contract/ContractFailure.h"
+
 #include <d3d12.h>
 #include <wrl/client.h>
 
 #include <cstdint>
-#include <stdexcept>
 #include <string>
 
 namespace PhantomCore
@@ -35,8 +36,9 @@ namespace D3D12Detail
         static_cast<void>(object.SetName(name));
     }
 
-    // Serializes a version 1 root signature. A failure throws std::runtime_error with failurePrefix followed by
-    // the serializer's diagnostics, or by noDiagnostics when it returned none.
+    // Serializes a version 1 root signature the engine wrote. A failure is a bug in that description: it ends the
+    // program as a broken contract with failurePrefix followed by the serializer's diagnostics, or by noDiagnostics
+    // when it returned none.
     [[nodiscard]] inline Microsoft::WRL::ComPtr<ID3DBlob> SerializeRootSignature(
         const D3D12_ROOT_SIGNATURE_DESC& description, const char* const failurePrefix,
         const char* const noDiagnostics)
@@ -50,8 +52,7 @@ namespace D3D12Detail
         const std::string details = errors != nullptr
             ? std::string(static_cast<const char*>(errors->GetBufferPointer()), errors->GetBufferSize())
             : std::string(noDiagnostics);
-        // style-allow(throw): a built-in root signature that does not serialize is a real error, thrown by each caller before.
-        throw std::runtime_error(failurePrefix + details);
+        FailContract(failurePrefix + details);
     }
 }
 
