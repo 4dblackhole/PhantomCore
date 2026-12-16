@@ -448,7 +448,7 @@ void D3D12Renderer::EndFrame()
     // Present interval zero keeps presentation from becoming the update
     // limiter.  Tearing is requested only when DXGI reports support and the
     // diagnostics configuration did not turn it off.
-    ThrowIfFailed(
+    RequireSucceeded(
         commandList_->Close(),
         "ID3D12GraphicsCommandList::Close");
     ID3D12CommandList* commandLists[]{commandList_.Get()};
@@ -791,7 +791,7 @@ void D3D12Renderer::CreateCommandObjects()
         "ID3D12Device::CreateCommandList");
     // The list is recording here, which the marker context needs.
     gpuCrashDumps_.AttachCommandList(*commandList_.Get());
-    ThrowIfFailed(
+    RequireSucceeded(
         commandList_->Close(),
         "ID3D12GraphicsCommandList::Close");
     static_cast<void>(commandList_->SetName(L"Frame"));
@@ -839,7 +839,7 @@ void D3D12Renderer::CreateSwapChain(const HWND window)
             nullptr,
             swapChain.ReleaseAndGetAddressOf()),
         "IDXGIFactory6::CreateSwapChainForHwnd");
-    ThrowIfFailed(
+    RequireSucceeded(
         factory_->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER),
         "IDXGIFactory6::MakeWindowAssociation");
     ThrowIfFailed(
@@ -848,7 +848,7 @@ void D3D12Renderer::CreateSwapChain(const HWND window)
 
     if (graphics_.waitableSwapChain)
     {
-        ThrowIfFailed(
+        RequireSucceeded(
             swapChain_->SetMaximumFrameLatency(1),
             "IDXGISwapChain4::SetMaximumFrameLatency");
         frameLatencyWait_.Reset(swapChain_->GetFrameLatencyWaitableObject());

@@ -338,7 +338,7 @@ struct TextureManager::Impl final
         try
         {
             record();
-            D3D12Detail::ThrowIfFailed(uploadCommandList_->Close(), closeOperation);
+            RequireSucceeded(uploadCommandList_->Close(), closeOperation);
         }
         catch (...) // style-allow(catch): closes the list it opened; the failure continues to the caller.
         {
@@ -777,7 +777,7 @@ void TextureManager::Impl::Initialize(
                 IID_PPV_ARGS(
                     uploadCommandList_.ReleaseAndGetAddressOf())),
             "Create texture upload command list");
-        D3D12Detail::ThrowIfFailed(
+        RequireSucceeded(
             uploadCommandList_->Close(),
             "Close initial texture upload command list");
 

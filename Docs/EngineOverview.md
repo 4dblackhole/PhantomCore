@@ -176,7 +176,8 @@ FPS/UPS·draw 수 통계는 [PerformanceStatistics](PerformanceStatistics.md).
   ([그래픽 장치 시험 설정](EngineDiagnostics.md#그래픽-장치-시험-설정)).
 - D3D12·DXGI·DirectWrite·WIC 실패는 `<작업> failed with HRESULT 0x8007000E.` 형식으로 알린다(`Platform.Win32/System/HResult.h`).
   버그만 낼 수 있는 실패(`E_INVALIDARG`, `E_POINTER`, `DXGI_ERROR_INVALID_CALL`, 엔진이 기록한 목록의 `Close`)는
-  `RequireSucceeded`가 계약 위반으로 끝내고, 장치 손실·메모리 부족 같은 실제 오류는 `D3D12Detail::ThrowIfFailed`의 예외로
+  `RequireSucceeded`가, 엔진이 쓴 root signature의 직렬화 실패는 `SerializeRootSignature`가 계약 위반으로 끝낸다.
+  장치 손실·메모리 부족 같은 실제 오류는 `D3D12Detail::ThrowIfFailed`의 예외로
   `Engine::Run` 한 곳에 모인다(장치 손실은 `GraphicsDeviceLostError`).
 - 크기가 다른 이미지는 각각 독립 `Texture2D`다. `TextureSet`은 그 SRV descriptor 묶음이며 `Texture2DArray`가 아니다.
   인스턴스마다 texture index와 UV transform을 바꾼다. `MakeCoverUvTransform`은 비율이 다른 표면을 빈 곳 없이 중앙 crop한다.
