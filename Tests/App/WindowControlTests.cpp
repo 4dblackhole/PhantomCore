@@ -1,6 +1,9 @@
 #include "WindowControlTests.h"
 #include "PhantomCore.h"
 #include <iostream>
+#include <optional>
+#include <string>
+#include <vector>
 #include <Windows.h>
 #include <algorithm>
 #include <stdexcept>
@@ -52,16 +55,16 @@ namespace
             if (window_ == nullptr)
                 throw std::runtime_error("Run provides window control.");
             const auto initial = window_->ClientSize();
-            std::string error;
-            Check(!window_->SetClientSize({0, 720}, error) && !error.empty() && window_->ClientSize() == initial,
+            const auto empty = window_->SetClientSize({0, 720});
+            Check(empty && !empty->empty() && window_->ClientSize() == initial,
                   "Invalid resize preserves dimensions.");
-            Check(!window_->SetClientSize({16385, 720}, error), "Reject dimensions exceeding the graphics limit.");
+            Check(window_->SetClientSize({16385, 720}).has_value(), "Reject dimensions exceeding the graphics limit.");
             const auto modes = window_->DisplayResolutions();
             Check(!modes.empty(), "Enumerate native display modes.");
             for (std::size_t i = 0; i < modes.size(); ++i)
                 for (std::size_t j = i + 1; j < modes.size(); ++j)
                     Check(modes[i] != modes[j], "Deduplicate refresh rates.");
-            Check(window_->SetClientSize({960, 540}, error) && error.empty(), "Native resize accepted.");
+            Check(!window_->SetClientSize({960, 540}), "Native resize accepted.");
             TestCollapsedClientArea();
             TestWindowModes();
             TestWindowPosition();
@@ -158,8 +161,7 @@ namespace
                   "A scale change asks for the client width with the new scale's frame.");
             Check(placed.bottom - placed.top == expected.bottom - expected.top,
                   "A scale change asks for the client height with the new scale's frame.");
-            std::string error;
-            Check(window_->SetClientSize(client, error), "The window returns to its client size.");
+            Check(!window_->SetClientSize(client), "The window returns to its client size.");
             Check(NativeClientSize() == client, "The client area is back at its size.");
         }
         // A client area dragged down to nothing (the bottom edge up to the title bar) reports a zero side in WM_SIZE.
@@ -196,10 +198,9 @@ namespace
                 GetWindowRect(native, &rectangle);
                 return rectangle;
             };
-            std::string error;
             Check(window_->Mode() == WindowMode::Windowed && framed(), "A window starts framed.");
 
-            Check(window_->SetMode(WindowMode::Borderless, error) && window_->Mode() == WindowMode::Borderless,
+            Check(!window_->SetMode(WindowMode::Borderless) && window_->Mode() == WindowMode::Borderless,
                   "Borderless mode accepted.");
             Check(!framed() && window_->ClientSize() == WindowResolution{960, 540},
                   "Borderless drops the frame and keeps the client size.");
@@ -209,11 +210,11 @@ namespace
             Check(FindOwnWindow(L"PhantomCore.D3D12.Backdrop") == nullptr,
                   "A hidden window shows no backdrop.");
 
-            Check(window_->SetMode(WindowMode::Windowed, error) && framed(), "Windowed mode restores the frame.");
+            Check(!window_->SetMode(WindowMode::Windowed) && framed(), "Windowed mode restores the frame.");
             Check(window_->ClientSize() == WindowResolution{960, 540}, "Changing the mode keeps the client size.");
             const WindowResolution full{static_cast<std::uint32_t>(screenWidth),
                                         static_cast<std::uint32_t>(screenHeight)};
-            Check(window_->SetClientSize(full, error) && !framed(),
+            Check(!window_->SetClientSize(full) && !framed(),
                   "A windowed size that covers the monitor has no frame.");
             Check(outer().left == screen.left && outer().top == screen.top && window_->ClientSize() == full,
                   "A monitor-sized picture fills the monitor.");
@@ -231,7 +232,7 @@ namespace
             const bool onePixel = pinRectangle.right - pinRectangle.left == 1 && pinRectangle.bottom - pinRectangle.top == 1;
             Check(onePixel && pinRectangle.right == screen.right && pinRectangle.bottom == screen.bottom,
                   "The composition pin is the bottom-right pixel.");
-            Check(window_->SetClientSize({960, 540}, error) && framed(),
+            Check(!window_->SetClientSize({960, 540}) && framed(),
                   "A smaller windowed size gets its frame back.");
             Check(!pinShown(), "A window smaller than its monitor hides the composition pin.");
             const RECT restored = outer();
@@ -257,30 +258,29 @@ namespace
                 GetWindowRect(native, &rectangle);
                 return rectangle;
             };
-            std::string error;
             Check(window_->MonitorSize() == WindowResolution{static_cast<std::uint32_t>(screenWidth),
                                                              static_cast<std::uint32_t>(screenHeight)},
                   "The monitor size is the size of the window's monitor.");
 
-            Check(window_->SetMode(WindowMode::Borderless, error), "Borderless mode accepted.");
-            Check(window_->SetPosition(WindowPosition{100, 50}, error) && window_->Position() == WindowPosition{100, 50},
+            Check(!window_->SetMode(WindowMode::Borderless), "Borderless mode accepted.");
+            Check(!window_->SetPosition(WindowPosition{100, 50}) && window_->Position() == WindowPosition{100, 50},
                   "Borderless places the picture at the requested position.");
             Check(outer().left == screen.left + 100 && outer().top == screen.top + 50,
                   "The position is measured from the monitor's top-left corner.");
-            Check(window_->SetPosition(WindowPosition{-500, 100000}, error) &&
+            Check(!window_->SetPosition(WindowPosition{-500, 100000}) &&
                       window_->Position() == WindowPosition{0, screenHeight - 540},
                   "A position outside the monitor is brought back inside it.");
-            Check(window_->SetPosition(std::nullopt, error) &&
+            Check(!window_->SetPosition(std::nullopt) &&
                       window_->Position() == WindowPosition{(screenWidth - 960) / 2, (screenHeight - 540) / 2},
                   "Forgetting the position centres the picture again.");
 
-            Check(window_->SetPosition(WindowPosition{100, 50}, error) && window_->SetMode(WindowMode::Windowed, error),
+            Check(!window_->SetPosition(WindowPosition{100, 50}) && !window_->SetMode(WindowMode::Windowed),
                   "Windowed mode accepted with a remembered position.");
             const RECT framedOuter = outer();
             const bool insideWork = framedOuter.left >= work.left && framedOuter.top >= work.top;
             Check(insideWork && framedOuter.right <= work.right && framedOuter.bottom <= work.bottom,
                   "A framed window with a remembered position stays inside the work area.");
-            Check(window_->SetPosition(WindowPosition{-10000, -10000}, error) && outer().left >= work.left &&
+            Check(!window_->SetPosition(WindowPosition{-10000, -10000}) && outer().left >= work.left &&
                       outer().top >= work.top,
                   "A framed window is not moved above or left of the work area.");
 
@@ -291,9 +291,9 @@ namespace
             Check(userMove == window_->Position(), "A finished drag reports where the window ended up.");
             const WindowPosition moved = userMove.value_or(WindowPosition{});
             Check(!window_->TakeUserMove(), "A user move is reported once.");
-            Check(window_->SetClientSize({800, 450}, error) && window_->Position() == moved,
+            Check(!window_->SetClientSize({800, 450}) && window_->Position() == moved,
                   "A size change keeps the position the user dragged to.");
-            Check(window_->SetClientSize({960, 540}, error) && window_->SetPosition(std::nullopt, error),
+            Check(!window_->SetClientSize({960, 540}) && !window_->SetPosition(std::nullopt),
                   "The window returns to 960x540 with no remembered position.");
         }
         ResizeReport &report_;
@@ -406,9 +406,36 @@ namespace
         HCURSOR arrow_{};
         HCURSOR vertical_{};
     };
+
+    // A window control that cannot change (a run without a window) keeps the IWindowControl defaults.
+    class FixedControl final : public IWindowControl
+    {
+      public:
+        [[nodiscard]] WindowResolution ClientSize() const noexcept override { return {1280, 720}; }
+        [[nodiscard]] std::vector<WindowResolution> DisplayResolutions() const override { return {}; }
+        [[nodiscard]] std::optional<std::string> SetClientSize(WindowResolution) override { return "Fixed."; }
+    };
+
+    // The defaults refuse another mode or a position and say why, and then accept what the window already has.
+    bool TestDefaultControl()
+    {
+        FixedControl control;
+        const bool modeRefused = control.SetMode(WindowMode::Borderless) == "This window cannot change its mode.";
+        const bool modeAccepted = !control.SetMode(WindowMode::Windowed);
+        const bool moveRefused = control.SetPosition(WindowPosition{10, 20}) == "This window cannot be moved.";
+        const bool placementAccepted = !control.SetPosition(std::nullopt);
+        const bool modeKept = modeRefused && modeAccepted;
+        const bool placementKept = moveRefused && placementAccepted;
+        if (modeKept && placementKept)
+            return true;
+        std::cout << "The IWindowControl defaults must refuse another mode or a position and then accept the current ones.\n";
+        return false;
+    }
 } // namespace
 int TestWindowControl()
 {
+    if (!TestDefaultControl())
+        return 1;
     ResizeReport report;
     const auto result = Run(std::make_unique<ResizeClient>(report));
     const bool completed = report.resized && report.rendered && report.shutdown;

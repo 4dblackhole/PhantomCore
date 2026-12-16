@@ -95,8 +95,7 @@ namespace
             if (!resizeRequested_ && run_.renderedFrames >= FramesBeforeResize && window_ != nullptr)
             {
                 resizeRequested_ = true;
-                if (!window_->SetClientSize(ResizedTo, run_.resizeError) && run_.resizeError.empty())
-                    run_.resizeError = "SetClientSize refused";
+                run_.resizeError = window_->SetClientSize(ResizedTo).value_or(std::string{});
             }
             return run_.framesAfterResize < FramesAfterResize && context.totalSeconds < 20.0;
         }
