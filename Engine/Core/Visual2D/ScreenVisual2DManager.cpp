@@ -248,7 +248,8 @@ Visual2DCanvas* ScreenVisual2DManager::FindCanvas(
 const Visual2DCanvas* ScreenVisual2DManager::FindCanvas(
     const ScreenCanvasId id) const noexcept
 {
-    return const_cast<ScreenVisual2DManager*>(this)->FindCanvas(id);
+    const auto canvas = canvases_.find(id);
+    return canvas == canvases_.end() ? nullptr : &canvas->second.canvas;
 }
 
 bool ScreenVisual2DManager::RemoveCanvas(const ScreenCanvasId id) noexcept

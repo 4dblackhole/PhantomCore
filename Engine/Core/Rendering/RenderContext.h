@@ -31,8 +31,11 @@ struct RenderContext
     std::uint32_t frameIndex{};
     // Monotonic frame sequence, distinct from the reusable frame slot.
     std::uint64_t renderIndex{};
+    // Not owned: the engine's systems, valid while this frame's callback runs (the context lives for that call).
     MeshRenderSystem* meshRendering{};
+    // Not owned, as meshRendering.
     TextRenderSystem* textRendering{};
+    // Not owned, as meshRendering.
     Visual2DRenderSystem* visual2DRendering{};
 
     // Request the final RGBA image of this frame on the rendering thread.
@@ -47,6 +50,7 @@ struct RenderContext
 
 private:
     friend struct RenderFrameContext;
+    // Not owned: the renderer's record of this frame, valid while the frame's callback runs.
     const RenderFrameContext* frame_{};
 };
 

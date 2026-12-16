@@ -189,6 +189,7 @@
     <ClInclude Include="..\Platform.Win32\System\Borrowed.h"><Filter>Platform.Win32\System</Filter></ClInclude>
     <ClInclude Include="..\Core\System\HighResolutionClock.h"><Filter>Core\System</Filter></ClInclude>
     <ClInclude Include="..\Core\System\MeshInstance.h"><Filter>Core\System</Filter></ClInclude>
+    <ClInclude Include="..\Core\System\LazyValue.h"><Filter>Core\System</Filter></ClInclude>
     <ClInclude Include="..\Core\System\TransformNode.h"><Filter>Core\System</Filter></ClInclude>
     <ClInclude Include="..\Core\Scene\GameScene.h"><Filter>Core\Scene</Filter></ClInclude>
     <ClInclude Include="..\Core\Scene\SceneManager.h"><Filter>Core\Scene</Filter></ClInclude>

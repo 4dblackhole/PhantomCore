@@ -64,6 +64,9 @@
     <ClInclude Include="System\MeshInstance.h">
       <Filter>System</Filter>
     </ClInclude>
+    <ClInclude Include="System\LazyValue.h">
+      <Filter>System</Filter>
+    </ClInclude>
     <ClInclude Include="System\TransformNode.h">
       <Filter>System</Filter>
     </ClInclude>
