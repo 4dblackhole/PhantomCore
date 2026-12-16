@@ -23,6 +23,7 @@ MainLoopWatch::MainLoopWatch(const HWND window, const std::optional<double> stal
         return;
     stopEvent_.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
     if (stopEvent_ == nullptr)
+        // style-allow(throw): no event object left for the watch is a real error; the engine's start reports it.
         throw std::runtime_error("CreateEventW failed for the main loop watch.");
     // If the thread cannot start, unwinding closes the event.
     thread_ = std::thread([this] { Watch(); });
