@@ -34,6 +34,6 @@ FMOD 타입은 `Engine/Audio/Backend/Fmod` 안에만 있다. 재생·버스·효
 
 ## Client 소유 sound 수명
 
-- `AudioSystem::LoadSound`는 RAII `AudioClip`을 `std::unique_ptr`로 돌려준다. 실패하면 `nullptr`와 오류 문자열이다.
+- `AudioSystem::LoadSound`는 RAII `AudioClip`을 `std::unique_ptr`로 돌려준다. 실패하면 그 대신 이유를 돌려준다.
 - Client가 clip의 수명을 관리한다. `AudioSystem`은 `RetireClip`/`DiscardClip`으로 넘겨받은 clip만 잠시 보관한다.
 - 엔진 종료 뒤 늦게 파괴되는 clip은 해제된 FMOD system을 참조하지 않는다.

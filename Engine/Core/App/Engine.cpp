@@ -647,15 +647,13 @@ namespace
         }
 
         config.audio.nativeWindowHandle = window.Handle();
-        std::string audioError;
-        if (!audioSystem.Initialize(
+        if (const auto audioError = audioSystem.Initialize(
                 config.audio,
                 config.audioBackendFactory,
-                config.audioClipBackendFactory,
-                audioError))
+                config.audioClipBackendFactory))
         {
             throw std::runtime_error(
-                "Audio initialization failed: " + audioError);
+                "Audio initialization failed: " + *audioError);
         }
     }
 

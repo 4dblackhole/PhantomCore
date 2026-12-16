@@ -59,47 +59,42 @@ AudioPreparationStatus AudioVoice::PreparationState()
     return implementation_->PreparationState();
 }
 
-bool AudioVoice::Restart(
+std::optional<std::string> AudioVoice::Restart(
     const AudioPlaybackSettings& settings,
-    AudioBus* const bus,
-    std::string& errorMessage)
+    AudioBus* const bus)
 {
     return implementation_->Restart(
         settings,
-        bus != nullptr ? bus->implementation_.get() : nullptr,
-        errorMessage);
+        bus != nullptr ? bus->implementation_.get() : nullptr);
 }
 
-bool AudioVoice::Stop(std::string& errorMessage)
+std::optional<std::string> AudioVoice::Stop()
 {
-    return implementation_->Stop(errorMessage);
+    return implementation_->Stop();
 }
 
-bool AudioVoice::SetPaused(
-    const bool paused,
-    std::string& errorMessage)
+std::optional<std::string> AudioVoice::SetPaused(
+    const bool paused)
 {
-    return implementation_->SetPaused(paused, errorMessage);
+    return implementation_->SetPaused(paused);
 }
 
-bool AudioVoice::SetVolume(
-    const float volume,
-    std::string& errorMessage)
+std::optional<std::string> AudioVoice::SetVolume(
+    const float volume)
 {
-    return implementation_->SetVolume(volume, errorMessage);
+    return implementation_->SetVolume(volume);
 }
 
-bool AudioVoice::SetPitch(
-    const float pitch,
-    std::string& errorMessage)
+std::optional<std::string> AudioVoice::SetPitch(
+    const float pitch)
 {
-    return implementation_->SetPitch(pitch, errorMessage);
+    return implementation_->SetPitch(pitch);
 }
 
-bool AudioVoice::SetDelay(const std::uint64_t startDspClock,
-    const std::optional<std::uint64_t> endDspClock, std::string& errorMessage)
+std::optional<std::string> AudioVoice::SetDelay(const std::uint64_t startDspClock,
+    const std::optional<std::uint64_t> endDspClock)
 {
-    return implementation_->SetDelay(startDspClock, endDspClock, errorMessage);
+    return implementation_->SetDelay(startDspClock, endDspClock);
 }
 
 // Only AudioBus::AddEffect constructs it, from a backend object it checked, and it cannot be moved from, so
@@ -130,19 +125,17 @@ AudioEffectType AudioEffect::Type() const noexcept
     return implementation_->Type();
 }
 
-bool AudioEffect::SetBypass(
-    const bool bypass,
-    std::string& errorMessage)
+std::optional<std::string> AudioEffect::SetBypass(
+    const bool bypass)
 {
-    return implementation_->SetBypass(bypass, errorMessage);
+    return implementation_->SetBypass(bypass);
 }
 
-bool AudioEffect::SetParameter(
+std::optional<std::string> AudioEffect::SetParameter(
     const AudioEffectParameter parameter,
-    const float value,
-    std::string& errorMessage)
+    const float value)
 {
-    return implementation_->SetParameter(parameter, value, errorMessage);
+    return implementation_->SetParameter(parameter, value);
 }
 
 // Only AudioSystem::CreateBus constructs it, from a backend object it checked, and it cannot be moved from, so
@@ -173,65 +166,54 @@ std::string_view AudioBus::Name() const noexcept
     return implementation_->Name();
 }
 
-bool AudioBus::SetVolume(
-    const float volume,
-    std::string& errorMessage)
+std::optional<std::string> AudioBus::SetVolume(
+    const float volume)
 {
-    return implementation_->SetVolume(volume, errorMessage);
+    return implementation_->SetVolume(volume);
 }
 
-bool AudioBus::SetPitch(
-    const float pitch,
-    std::string& errorMessage)
+std::optional<std::string> AudioBus::SetPitch(
+    const float pitch)
 {
-    return implementation_->SetPitch(pitch, errorMessage);
+    return implementation_->SetPitch(pitch);
 }
 
-bool AudioBus::SetMuted(
-    const bool muted,
-    std::string& errorMessage)
+std::optional<std::string> AudioBus::SetMuted(
+    const bool muted)
 {
-    return implementation_->SetMuted(muted, errorMessage);
+    return implementation_->SetMuted(muted);
 }
 
-bool AudioBus::AddFadePoint(
+std::optional<std::string> AudioBus::AddFadePoint(
     const std::uint64_t dspClock,
     const float volume,
-    const bool ramp,
-    std::string& errorMessage)
+    const bool ramp)
 {
     return implementation_->AddFadePoint(
         dspClock,
         volume,
-        ramp,
-        errorMessage);
+        ramp);
 }
 
-bool AudioBus::ClearFadePoints(
+std::optional<std::string> AudioBus::ClearFadePoints(
     const std::uint64_t beginDspClock,
-    const std::uint64_t endDspClock,
-    std::string& errorMessage)
+    const std::uint64_t endDspClock)
 {
     return implementation_->ClearFadePoints(
         beginDspClock,
-        endDspClock,
-        errorMessage);
+        endDspClock);
 }
 
-std::unique_ptr<AudioEffect> AudioBus::AddEffect(
-    const AudioEffectType type,
-    std::string& errorMessage)
+std::variant<std::unique_ptr<AudioEffect>, std::string> AudioBus::AddEffect(
+    const AudioEffectType type)
 {
 
-    std::unique_ptr<IAudioEffectBackend> effect =
-        implementation_->AddEffect(type, errorMessage);
-    if (effect == nullptr)
-    {
-        return nullptr;
-    }
+    auto effect = implementation_->AddEffect(type);
+    if (auto* const failed = std::get_if<std::string>(&effect))
+        return std::move(*failed);
     return std::make_unique<AudioEffect>(
         AudioCreationKey<AudioBus>{},
-        std::move(effect),
+        std::get<std::unique_ptr<IAudioEffectBackend>>(std::move(effect)),
         liveObjectCount_);
 }
 

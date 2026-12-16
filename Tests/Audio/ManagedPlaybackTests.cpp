@@ -1,8 +1,11 @@
 #include "ManagedPlaybackTests.h"
 #include "PhantomCore.h"
 #include <iostream>
+#include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 
 using namespace PhantomCore;
 
@@ -17,6 +20,26 @@ namespace
             ++failureCount;
             std::cerr << "FAILED: " << description << '\n';
         }
+    }
+
+    // What a call that makes an object made, or null when it gave a reason instead.
+    template <class T>
+    std::unique_ptr<T> Made(std::variant<std::unique_ptr<T>, std::string> made)
+    {
+        auto* const object = std::get_if<std::unique_ptr<T>>(&made);
+        return object != nullptr ? std::move(*object) : nullptr;
+    }
+    // The started playback's ID, or none when Play gave a reason.
+    std::optional<AudioPlaybackId> Started(const std::variant<AudioPlaybackId, std::string>& played)
+    {
+        const auto* const id = std::get_if<AudioPlaybackId>(&played);
+        return id != nullptr ? std::optional<AudioPlaybackId>(*id) : std::nullopt;
+    }
+    // The reason Play gave, or empty when it started.
+    std::string Reason(const std::variant<AudioPlaybackId, std::string>& played)
+    {
+        const auto* const reason = std::get_if<std::string>(&played);
+        return reason != nullptr ? *reason : std::string{};
     }
 
     struct PlaybackProbe
@@ -42,21 +65,18 @@ namespace
         explicit TestVoice(std::shared_ptr<PlaybackProbe> probe)
             : probe_(std::move(probe)) {}
         bool IsPlaying() const noexcept override { return probe_->playing; }
-        bool Restart(
+        std::optional<std::string> Restart(
             const AudioPlaybackSettings& settings,
-            IAudioBusBackend* bus,
-            std::string& error) override
+            IAudioBusBackend* bus) override
         {
             if (probe_->finishOnRestart)
             {
                 probe_->playing = false;
-                error = "ended during restart";
-                return false;
+                return "ended during restart";
             }
             if (probe_->failRestart)
             {
-                error = "active restart failure";
-                return false;
+                return "active restart failure";
             }
             ++probe_->restarts;
             probe_->playing = true;
@@ -64,28 +84,27 @@ namespace
             probe_->startDspClock = settings.startDspClock;
             probe_->startPositionMicroseconds = settings.startPositionMicroseconds;
             probe_->restartBus = bus;
-            return true;
+            return std::nullopt;
         }
-        bool Stop(std::string& error) override
+        std::optional<std::string> Stop() override
         {
             if (probe_->failStop)
             {
-                error = "test stop failure";
-                return false;
+                return "test stop failure";
             }
             ++probe_->stops;
             probe_->playing = false;
-            return true;
+            return std::nullopt;
         }
-        bool SetPaused(bool paused, std::string&) override
+        std::optional<std::string> SetPaused(bool paused) override
         {
             probe_->paused = paused;
-            return true;
+            return std::nullopt;
         }
-        bool SetVolume(float, std::string&) override { return true; }
-        bool SetPitch(float, std::string&) override { return true; }
-        bool SetDelay(std::uint64_t start, std::optional<std::uint64_t>, std::string&) override
-        { probe_->startDspClock = start; return true; }
+        std::optional<std::string> SetVolume(float) override { return std::nullopt; }
+        std::optional<std::string> SetPitch(float) override { return std::nullopt; }
+        std::optional<std::string> SetDelay(std::uint64_t start, std::optional<std::uint64_t>) override
+        { probe_->startDspClock = start; return std::nullopt; }
     private:
         std::shared_ptr<PlaybackProbe> probe_;
     };
@@ -93,17 +112,16 @@ namespace
     class TestClip final : public IAudioClipBackend
     {
     public:
-        std::optional<std::uint64_t> GetDurationMicroseconds(std::string&) const override
-        { return 1'000'000; }
+        std::variant<std::uint64_t, std::string> GetDurationMicroseconds() const override
+        { return std::uint64_t{1'000'000}; }
         AudioClipStatus Poll() override { return testClipState; }
-        std::unique_ptr<IAudioVoiceBackend> Play(
+        std::variant<std::unique_ptr<IAudioVoiceBackend>, std::string> Play(
             const AudioPlaybackSettings& settings,
-            IAudioBusBackend*, std::string& error) override
+            IAudioBusBackend*) override
         {
             if (failTestPlayback)
             {
-                error = "test playback failure";
-                return nullptr;
+                return "test playback failure";
             }
             auto probe = std::make_shared<PlaybackProbe>();
             probe->paused = settings.startPaused;
@@ -114,9 +132,9 @@ namespace
         }
     };
 
-    std::unique_ptr<IAudioClipBackend> CreateTestClip(
+    std::variant<std::unique_ptr<IAudioClipBackend>, std::string> CreateTestClip(
         IAudioBackend&, const std::filesystem::path&,
-        AudioLoadMode, std::string&)
+        AudioLoadMode)
     {
         return std::make_unique<TestClip>();
     }
@@ -127,20 +145,18 @@ namespace
         AudioSystem audio;
         AudioConfig config;
         config.preferredBackend = AudioOutputBackend::NoSound;
-        std::string error;
-        const bool initialized = audio.Initialize(
-            config, nullptr, &CreateTestClip, error);
+        const bool initialized = !audio.Initialize(config, nullptr, &CreateTestClip);
         Check(initialized, "audio test initializes without an output device");
         if (!initialized) { return; }
 
         AudioPlaybackManager manager;
-        Check(!manager.Play(nullptr, {}, nullptr, error).has_value(),
+        Check(!Started(manager.Play(nullptr, {}, nullptr)).has_value(),
             "managed playback rejects null clips");
-        std::shared_ptr<AudioClip> clip = audio.LoadSound("probe", error);
-        std::shared_ptr<AudioBus> bus = audio.CreateBus("probe", nullptr, error);
+        std::shared_ptr<AudioClip> clip = Made(audio.LoadSound("probe"));
+        std::shared_ptr<AudioBus> bus = Made(audio.CreateBus("probe", nullptr));
         Check(clip != nullptr && bus != nullptr, "audio test creates resources");
         if (clip == nullptr || bus == nullptr) { return; }
-        Check(clip->GetDurationMicroseconds(error) == std::uint64_t{1'000'000},
+        Check(clip->GetDurationMicroseconds() == std::variant<std::uint64_t, std::string>{std::uint64_t{1'000'000}},
             "clip forwards source duration in microseconds");
         const std::weak_ptr<AudioClip> weakClip = clip;
         const std::weak_ptr<AudioBus> weakBus = bus;
@@ -148,8 +164,8 @@ namespace
         settings.startPaused = true;
         settings.startDspClock = 123456;
         settings.startPositionMicroseconds = 456789;
-        const auto firstPlayback = manager.Play(clip, settings, bus, error);
-        const auto secondPlayback = manager.Play(clip, {}, bus, error);
+        const auto firstPlayback = Started(manager.Play(clip, settings, bus));
+        const auto secondPlayback = Started(manager.Play(clip, {}, bus));
         const bool bothStarted = firstPlayback.has_value() && secondPlayback.has_value();
         Check(bothStarted && firstPlayback != secondPlayback,
             "overlapping playback has independent IDs");
@@ -164,20 +180,18 @@ namespace
             playbackProbes[0]->startDspClock == 123456,
             "manager retains assets and paused/scheduled voices after owner releases them");
         Check(playbackProbes[0]->startPositionMicroseconds == 456789 &&
-            manager.FindVoice(first)->SetDelay(222222, std::nullopt, error) &&
+            !manager.FindVoice(first)->SetDelay(222222, std::nullopt) &&
             playbackProbes[0]->startDspClock == 222222,
             "source seek and prepared-voice DSP start are forwarded independently");
-        Check(manager.FindVoice(first)->SetPaused(false, error) &&
+        Check(!manager.FindVoice(first)->SetPaused(false) &&
             !playbackProbes[0]->paused, "managed voice supports resume");
-        std::shared_ptr<AudioBus> restartBus =
-            audio.CreateBus("restart", nullptr, error);
+        std::shared_ptr<AudioBus> restartBus = Made(audio.CreateBus("restart", nullptr));
         const std::weak_ptr<AudioBus> weakRestartBus = restartBus;
         AudioPlaybackSettings restartSettings;
         restartSettings.startPaused = true;
         restartSettings.startDspClock = 654321;
         restartSettings.startPositionMicroseconds = 1234;
-        Check(manager.Restart(
-                first, restartSettings, restartBus, error) &&
+        Check(!manager.Restart(first, restartSettings, restartBus) &&
             manager.PlaybackCount() == 2 &&
             playbackProbes.size() == 2 &&
             playbackProbes[0]->restarts == 1 &&
@@ -190,31 +204,31 @@ namespace
         Check(!weakRestartBus.expired(),
             "restarted playback retains its replacement bus");
         playbackProbes[0]->failStop = true;
-        Check(!manager.Stop(first, error) && manager.FindVoice(first) != nullptr,
+        Check(manager.Stop(first) && manager.FindVoice(first) != nullptr,
             "failed stop keeps the voice controllable");
         playbackProbes[0]->failStop = false;
-        Check(manager.Stop(first, error) && playbackProbes[0]->stops == 1 &&
+        Check(!manager.Stop(first) && playbackProbes[0]->stops == 1 &&
             playbackProbes[1]->playing && manager.FindVoice(first) == nullptr,
             "stopping one playback explicitly stops only that voice");
         Check(weakRestartBus.expired(),
             "stopping restarted playback releases its replacement bus");
-        Check(!manager.Restart(first, {}, nullptr, error),
+        Check(manager.Restart(first, {}, nullptr).has_value(),
             "stale playback IDs cannot restart another voice");
-        Check(!manager.Stop(first, error), "stale playback IDs cannot stop another voice");
+        Check(manager.Stop(first).has_value(), "stale playback IDs cannot stop another voice");
         playbackProbes[1]->playing = false;
         manager.Update();
         Check(manager.PlaybackCount() == 0 && weakClip.expired() && weakBus.expired(),
             "natural completion releases manager resources");
 
-        clip = audio.LoadSound("probe", error);
+        clip = Made(audio.LoadSound("probe"));
         failTestPlayback = true;
-        Check(!manager.Play(clip, {}, nullptr, error).has_value() &&
-            manager.PlaybackCount() == 0 && error == "test playback failure",
+        Check(Reason(manager.Play(clip, {}, nullptr)) == "test playback failure" &&
+            manager.PlaybackCount() == 0,
             "failed playback leaves no entry and preserves the backend error");
         failTestPlayback = false;
-        const AudioPlaybackId third = manager.Play(clip, {}, nullptr, error).value_or(0);
+        const AudioPlaybackId third = Started(manager.Play(clip, {}, nullptr)).value_or(0);
         manager.StopAll();
-        const AudioPlaybackId fourth = manager.Play(clip, {}, nullptr, error).value_or(0);
+        const AudioPlaybackId fourth = Started(manager.Play(clip, {}, nullptr)).value_or(0);
         Check(third > second && fourth > third && playbackProbes[2]->stops == 1,
             "StopAll explicitly stops voices without reusing IDs");
         manager.StopAll();
@@ -222,25 +236,25 @@ namespace
             "shutdown clears remaining managed playback");
         {
             AudioPlaybackManager temporary;
-            Check(temporary.Play(clip, {}, nullptr, error).has_value(),
+            Check(Started(temporary.Play(clip, {}, nullptr)).has_value(),
                 "temporary manager starts playback");
         }
         Check(playbackProbes.back()->stops == 1,
             "manager destructor explicitly stops playback");
-        const AudioPlaybackId recovered = manager.Play(clip, {}, nullptr, error).value_or(0);
+        const AudioPlaybackId recovered = Started(manager.Play(clip, {}, nullptr)).value_or(0);
         const auto ended = playbackProbes.back();
         ended->finishOnRestart = true;
-        Check(manager.Restart(recovered, settings, nullptr, error) &&
-                  manager.PlaybackCount() == 1 && playbackProbes.back() != ended && error.empty(),
+        Check(!manager.Restart(recovered, settings, nullptr) &&
+                  manager.PlaybackCount() == 1 && playbackProbes.back() != ended,
               "a mixer ending the channel during Restart recreates a voice under the same ID");
         const auto live = playbackProbes.back();
         live->failRestart = true;
-        Check(!manager.Restart(recovered, settings, nullptr, error) &&
-                  error == "active restart failure" && playbackProbes.back() == live,
+        Check(manager.Restart(recovered, settings, nullptr) == std::optional<std::string>("active restart failure") &&
+                  playbackProbes.back() == live,
               "an error on a live channel is preserved rather than hidden by replacement");
         manager.StopAll();
         playbackProbes.clear();
-        std::shared_ptr<AudioClip> retired = audio.LoadSound("retired", error);
+        std::shared_ptr<AudioClip> retired = Made(audio.LoadSound("retired"));
         const std::weak_ptr<AudioClip> weakRetired = retired;
         testClipState = AudioClipLoadState::Loading;
         audio.RetireClip(std::move(retired));

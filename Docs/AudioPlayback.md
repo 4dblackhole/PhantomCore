@@ -3,7 +3,12 @@
 게임 플레이가 쓰는 backend-neutral 재생 계층이다. 출력 API와 장치는 [AudioOutput.md](AudioOutput.md)에 있다.
 선언은 `Engine/Audio/System`(`AudioSystem.h`, `AudioPlayback.h`, `AudioPlaybackManager.h`, `AudioMixerClock.h`),
 `Engine/Audio/Decode`, `Engine/Audio/Processing`에 있다.
-모든 API와 `Update`는 Client thread에서 부른다. 실패는 `bool`/빈 값과 오류 문자열로 알린다.
+모든 API와 `Update`는 Client thread에서 부른다. 예상할 수 있는 실패는 반환값이 알린다.
+
+| 호출 | 반환 |
+| --- | --- |
+| 무엇을 바꾸는 호출(`Stop`, `SetPaused`, `SetVolume`, `Restart`, `Initialize` 등) | `std::optional<std::string>`: 성공이면 비고, 실패면 이유 |
+| 객체·값을 만드는 호출(`LoadSound`, `CreateBus`, `AddEffect`, `AudioClip::Play`, `GetDurationMicroseconds`, `AudioPlaybackManager::Play`) | `std::variant<T, std::string>`: 만든 것이나 이유 |
 
 ## 하나의 DSP 기준 타임라인
 
@@ -24,7 +29,7 @@ Client는 이 값으로 리듬 타임라인을 DSP clock에 고정하고 모든 
 PhantomCore::AudioPlaybackSettings playback;
 playback.startDspClock = scheduledDspClock; // 비면 즉시 재생
 playback.volume = 0.85F;
-std::unique_ptr<PhantomCore::AudioVoice> voice = clip->Play(playback, hitSoundBus.get(), error);
+auto voice = clip->Play(playback, hitSoundBus.get()); // std::unique_ptr<AudioVoice> 또는 이유
 ```
 
 - `endDspClock`이 비면 원본 끝까지 재생한다.
@@ -113,16 +118,17 @@ std::unique_ptr<PhantomCore::AudioVoice> voice = clip->Play(playback, hitSoundBu
 Scene factory에 `std::ref(AudioPlayback())`로 넘긴다. Scene 전환은 재생을 멈추지 않는다.
 
 ```cpp
-std::shared_ptr<PhantomCore::AudioClip> clip =
-    services.audio.LoadSound(path, PhantomCore::AudioLoadMode::Stream, error);
-if (const auto id = AudioPlayback().Play(clip, {}, nullptr, error))
+auto loaded = services.audio.LoadSound(path, PhantomCore::AudioLoadMode::Stream);
+if (auto* const clip = std::get_if<std::unique_ptr<PhantomCore::AudioClip>>(&loaded))
 {
-    static_cast<void>(AudioPlayback().Stop(*id, error));
+    const auto played = AudioPlayback().Play(std::move(*clip), {}, nullptr);
+    if (const auto* const id = std::get_if<PhantomCore::AudioPlaybackId>(&played))
+        static_cast<void>(AudioPlayback().Stop(*id));
 }
 ```
 
-- `Play`는 Voice, Clip, 선택적 Bus를 재생이 끝나거나 정지될 때까지 보관한다. 재사용되지 않는 ID를 `std::optional`로
-  돌려주고, 시작하지 못하면 비어 있다.
+- `Play`는 Voice, Clip, 선택적 Bus를 재생이 끝나거나 정지될 때까지 보관한다. 재사용되지 않는 ID를 돌려주고,
+  시작하지 못하면 이유를 돌려준다.
 - `FindVoice`의 포인터는 빌린 참조다. `Stop`, `StopAll`, 이후 `Update`, 끝난 channel을 교체한 `Restart`가 무효로 만든다.
   저장하지 말고 ID로 다시 조회한다.
 - `Restart`는 아직 울리는 Voice를 다시 시작하고(Sample은 새 channel), 다 끝났거나 탈취된 Voice는 같은 ID 아래 새 Voice로 교체한다.
@@ -138,7 +144,7 @@ if (const auto id = AudioPlayback().Play(clip, {}, nullptr, error))
 
 ## Mixer bus
 
-- `AudioSystem::CreateBus(name, parent, error)`는 Client 소유 `AudioBus`를 만든다. `parent`가 `nullptr`이면 Master 아래다.
+- `AudioSystem::CreateBus(name, parent)`는 Client 소유 `AudioBus`를 만든다. `parent`가 `nullptr`이면 Master 아래다.
 - 버스는 volume, pitch, mute, DSP clock fade point(`AddFadePoint`, `ClearFadePoints`)를 제공한다.
   fade point는 DSP clock에 적용되므로 볼륨 자동화가 frame rate와 무관하다.
   `ramp`가 true이면 값을 바로 바꾸지 않고 FMOD의 짧은 fade ramp로 잇는다.
@@ -179,7 +185,7 @@ FMOD clip도 이 PCM을 쓴다.
 
 ## 고정 속도와 음정 유지
 
-- `AudioClip::PrepareTimeStretch(rate, error)`는 비동기 Clip을 로드한 직후, `Poll`이나 `Play` 전에 한 번 부른다.
+- `AudioClip::PrepareTimeStretch(rate)`는 비동기 Clip을 로드한 직후, `Poll`이나 `Play` 전에 한 번 부른다.
   그 뒤의 변경은 거절한다. `rate`는 0.5~2.0이고 음정을 유지한다.
 - `Poll`은 변환과 native 열기가 끝날 때까지 `Loading`이다.
 - 길이와 `startPositionMicroseconds`는 계속 원본 곡의 좌표다. DSP 예약 시각은 그대로다.

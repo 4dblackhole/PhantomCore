@@ -124,23 +124,19 @@ public:
     // start's tail goes on (on its own bus, which the caller keeps alive as AudioPlaybackManager does; a paused
     // earlier tail is stopped); a stream seeks its one channel. The voice must still be controllable. A true return
     // accepts the restart; poll PreparationState before resuming clocks.
-    [[nodiscard]] virtual bool Restart(
+    [[nodiscard]] virtual std::optional<std::string> Restart(
         const AudioPlaybackSettings& settings,
-        IAudioBusBackend* bus,
-        std::string& errorMessage) = 0;
-    [[nodiscard]] virtual bool Stop(std::string& errorMessage) = 0;
-    [[nodiscard]] virtual bool SetPaused(
-        bool paused,
-        std::string& errorMessage) = 0;
-    [[nodiscard]] virtual bool SetVolume(
-        float volume,
-        std::string& errorMessage) = 0;
-    [[nodiscard]] virtual bool SetPitch(
-        float pitch,
-        std::string& errorMessage) = 0;
+        IAudioBusBackend* bus) = 0;
+    [[nodiscard]] virtual std::optional<std::string> Stop() = 0;
+    [[nodiscard]] virtual std::optional<std::string> SetPaused(
+        bool paused) = 0;
+    [[nodiscard]] virtual std::optional<std::string> SetVolume(
+        float volume) = 0;
+    [[nodiscard]] virtual std::optional<std::string> SetPitch(
+        float pitch) = 0;
     // An empty end plays to the end of the source.
-    [[nodiscard]] virtual bool SetDelay(std::uint64_t startDspClock,
-        std::optional<std::uint64_t> endDspClock, std::string& errorMessage) = 0;
+    [[nodiscard]] virtual std::optional<std::string> SetDelay(std::uint64_t startDspClock,
+        std::optional<std::uint64_t> endDspClock) = 0;
 };
 
 class IAudioEffectBackend
@@ -148,13 +144,11 @@ class IAudioEffectBackend
 public:
     virtual ~IAudioEffectBackend() = default;
     [[nodiscard]] virtual AudioEffectType Type() const noexcept = 0;
-    [[nodiscard]] virtual bool SetBypass(
-        bool bypass,
-        std::string& errorMessage) = 0;
-    [[nodiscard]] virtual bool SetParameter(
+    [[nodiscard]] virtual std::optional<std::string> SetBypass(
+        bool bypass) = 0;
+    [[nodiscard]] virtual std::optional<std::string> SetParameter(
         AudioEffectParameter parameter,
-        float value,
-        std::string& errorMessage) = 0;
+        float value) = 0;
 };
 
 class IAudioBusBackend
@@ -162,27 +156,21 @@ class IAudioBusBackend
 public:
     virtual ~IAudioBusBackend() = default;
     [[nodiscard]] virtual std::string_view Name() const noexcept = 0;
-    [[nodiscard]] virtual bool SetVolume(
-        float volume,
-        std::string& errorMessage) = 0;
-    [[nodiscard]] virtual bool SetPitch(
-        float pitch,
-        std::string& errorMessage) = 0;
-    [[nodiscard]] virtual bool SetMuted(
-        bool muted,
-        std::string& errorMessage) = 0;
-    [[nodiscard]] virtual bool AddFadePoint(
+    [[nodiscard]] virtual std::optional<std::string> SetVolume(
+        float volume) = 0;
+    [[nodiscard]] virtual std::optional<std::string> SetPitch(
+        float pitch) = 0;
+    [[nodiscard]] virtual std::optional<std::string> SetMuted(
+        bool muted) = 0;
+    [[nodiscard]] virtual std::optional<std::string> AddFadePoint(
         std::uint64_t dspClock,
         float volume,
-        bool ramp,
-        std::string& errorMessage) = 0;
-    [[nodiscard]] virtual bool ClearFadePoints(
+        bool ramp) = 0;
+    [[nodiscard]] virtual std::optional<std::string> ClearFadePoints(
         std::uint64_t beginDspClock,
-        std::uint64_t endDspClock,
-        std::string& errorMessage) = 0;
-    [[nodiscard]] virtual std::unique_ptr<IAudioEffectBackend> AddEffect(
-        AudioEffectType type,
-        std::string& errorMessage) = 0;
+        std::uint64_t endDspClock) = 0;
+    [[nodiscard]] virtual std::variant<std::unique_ptr<IAudioEffectBackend>, std::string> AddEffect(
+        AudioEffectType type) = 0;
 };
 
 // Plays one AudioClip. It borrows the clip's native sound, so the clip must outlive the voice:
@@ -207,17 +195,16 @@ public:
     [[nodiscard]] std::size_t SoundingChannels() const noexcept;
     // Poll before anchoring a transport clock or unpausing a prepared voice.
     [[nodiscard]] AudioPreparationStatus PreparationState();
-    [[nodiscard]] bool Restart(
+    [[nodiscard]] std::optional<std::string> Restart(
         const AudioPlaybackSettings& settings,
-        AudioBus* bus,
-        std::string& errorMessage);
-    [[nodiscard]] bool Stop(std::string& errorMessage);
-    [[nodiscard]] bool SetPaused(bool paused, std::string& errorMessage);
-    [[nodiscard]] bool SetVolume(float volume, std::string& errorMessage);
-    [[nodiscard]] bool SetPitch(float pitch, std::string& errorMessage);
+        AudioBus* bus);
+    [[nodiscard]] std::optional<std::string> Stop();
+    [[nodiscard]] std::optional<std::string> SetPaused(bool paused);
+    [[nodiscard]] std::optional<std::string> SetVolume(float volume);
+    [[nodiscard]] std::optional<std::string> SetPitch(float pitch);
     // An empty end plays to the end of the source.
-    [[nodiscard]] bool SetDelay(std::uint64_t startDspClock,
-        std::optional<std::uint64_t> endDspClock, std::string& errorMessage);
+    [[nodiscard]] std::optional<std::string> SetDelay(std::uint64_t startDspClock,
+        std::optional<std::uint64_t> endDspClock);
 
 private:
     std::unique_ptr<IAudioVoiceBackend> implementation_;
@@ -240,11 +227,10 @@ public:
 
     [[nodiscard]] bool IsValid() const noexcept;
     [[nodiscard]] AudioEffectType Type() const noexcept;
-    [[nodiscard]] bool SetBypass(bool bypass, std::string& errorMessage);
-    [[nodiscard]] bool SetParameter(
+    [[nodiscard]] std::optional<std::string> SetBypass(bool bypass);
+    [[nodiscard]] std::optional<std::string> SetParameter(
         AudioEffectParameter parameter,
-        float value,
-        std::string& errorMessage);
+        float value);
 
 private:
     std::unique_ptr<IAudioEffectBackend> implementation_;
@@ -266,21 +252,18 @@ public:
 
     [[nodiscard]] bool IsValid() const noexcept;
     [[nodiscard]] std::string_view Name() const noexcept;
-    [[nodiscard]] bool SetVolume(float volume, std::string& errorMessage);
-    [[nodiscard]] bool SetPitch(float pitch, std::string& errorMessage);
-    [[nodiscard]] bool SetMuted(bool muted, std::string& errorMessage);
-    [[nodiscard]] bool AddFadePoint(
+    [[nodiscard]] std::optional<std::string> SetVolume(float volume);
+    [[nodiscard]] std::optional<std::string> SetPitch(float pitch);
+    [[nodiscard]] std::optional<std::string> SetMuted(bool muted);
+    [[nodiscard]] std::optional<std::string> AddFadePoint(
         std::uint64_t dspClock,
         float volume,
-        bool ramp,
-        std::string& errorMessage);
-    [[nodiscard]] bool ClearFadePoints(
+        bool ramp);
+    [[nodiscard]] std::optional<std::string> ClearFadePoints(
         std::uint64_t beginDspClock,
-        std::uint64_t endDspClock,
-        std::string& errorMessage);
-    [[nodiscard]] std::unique_ptr<AudioEffect> AddEffect(
-        AudioEffectType type,
-        std::string& errorMessage);
+        std::uint64_t endDspClock);
+    [[nodiscard]] std::variant<std::unique_ptr<AudioEffect>, std::string> AddEffect(
+        AudioEffectType type);
 
 private:
     friend class AudioClip;

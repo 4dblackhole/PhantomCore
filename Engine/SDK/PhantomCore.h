@@ -909,23 +909,19 @@ public:
     // start's tail goes on (on its own bus, which the caller keeps alive as AudioPlaybackManager does; a paused
     // earlier tail is stopped); a stream seeks its one channel. The voice must still be controllable. A true return
     // accepts the restart; poll PreparationState before resuming clocks.
-    [[nodiscard]] virtual bool Restart(
+    [[nodiscard]] virtual std::optional<std::string> Restart(
         const AudioPlaybackSettings& settings,
-        IAudioBusBackend* bus,
-        std::string& errorMessage) = 0;
-    [[nodiscard]] virtual bool Stop(std::string& errorMessage) = 0;
-    [[nodiscard]] virtual bool SetPaused(
-        bool paused,
-        std::string& errorMessage) = 0;
-    [[nodiscard]] virtual bool SetVolume(
-        float volume,
-        std::string& errorMessage) = 0;
-    [[nodiscard]] virtual bool SetPitch(
-        float pitch,
-        std::string& errorMessage) = 0;
+        IAudioBusBackend* bus) = 0;
+    [[nodiscard]] virtual std::optional<std::string> Stop() = 0;
+    [[nodiscard]] virtual std::optional<std::string> SetPaused(
+        bool paused) = 0;
+    [[nodiscard]] virtual std::optional<std::string> SetVolume(
+        float volume) = 0;
+    [[nodiscard]] virtual std::optional<std::string> SetPitch(
+        float pitch) = 0;
     // An empty end plays to the end of the source.
-    [[nodiscard]] virtual bool SetDelay(std::uint64_t startDspClock,
-        std::optional<std::uint64_t> endDspClock, std::string& errorMessage) = 0;
+    [[nodiscard]] virtual std::optional<std::string> SetDelay(std::uint64_t startDspClock,
+        std::optional<std::uint64_t> endDspClock) = 0;
 };
 
 class IAudioEffectBackend
@@ -933,13 +929,11 @@ class IAudioEffectBackend
 public:
     virtual ~IAudioEffectBackend() = default;
     [[nodiscard]] virtual AudioEffectType Type() const noexcept = 0;
-    [[nodiscard]] virtual bool SetBypass(
-        bool bypass,
-        std::string& errorMessage) = 0;
-    [[nodiscard]] virtual bool SetParameter(
+    [[nodiscard]] virtual std::optional<std::string> SetBypass(
+        bool bypass) = 0;
+    [[nodiscard]] virtual std::optional<std::string> SetParameter(
         AudioEffectParameter parameter,
-        float value,
-        std::string& errorMessage) = 0;
+        float value) = 0;
 };
 
 class IAudioBusBackend
@@ -947,27 +941,21 @@ class IAudioBusBackend
 public:
     virtual ~IAudioBusBackend() = default;
     [[nodiscard]] virtual std::string_view Name() const noexcept = 0;
-    [[nodiscard]] virtual bool SetVolume(
-        float volume,
-        std::string& errorMessage) = 0;
-    [[nodiscard]] virtual bool SetPitch(
-        float pitch,
-        std::string& errorMessage) = 0;
-    [[nodiscard]] virtual bool SetMuted(
-        bool muted,
-        std::string& errorMessage) = 0;
-    [[nodiscard]] virtual bool AddFadePoint(
+    [[nodiscard]] virtual std::optional<std::string> SetVolume(
+        float volume) = 0;
+    [[nodiscard]] virtual std::optional<std::string> SetPitch(
+        float pitch) = 0;
+    [[nodiscard]] virtual std::optional<std::string> SetMuted(
+        bool muted) = 0;
+    [[nodiscard]] virtual std::optional<std::string> AddFadePoint(
         std::uint64_t dspClock,
         float volume,
-        bool ramp,
-        std::string& errorMessage) = 0;
-    [[nodiscard]] virtual bool ClearFadePoints(
+        bool ramp) = 0;
+    [[nodiscard]] virtual std::optional<std::string> ClearFadePoints(
         std::uint64_t beginDspClock,
-        std::uint64_t endDspClock,
-        std::string& errorMessage) = 0;
-    [[nodiscard]] virtual std::unique_ptr<IAudioEffectBackend> AddEffect(
-        AudioEffectType type,
-        std::string& errorMessage) = 0;
+        std::uint64_t endDspClock) = 0;
+    [[nodiscard]] virtual std::variant<std::unique_ptr<IAudioEffectBackend>, std::string> AddEffect(
+        AudioEffectType type) = 0;
 };
 
 // Plays one AudioClip. It borrows the clip's native sound, so the clip must outlive the voice:
@@ -992,17 +980,16 @@ public:
     [[nodiscard]] std::size_t SoundingChannels() const noexcept;
     // Poll before anchoring a transport clock or unpausing a prepared voice.
     [[nodiscard]] AudioPreparationStatus PreparationState();
-    [[nodiscard]] bool Restart(
+    [[nodiscard]] std::optional<std::string> Restart(
         const AudioPlaybackSettings& settings,
-        AudioBus* bus,
-        std::string& errorMessage);
-    [[nodiscard]] bool Stop(std::string& errorMessage);
-    [[nodiscard]] bool SetPaused(bool paused, std::string& errorMessage);
-    [[nodiscard]] bool SetVolume(float volume, std::string& errorMessage);
-    [[nodiscard]] bool SetPitch(float pitch, std::string& errorMessage);
+        AudioBus* bus);
+    [[nodiscard]] std::optional<std::string> Stop();
+    [[nodiscard]] std::optional<std::string> SetPaused(bool paused);
+    [[nodiscard]] std::optional<std::string> SetVolume(float volume);
+    [[nodiscard]] std::optional<std::string> SetPitch(float pitch);
     // An empty end plays to the end of the source.
-    [[nodiscard]] bool SetDelay(std::uint64_t startDspClock,
-        std::optional<std::uint64_t> endDspClock, std::string& errorMessage);
+    [[nodiscard]] std::optional<std::string> SetDelay(std::uint64_t startDspClock,
+        std::optional<std::uint64_t> endDspClock);
 
 private:
     std::unique_ptr<IAudioVoiceBackend> implementation_;
@@ -1025,11 +1012,10 @@ public:
 
     [[nodiscard]] bool IsValid() const noexcept;
     [[nodiscard]] AudioEffectType Type() const noexcept;
-    [[nodiscard]] bool SetBypass(bool bypass, std::string& errorMessage);
-    [[nodiscard]] bool SetParameter(
+    [[nodiscard]] std::optional<std::string> SetBypass(bool bypass);
+    [[nodiscard]] std::optional<std::string> SetParameter(
         AudioEffectParameter parameter,
-        float value,
-        std::string& errorMessage);
+        float value);
 
 private:
     std::unique_ptr<IAudioEffectBackend> implementation_;
@@ -1051,21 +1037,18 @@ public:
 
     [[nodiscard]] bool IsValid() const noexcept;
     [[nodiscard]] std::string_view Name() const noexcept;
-    [[nodiscard]] bool SetVolume(float volume, std::string& errorMessage);
-    [[nodiscard]] bool SetPitch(float pitch, std::string& errorMessage);
-    [[nodiscard]] bool SetMuted(bool muted, std::string& errorMessage);
-    [[nodiscard]] bool AddFadePoint(
+    [[nodiscard]] std::optional<std::string> SetVolume(float volume);
+    [[nodiscard]] std::optional<std::string> SetPitch(float pitch);
+    [[nodiscard]] std::optional<std::string> SetMuted(bool muted);
+    [[nodiscard]] std::optional<std::string> AddFadePoint(
         std::uint64_t dspClock,
         float volume,
-        bool ramp,
-        std::string& errorMessage);
-    [[nodiscard]] bool ClearFadePoints(
+        bool ramp);
+    [[nodiscard]] std::optional<std::string> ClearFadePoints(
         std::uint64_t beginDspClock,
-        std::uint64_t endDspClock,
-        std::string& errorMessage);
-    [[nodiscard]] std::unique_ptr<AudioEffect> AddEffect(
-        AudioEffectType type,
-        std::string& errorMessage);
+        std::uint64_t endDspClock);
+    [[nodiscard]] std::variant<std::unique_ptr<AudioEffect>, std::string> AddEffect(
+        AudioEffectType type);
 
 private:
     friend class AudioClip;
@@ -1235,7 +1218,8 @@ enum class AudioOutputBackend
 struct AudioDeviceInfo
 {
     AudioOutputBackend backend{AudioOutputBackend::Automatic};
-    int driverIndex{-1};
+    // The device's place in the output's driver list (OutputDrivers fills every entry).
+    int driverIndex{};
     std::string name;
     int sampleRate{};
     int speakerChannels{};
@@ -1282,15 +1266,14 @@ class IAudioClipBackend
 {
 public:
     virtual ~IAudioClipBackend() = default;
-    [[nodiscard]] virtual bool PrepareTimeStretch(double playbackRate, std::string &error)
+    [[nodiscard]] virtual std::optional<std::string> PrepareTimeStretch(double playbackRate)
     {
-        if (playbackRate == 1.0) { error.clear(); return true; }
-        error = "This clip backend does not support time stretching.";
-        return false;
+        if (playbackRate == 1.0)
+            return std::nullopt;
+        return "This clip backend does not support time stretching.";
     }
-    // Reads the state the last Poll reached; empty with the reason while loading or after a failure.
-    [[nodiscard]] virtual std::optional<std::uint64_t> GetDurationMicroseconds(
-        std::string& errorMessage) const = 0;
+    // Reads the state the last Poll reached; the reason instead while loading or after a failure.
+    [[nodiscard]] virtual std::variant<std::uint64_t, std::string> GetDurationMicroseconds() const = 0;
     // Advances the loading work and reports where it is. Backends that open synchronously are Ready at once.
     [[nodiscard]] virtual AudioClipStatus Poll()
     {
@@ -1298,10 +1281,9 @@ public:
     }
     // See AudioClip::CancelLoading. Backends without cancellable loading work have nothing to stop.
     virtual bool CancelLoading() noexcept { return false; }
-    [[nodiscard]] virtual std::unique_ptr<IAudioVoiceBackend> Play(
+    [[nodiscard]] virtual std::variant<std::unique_ptr<IAudioVoiceBackend>, std::string> Play(
         const AudioPlaybackSettings& settings,
-        IAudioBusBackend* bus,
-        std::string& errorMessage) = 0;
+        IAudioBusBackend* bus) = 0;
 };
 
 class AudioClip final
@@ -1321,11 +1303,11 @@ public:
     // Call immediately after asynchronous loading, before polling or playback.
     // Fixed rate 0.5..2.0, preserving pitch. Poll includes conversion.
     // Duration and all voice start positions remain in original source time.
-    [[nodiscard]] bool PrepareTimeStretch(double playbackRate, std::string &error);
+    [[nodiscard]] std::optional<std::string> PrepareTimeStretch(double playbackRate);
     [[nodiscard]] bool IsValid() const noexcept;
-    // The source duration once Poll has reached Ready or Playing; empty with the reason before that or after a
+    // The source duration once Poll has reached Ready or Playing; the reason instead before that or after a
     // failure. Reads only: it does not advance loading.
-    [[nodiscard]] std::optional<std::uint64_t> GetDurationMicroseconds(std::string& errorMessage) const;
+    [[nodiscard]] std::variant<std::uint64_t, std::string> GetDurationMicroseconds() const;
     // Advances asynchronous loading (decoding, time stretch, opening the native sound) and reports where it is,
     // or why it failed. Poll until Ready before playing an async stream. Releasing Loading or
     // Playing streams can wait for native I/O or the mixer to finish.
@@ -1337,16 +1319,15 @@ public:
     // false when the native sound already exists, the clip failed, or the backend has no such work.
     // Call on the Client thread, like Poll.
     bool CancelLoading() noexcept;
-    [[nodiscard]] bool Play(std::string& errorMessage);
+    [[nodiscard]] std::optional<std::string> Play();
     // Async source seeks may return a preparing, inaudible voice. Retain it
     // and poll PreparationState before scheduling/unpausing. The playback
     // manager also advances preparation during Update.
     // The voice borrows this clip's native sound: keep the clip alive until the voice is destroyed.
     // AudioPlaybackManager does this by holding the clip with each voice it plays.
-    [[nodiscard]] std::unique_ptr<AudioVoice> Play(
+    [[nodiscard]] std::variant<std::unique_ptr<AudioVoice>, std::string> Play(
         const AudioPlaybackSettings& settings,
-        AudioBus* bus,
-        std::string& errorMessage);
+        AudioBus* bus);
 
 private:
     // Never null: only AudioSystem::LoadSound constructs a clip, from a backend clip it checked.
@@ -1364,9 +1345,8 @@ class IAudioBackend
 public:
     virtual ~IAudioBackend() = default;
 
-    [[nodiscard]] virtual bool Initialize(
-        const AudioConfig& config,
-        std::string& errorMessage) = 0;
+    [[nodiscard]] virtual std::optional<std::string> Initialize(
+        const AudioConfig& config) = 0;
     virtual void Update() = 0;
     virtual void Shutdown() noexcept = 0;
     // Lines for the engine record (an output device that was removed or added) since the last call.
@@ -1383,18 +1363,16 @@ public:
     [[nodiscard]] virtual std::string_view Name() const noexcept = 0;
     [[nodiscard]] virtual AudioOutputBackend RequestedOutput() const noexcept = 0;
     [[nodiscard]] virtual AudioOutputBackend ActiveOutput() const noexcept = 0;
-    [[nodiscard]] virtual bool SetOutputBackend(
-        AudioOutputBackend backend,
-        std::string& errorMessage) = 0;
+    [[nodiscard]] virtual std::optional<std::string> SetOutputBackend(
+        AudioOutputBackend backend) = 0;
 
     [[nodiscard]] virtual int DriverCount() const noexcept = 0;
     [[nodiscard]] virtual const std::vector<AudioDeviceInfo>&
         OutputDrivers() const noexcept = 0;
     // Empty when the output has no device in use.
     [[nodiscard]] virtual std::optional<int> ActiveDriverIndex() const noexcept = 0;
-    [[nodiscard]] virtual bool SetOutputDriver(
-        int driverIndex,
-        std::string& errorMessage) = 0;
+    [[nodiscard]] virtual std::optional<std::string> SetOutputDriver(
+        int driverIndex) = 0;
 
     // Empty when the driver's own rate was asked for.
     [[nodiscard]] virtual std::optional<int> RequestedSampleRate() const noexcept = 0;
@@ -1402,13 +1380,11 @@ public:
     [[nodiscard]] virtual std::uint32_t DspBufferLength() const noexcept = 0;
     [[nodiscard]] virtual int DspBufferCount() const noexcept = 0;
     [[nodiscard]] virtual double EstimatedDspLatencyMilliseconds() const noexcept = 0;
-    [[nodiscard]] virtual bool SetSampleRate(
-        int sampleRate,
-        std::string& errorMessage) = 0;
-    [[nodiscard]] virtual bool SetDspBufferSize(
+    [[nodiscard]] virtual std::optional<std::string> SetSampleRate(
+        int sampleRate) = 0;
+    [[nodiscard]] virtual std::optional<std::string> SetDspBufferSize(
         std::uint32_t bufferLength,
-        int bufferCount,
-        std::string& errorMessage) = 0;
+        int bufferCount) = 0;
 
     [[nodiscard]] virtual std::uint64_t DspClock() const noexcept = 0;
     // The clock at a QPC time, without block steps when the backend can
@@ -1419,26 +1395,23 @@ public:
         static_cast<void>(performanceCounterTicks);
         return AudioMixerClockEstimate{DspClock(), false};
     }
-    [[nodiscard]] virtual std::unique_ptr<IAudioBusBackend> CreateBus(
+    [[nodiscard]] virtual std::variant<std::unique_ptr<IAudioBusBackend>, std::string> CreateBus(
         std::string_view name,
-        IAudioBusBackend* parent,
-        std::string& errorMessage) = 0;
+        IAudioBusBackend* parent) = 0;
 };
 
 using AudioBackendFactory = std::unique_ptr<IAudioBackend> (*)();
-using AudioClipBackendFactory = std::unique_ptr<IAudioClipBackend> (*)(
+using AudioClipBackendFactory = std::variant<std::unique_ptr<IAudioClipBackend>, std::string> (*)(
     IAudioBackend& backend,
     const std::filesystem::path& path,
-    AudioLoadMode loadMode,
-    std::string& errorMessage);
+    AudioLoadMode loadMode);
 
 [[nodiscard]] std::unique_ptr<IAudioBackend> CreateFmodAudioBackend();
-[[nodiscard]] std::unique_ptr<IAudioClipBackend>
+[[nodiscard]] std::variant<std::unique_ptr<IAudioClipBackend>, std::string>
     CreateFmodAudioClipBackend(
         IAudioBackend& backend,
         const std::filesystem::path& path,
-        AudioLoadMode loadMode,
-        std::string& errorMessage);
+        AudioLoadMode loadMode);
 
 // Public backend-neutral service exposed to the rest of the engine. It
 // owns the backend and temporarily retains clips explicitly retired by
@@ -1457,11 +1430,10 @@ public:
         return borrows_;
     }
 
-    [[nodiscard]] bool Initialize(
+    [[nodiscard]] std::optional<std::string> Initialize(
         const AudioConfig& config,
         AudioBackendFactory backendFactory,
-        AudioClipBackendFactory clipFactory,
-        std::string& errorMessage);
+        AudioClipBackendFactory clipFactory);
     void Update();
     // Lines for the engine record from the backend since the last call (the engine writes them to its sink).
     [[nodiscard]] std::vector<std::string> TakeRecords();
@@ -1484,18 +1456,16 @@ public:
     [[nodiscard]] std::string_view BackendName() const noexcept;
     [[nodiscard]] AudioOutputBackend RequestedOutput() const noexcept;
     [[nodiscard]] AudioOutputBackend ActiveOutput() const noexcept;
-    [[nodiscard]] bool SetOutputBackend(
-        AudioOutputBackend backend,
-        std::string& errorMessage);
+    [[nodiscard]] std::optional<std::string> SetOutputBackend(
+        AudioOutputBackend backend);
 
     [[nodiscard]] int DriverCount() const noexcept;
     [[nodiscard]] const std::vector<AudioDeviceInfo>&
         OutputDrivers() const noexcept;
     // Empty when no device is in use (no backend, or the output has none).
     [[nodiscard]] std::optional<int> ActiveDriverIndex() const noexcept;
-    [[nodiscard]] bool SetOutputDriver(
-        int driverIndex,
-        std::string& errorMessage);
+    [[nodiscard]] std::optional<std::string> SetOutputDriver(
+        int driverIndex);
 
     // Empty when the driver's own rate was asked for, and before Initialize.
     [[nodiscard]] std::optional<int> RequestedSampleRate() const noexcept;
@@ -1503,34 +1473,28 @@ public:
     [[nodiscard]] std::uint32_t DspBufferLength() const noexcept;
     [[nodiscard]] int DspBufferCount() const noexcept;
     [[nodiscard]] double EstimatedDspLatencyMilliseconds() const noexcept;
-    [[nodiscard]] bool SetSampleRate(
-        int sampleRate,
-        std::string& errorMessage);
-    [[nodiscard]] bool SetDspBufferSize(
+    [[nodiscard]] std::optional<std::string> SetSampleRate(
+        int sampleRate);
+    [[nodiscard]] std::optional<std::string> SetDspBufferSize(
         std::uint32_t bufferLength,
-        int bufferCount,
-        std::string& errorMessage);
+        int bufferCount);
 
     [[nodiscard]] std::uint64_t DspClock() const noexcept;
     [[nodiscard]] AudioClockSnapshot CaptureClockSnapshot() const noexcept;
-    [[nodiscard]] std::unique_ptr<AudioClip> LoadSound(
+    [[nodiscard]] std::variant<std::unique_ptr<AudioClip>, std::string> LoadSound(
         const std::filesystem::path& path,
-        AudioLoadMode loadMode,
-        std::string& errorMessage);
-    [[nodiscard]] std::unique_ptr<AudioClip> LoadSound(
-        const std::filesystem::path& path,
-        std::string& errorMessage);
-    [[nodiscard]] std::unique_ptr<AudioBus> CreateBus(
+        AudioLoadMode loadMode);
+    [[nodiscard]] std::variant<std::unique_ptr<AudioClip>, std::string> LoadSound(
+        const std::filesystem::path& path);
+    [[nodiscard]] std::variant<std::unique_ptr<AudioBus>, std::string> CreateBus(
         std::string_view name,
-        AudioBus* parent,
-        std::string& errorMessage);
+        AudioBus* parent);
 
 private:
-    [[nodiscard]] bool InitializeExactBackend(
+    [[nodiscard]] std::optional<std::string> InitializeExactBackend(
         const AudioConfig& config,
-        AudioBackendFactory factory,
-        std::string& errorMessage);
-    [[nodiscard]] bool CanRestartMixer(std::string& errorMessage) const;
+        AudioBackendFactory factory);
+    [[nodiscard]] std::optional<std::string> CanRestartMixer() const;
 
     // Null until Initialize succeeds and after Shutdown; a backend that failed to initialize is never kept.
     std::unique_ptr<IAudioBackend> backend_;
@@ -1555,6 +1519,8 @@ private:
 #include <cstddef>
 #include <map>
 #include <optional>
+#include <string>
+#include <variant>
 
 
 namespace PhantomCore
@@ -1579,12 +1545,11 @@ public:
     // Retains the clip and optional bus until playback ends or is stopped.
     // A restart's earlier tail keeps its own bus (see Restart).
     // The caller must keep any parent buses and attached effects alive.
-    // Empty, with the reason in errorMessage, when playback could not start.
-    [[nodiscard]] std::optional<AudioPlaybackId> Play(
+    // The reason instead when playback could not start.
+    [[nodiscard]] std::variant<AudioPlaybackId, std::string> Play(
         std::shared_ptr<AudioClip> clip,
         const AudioPlaybackSettings& settings,
-        std::shared_ptr<AudioBus> bus,
-        std::string& errorMessage);
+        std::shared_ptr<AudioBus> bus);
     // Borrowed pointer, invalidated by Stop, StopAll, a later Update, or a
     // Restart that replaces an ended channel. Reacquire it after Restart.
     [[nodiscard]] AudioVoice* FindVoice(AudioPlaybackId id) noexcept;
@@ -1594,12 +1559,11 @@ public:
     // under the same ID. Retains the clip and the new bus, and keeps the bus of
     // each earlier start the voice may still sound (SampleChannelRingSize
     // starts in all) until the voice ends. Active-channel errors propagate.
-    [[nodiscard]] bool Restart(
+    [[nodiscard]] std::optional<std::string> Restart(
         AudioPlaybackId id,
         const AudioPlaybackSettings& settings,
-        std::shared_ptr<AudioBus> bus,
-        std::string& errorMessage);
-    [[nodiscard]] bool Stop(AudioPlaybackId id, std::string& errorMessage);
+        std::shared_ptr<AudioBus> bus);
+    [[nodiscard]] std::optional<std::string> Stop(AudioPlaybackId id);
     // Best-effort stop of every voice; also used during Client shutdown.
     void StopAll() noexcept;
     void Update();
