@@ -1,4 +1,5 @@
 #include "Renderer/FrameDrawRecord.h"
+#include "Contract/ContractFailure.h"
 #include "Renderer/GraphicsBindings.h"
 #include "Mesh/MeshRendering.h"
 #include "../../Math/DirectXMathBridge.h"
@@ -182,7 +183,7 @@ namespace
         {
             if (capacity > std::numeric_limits<std::size_t>::max() / 2)
             {
-                throw std::overflow_error(
+                FailContract(
                     "The mesh instance buffer capacity overflowed.");
             }
             capacity *= 2;
@@ -257,13 +258,13 @@ void MaterialInstance::SetTextureSet(TextureSetHandle textureSet)
 {
     if (textureSet == nullptr)
     {
-        throw std::invalid_argument(
+        FailContract(
             "A material texture set cannot be null.");
     }
     if (materialTemplate_ == nullptr ||
         !materialTemplate_->usesTextureSet_)
     {
-        throw std::logic_error(
+        FailContract(
             "This material template does not expose texture slots.");
     }
     textureSet_ = std::move(textureSet);
@@ -413,7 +414,7 @@ void MeshRenderSystem::Impl::Initialize(
     frameDraws_ = frameDraws;
     if (initialized_)
     {
-        throw std::logic_error(
+        FailContract(
             "MeshRenderSystem is already initialized.");
     }
 
@@ -445,7 +446,7 @@ void MeshRenderSystem::Impl::Initialize(
     catch (...) // style-allow(catch): undoes a half-made initialization; the failure continues to the caller.
     {
         Shutdown();
-        throw;
+        throw; // style-allow(throw): the same failure, after the cleanup above.
     }
 }
 
@@ -479,7 +480,7 @@ MaterialInstanceHandle MeshRenderSystem::Impl::CreateMaterial(
 {
     if (!initialized_)
     {
-        throw std::logic_error(
+        FailContract(
             "MeshRenderSystem must be initialized before creating a "
             "material.");
     }
@@ -499,8 +500,8 @@ MaterialInstanceHandle MeshRenderSystem::Impl::CreateMaterial(
 
     if (materialTemplate == nullptr)
     {
-        throw std::runtime_error(
-            "The requested built-in material is unavailable.");
+        // Initialize made every built-in template, so a missing one is a bug.
+        FailContract("The requested built-in material is unavailable.");
     }
 
     return std::make_shared<MaterialInstance>(MeshResourceKey{}, std::move(materialTemplate));
@@ -509,7 +510,7 @@ MaterialInstanceHandle MeshRenderSystem::Impl::CreateMaterial(
 MaterialInstanceHandle MeshRenderSystem::Impl::CreatePremultipliedTextureMaterial()
 {
     if (!initialized_ || !premultipliedTextureTemplate_)
-        throw std::logic_error("Mesh rendering must be initialized before creating a panel material.");
+        FailContract("Mesh rendering must be initialized before creating a panel material.");
     return std::make_shared<MaterialInstance>(MeshResourceKey{}, premultipliedTextureTemplate_);
 }
 
@@ -532,12 +533,12 @@ void MeshRenderSystem::Impl::BeginFrame(const std::uint32_t frameIndex)
 {
     if (!initialized_ || frameIndex >= D3D12Detail::FrameCount)
     {
-        throw std::logic_error(
+        FailContract(
             "MeshRenderSystem received an invalid frame.");
     }
     if (frameOpen_)
     {
-        throw std::logic_error(
+        FailContract(
             "A MeshRenderSystem frame is already open.");
     }
 
@@ -559,38 +560,38 @@ void MeshRenderSystem::Impl::Submit(MeshSubmission submission)
         submission;
     if (!frameOpen_)
     {
-        throw std::logic_error(
+        FailContract(
             "Mesh instances can only be submitted during an open frame.");
     }
     if (mesh == nullptr || material == nullptr ||
         material->Template() == nullptr)
     {
-        throw std::invalid_argument(
+        FailContract(
             "A mesh submission requires a mesh and material.");
     }
     if (mesh->VertexLayout() !=
         material->Template()->RequiredVertexLayout())
     {
-        throw std::invalid_argument(
+        FailContract(
             "The mesh vertex layout does not match its material.");
     }
     if (material->Template()->usesTextureSet_)
     {
         if (material->Textures() == nullptr)
         {
-            throw std::invalid_argument(
+            FailContract(
                 "A textured material requires a texture set.");
         }
         if (textureIndex.has_value() &&
             *textureIndex >= material->Textures()->Size())
         {
-            throw std::out_of_range(
+            FailContract(
                 "The mesh texture index is outside its material set.");
         }
     }
     else if (textureIndex.has_value())
     {
-        throw std::invalid_argument(
+        FailContract(
             "A texture index was submitted to an untextured material.");
     }
 
@@ -620,7 +621,7 @@ void MeshRenderSystem::Impl::Flush(D3D12Detail::GraphicsBindings& bindings)
 {
     if (!frameOpen_)
     {
-        throw std::logic_error(
+        FailContract(
             "No MeshRenderSystem frame is open.");
     }
 
@@ -741,7 +742,7 @@ void MeshRenderSystem::Impl::DrawBatch(
     const std::size_t batchCount = batchEnd - batchStart;
     if (batchCount > std::numeric_limits<UINT>::max())
     {
-        throw std::overflow_error(
+        FailContract(
             "A mesh instance batch exceeds the D3D12 draw limit.");
     }
 
@@ -807,7 +808,7 @@ GpuMeshHandle MeshRenderSystem::Impl::CreateMeshData(
 {
     if (!initialized_ || device_ == nullptr)
     {
-        throw std::logic_error(
+        FailContract(
             "MeshRenderSystem must be initialized before uploading a "
             "mesh.");
     }
@@ -817,7 +818,7 @@ GpuMeshHandle MeshRenderSystem::Impl::CreateMeshData(
         indices.size() <= std::numeric_limits<std::uint32_t>::max();
     if (empty || !vertexFits || !indexFits)
     {
-        throw std::invalid_argument(
+        FailContract(
             "The mesh data is empty or exceeds D3D12 buffer limits.");
     }
 
@@ -1107,7 +1108,7 @@ void MeshRenderSystem::Impl::EnsureInstanceCapacity(
     if (capacity >
         std::numeric_limits<UINT>::max() / sizeof(InstanceData))
     {
-        throw std::overflow_error(
+        FailContract(
             "The mesh instance buffer exceeds D3D12 limits.");
     }
     const D3D12_RANGE noReadRange{0, 0};

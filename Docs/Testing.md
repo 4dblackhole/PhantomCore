@@ -37,14 +37,16 @@ msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=Debug
 
 `PhantomCore.Collision.Tests.exe`를 인자 없이 한 번(CPU 검사 + FMOD NoSound 재생 관리), 이어서 옵션마다 별도 프로세스로 한 번씩 돌린다.
 다른 빌드·테스트가 PC를 쓰는 동안에는 돌리지 않는다.
+그래픽 계약 위반(`GraphicsContractTests`)은 몇 옵션이 이 실행 파일을 자식 프로세스(`--graphics-contract <종류>`)로 다시 띄워
+확인한다: `FailContract`로 종료 코드 3과 `contract failed: <문구>` 보고. 이 인자는 직접 돌리는 옵션이 아니다.
 
 | 옵션 | 검사 |
 | --- | --- |
 | `--input-state` | Raw Input 이벤트 순서·키 전이·버퍼 재사용, 키·휠을 뺀 복사본과 포인터를 뺀 복사본 |
-| `--texture-lifetime` | 텍스처 변경 권한, descriptor 상한·재사용, 세대 격리, fence 수명 |
+| `--texture-lifetime` | 텍스처 변경 권한(다른 스레드는 계약 위반), descriptor 상한·재사용, 세대 격리(이전 세대 세트는 계약 위반), fence 수명 |
 | `--texture-assets <자산 루트>` | 그 폴더의 WIC 이미지 전체 등록·handle 재사용·Canvas 렌더링 |
 | `--text-rendering` | 글꼴·배치 캐시·아틀라스 회수, GPU 진단 |
-| `--text-boundaries` | 글자 경계값: 거절하는 값, 깨진 문자열, 10만 자, 극단 크기, 빈 clip·NaN, 배치 캐시 2,048/2,049개 |
+| `--text-boundaries` | 글자 경계값: 거절하는 값 17가지(각각 계약 위반), 읽지 못하는 글꼴(진단 한 줄, 그리지 않고 계속), 깨진 문자열, 10만 자, 극단 크기, 빈 clip·NaN, 배치 캐시 2,048/2,049개 |
 | `--text-caret` | DirectWrite caret stop: 0~끝, 증가, 끝 x = 측정 폭, 서로게이트 쌍·결합 문자는 한 클러스터 |
 | `--text-pixels` | 글자 합성 픽셀 |
 | `--window-width` | 창 폭만 바뀔 때 요소 크기·정렬 픽셀 |

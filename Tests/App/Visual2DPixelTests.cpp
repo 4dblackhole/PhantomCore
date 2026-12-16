@@ -103,7 +103,7 @@ namespace
             const TextFont font{TextFontSource::System, L"Segoe UI"};
             const auto image = RequireImage(services.visual2DRendering.LoadImageFile(imagePath_));
             if (test_.directText)
-                directFont_ = services.textRendering.LoadSystemFont(L"Segoe UI");
+                directFont_ = std::get<FontHandle>(services.textRendering.TryLoadSystemFont(L"Segoe UI"));
             for (const auto& layer : test_.layers)
             {
                 auto& root = canvases_.at(layer.canvas).Root();
