@@ -32,6 +32,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 
@@ -55,6 +56,9 @@ namespace
     constexpr std::uint32_t SingleDescriptorStart = DescriptorBlockRegion;
     constexpr std::uint32_t DescriptorHeapCapacity =
         DescriptorBlockRegion + SingleDescriptorCapacity + MaxTexturesPerSet - 1;
+    // The reason a new texture set is not made while every block is taken (an expected failure: the run holds that
+    // many sets). Releasing a set gives its block back once no recorded frame reads it.
+    constexpr std::string_view NoFreeBlockReason = "The texture descriptor heap has no free block.";
 
     // The requests of the path forms of the API: each file at its own size.
     [[nodiscard]] std::vector<ImageRequest> RequestsAtFileSize(const std::span<const std::filesystem::path> paths)
@@ -281,7 +285,7 @@ struct TextureManager::Impl final
         std::uint32_t width,
         std::uint32_t height);
     // Uploads RGBA8 pixels into a new set, the next slot of a set, or an existing slot.
-    [[nodiscard]] TextureSetHandle UploadPixels(
+    [[nodiscard]] std::variant<TextureSetHandle, std::string> UploadPixels(
         const TextureSetHandle& textureSet,
         std::optional<std::size_t> replacedIndex,
         std::uint32_t width,
@@ -346,7 +350,8 @@ struct TextureManager::Impl final
             throw; // style-allow(throw): the same failure, after the cleanup above.
         }
     }
-    [[nodiscard]] D3D12_CPU_DESCRIPTOR_HANDLE
+    // The first descriptor of a new block for textureSet, or none while every block is taken.
+    [[nodiscard]] std::optional<D3D12_CPU_DESCRIPTOR_HANDLE>
         InitializeDescriptorBlock(TextureSet& textureSet);
     // One descriptor of the render-target region, or a whole block when that region is full.
     [[nodiscard]] D3D12_CPU_DESCRIPTOR_HANDLE
@@ -367,8 +372,9 @@ struct TextureManager::Impl final
     void RecordCopyToTexture(const FilledUpload& upload, ID3D12Resource& texture);
     void WriteShaderView(ID3D12Resource& texture, D3D12_CPU_DESCRIPTOR_HANDLE descriptor) const;
     void ExecuteUpload(std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> buffers, TextureSetHandle target);
-    // Uploads pixels into a new set (null), the next slot of a set, or the replaced slot.
-    [[nodiscard]] TextureSetHandle UploadImage(
+    // Uploads pixels into a new set (null), the next slot of a set, or the replaced slot. Only a new set can fail,
+    // with NoFreeBlockReason.
+    [[nodiscard]] std::variant<TextureSetHandle, std::string> UploadImage(
         const TextureSetHandle& textureSet,
         std::optional<std::size_t> replacedIndex,
         const PixelView& image);
@@ -443,9 +449,7 @@ struct TextureManager::Impl::DescriptorBlockPool final
         const std::lock_guard lock(mutex);
         const auto available = std::ranges::find(used, false);
         if (available == used.end())
-            // The run holds more textures than the heap has blocks (a value would change the public texture API).
-            // style-allow(throw): a real error (2-A); Engine::Run reports it.
-            throw std::runtime_error("The texture descriptor heap has no free material block.");
+            return nullptr;
         auto lease = std::make_shared<Lease>();
         lease->pool = owner;
         lease->offset = static_cast<std::uint32_t>(available - used.begin()) * MaxTexturesPerSet;
@@ -877,8 +881,10 @@ std::variant<TextureSetHandle, std::string> TextureManager::Impl::LoadTextureSet
     textureSet->resources.reserve(decodedImages.size());
     std::vector<ComPtr<ID3D12Resource>> uploadBuffers;
     uploadBuffers.reserve(decodedImages.size());
-    const D3D12_CPU_DESCRIPTOR_HANDLE cpuBlockStart =
-        InitializeDescriptorBlock(*textureSet);
+    const std::optional<D3D12_CPU_DESCRIPTOR_HANDLE> block = InitializeDescriptorBlock(*textureSet);
+    if (!block)
+        return std::string(NoFreeBlockReason);
+    const D3D12_CPU_DESCRIPTOR_HANDLE cpuBlockStart = *block;
     RecordUploadCommands("Close texture upload command list", [&]
     {
         for (std::size_t index = 0;
@@ -943,7 +949,7 @@ std::variant<TextureSetHandle, std::string> TextureManager::Impl::AppendTexture(
     return textureSet;
 }
 
-TextureSetHandle TextureManager::Impl::UploadPixels(
+std::variant<TextureSetHandle, std::string> TextureManager::Impl::UploadPixels(
     const TextureSetHandle& textureSet,
     const std::optional<std::size_t> replacedIndex,
     const std::uint32_t width,
@@ -986,11 +992,12 @@ std::optional<std::string> TextureManager::Impl::ReplaceTexture(
     DecodeResult decoded = TakePreparedImage(KeyOf(request));
     if (std::string* const failure = std::get_if<std::string>(&decoded))
         return std::move(*failure);
+    // A slot of an existing set takes no block, so the upload cannot return a reason.
     static_cast<void>(UploadImage(textureSet, index, View(std::get<DecodedImage>(decoded))));
     return std::nullopt;
 }
 
-TextureSetHandle TextureManager::Impl::UploadImage(
+std::variant<TextureSetHandle, std::string> TextureManager::Impl::UploadImage(
     const TextureSetHandle& textureSet,
     const std::optional<std::size_t> replacedIndex,
     const PixelView& image)
@@ -1002,7 +1009,10 @@ TextureSetHandle TextureManager::Impl::UploadImage(
     if (textureSet == nullptr)
     {
         target = std::make_shared<D3D12TextureSet>();
-        blockStart = InitializeDescriptorBlock(*target);
+        const std::optional<D3D12_CPU_DESCRIPTOR_HANDLE> block = InitializeDescriptorBlock(*target);
+        if (!block)
+            return std::string(NoFreeBlockReason);
+        blockStart = *block;
     }
     else
     {
@@ -1140,12 +1150,14 @@ void TextureManager::Impl::AssignDescriptors(
         descriptorHeap_->GetGPUDescriptorHandleForHeapStart(), offset, descriptorSize_);
 }
 
-D3D12_CPU_DESCRIPTOR_HANDLE TextureManager::Impl::InitializeDescriptorBlock(
+std::optional<D3D12_CPU_DESCRIPTOR_HANDLE> TextureManager::Impl::InitializeDescriptorBlock(
     TextureSet& textureSet)
 {
     CollectCompletedUploads();
     D3D12TextureSet& concreteSet = RequireTextureSet(textureSet);
     auto allocation = descriptorBlocks_->Acquire(descriptorBlocks_);
+    if (allocation == nullptr)
+        return std::nullopt;
     const std::uint32_t offset = allocation->offset;
     AssignDescriptors(concreteSet, std::move(allocation), offset);
     const D3D12_CPU_DESCRIPTOR_HANDLE cpuBlockStart = concreteSet.cpuDescriptorStart;
@@ -1163,7 +1175,14 @@ D3D12_CPU_DESCRIPTOR_HANDLE TextureManager::Impl::InitializeRenderTargetDescript
     CollectCompletedUploads();
     auto single = descriptorBlocks_->AcquireSingle(descriptorBlocks_);
     if (single == nullptr)
-        return InitializeDescriptorBlock(textureSet);
+    {
+        const std::optional<D3D12_CPU_DESCRIPTOR_HANDLE> block = InitializeDescriptorBlock(textureSet);
+        if (!block)
+            // The run holds more render targets than both regions have room for.
+            // style-allow(throw): a real error (2-A); Engine::Run reports it.
+            throw std::runtime_error(std::string(NoFreeBlockReason));
+        return *block;
+    }
     D3D12TextureSet& concreteSet = RequireTextureSet(textureSet);
     const std::uint32_t offset = single->offset;
     // The slot already holds a null view (initialization or the previous lease release).
@@ -1388,6 +1407,9 @@ TextureDescriptorBlock TextureManager::Impl::AcquireDescriptorBlock()
     if (!initialized_)
         FailContract("A descriptor block requires an initialized texture manager.");
     auto lease = descriptorBlocks_->Acquire(descriptorBlocks_);
+    // The glyph atlases take their blocks when the renderer starts, before anything else can.
+    if (lease == nullptr)
+        FailContract("A glyph atlas found no free texture descriptor block at start.");
     const std::uint32_t offset = lease->offset;
     return {std::move(lease),
         OffsetCpuDescriptor(descriptorHeap_->GetCPUDescriptorHandleForHeapStart(), offset, descriptorSize_),
@@ -1530,13 +1552,13 @@ std::variant<TextureSetHandle, std::string> TextureManager::TryAppendTexture(
     return implementation_->AppendTexture(textureSet, ImageRequest{path, fit});
 }
 
-TextureSetHandle TextureManager::CreateTextureSet(
+std::variant<TextureSetHandle, std::string> TextureManager::TryCreateTextureSet(
     const std::uint32_t width, const std::uint32_t height, const std::span<const std::uint8_t> rgba8)
 {
     return implementation_->UploadPixels({}, std::nullopt, width, height, rgba8);
 }
 
-TextureSetHandle TextureManager::AppendTexture(const TextureSetHandle& textureSet,
+std::variant<TextureSetHandle, std::string> TextureManager::TryAppendTexture(const TextureSetHandle& textureSet,
     const std::uint32_t width, const std::uint32_t height, const std::span<const std::uint8_t> rgba8)
 {
     if (textureSet == nullptr)
@@ -1549,6 +1571,7 @@ void TextureManager::ReplaceTexture(const TextureSetHandle& textureSet, const st
 {
     if (textureSet == nullptr)
         FailContract("Replacing a texture requires an existing set.");
+    // A slot of an existing set takes no block, so the upload cannot return a reason.
     static_cast<void>(implementation_->UploadPixels(textureSet, index, width, height, rgba8));
 }
 

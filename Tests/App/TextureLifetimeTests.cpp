@@ -3,11 +3,14 @@
 #include "PhantomCore.h"
 #include <array>
 #include <chrono>
+#include <cstdint>
+#include <filesystem>
 #include <future>
 #include <vector>
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -57,6 +60,21 @@ namespace
         return live;
     }
 
+    // A 1x1 white BMP in the temporary folder, under a name no other run uses; the caller removes it.
+    std::filesystem::path WriteWhiteBitmap(const std::string &prefix)
+    {
+        const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count();
+        const auto path = std::filesystem::temp_directory_path() / (prefix + std::to_string(nonce) + ".bmp");
+        constexpr std::array<unsigned char, 58> image{0x42, 0x4d, 58, 0, 0, 0, 0, 0, 0, 0,    54,   0,    0, 0,  40,
+                                                      0,    0,    0,  1, 0, 0, 0, 1, 0, 0,    0,    1,    0, 24, 0,
+                                                      0,    0,    0,  0, 4, 0, 0, 0, 0, 0,    0,    0,    0, 0,  0,
+                                                      0,    0,    0,  0, 0, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0};
+        std::ofstream file(path, std::ios::binary);
+        file.exceptions(std::ios::badbit | std::ios::failbit);
+        file.write(reinterpret_cast<const char *>(image.data()), image.size());
+        return path;
+    }
+
     class TextureLifetimeClient final : public IGameClient
     {
       public:
@@ -89,17 +107,7 @@ namespace
             Require(refused && !live.empty(), "Live texture sets must never share a descriptor block.");
             live.clear();
             static_cast<void>(textures_->CreateRenderTargetTexture(1, 1));
-            const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count();
-            imagePath_ =
-                std::filesystem::temp_directory_path() / ("phantomcore-texture-lifetime-" + std::to_string(nonce) + ".bmp");
-            constexpr std::array<unsigned char, 58> image{0x42, 0x4d, 58, 0, 0, 0, 0, 0, 0, 0,    54,   0,    0, 0,  40,
-                                                          0,    0,    0,  1, 0, 0, 0, 1, 0, 0,    0,    1,    0, 24, 0,
-                                                          0,    0,    0,  0, 4, 0, 0, 0, 0, 0,    0,    0,    0, 0,  0,
-                                                          0,    0,    0,  0, 0, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0};
-            std::ofstream file(imagePath_, std::ios::binary);
-            file.exceptions(std::ios::badbit | std::ios::failbit);
-            file.write(reinterpret_cast<const char *>(image.data()), image.size());
-            file.close();
+            imagePath_ = WriteWhiteBitmap("phantomcore-texture-lifetime-");
             const std::array paths{imagePath_};
             auto upload = RequireTextures(textures_->TryLoadTextureSet(paths));
             firstUpload_ = upload;
@@ -214,6 +222,76 @@ namespace
         TextureSetHandle& old_;
     };
 
+    // Takes every descriptor block with pixel sets. While the heap is full, every way to a new set returns a reason
+    // (TextureManager pixels and files, Visual2D pixel and file images) and the run goes on; once one set is released
+    // and its upload has finished, a new set is made again.
+    struct FullHeapReport
+    {
+        bool refusedEveryWay{};
+        bool madeAgain{};
+        int frames{};
+    };
+    class FullHeapClient final : public IGameClient
+    {
+    public:
+        static constexpr int MostFramesToReuse = 120;
+        explicit FullHeapClient(FullHeapReport& report) : report_(report) {}
+
+        EngineConfig GetEngineConfig() const override
+        {
+            EngineConfig config;
+            config.showWindow = false;
+            config.audio.preferredBackend = AudioOutputBackend::NoSound;
+            return config;
+        }
+        void Initialize(const EngineServices& services) override
+        {
+            textures_ = &services.meshRendering.Textures();
+            imagePath_ = WriteWhiteBitmap("phantomcore-full-heap-");
+            while (textures_->DescriptorUsage().blocksInUse < textures_->DescriptorUsage().blockCapacity)
+                sets_.push_back(RequireTextures(textures_->TryCreateTextureSet(1, 1, Pixel)));
+            const std::uint32_t full = textures_->DescriptorUsage().blocksInUse;
+            const std::array paths{imagePath_};
+            bool refused = IsReason(textures_->TryCreateTextureSet(1, 1, Pixel));
+            refused = refused && IsReason(textures_->TryLoadTextureSet(paths));
+            refused = refused && IsReason(services.visual2DRendering.CreatePixelImage(1, 1, Pixel));
+            report_.refusedEveryWay = refused && IsReason(services.visual2DRendering.LoadImageFile(imagePath_));
+            Require(textures_->DescriptorUsage().blocksInUse == full, "A refused set must not take a block.");
+            sets_.pop_back();
+        }
+        bool Update(const UpdateContext&) override
+        {
+            return !report_.madeAgain && report_.frames < MostFramesToReuse;
+        }
+        void Render(const RenderContext&) override
+        {
+            ++report_.frames;
+            auto made = textures_->TryCreateTextureSet(1, 1, Pixel);
+            if (std::holds_alternative<TextureSetHandle>(made))
+            {
+                sets_.push_back(std::get<TextureSetHandle>(std::move(made)));
+                report_.madeAgain = true;
+            }
+        }
+        void OnResize(std::uint32_t, std::uint32_t) override {}
+        void Shutdown() noexcept override
+        {
+            sets_.clear();
+            std::error_code ignored;
+            std::filesystem::remove(imagePath_, ignored);
+        }
+    private:
+        static constexpr std::array<std::uint8_t, 4> Pixel{255, 255, 255, 255};
+        template <typename Value> [[nodiscard]] static bool IsReason(const std::variant<Value, std::string>& result)
+        {
+            return std::holds_alternative<std::string>(result);
+        }
+        FullHeapReport& report_;
+        TextureManager* textures_{};
+        std::filesystem::path imagePath_;
+        std::vector<TextureSetHandle> sets_;
+    };
+
     // A headless engine whose Initialize hands its texture manager to `initialize`; it ends after the first Update.
     class TextureContractClient final : public IGameClient
     {
@@ -274,6 +352,12 @@ int TestTextureLifetime()
                     right == std::array<std::uint8_t, 3>{0, 0, 255},
                 "Red and blue targets must retain independent contents through presentation.");
     }
+    FullHeapReport full;
+    GraphicsDiagnostics fullDiagnostics;
+    if (RunOnFreshThread(std::make_unique<FullHeapClient>(full), fullDiagnostics) != 0) return 1;
+    Require(full.refusedEveryWay, "Every new texture set must return a reason while the descriptor heap is full.");
+    Require(full.madeAgain, "A released set's block must be reused once its upload has finished.");
+    std::cout << "Full descriptor heap: refused as reasons, reused after " << full.frames << " frames.\n";
     Require(BreaksGraphicsContract("texture-foreign-thread", "Texture operations require the renderer owner thread."),
             "A texture call from a foreign thread must end the program before texture mutation.");
     Require(BreaksGraphicsContract("texture-old-generation",
@@ -291,7 +375,9 @@ int RunTextureContractViolation(const std::string_view kind)
 {
     constexpr std::array<std::uint8_t, 4> White{255, 255, 255, 255};
     TextureSetHandle kept;
-    const auto make = [&kept, &White](TextureManager& textures) { kept = textures.CreateTextureSet(1, 1, White); };
+    const auto make = [&kept, &White](TextureManager& textures) {
+        kept = RequireTextures(textures.TryCreateTextureSet(1, 1, White));
+    };
     if (kind == "texture-foreign-thread")
         return Run(std::make_unique<TextureContractClient>([&](TextureManager& textures) {
             make(textures);
