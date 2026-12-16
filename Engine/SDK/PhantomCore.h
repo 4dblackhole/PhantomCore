@@ -7381,12 +7381,19 @@ public:
 
     [[nodiscard]] std::wstring_view FamilyName() const noexcept;
 
+    // Only TextRenderSystem makes fonts. The constructor is public for std::make_shared; the key keeps it the
+    // engine's.
+    class Key final
+    {
+        friend class TextRenderSystem;
+        Key() = default;
+    };
+    struct Impl;
+    // One owner: the Font; sharing is FontHandle's job.
+    Font(Key, std::unique_ptr<Impl> implementation);
+
 private:
     friend class TextRenderSystem;
-    struct Impl;
-
-    // One owner: the Font; sharing is FontHandle's job.
-    explicit Font(std::unique_ptr<Impl> implementation);
     std::unique_ptr<Impl> implementation_;
 };
 
@@ -7412,11 +7419,18 @@ class TextLayout final
     // layout was made with TextDrawCommand::measureCaretStops.
     [[nodiscard]] std::span<const TextCaretStop> CaretStopsPixels() const noexcept;
 
-  private:
-    friend class TextRenderSystem;
+    // Only TextRenderSystem makes layouts, as Font::Key.
+    class Key final
+    {
+        friend class TextRenderSystem;
+        Key() = default;
+    };
     struct Impl;
     // One owner: the TextLayout; sharing is TextLayoutHandle's job.
-    explicit TextLayout(std::unique_ptr<Impl> implementation);
+    TextLayout(Key, std::unique_ptr<Impl> implementation);
+
+  private:
+    friend class TextRenderSystem;
     std::unique_ptr<Impl> implementation_;
 };
 // Shared by the Client, the layout cache (which may evict it while the Client still holds it),
@@ -7514,10 +7528,14 @@ public:
         std::wstring_view text,
         const TextDrawCommand& command);
 
+    // Visual2D's renderer borrows the screen's text system for its text.
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept { return borrows_; }
+
 private:
     friend struct TextRenderingBackend;
     struct Impl;
     std::unique_ptr<Impl> implementation_;
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore
@@ -7929,10 +7947,14 @@ public:
     // mesh/material pairs when it records the frame.
     void Submit(MeshSubmission submission);
 
+    // Visual2D's renderer borrows the mesh system for its images and their textures.
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept { return borrows_; }
+
 private:
     friend struct MeshRenderingBackend;
     struct Impl;
     std::unique_ptr<Impl> implementation_;
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 
     [[nodiscard]] GpuMeshHandle CreateMeshData(
         std::span<const std::byte> vertexBytes,
