@@ -41,14 +41,14 @@
  },
  "Engine/Core/Client/SceneGameClient.cpp": {
   "catch": 1,
-  "throw": 3
+  "throw": 1
  },
  "Engine/Core/Diagnostics/EngineDiagnostics.h": {
   "raw-pointer-member": 1
  },
  "Engine/Core/Scene/SceneManager.cpp": {
   "catch": 1,
-  "throw": 6
+  "throw": 1
  },
  "Engine/Core/System/Camera.cpp": {
   "throw": 4
@@ -114,8 +114,7 @@
   "catch": 2
  },
  "Engine/Platform.Win32/System/BackgroundWork.cpp": {
-  "global-mutable": 3,
-  "throw": 1
+  "global-mutable": 3
  },
  "Engine/Platform.Win32/System/BackgroundWork.h": {
   "raw-pointer-member": 2
@@ -128,8 +127,7 @@
   "enum-switch": 1,
   "global-mutable": 2,
   "raw-pointer-member": 2,
-  "static-local": 3,
-  "throw": 1
+  "static-local": 3
  },
  "Engine/Platform.Win32/System/CrashDump.h": {
   "raw-pointer-member": 1
@@ -139,7 +137,7 @@
  },
  "Engine/Platform.Win32/System/ThrownExceptionWatch.cpp": {
   "global-mutable": 1,
-  "throw": 2
+  "throw": 1
  },
  "Engine/Platform.Win32/System/ThrownExceptionWatch.h": {
   "raw-pointer-member": 1
