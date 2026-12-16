@@ -98,9 +98,6 @@
  "Engine/Graphics.D3D12/Mesh/MeshRendering.cpp": {
   "throw": 21
  },
- "Engine/Graphics.D3D12/Renderer/D3D12Error.h": {
-  "throw": 2
- },
  "Engine/Graphics.D3D12/Renderer/GpuCrashDumps.cpp": {
   "catch": 1,
   "enum-switch": 2
