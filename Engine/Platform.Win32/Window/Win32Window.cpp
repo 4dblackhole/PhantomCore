@@ -128,11 +128,15 @@ namespace
         return low + std::max<LONG>((high - low - extent) / 2, 0);
     }
 
+    // The calling thread's last Win32 error after `operation` failed.
+    std::string Win32ErrorText(const char* operation)
+    {
+        return std::string(operation) + " failed with Win32 error " + std::to_string(GetLastError());
+    }
+
     std::runtime_error MakeWin32Error(const char* operation)
     {
-        return std::runtime_error(
-            std::string(operation) + " failed with Win32 error " +
-            std::to_string(GetLastError()));
+        return std::runtime_error(Win32ErrorText(operation));
     }
 
     // The thread's keyboard layout, read as each key arrives (the player may switch layouts while playing).
@@ -344,10 +348,9 @@ void Win32Window::Initialize(const WindowConfig& config, InputState& input)
     // the requested mode and position, or without a frame when its size
     // covers the monitor.
     placement_ = config.position;
-    std::string placementError;
-    if (!Place({config.clientWidth, config.clientHeight}, config.mode, placementError))
+    if (auto placementError = Place({config.clientWidth, config.clientHeight}, config.mode))
     {
-        throw std::runtime_error(placementError);
+        throw std::runtime_error(*placementError);
     }
 
     ShowWindow(window_, config.visible ? SW_SHOW : SW_HIDE);
@@ -418,16 +421,12 @@ std::vector<WindowResolution> Win32Window::DisplayResolutions() const
     return result;
 }
 
-bool Win32Window::SetClientSize(WindowResolution size, std::string &error)
+std::optional<std::string> Win32Window::SetClientSize(WindowResolution size)
 {
-    error.clear();
     // Match the D3D12 texture dimension limit before converting to LONG.
     if (!window_ || !IsSupportedResolution(size))
-    {
-        error = "Window dimensions must be within 1..16384 pixels.";
-        return false;
-    }
-    return Place(size, mode_, error);
+        return "Window dimensions must be within 1..16384 pixels.";
+    return Place(size, mode_);
 }
 
 WindowMode Win32Window::Mode() const noexcept
@@ -435,15 +434,11 @@ WindowMode Win32Window::Mode() const noexcept
     return mode_;
 }
 
-bool Win32Window::SetMode(const WindowMode mode, std::string &error)
+std::optional<std::string> Win32Window::SetMode(const WindowMode mode)
 {
-    error.clear();
     if (!window_)
-    {
-        error = "The window is closed.";
-        return false;
-    }
-    return Place(ClientSize(), mode, error);
+        return "The window is closed.";
+    return Place(ClientSize(), mode);
 }
 
 std::optional<WindowResolution> Win32Window::MonitorSize() const noexcept
@@ -468,20 +463,16 @@ WindowPosition Win32Window::Position() const noexcept
     return {origin.x - monitor.rcMonitor.left, origin.y - monitor.rcMonitor.top};
 }
 
-bool Win32Window::SetPosition(const std::optional<WindowPosition> position, std::string &error)
+std::optional<std::string> Win32Window::SetPosition(const std::optional<WindowPosition> position)
 {
-    error.clear();
     if (!window_)
-    {
-        error = "The window is closed.";
-        return false;
-    }
+        return "The window is closed.";
     const auto previous = placement_;
     placement_ = position;
-    if (Place(ClientSize(), mode_, error))
-        return true;
-    placement_ = previous;
-    return false;
+    auto problem = Place(ClientSize(), mode_);
+    if (problem)
+        placement_ = previous;
+    return problem;
 }
 
 std::optional<WindowPosition> Win32Window::TakeUserMove() noexcept
@@ -509,15 +500,12 @@ std::optional<RECT> Win32Window::FramedClient(const UINT dpi) const noexcept
 // - otherwise Borderless: no frame, centred on the monitor;
 // - otherwise Windowed: framed. It stays where it is while it fits the work area and is centred there
 //   otherwise, so the title bar never ends up off screen.
-bool Win32Window::Place(const WindowResolution size, const WindowMode mode, std::string &error)
+std::optional<std::string> Win32Window::Place(const WindowResolution size, const WindowMode mode)
 {
     MONITORINFO monitor{};
     monitor.cbSize = sizeof(monitor);
     if (!GetMonitorInfoW(MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST), &monitor))
-    {
-        error = MakeWin32Error("GetMonitorInfoW").what();
-        return false;
-    }
+        return Win32ErrorText("GetMonitorInfoW");
     const RECT &screen = monitor.rcMonitor;
     const RECT &work = monitor.rcWork;
     const auto width = static_cast<LONG>(size.width);
@@ -531,10 +519,7 @@ bool Win32Window::Place(const WindowResolution size, const WindowMode mode, std:
     RECT outer{0, 0, width, height};
     const auto extended = static_cast<DWORD>(GetWindowLongPtrW(window_, GWL_EXSTYLE));
     if (!AddFrame(outer, style, GetMenu(window_) != nullptr, extended, GetDpiForWindow(window_)))
-    {
-        error = MakeWin32Error("AdjustWindowRectExForDpi").what();
-        return false;
-    }
+        return Win32ErrorText("AdjustWindowRectExForDpi");
     if (IsZoomed(window_))
         ShowWindow(window_, SW_RESTORE);
 
@@ -567,16 +552,16 @@ bool Win32Window::Place(const WindowResolution size, const WindowMode mode, std:
     if (!SetWindowPos(window_, nullptr, left, top, Width(outer), Height(outer),
                       SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED))
     {
-        error = MakeWin32Error("SetWindowPos").what();
+        auto problem = Win32ErrorText("SetWindowPos");
         mode_ = previousMode;
         SetWindowLongPtrW(window_, GWL_STYLE, static_cast<LONG_PTR>(oldStyle));
         SetWindowPos(window_, nullptr, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-        return false;
+        return problem;
     }
     UpdateBackdrop();
     UpdateCompositionPin(coversMonitor);
-    return true;
+    return std::nullopt;
 }
 
 // A window that covers its monitor alone is shown without the desktop
@@ -815,8 +800,7 @@ LRESULT Win32Window::WindowProcedure(
         // The monitor may have a new size: centre or fill it again.
         if (!IsIconic(window_) && !IsZoomed(window_))
         {
-            std::string ignored;
-            static_cast<void>(Place(ClientSize(), mode_, ignored));
+            static_cast<void>(Place(ClientSize(), mode_));
         }
         break;
 

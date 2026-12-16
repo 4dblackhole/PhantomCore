@@ -167,8 +167,9 @@ namespace
             ready_ = !waiting;
             if (!ready_ || step_ != Colors.size() || resized_)
                 return step_ <= Colors.size() + 1;
-            std::string error;
-            Require(window_ != nullptr && window_->SetClientSize(ResizedSize, error), "The test window was not resized: " + error);
+            Require(window_ != nullptr, "The test has no window to resize.");
+            const auto refused = window_->SetClientSize(ResizedSize);
+            Require(!refused, "The test window was not resized: " + refused.value_or(std::string{}));
             resized_ = true;
             return true;
         }

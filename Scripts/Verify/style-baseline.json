@@ -202,15 +202,8 @@
   "raw-pointer-member": 1
  },
  "Engine/Platform.Win32/Window/Win32Window.cpp": {
-  "bool-out-error": 4,
   "catch": 1,
   "enum-switch": 1,
   "throw": 10
- },
- "Engine/Platform.Win32/Window/Win32Window.h": {
-  "bool-out-error": 4
- },
- "Engine/Platform.Win32/Window/WindowControl.h": {
-  "bool-out-error": 3
  }
 }
