@@ -4,6 +4,8 @@
 
 #include <Windows.h>
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
@@ -29,18 +31,11 @@ namespace D3D12Detail
     }
 
     // The results a call returns once the device was removed, hung or reset.
+    inline constexpr std::array<HRESULT, 4> DeviceLossResults{
+        DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_HUNG, DXGI_ERROR_DEVICE_RESET, DXGI_ERROR_DRIVER_INTERNAL_ERROR};
     [[nodiscard]] inline bool IsDeviceLoss(const HRESULT result) noexcept
     {
-        switch (result)
-        {
-        case DXGI_ERROR_DEVICE_REMOVED:
-        case DXGI_ERROR_DEVICE_HUNG:
-        case DXGI_ERROR_DEVICE_RESET:
-        case DXGI_ERROR_DRIVER_INTERNAL_ERROR:
-            return true;
-        default:
-            return false;
-        }
+        return std::ranges::find(DeviceLossResults, result) != DeviceLossResults.end();
     }
 
     // The text ThrowIfFailed reports, for a failure that is returned as a value instead (a file that does not

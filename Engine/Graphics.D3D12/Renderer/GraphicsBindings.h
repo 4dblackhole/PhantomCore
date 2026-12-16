@@ -1,5 +1,7 @@
 #pragma once
 
+#include "System/Borrowed.h"
+
 #include <d3d12.h>
 
 #include <array>
@@ -81,16 +83,21 @@ public:
 
     // SetDescriptorHeaps calls that reached the list.
     [[nodiscard]] std::uint32_t HeapBinds() const noexcept { return heapBinds_; }
+    // The renderer lends these bindings to its frame context for the passes that draw during the frame.
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept { return borrows_; }
 
 private:
+    // Borrowed (a COM object, so not Borrowed<T>): the renderer's frame command list, which outlives these bindings.
     ID3D12GraphicsCommandList* commands_;
+    // What the list has bound, only compared to skip a repeated call; their owners keep the objects alive.
     ID3D12DescriptorHeap* heap_{};
-    ID3D12RootSignature* rootSignature_{};
-    ID3D12PipelineState* pipeline_{};
+    ID3D12RootSignature* rootSignature_{}; // Compared only, as heap_.
+    ID3D12PipelineState* pipeline_{};      // Compared only, as heap_.
     D3D12_PRIMITIVE_TOPOLOGY topology_{D3D_PRIMITIVE_TOPOLOGY_UNDEFINED};
     // Bound table start for each root parameter; zero is no table.
     std::array<UINT64, 4> tables_{};
     std::uint32_t heapBinds_{};
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore::D3D12Detail

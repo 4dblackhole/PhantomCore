@@ -102,22 +102,10 @@
   "throw": 21
  },
  "Engine/Graphics.D3D12/Renderer/D3D12Error.h": {
-  "enum-switch": 1,
   "throw": 2
  },
  "Engine/Graphics.D3D12/Renderer/D3D12Renderer.cpp": {
-  "catch": 1,
   "throw": 5
- },
- "Engine/Graphics.D3D12/Renderer/D3D12Renderer.h": {
-  "mutable": 1
- },
- "Engine/Graphics.D3D12/Renderer/FrameDrawRecord.cpp": {
-  "catch": 2,
-  "enum-switch": 1
- },
- "Engine/Graphics.D3D12/Renderer/FrameDrawRecord.h": {
-  "raw-pointer-member": 2
  },
  "Engine/Graphics.D3D12/Renderer/FrameImageReadbackQueue.cpp": {
   "throw": 3
@@ -130,21 +118,9 @@
   "throw": 1
  },
  "Engine/Graphics.D3D12/Renderer/GraphicsBindings.h": {
-  "raw-pointer-member": 4,
   "throw": 1
  },
- "Engine/Graphics.D3D12/Renderer/GraphicsDeviceDiagnostics.cpp": {
-  "enum-switch": 2
- },
- "Engine/Graphics.D3D12/Renderer/GraphicsValidation.cpp": {
-  "catch": 3,
-  "enum-switch": 1
- },
- "Engine/Graphics.D3D12/Renderer/RenderFrameContext.h": {
-  "raw-pointer-member": 2
- },
  "Engine/Graphics.D3D12/Shader/ShaderCompiler.cpp": {
-  "enum-switch": 1,
   "throw": 2
  },
  "Engine/Graphics.D3D12/Text/TextRendering.cpp": {
