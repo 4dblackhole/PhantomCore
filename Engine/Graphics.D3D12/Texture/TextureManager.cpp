@@ -1,4 +1,5 @@
 #include "Texture/TextureManager.h"
+#include "Contract/ContractFailure.h"
 #include <atomic>
 #include <unordered_map>
 #include "Texture/D3D12TextureRendering.h"
@@ -180,7 +181,7 @@ namespace
             textureSet.get());
         if (concrete == nullptr)
         {
-            throw std::invalid_argument(
+            FailContract(
                 "The texture set was not created by this D3D12 backend.");
         }
         return *concrete;
@@ -192,7 +193,7 @@ namespace
         auto* concrete = dynamic_cast<D3D12TextureSet*>(&textureSet);
         if (concrete == nullptr)
         {
-            throw std::invalid_argument(
+            FailContract(
                 "The texture set was not created by this D3D12 backend.");
         }
         return *concrete;
@@ -205,7 +206,7 @@ namespace
             target.get());
         if (concrete == nullptr)
         {
-            throw std::invalid_argument(
+            FailContract(
                 "The render target was not created by this D3D12 backend.");
         }
         return *concrete;
@@ -342,7 +343,7 @@ struct TextureManager::Impl final
         catch (...) // style-allow(catch): closes the list it opened; the failure continues to the caller.
         {
             uploadCommandList_->Close();
-            throw;
+            throw; // style-allow(throw): the same failure, after the cleanup above.
         }
     }
     [[nodiscard]] D3D12_CPU_DESCRIPTOR_HANDLE
@@ -442,6 +443,8 @@ struct TextureManager::Impl::DescriptorBlockPool final
         const std::lock_guard lock(mutex);
         const auto available = std::ranges::find(used, false);
         if (available == used.end())
+            // The run holds more textures than the heap has blocks (a value would change the public texture API).
+            // style-allow(throw): a real error (2-A); Engine::Run reports it.
             throw std::runtime_error("The texture descriptor heap has no free material block.");
         auto lease = std::make_shared<Lease>();
         lease->pool = owner;
@@ -514,7 +517,7 @@ const TextureInfo& TextureSet::Info(const std::size_t index) const
 {
     if (index >= textureInfo_.size())
     {
-        throw std::out_of_range("TextureSet index is out of range.");
+        FailContract("TextureSet index is out of range.");
     }
     return textureInfo_[index];
 }
@@ -525,7 +528,7 @@ UvTransform TextureSet::MakeCoverUvTransform(
 {
     if (targetAspectRatio <= 0.0F)
     {
-        throw std::invalid_argument(
+        FailContract(
             "The target UV aspect ratio must be positive.");
     }
 
@@ -581,7 +584,7 @@ ImagePreparationStatus TextureManager::Impl::PrepareImages(const std::span<const
 {
     RequireOwnerThread();
     if (!initialized_)
-        throw std::logic_error("Image preparation requires an initialized texture manager.");
+        FailContract("Image preparation requires an initialized texture manager.");
     PollPreparation();
     if (auto failure = TakeReportedFailure(requests))
         return std::move(*failure);
@@ -699,7 +702,7 @@ void TextureManager::Impl::RequireOwnerThread() const
 {
     const auto owner = ownerThreadId_.load(std::memory_order_acquire);
     if (owner != 0 && owner != GetCurrentThreadId())
-        throw std::logic_error("Texture operations require the renderer owner thread.");
+        FailContract("Texture operations require the renderer owner thread.");
 }
 
 void TextureManager::Impl::RegisterTextureSet(const std::shared_ptr<D3D12TextureSet>& textureSet)
@@ -714,7 +717,7 @@ std::shared_ptr<D3D12TextureSet> TextureManager::Impl::RequireOwnedTextureSet(
     const auto found = ownedTextureSets_.find(textureSet.get());
     auto owned = found == ownedTextureSets_.end() ? nullptr : found->second.lock();
     if (!owned)
-        throw std::invalid_argument("The texture set does not belong to this texture manager generation.");
+        FailContract("The texture set does not belong to this texture manager generation.");
     return owned;
 }
 
@@ -731,7 +734,7 @@ void TextureManager::Impl::Initialize(
     RequireOwnerThread();
     if (initialized_)
     {
-        throw std::logic_error(
+        FailContract(
             "TextureManager is already initialized.");
     }
 
@@ -787,10 +790,8 @@ void TextureManager::Impl::Initialize(
         D3D12Detail::SetDebugName(*uploadFence_.Get(), L"Texture upload fence");
         uploadFenceEvent_.Reset(CreateEventW(nullptr, FALSE, FALSE, nullptr));
         if (!uploadFenceEvent_)
-        {
-            throw std::runtime_error(
-                "CreateEventW failed for texture uploads.");
-        }
+            // style-allow(throw): a real error (2-A): Windows has no event left at start; Engine::Run reports it.
+            throw std::runtime_error("CreateEventW failed for texture uploads.");
 
         initialized_ = true;
         ownerThreadId_.store(GetCurrentThreadId(), std::memory_order_release);
@@ -798,7 +799,7 @@ void TextureManager::Impl::Initialize(
     catch (...) // style-allow(catch): undoes a half-made initialization; the failure continues to the caller.
     {
         Shutdown();
-        throw;
+        throw; // style-allow(throw): the same failure, after the cleanup above.
     }
 }
 
@@ -905,18 +906,18 @@ std::variant<TextureSetHandle, std::string> TextureManager::Impl::AppendTexture(
     RequireOwnerThread();
     if (!initialized_ || device_ == nullptr || commandQueue_ == nullptr)
     {
-        throw std::logic_error(
+        FailContract(
             "TextureManager must be initialized before appending images.");
     }
     if (textureSet == nullptr || request.path.empty())
     {
-        throw std::invalid_argument(
+        FailContract(
             "Appending a texture requires an existing set and path.");
     }
     const auto mutableSet = RequireOwnedTextureSet(textureSet);
     if (mutableSet->Size() >= MaxTexturesPerSet)
     {
-        throw std::length_error(
+        FailContract(
             "A texture descriptor table cannot contain more than 64 images.");
     }
 
@@ -952,13 +953,13 @@ TextureSetHandle TextureManager::Impl::UploadPixels(
     RequireOwnerThread();
     if (!initialized_ || device_ == nullptr || commandQueue_ == nullptr)
     {
-        throw std::logic_error(
+        FailContract(
             "TextureManager must be initialized before uploading pixels.");
     }
     const std::uint64_t byteCount = static_cast<std::uint64_t>(width) * height * 4;
     if (width == 0 || height == 0 || rgba8.size() != byteCount)
     {
-        throw std::invalid_argument(
+        FailContract(
             "A pixel texture needs a positive size and exactly width * height * 4 RGBA8 bytes.");
     }
     // The caller's pixels are copied once, straight into the upload buffer.
@@ -973,12 +974,12 @@ std::optional<std::string> TextureManager::Impl::ReplaceTexture(
     RequireOwnerThread();
     if (!initialized_ || device_ == nullptr || commandQueue_ == nullptr)
     {
-        throw std::logic_error(
+        FailContract(
             "TextureManager must be initialized before replacing a texture.");
     }
     if (textureSet == nullptr || request.path.empty())
     {
-        throw std::invalid_argument(
+        FailContract(
             "Replacing a texture requires an existing set and path.");
     }
     // Decode first, as for appended files, so a bad file leaves the slot and the upload list untouched.
@@ -1009,9 +1010,9 @@ TextureSetHandle TextureManager::Impl::UploadImage(
         blockStart = target->cpuDescriptorStart;
         index = replacedIndex.value_or(target->Size());
         if (replacedIndex && *replacedIndex >= target->Size())
-            throw std::out_of_range("The replaced texture slot does not exist.");
+            FailContract("The replaced texture slot does not exist.");
         if (index >= MaxTexturesPerSet)
-            throw std::length_error("A texture descriptor table cannot contain more than 64 images.");
+            FailContract("A texture descriptor table cannot contain more than 64 images.");
     }
 
     std::vector<ComPtr<ID3D12Resource>> uploadBuffers;
@@ -1034,7 +1035,7 @@ RenderTargetTextureHandle TextureManager::Impl::CreateRenderTargetTexture(
     const bool ready = initialized_ && device_ != nullptr;
     if (!ready || width == 0 || height == 0)
     {
-        throw std::invalid_argument(
+        FailContract(
             "A render-target texture requires an initialized manager "
             "and a positive size.");
     }
@@ -1099,12 +1100,12 @@ void TextureManager::Impl::ValidateTextureSetRequest(const std::size_t imageCoun
 {
     if (!initialized_ || device_ == nullptr || commandQueue_ == nullptr)
     {
-        throw std::logic_error(
+        FailContract(
             "TextureManager must be initialized before loading images.");
     }
     if (imageCount == 0 || imageCount > MaxTexturesPerSet)
     {
-        throw std::invalid_argument(
+        FailContract(
             "A texture set must contain between 1 and 64 images.");
     }
 }
@@ -1375,7 +1376,7 @@ D3D12_GPU_DESCRIPTOR_HANDLE TextureManager::Impl::GpuDescriptorStart(
     RequireOwnerThread();
     if (!initialized_ || textureSet == nullptr)
     {
-        throw std::invalid_argument(
+        FailContract(
             "A GPU descriptor table requires an initialized manager and texture set.");
     }
     return RequireOwnedTextureSet(textureSet)->gpuDescriptorStart;
@@ -1385,7 +1386,7 @@ TextureDescriptorBlock TextureManager::Impl::AcquireDescriptorBlock()
 {
     RequireOwnerThread();
     if (!initialized_)
-        throw std::logic_error("A descriptor block requires an initialized texture manager.");
+        FailContract("A descriptor block requires an initialized texture manager.");
     auto lease = descriptorBlocks_->Acquire(descriptorBlocks_);
     const std::uint32_t offset = lease->offset;
     return {std::move(lease),
@@ -1401,7 +1402,7 @@ void TextureManager::Impl::BeginRenderTargetPass(
     RequireOwnerThread();
     if (!initialized_ || target == nullptr)
     {
-        throw std::invalid_argument(
+        FailContract(
             "Beginning a texture pass requires an initialized manager and target.");
     }
     D3D12RenderTargetTexture& concreteTarget =
@@ -1457,7 +1458,7 @@ void TextureManager::Impl::EndRenderTargetPass(
     RequireOwnerThread();
     if (!initialized_ || target == nullptr)
     {
-        throw std::invalid_argument(
+        FailContract(
             "Ending a texture pass requires an initialized manager and target.");
     }
     D3D12RenderTargetTexture& concreteTarget =
@@ -1539,7 +1540,7 @@ TextureSetHandle TextureManager::AppendTexture(const TextureSetHandle& textureSe
     const std::uint32_t width, const std::uint32_t height, const std::span<const std::uint8_t> rgba8)
 {
     if (textureSet == nullptr)
-        throw std::invalid_argument("Appending a texture requires an existing set.");
+        FailContract("Appending a texture requires an existing set.");
     return implementation_->UploadPixels(textureSet, std::nullopt, width, height, rgba8);
 }
 
@@ -1547,7 +1548,7 @@ void TextureManager::ReplaceTexture(const TextureSetHandle& textureSet, const st
     const std::uint32_t width, const std::uint32_t height, const std::span<const std::uint8_t> rgba8)
 {
     if (textureSet == nullptr)
-        throw std::invalid_argument("Replacing a texture requires an existing set.");
+        FailContract("Replacing a texture requires an existing set.");
     static_cast<void>(implementation_->UploadPixels(textureSet, index, width, height, rgba8));
 }
 

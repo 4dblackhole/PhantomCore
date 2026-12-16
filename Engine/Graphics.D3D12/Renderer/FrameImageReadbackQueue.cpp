@@ -1,6 +1,7 @@
 #include "Renderer/FrameImageReadbackQueue.h"
 #include "Renderer/D3D12ResourceDescriptions.h"
 #include "Renderer/MappedBuffer.h"
+#include "Contract/ContractFailure.h"
 
 #include <cstring>
 #include <exception>
@@ -35,7 +36,7 @@ void FrameImageReadbackQueue::BeginFrame(
 void FrameImageReadbackQueue::RequireRecording(const std::uint64_t renderIndex) const
 {
     if (!recording_ || renderIndex != renderIndex_)
-        throw std::logic_error("A frame image request requires the current frame's RenderContext.");
+        FailContract("A frame image request requires the current frame's RenderContext.");
 }
 
 std::shared_future<RgbaImage> FrameImageReadbackQueue::Request(std::uint64_t renderIndex)
@@ -76,7 +77,7 @@ FrameImageReadbackQueue::Readback FrameImageReadbackQueue::Layout() const
 {
     const auto targetDescription = target_->GetDesc();
     if (targetDescription.Format != DXGI_FORMAT_R8G8B8A8_UNORM)
-        throw std::logic_error("Frame image readback requires an RGBA output target.");
+        FailContract("Frame image readback requires an RGBA output target.");
     Readback readback;
     readback.width = static_cast<std::uint32_t>(targetDescription.Width);
     readback.height = targetDescription.Height;
@@ -106,6 +107,7 @@ FrameImageReadbackQueue::PendingImage FrameImageReadbackQueue::CreatePendingImag
     pending.image.height = pending.readback.height;
     pending.image.pixels.resize(static_cast<std::size_t>(pending.image.width) * pending.image.height * 4);
     if (FAILED(CreateBuffer(pending.readback)))
+        // style-allow(throw): a real error (2-A): the GPU has no memory for the buffer; Engine::Run reports it.
         throw std::runtime_error("Failed to allocate a frame image readback buffer.");
     pending.future = pending.promise.get_future().share();
     return pending;

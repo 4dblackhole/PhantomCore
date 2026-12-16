@@ -118,6 +118,8 @@
     <ClCompile Include="App\TextCaretTests.cpp" />
     <ClCompile Include="App\TextRenderingTests.cpp" />
     <ClCompile Include="App\TextPixelTests.cpp" />
+    <ClCompile Include="App\ChildProcess.cpp" />
+    <ClCompile Include="App\GraphicsContractTests.cpp" />
     <ClCompile Include="App\ImageReadbackTests.cpp" />
     <ClCompile Include="App\ImageFileSaveTests.cpp" />
     <ClCompile Include="App\PointerClaimTests.cpp" />
@@ -135,6 +137,8 @@
     <ClInclude Include="App\ReleasedImageDeviceTests.h" />
     <ClInclude Include="App\ImageSlotReuseTests.h" />
     <ClInclude Include="App\FileImageTests.h" />
+    <ClInclude Include="App\ChildProcess.h" />
+    <ClInclude Include="App\GraphicsContractTests.h" />
     <ClInclude Include="App\ImageReadbackTests.h" />
     <ClInclude Include="App\ImageFileSaveTests.h" />
     <ClInclude Include="App\PointerClaimTests.h" />
