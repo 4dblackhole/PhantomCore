@@ -50,7 +50,7 @@ namespace
         {
             TextRenderSystem& text = services.textRendering;
             TextDrawCommand command;
-            command.style.font = text.LoadSystemFont(L"Segoe UI");
+            command.style.font = std::get<FontHandle>(text.TryLoadSystemFont(L"Segoe UI"));
             command.style.fontSizePixels = 24.0F;
             command.layoutSizePixels = {2000.0F, 40.0F};
             Require(text.CreateLayout(L"plain", command)->CaretStopsPixels().empty(),

@@ -50,8 +50,8 @@ public:
     // ImageFitExtent; {} keeps the file's size); its mip levels draw it smaller. The same path and step returns the
     // same handle until ReleaseImage releases it. A live image of the path that covers the step lends its texture
     // instead of reading again (ImageStepCovers); the step still gets its own handle, released on its own.
-    // A file that is missing or does not decode is expected (user content): the decoder's reason is returned
-    // and nothing is loaded or used up. A failing device or WIC itself still throws.
+    // A file that is missing or does not decode, or an empty path, is expected (user content): the reason is
+    // returned and nothing is loaded or used up. A failing device or WIC itself still throws.
     // One virtual per operation: the path forms below are wrappers, so a backend overrides only these.
     [[nodiscard]] virtual std::variant<ImageHandle, std::string> LoadImageFile(
         const std::filesystem::path& path, ImageFit fit) = 0;
@@ -99,8 +99,8 @@ public:
     // width * height * 4 bytes (copied). Use it like a file image in sprites and draw packets.
     // Call on the engine thread (Initialize, Update or Render). It lives until ReleaseImage or
     // renderer shutdown. While MaxPixelImages slots are alive or still waiting for their frames
-    // (see ReleaseImage) there is no room: the reason is returned and nothing is made. Throws
-    // std::invalid_argument for an empty size or a wrong byte count. A backend without textures
+    // (see ReleaseImage) there is no room: the reason is returned and nothing is made, and so is
+    // an empty size or a wrong byte count. A backend without textures
     // (a test fake) returns an empty handle; draw nothing or fall back on that.
     [[nodiscard]] virtual std::variant<ImageHandle, std::string> CreatePixelImage(
         std::uint32_t, std::uint32_t, std::span<const std::uint8_t>)

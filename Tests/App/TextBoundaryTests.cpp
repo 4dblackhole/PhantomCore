@@ -1,4 +1,5 @@
 #include "TextBoundaryTests.h"
+#include "GraphicsContractTests.h"
 #include "PhantomCore.h"
 
 #include <array>
@@ -31,18 +32,99 @@ namespace
         if (!condition)
             throw std::runtime_error(message);
     }
-    template <typename Exception, typename Function> void Throws(const std::string &what, Function function)
+    // The values the text system refuses: each ends the program as a broken contract (Visual2D and the game make
+    // text styles from constants and their layout), so each is checked in a child process.
+    struct TextRefusal
     {
-        try
-        {
-            function();
-        }
-        catch (const Exception &)
-        {
-            return;
-        }
-        throw std::runtime_error(what + " must be refused.");
+        std::string_view kind;
+        std::string_view what;
+    };
+    constexpr std::string_view SizeRefused = "Text font size must be positive and finite.";
+    constexpr std::string_view LayoutRefused = "Text layout size must be positive and finite.";
+    constexpr std::string_view WeightRefused = "Text font weight must be in 1..999.";
+    constexpr std::array<TextRefusal, 17> TextRefusals{{
+        {"size-zero", SizeRefused}, {"size-negative", SizeRefused}, {"size-nan", SizeRefused},
+        {"size-infinite", SizeRefused}, {"width-zero", LayoutRefused}, {"width-negative", LayoutRefused},
+        {"width-nan", LayoutRefused}, {"width-infinite", LayoutRefused}, {"height-zero", LayoutRefused},
+        {"height-negative", LayoutRefused}, {"height-nan", LayoutRefused}, {"height-infinite", LayoutRefused},
+        {"weight-zero", WeightRefused}, {"weight-1000", WeightRefused},
+        {"no-font", "TextStyle requires a valid FontHandle."}, {"empty-layout", "A prepared text layout is required."},
+        {"outside-frame", "Text submission requires an open frame."},
+    }};
+    // The refused value of a kind: "size-nan" is NaN, and so on.
+    [[nodiscard]] float RefusedValue(const std::string_view kind)
+    {
+        if (kind.ends_with("-negative"))
+            return -1.0F;
+        if (kind.ends_with("-nan"))
+            return NotANumber;
+        return kind.ends_with("-infinite") ? Infinite : 0.0F;
     }
+
+    // A headless engine that submits one refused text command: in Initialize for "outside-frame", else in its first
+    // frame. FailContract ends it; a run that ends normally did not refuse the value.
+    class RefusedTextClient final : public IGameClient
+    {
+      public:
+        explicit RefusedTextClient(const std::string_view refusal) : refusal_(refusal) {}
+        EngineConfig GetEngineConfig() const override
+        {
+            EngineConfig config;
+            config.showWindow = false;
+            config.audio.preferredBackend = AudioOutputBackend::NoSound;
+            return config;
+        }
+        void Initialize(const EngineServices &services) override
+        {
+            text_ = &services.textRendering;
+            font_ = std::get<FontHandle>(text_->TryLoadSystemFont(L"Segoe UI"));
+            if (refusal_ == "outside-frame")
+                text_->Submit(L"A", Command());
+        }
+        bool Update(const UpdateContext &) override { return frames_ < 2; }
+        void Render(const RenderContext &) override
+        {
+            ++frames_;
+            auto command = Command();
+            const float value = RefusedValue(refusal_);
+            if (refusal_.starts_with("size-"))
+                command.style.fontSizePixels = value;
+            else if (refusal_.starts_with("width-"))
+                command.layoutSizePixels = {value, 10.0F};
+            else if (refusal_.starts_with("height-"))
+                command.layoutSizePixels = {10.0F, value};
+            else if (refusal_ == "weight-zero")
+                command.style.fontWeight = 0;
+            else if (refusal_ == "weight-1000")
+                command.style.fontWeight = 1000;
+            else if (refusal_ == "no-font")
+                command.style.font = nullptr;
+            else if (refusal_ == "layout-weight-zero")
+            {
+                command.style.fontWeight = 0;
+                static_cast<void>(text_->CreateLayout(L"WWWW", command));
+            }
+            if (refusal_ == "empty-layout")
+                text_->Submit(TextLayoutHandle{}, command);
+            else
+                text_->Submit(L"A", command);
+        }
+        void OnResize(std::uint32_t, std::uint32_t) override {}
+        void Shutdown() noexcept override {}
+
+      private:
+        [[nodiscard]] TextDrawCommand Command() const
+        {
+            TextDrawCommand command;
+            command.style.font = font_;
+            command.style.fontSizePixels = 16.0F;
+            return command;
+        }
+        std::string refusal_;
+        TextRenderSystem *text_{}; // The engine's, alive until Shutdown.
+        FontHandle font_;
+        int frames_{};
+    };
 
     // Each step draws one frame and then checks that frame's statistics.
     struct Step
@@ -60,8 +142,11 @@ namespace
         {
             if (line.starts_with("text: every glyph atlas page"))
                 ++skippedGlyphLines;
+            if (line.starts_with("Visual2D font not loaded"))
+                ++fontNotLoadedLines;
         }
         std::size_t skippedGlyphLines{};
+        std::size_t fontNotLoadedLines{};
         void OnGraphicsDeviceLost(const GraphicsDeviceLossReport &) noexcept override { std::cerr << "device lost" << std::endl; }
         FatalErrorPresentation OnFatalError(const std::string_view message) noexcept override
         {
@@ -89,8 +174,7 @@ namespace
         {
             text_ = &services.textRendering;
             visuals_ = &services.visual2DRendering;
-            font_ = text_->LoadSystemFont(L"Segoe UI");
-            Throws<std::logic_error>("Text outside a frame", [&] { text_->Submit(L"A", Command()); });
+            font_ = std::get<FontHandle>(text_->TryLoadSystemFont(L"Segoe UI"));
             AddRefusals();
             AddStrings();
             AddSizes();
@@ -98,6 +182,7 @@ namespace
             AddLayoutCacheLimit();
             AddFullAtlas();
             AddLabels();
+            AddFontNotLoaded();
         }
         bool Update(const UpdateContext &) override
         {
@@ -148,32 +233,13 @@ namespace
             steps_.push_back({std::move(name), std::move(draw), std::move(check)});
         }
 
-        // Values the header refuses. The text after a refusal still draws.
+        // The refused values end the program (checked in child processes before this run); ordinary text draws.
         void AddRefusals()
         {
-            Add("refused values", [this](const RenderContext &) {
-                for (const float size : {0.0F, -1.0F, NotANumber, Infinite})
-                    Throws<std::invalid_argument>("A font size of " + std::to_string(size), [&] { text_->Submit(L"A", Command(size)); });
-                for (const float length : {0.0F, -1.0F, NotANumber, Infinite})
-                {
-                    auto command = Command();
-                    command.layoutSizePixels = {length, 10.0F};
-                    Throws<std::invalid_argument>("A layout width of " + std::to_string(length), [&] { text_->Submit(L"A", command); });
-                    command.layoutSizePixels = {10.0F, length};
-                    Throws<std::invalid_argument>("A layout height of " + std::to_string(length), [&] { text_->Submit(L"A", command); });
-                }
-                for (const std::uint16_t weight : {std::uint16_t{0}, std::uint16_t{1000}})
-                {
-                    auto command = Command();
-                    command.style.fontWeight = weight;
-                    Throws<std::invalid_argument>("A weight of " + std::to_string(weight), [&] { text_->Submit(L"A", command); });
-                }
-                auto noFont = Command();
-                noFont.style.font = nullptr;
-                Throws<std::invalid_argument>("Text without a font", [&] { text_->Submit(L"A", noFont); });
-                Throws<std::invalid_argument>("An empty layout handle", [&] { text_->Submit(TextLayoutHandle{}, Command()); });
-                text_->Submit(L"ABC", Command());
-            }, [](const TextRenderStatistics &statistics) { Require(statistics.submittedGlyphs == 3, "Text after refusals must draw."); });
+            Add("ordinary text", [this](const RenderContext &) { text_->Submit(L"ABC", Command()); },
+                [](const TextRenderStatistics &statistics) {
+                    Require(statistics.submittedGlyphs == 3, "Text must draw.");
+                });
             Add("lowest and highest weight", [this](const RenderContext &) {
                 for (const std::uint16_t weight : {std::uint16_t{1}, std::uint16_t{999}})
                 {
@@ -347,6 +413,25 @@ namespace
             text("a surrogate pair across the limit", std::wstring(999, L'A') + L"\U0001D11E" + std::wstring(10, L'A'), LabelLimit + 2);
         }
 
+        // A label whose font does not load: one diagnostics line, no glyphs, the run goes on (twice: not read again).
+        void AddFontNotLoaded()
+        {
+            auto &label = CreateLabel(missingFontCanvas_.Root(), {-630, 290, 1200, 60}, L"ABC", "Missing font");
+            label.GetComponent<TextVisualComponent>()->SetFont({TextFontSource::System, L"PhantomCore No Such Family"});
+            for (const std::string_view frame : {"first", "second"})
+                Add("a font that does not load, " + std::string(frame) + " frame", [this](const RenderContext &context) {
+                    missingFontCanvas_.SetViewportSize({1920, 1080});
+                    visuals_->SubmitScreen(missingFontCanvas_, context);
+                }, [this](const TextRenderStatistics &statistics) {
+                    Require(statistics.submittedGlyphs == 0, "Text of a font that does not load is not drawn.");
+                    Require(sink_.fontNotLoadedLines == 1, "A font that does not load is reported once.");
+                });
+            Add("text after a font that does not load", [this](const RenderContext &) { text_->Submit(L"ABC", Command()); },
+                [](const TextRenderStatistics &statistics) {
+                    Require(statistics.submittedGlyphs == 3, "Text must draw after a font that does not load.");
+                });
+        }
+
         void AddClips()
         {
             Add("clips that show nothing", [this](const RenderContext &) {
@@ -400,6 +485,7 @@ namespace
         TextRenderSystem *text_{}; // The engine's, alive until Shutdown.
         Visual2DRenderSystem *visuals_{}; // The engine's, alive until Shutdown.
         Visual2DCanvas canvas_{{1280, 720}};
+        Visual2DCanvas missingFontCanvas_{{1280, 720}};
         Visual2DNode *label_{}; // canvas_'s.
         std::optional<float> labelWidth_;
         float widthOf999_{}, widthOf1000_{};
@@ -410,8 +496,17 @@ namespace
     };
 } // namespace
 
+int RunTextContractViolation(const std::string_view refusal)
+{
+    return Run(std::make_unique<RefusedTextClient>(refusal));
+}
+
 int TestTextBoundaries()
 {
+    for (const auto &refusal : TextRefusals)
+        if (!BreaksGraphicsContract("text:" + std::string(refusal.kind), refusal.what))
+            return EXIT_FAILURE;
+    std::cout << "Text boundary: " << TextRefusals.size() << " refused values each end the program.\n";
     bool completed = false;
     ErrorSink sink;
     GraphicsDiagnostics diagnostics;

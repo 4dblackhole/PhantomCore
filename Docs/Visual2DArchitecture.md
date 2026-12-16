@@ -422,7 +422,7 @@ renderContext.visual2DRendering->SubmitScreen(canvas, renderContext);
 - 패널은 투명 메시와 같다: 깊이 검사를 하고 깊이를 쓰지 않는다. 월드 투명 메시 사이의 순서는 제출 순서다.
 - 투명한 영역은 뒤쪽 3D 물체를 보여 준다.
 - 내부 타깃의 픽셀 수는 Canvas 논리 폭·높이를 올림한 값이다. 해상도를 따로 정하는 API는 없다.
-- `surfaceWorldSize`가 양의 유한값이 아니거나 Canvas가 최대 텍스처 크기를 넘으면 `std::invalid_argument`다.
+- `surfaceWorldSize`가 양의 유한값이 아니거나 Canvas가 최대 텍스처 크기를 넘으면 계약 위반(`FailContract`)이다.
 - 제출마다 snapshot이 따로다. 제출 뒤 Canvas를 고쳐 다시 제출하거나 해제해도 앞선 패널은 바뀌지 않는다.
 
 검증: `PhantomCore.Collision.Tests.exe --visual2d-pixels`.

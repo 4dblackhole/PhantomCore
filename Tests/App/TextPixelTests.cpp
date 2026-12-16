@@ -69,7 +69,7 @@ namespace
         }
         void Initialize(const EngineServices &services) override
         {
-            fixture_.font = services.textRendering.LoadSystemFont(L"Segoe UI");
+            fixture_.font = std::get<FontHandle>(services.textRendering.TryLoadSystemFont(L"Segoe UI"));
         }
         bool Update(const UpdateContext &) override
         {
