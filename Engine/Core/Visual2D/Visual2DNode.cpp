@@ -549,9 +549,9 @@ Visual2DNode::HitResult Visual2DNode::HitTest(
         return {};
     }
 
-    EnsurePaintOrder();
-    for (auto iterator = paintOrder_.rbegin();
-        iterator != paintOrder_.rend(); ++iterator)
+    const std::vector<Visual2DNode*>& paintOrder = PaintOrder();
+    for (auto iterator = paintOrder.rbegin();
+        iterator != paintOrder.rend(); ++iterator)
     {
         HitResult childHit = (*iterator)->HitTest(
             canvasPosition,
@@ -617,15 +617,16 @@ std::optional<Point> Visual2DNode::MapCanvasPointToLocal(
     return localPosition;
 }
 
-Visual2DNode* Visual2DNode::Find(const NodeId id) noexcept
+template <typename Node>
+Node* Visual2DNode::FindIn(Node& node, const NodeId id) noexcept
 {
-    if (id_ == id)
+    if (node.id_ == id)
     {
-        return this;
+        return &node;
     }
-    for (const std::unique_ptr<Visual2DNode>& child : children_)
+    for (const std::unique_ptr<Visual2DNode>& child : node.children_)
     {
-        if (Visual2DNode* found = child->Find(id); found != nullptr)
+        if (Node* found = FindIn<Node>(*child, id); found != nullptr)
         {
             return found;
         }
@@ -633,9 +634,14 @@ Visual2DNode* Visual2DNode::Find(const NodeId id) noexcept
     return nullptr;
 }
 
+Visual2DNode* Visual2DNode::Find(const NodeId id) noexcept
+{
+    return FindIn(*this, id);
+}
+
 const Visual2DNode* Visual2DNode::Find(const NodeId id) const noexcept
 {
-    return const_cast<Visual2DNode*>(this)->Find(id);
+    return FindIn(*this, id);
 }
 
 Visual2DNode::RemovalContext* Visual2DNode::ActiveRemovals() noexcept
@@ -780,8 +786,7 @@ void Visual2DNode::CollectDrawPackets(
         packets[index].clipBounds = activeClip;
     }
 
-    EnsurePaintOrder();
-    for (const Visual2DNode* child : paintOrder_)
+    for (const Visual2DNode* child : PaintOrder())
     {
         child->CollectDrawPackets(packets, activeClip);
     }
@@ -818,30 +823,28 @@ void Visual2DNode::DispatchPointerEvent(
 
 void Visual2DNode::InvalidatePaintOrder() noexcept
 {
-    paintOrderDirty_ = true;
+    paintOrder_.Invalidate();
 }
 
-void Visual2DNode::EnsurePaintOrder() const
+const std::vector<Visual2DNode*>& Visual2DNode::PaintOrder() const
 {
-    if (!paintOrderDirty_)
-    {
-        return;
-    }
-
-    paintOrder_.clear();
-    paintOrder_.reserve(children_.size());
-    for (const std::unique_ptr<Visual2DNode>& child : children_)
-    {
-        paintOrder_.push_back(child.get());
-    }
-    std::stable_sort(
-        paintOrder_.begin(),
-        paintOrder_.end(),
-        [](const Visual2DNode* left, const Visual2DNode* right)
+    return paintOrder_.Get(
+        [this](std::vector<Visual2DNode*>& order)
         {
-            return left->zIndex_ < right->zIndex_;
+            order.clear();
+            order.reserve(children_.size());
+            for (const std::unique_ptr<Visual2DNode>& child : children_)
+            {
+                order.push_back(child.get());
+            }
+            std::stable_sort(
+                order.begin(),
+                order.end(),
+                [](const Visual2DNode* left, const Visual2DNode* right)
+                {
+                    return left->zIndex_ < right->zIndex_;
+                });
         });
-    paintOrderDirty_ = false;
 }
 
 void Visual2DNode::SetHovered(const bool hovered) noexcept

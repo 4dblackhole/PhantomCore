@@ -340,26 +340,22 @@ float Camera::FarPlane() const noexcept
 
 Float4x4 Camera::ViewMatrix() const noexcept
 {
-    UpdateViewMatrix();
-    return viewMatrix_;
+    return View();
 }
 
 Float4x4 Camera::ProjectionMatrix() const noexcept
 {
-    UpdateProjectionMatrix();
-    return projectionMatrix_;
+    return Projection();
 }
 
 Float4x4 Camera::ViewProjectionMatrix() const noexcept
 {
-    UpdateViewProjectionMatrix();
-    return viewProjectionMatrix_;
+    return ViewProjection();
 }
 
 const ViewFrustum& Camera::Frustum() const noexcept
 {
-    UpdateFrustum();
-    return frustum_;
+    return frustum_.Get([this](ViewFrustum& frustum) { frustum = MakeViewFrustum(ViewProjection()); });
 }
 
 float Camera::ClampPitch(const float pitchRadians) noexcept
@@ -372,81 +368,60 @@ float Camera::ClampPitch(const float pitchRadians) noexcept
 
 void Camera::MarkViewDirty() noexcept
 {
-    viewDirty_ = true;
-    viewProjectionDirty_ = true;
-    frustumDirty_ = true;
+    view_.Invalidate();
+    viewProjection_.Invalidate();
+    frustum_.Invalidate();
 }
 
 void Camera::MarkProjectionDirty() noexcept
 {
-    projectionDirty_ = true;
-    viewProjectionDirty_ = true;
-    frustumDirty_ = true;
+    projection_.Invalidate();
+    viewProjection_.Invalidate();
+    frustum_.Invalidate();
 }
 
-void Camera::UpdateViewMatrix() const noexcept
+const Float4x4& Camera::View() const noexcept
 {
-    if (!viewDirty_)
-    {
-        return;
-    }
-
-    viewMatrix_ = NativeMath::StoreFloat4x4(
-        XMMatrixLookToLH(
-            NativeMath::LoadFloat3(position_),
-            ForwardVector(yawRadians_, pitchRadians_),
-            XMVectorSet(0.0F, 1.0F, 0.0F, 0.0F)));
-    viewDirty_ = false;
+    return view_.Get(
+        [this](Float4x4& view)
+        {
+            view = NativeMath::StoreFloat4x4(
+                XMMatrixLookToLH(
+                    NativeMath::LoadFloat3(position_),
+                    ForwardVector(yawRadians_, pitchRadians_),
+                    XMVectorSet(0.0F, 1.0F, 0.0F, 0.0F)));
+        });
 }
 
-void Camera::UpdateProjectionMatrix() const noexcept
+const Float4x4& Camera::Projection() const noexcept
 {
-    if (!projectionDirty_)
-    {
-        return;
-    }
-
-    const XMMATRIX projection =
-        projectionType_ == CameraProjectionType::Orthographic
-        ? XMMatrixOrthographicLH(
-            orthographicWidth_,
-            orthographicHeight_,
-            nearPlane_,
-            farPlane_)
-        : XMMatrixPerspectiveFovLH(
-            verticalFieldOfViewRadians_,
-            perspectiveAspectRatio_,
-            nearPlane_,
-            farPlane_);
-    projectionMatrix_ = NativeMath::StoreFloat4x4(projection);
-    projectionDirty_ = false;
+    return projection_.Get(
+        [this](Float4x4& projection)
+        {
+            const XMMATRIX matrix =
+                projectionType_ == CameraProjectionType::Orthographic
+                ? XMMatrixOrthographicLH(
+                    orthographicWidth_,
+                    orthographicHeight_,
+                    nearPlane_,
+                    farPlane_)
+                : XMMatrixPerspectiveFovLH(
+                    verticalFieldOfViewRadians_,
+                    perspectiveAspectRatio_,
+                    nearPlane_,
+                    farPlane_);
+            projection = NativeMath::StoreFloat4x4(matrix);
+        });
 }
 
-void Camera::UpdateViewProjectionMatrix() const noexcept
+const Float4x4& Camera::ViewProjection() const noexcept
 {
-    UpdateViewMatrix();
-    UpdateProjectionMatrix();
-    if (!viewProjectionDirty_)
-    {
-        return;
-    }
-
-    viewProjectionMatrix_ = NativeMath::StoreFloat4x4(
-        NativeMath::LoadFloat4x4(viewMatrix_) *
-            NativeMath::LoadFloat4x4(projectionMatrix_));
-    viewProjectionDirty_ = false;
-}
-
-void Camera::UpdateFrustum() const noexcept
-{
-    UpdateViewProjectionMatrix();
-    if (!frustumDirty_)
-    {
-        return;
-    }
-
-    frustum_ = MakeViewFrustum(viewProjectionMatrix_);
-    frustumDirty_ = false;
+    return viewProjection_.Get(
+        [this](Float4x4& viewProjection)
+        {
+            viewProjection = NativeMath::StoreFloat4x4(
+                NativeMath::LoadFloat4x4(View()) * NativeMath::LoadFloat4x4(Projection()));
+        });
 }
 
 } // namespace PhantomCore

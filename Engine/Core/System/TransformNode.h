@@ -2,6 +2,8 @@
 
 // System feature: reusable hierarchical local and world transforms.
 
+#include "System/LazyValue.h"
+
 #include "../../Math/Math.h"
 
 #include <span>
@@ -14,7 +16,7 @@ namespace PhantomCore
 class TransformNode final
 {
 public:
-    TransformNode();
+    TransformNode() = default;
     ~TransformNode();
 
     TransformNode(const TransformNode&) = delete;
@@ -56,16 +58,15 @@ public:
 
 private:
     void MarkWorldDirty() noexcept;
-    void UpdateWorld() const;
 
     Float3 position_{0.0F, 0.0F, 0.0F};
     Float3 scale_{1.0F, 1.0F, 1.0F};
     Float3 pivot_{};
     Float4 rotation_{0.0F, 0.0F, 0.0F, 1.0F};
-    mutable Float4x4 world_{};
+    LazyValue<Float4x4> world_;
+    // Not owned: the link is two-way and neither end owns the other (see SetParent); a destroyed node unlinks itself.
     TransformNode* parent_{};
     std::vector<TransformNode*> children_;
-    mutable bool worldDirty_{true};
 };
 
 } // namespace PhantomCore

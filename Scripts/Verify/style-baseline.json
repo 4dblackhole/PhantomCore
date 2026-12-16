@@ -91,18 +91,12 @@
  "Engine/Core/Diagnostics/EngineDiagnostics.h": {
   "raw-pointer-member": 1
  },
- "Engine/Core/Rendering/RenderContext.h": {
-  "raw-pointer-member": 4
- },
  "Engine/Core/Scene/SceneManager.cpp": {
   "catch": 1,
   "throw": 6
  },
  "Engine/Core/System/Camera.cpp": {
   "throw": 4
- },
- "Engine/Core/System/Camera.h": {
-  "mutable": 8
  },
  "Engine/Core/System/HighResolutionClock.cpp": {
   "throw": 1
@@ -113,12 +107,7 @@
  "Engine/Core/System/TransformNode.cpp": {
   "throw": 1
  },
- "Engine/Core/System/TransformNode.h": {
-  "mutable": 2,
-  "raw-pointer-member": 1
- },
  "Engine/Core/Visual2D/ScreenVisual2DManager.cpp": {
-  "const-cast": 1,
   "throw": 5
  },
  "Engine/Core/Visual2D/Visual2DCanvas.cpp": {
@@ -128,14 +117,9 @@
   "throw": 12
  },
  "Engine/Core/Visual2D/Visual2DNode.cpp": {
-  "const-cast": 1,
   "throw": 8
  },
  "Engine/Core/Visual2D/Visual2DNode.h": {
-  "const-cast": 1,
-  "mutable": 2,
-  "raw-pointer-member": 3,
-  "shared-ptr-reason": 1,
   "throw": 1
  },
  "Engine/Core/Visual2D/Visual2DSurface.cpp": {
