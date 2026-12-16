@@ -59,7 +59,7 @@ namespace
             }
             return result;
         }
-        catch (...)
+        catch (...) // style-allow(catch): a message that cannot be read (no memory) leaves the report without it.
         {
             return {Status::ReadFailed, {}};
         }
@@ -146,20 +146,20 @@ namespace
             std::uint32_t resultCode = 0;
             try
             {
-                throw;
+                throw; // style-allow(throw): reads the failure being handled to learn the call that lost the device.
             }
-            catch (const GraphicsDeviceLostError& lost)
+            catch (const GraphicsDeviceLostError& lost) // style-allow(catch): as above
             {
                 operation = lost.Operation();
                 resultCode = lost.ResultCode();
             }
-            catch (...)
+            catch (...) // style-allow(catch): another failure names no call; the report still goes out.
             {
             }
             if (const auto report = renderer.DeviceLossReport(operation, resultCode))
                 sink->OnGraphicsDeviceLost(*report);
         }
-        catch (...)
+        catch (...) // style-allow(catch): the report of a failure must not throw over the failure itself (noexcept).
         {
         }
     }
@@ -652,6 +652,7 @@ namespace
                 config.audioBackendFactory,
                 config.audioClipBackendFactory))
         {
+            // style-allow(throw): audio that cannot start on this PC is a real error; Run reports it.
             throw std::runtime_error(
                 "Audio initialization failed: " + *audioError);
         }
@@ -691,7 +692,7 @@ namespace
             {
                 renderer.WaitForGpu();
             }
-            catch (...)
+            catch (...) // style-allow(catch): a device lost while a failure unwinds; the first failure is reported.
             {
             }
             client.Shutdown();
@@ -769,7 +770,7 @@ static int RunClient(std::unique_ptr<IGameClient> client,
             audioSystem.Shutdown();
             return EXIT_SUCCESS;
         }
-        catch (...)
+        catch (...) // style-allow(catch): releases the Client before its services, then passes the failure on.
         {
             ShutdownAfterFailure(
                 *client,
@@ -777,10 +778,10 @@ static int RunClient(std::unique_ptr<IGameClient> client,
                 renderer,
                 audioSystem,
                 diagnosticSink);
-            throw;
+            throw; // style-allow(throw): as above
         }
     }
-    catch (const std::exception& exception)
+    catch (const std::exception& exception) // style-allow(catch): the engine's one boundary for real errors (2-A).
     {
         ReportFatalError(exception, showErrorDialog, diagnosticSink);
         return EXIT_FAILURE;
