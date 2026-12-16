@@ -4,6 +4,7 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -37,32 +38,46 @@ namespace
         return FormatHResult(static_cast<HRESULT>(value)).substr(6);
     }
 
+    // The breadcrumb operations the engine records, by name; any other is reported by number.
+    struct OperationEntry
+    {
+        D3D12_AUTO_BREADCRUMB_OP operation;
+        // A string literal.
+        const char* name;
+    };
+    constexpr std::array<OperationEntry, 9> Operations{{
+        {D3D12_AUTO_BREADCRUMB_OP_DRAWINSTANCED, "DrawInstanced"},
+        {D3D12_AUTO_BREADCRUMB_OP_DRAWINDEXEDINSTANCED, "DrawIndexedInstanced"},
+        {D3D12_AUTO_BREADCRUMB_OP_COPYBUFFERREGION, "CopyBufferRegion"},
+        {D3D12_AUTO_BREADCRUMB_OP_COPYTEXTUREREGION, "CopyTextureRegion"},
+        {D3D12_AUTO_BREADCRUMB_OP_COPYRESOURCE, "CopyResource"},
+        {D3D12_AUTO_BREADCRUMB_OP_CLEARRENDERTARGETVIEW, "ClearRenderTargetView"},
+        {D3D12_AUTO_BREADCRUMB_OP_CLEARDEPTHSTENCILVIEW, "ClearDepthStencilView"},
+        {D3D12_AUTO_BREADCRUMB_OP_RESOURCEBARRIER, "ResourceBarrier"},
+        {D3D12_AUTO_BREADCRUMB_OP_PRESENT, "Present"},
+    }};
+
     [[nodiscard]] const char* OperationName(const D3D12_AUTO_BREADCRUMB_OP operation) noexcept
     {
-        switch (operation)
-        {
-        case D3D12_AUTO_BREADCRUMB_OP_DRAWINSTANCED:
-            return "DrawInstanced";
-        case D3D12_AUTO_BREADCRUMB_OP_DRAWINDEXEDINSTANCED:
-            return "DrawIndexedInstanced";
-        case D3D12_AUTO_BREADCRUMB_OP_COPYBUFFERREGION:
-            return "CopyBufferRegion";
-        case D3D12_AUTO_BREADCRUMB_OP_COPYTEXTUREREGION:
-            return "CopyTextureRegion";
-        case D3D12_AUTO_BREADCRUMB_OP_COPYRESOURCE:
-            return "CopyResource";
-        case D3D12_AUTO_BREADCRUMB_OP_CLEARRENDERTARGETVIEW:
-            return "ClearRenderTargetView";
-        case D3D12_AUTO_BREADCRUMB_OP_CLEARDEPTHSTENCILVIEW:
-            return "ClearDepthStencilView";
-        case D3D12_AUTO_BREADCRUMB_OP_RESOURCEBARRIER:
-            return "ResourceBarrier";
-        case D3D12_AUTO_BREADCRUMB_OP_PRESENT:
-            return "Present";
-        default:
-            return nullptr;
-        }
+        const auto found = std::ranges::find(Operations, operation, &OperationEntry::operation);
+        return found != Operations.end() ? found->name : nullptr;
     }
+
+    // The device removed reasons named in a report; any other is written as its HRESULT.
+    struct ReasonEntry
+    {
+        HRESULT reason;
+        // A string literal.
+        const char* name;
+    };
+    constexpr std::array<ReasonEntry, 6> RemovedReasons{{
+        {S_OK, "S_OK"},
+        {DXGI_ERROR_DEVICE_HUNG, "DXGI_ERROR_DEVICE_HUNG"},
+        {DXGI_ERROR_DEVICE_REMOVED, "DXGI_ERROR_DEVICE_REMOVED"},
+        {DXGI_ERROR_DEVICE_RESET, "DXGI_ERROR_DEVICE_RESET"},
+        {DXGI_ERROR_DRIVER_INTERNAL_ERROR, "DXGI_ERROR_DRIVER_INTERNAL_ERROR"},
+        {DXGI_ERROR_INVALID_CALL, "DXGI_ERROR_INVALID_CALL"},
+    }};
 
     [[nodiscard]] std::string DescribeOperation(const D3D12_AUTO_BREADCRUMB_OP operation)
     {
@@ -148,23 +163,8 @@ std::optional<GraphicsMemoryInfo> QueryGraphicsMemory(IDXGIAdapter3& adapter) no
 
 std::string DeviceRemovedReasonName(const HRESULT reason)
 {
-    switch (reason)
-    {
-    case S_OK:
-        return "S_OK";
-    case DXGI_ERROR_DEVICE_HUNG:
-        return "DXGI_ERROR_DEVICE_HUNG";
-    case DXGI_ERROR_DEVICE_REMOVED:
-        return "DXGI_ERROR_DEVICE_REMOVED";
-    case DXGI_ERROR_DEVICE_RESET:
-        return "DXGI_ERROR_DEVICE_RESET";
-    case DXGI_ERROR_DRIVER_INTERNAL_ERROR:
-        return "DXGI_ERROR_DRIVER_INTERNAL_ERROR";
-    case DXGI_ERROR_INVALID_CALL:
-        return "DXGI_ERROR_INVALID_CALL";
-    default:
-        return FormatHResult(reason);
-    }
+    const auto found = std::ranges::find(RemovedReasons, reason, &ReasonEntry::reason);
+    return found != RemovedReasons.end() ? std::string(found->name) : FormatHResult(reason);
 }
 
 std::vector<std::string> ReadDeviceRemovedExtendedData(ID3D12Device& device)

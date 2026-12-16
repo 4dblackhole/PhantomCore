@@ -2,6 +2,7 @@
 #include "Renderer/GpuCrashDumps.h"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 
 namespace PhantomCore
@@ -15,19 +16,13 @@ namespace
     constexpr std::size_t MaximumBytesPerFrame = 4ULL * 1024ULL * 1024ULL;
     constexpr std::size_t MaximumNotesPerFrame = 512;
 
+    // In RecordedDrawKind's order; a value past the table is a mesh draw, as the last one.
+    constexpr std::array<const char*, 4> DrawKindNames{"rectangles", "images", "text", "meshes"};
+
     [[nodiscard]] const char* Name(const RecordedDrawKind kind) noexcept
     {
-        switch (kind)
-        {
-        case RecordedDrawKind::Rectangles:
-            return "rectangles";
-        case RecordedDrawKind::Images:
-            return "images";
-        case RecordedDrawKind::Text:
-            return "text";
-        default:
-            return "meshes";
-        }
+        const auto index = static_cast<std::size_t>(kind);
+        return index < DrawKindNames.size() ? DrawKindNames[index] : DrawKindNames.back();
     }
 
     [[nodiscard]] std::string Hex(const std::uint64_t value)
@@ -105,7 +100,7 @@ void FrameDrawRecorder::Add(const RecordedDraw& draw) noexcept
         }
         frame.draws.push_back(stored);
     }
-    catch (...)
+    catch (...) // style-allow(catch): Record is noexcept; a failed allocation only shortens the diagnostic record.
     {
         // The record is a diagnostic: a failed allocation drops this draw from it and nothing else.
     }
@@ -120,7 +115,7 @@ void FrameDrawRecorder::Note(const char* what, const std::uint64_t first, const 
     {
         frame.notes.push_back({what, first, second, frame.draws.size()});
     }
-    catch (...)
+    catch (...) // style-allow(catch): as for a draw, the noexcept record loses this note and nothing else.
     {
         // As for a draw: the record loses this note and nothing else.
     }

@@ -11,6 +11,8 @@
 // from the folder of the executable, so a build with the calls still starts
 // where the library is missing.
 
+#include "System/Borrowed.h"
+
 #include <Windows.h>
 #include <d3d12.h>
 
@@ -80,10 +82,14 @@ namespace D3D12Detail
         // driver to finish its dump (a few seconds at most) and returns it.
         [[nodiscard]] GpuCrashDumpResult Collect() const;
 
+        // The renderer lends these to its FrameDrawRecorder.
+        [[nodiscard]] const BorrowAnchor& Borrows() const noexcept { return borrows_; }
+
     private:
         struct Implementation;
         std::unique_ptr<Implementation> implementation_;
         std::string state_{"off (not requested)"};
+        [[msvc::no_unique_address]] BorrowAnchor borrows_;
     };
 }
 

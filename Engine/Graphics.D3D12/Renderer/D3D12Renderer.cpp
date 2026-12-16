@@ -193,7 +193,7 @@ D3D12Renderer::~D3D12Renderer()
         {
             WaitForGpu();
         }
-        catch (...)
+        catch (...) // style-allow(catch): a destructor must not throw; a lost device only skips the wait.
         {
         }
     }
@@ -392,7 +392,7 @@ RenderContext D3D12Renderer::BeginFrame(const ClearColor& clearColor)
     frameOpen_ = true;
     RenderContext context;
     frameContext_.commandList = commandList_.Get();
-    frameContext_.bindings = &*frameBindings_;
+    frameContext_.bindings = *frameBindings_;
     frameContext_.viewport = viewport_;
     frameContext_.scissorRectangle = scissorRectangle_;
     context.width = width_;
@@ -405,7 +405,7 @@ RenderContext D3D12Renderer::BeginFrame(const ClearColor& clearColor)
     context.textRendering = textRenderSystem_.get();
     context.visual2DRendering = visual2DRenderSystem_.get();
     frameContext_.renderIndex = renderIndex;
-    frameContext_.imageReadbacks = imageReadbacks_.get();
+    frameContext_.imageReadbacks = *imageReadbacks_;
     frameContext_.Attach(context);
     return context;
 }
@@ -475,7 +475,7 @@ void D3D12Renderer::EndFrame()
     frameDraws_.EndFrame(signalValue);
     frameIndex_ = (frameIndex_ + 1) % D3D12Detail::FrameCount;
     frameOpen_ = false;
-    frameContext_.bindings = nullptr;
+    frameContext_.EndBorrows();
     frameBindings_.reset();
     validationMessages_.Forward();
 }
@@ -578,6 +578,7 @@ void D3D12Renderer::WaitForSwapChain() const noexcept
 void D3D12Renderer::ReleaseAllButDevice() noexcept
 {
     // The same order the members would be destroyed in.
+    frameContext_.EndBorrows();
     imageReadbacks_.reset();
     visual2DRenderSystem_.reset();
     textRenderSystem_.reset();
@@ -611,7 +612,7 @@ std::optional<GraphicsMemoryInfo> D3D12Renderer::MemoryInfo() const noexcept
 
 std::optional<GraphicsDeviceLossReport> D3D12Renderer::DeviceLossReport(
     const char* operation,
-    const std::uint32_t resultCode) const
+    const std::uint32_t resultCode)
 {
     if (device_ == nullptr)
         return std::nullopt;

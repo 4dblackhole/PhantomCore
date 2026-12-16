@@ -87,7 +87,7 @@ public:
     [[nodiscard]] TextureDescriptorUsage DescriptorUsage() const noexcept;
     [[nodiscard]] std::optional<GraphicsDeviceLossReport> DeviceLossReport(
         const char* operation,
-        std::uint32_t resultCode) const;
+        std::uint32_t resultCode);
     void RemoveDeviceForDiagnosticsTest();
     void HangDeviceForDiagnosticsTest() noexcept;
 
@@ -147,16 +147,15 @@ private:
     D3D12Detail::GpuHangObjects gpuHang_;
     // "default", "WARP", "index 1 (not found, default used)", ...
     std::string adapterRequest_;
-    // Mutable: DeviceLossReport sends what the queue still holds before the
-    // report, since the failed frame never reached EndFrame's forwarding.
-    mutable D3D12Detail::ValidationMessageRelay validationMessages_;
+    // DeviceLossReport sends what the queue still holds before the report, since the failed frame never reached
+    // EndFrame's forwarding.
+    D3D12Detail::ValidationMessageRelay validationMessages_;
     UniqueHandle frameLatencyWait_;
 
     DXGI_FORMAT renderTargetFormat_{DXGI_FORMAT_R8G8B8A8_UNORM};
     DXGI_FORMAT depthStencilFormat_{DXGI_FORMAT_D32_FLOAT};
     D3D12_VIEWPORT viewport_{};
     D3D12_RECT scissorRectangle_{};
-    RenderFrameContext frameContext_;
 
     Microsoft::WRL::ComPtr<IDXGIFactory6> factory_;
     // Kept for the diagnostics: its description and the memory queries.
@@ -192,6 +191,8 @@ private:
     // Declared after its dependencies so it is destroyed before them.
     std::unique_ptr<Visual2DRenderSystem> visual2DRenderSystem_;
     std::unique_ptr<FrameImageReadbackQueue> imageReadbacks_;
+    // Borrows frameBindings_ and imageReadbacks_ during a frame; declared after them so it is destroyed first.
+    RenderFrameContext frameContext_;
 };
 
 } // namespace PhantomCore

@@ -4,6 +4,8 @@
 
 #include <d3dcompiler.h>
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <stdexcept>
 #include <string>
@@ -18,37 +20,25 @@ namespace
 {
     struct ShaderSource final
     {
+        BuiltInShader shader;
         std::string_view name;
         std::string_view source;
     };
+    // Each built-in shader's file name and its source, embedded at build time (Generated/BuiltInShaders.inl).
+    constexpr std::array<ShaderSource, 4> ShaderSources{{
+        {BuiltInShader::UnlitVertexColorInstanced, "UnlitVertexColorInstanced.hlsl", UnlitVertexColorInstanced},
+        {BuiltInShader::UnlitVertexColorTextureArrayInstanced, "UnlitVertexColorTextureArrayInstanced.hlsl",
+         UnlitVertexColorTextureArrayInstanced},
+        {BuiltInShader::Text, "Text.hlsl", Text},
+        {BuiltInShader::Visual2DRectangle, "Visual2DRectangle.hlsl", Visual2DRectangle},
+    }};
 
-    [[nodiscard]] ShaderSource GetShaderSource(
-        const BuiltInShader shader)
+    [[nodiscard]] const ShaderSource& GetShaderSource(const BuiltInShader shader)
     {
-        switch (shader)
-        {
-        case BuiltInShader::UnlitVertexColorInstanced:
-            return {
-                "UnlitVertexColorInstanced.hlsl",
-                UnlitVertexColorInstanced};
-        case BuiltInShader::
-            UnlitVertexColorTextureArrayInstanced:
-            return {
-                "UnlitVertexColorTextureArrayInstanced.hlsl",
-
-                    UnlitVertexColorTextureArrayInstanced};
-        case BuiltInShader::Text:
-            return {
-                "Text.hlsl",
-                Text};
-        case BuiltInShader::Visual2DRectangle:
-            return {
-                "Visual2DRectangle.hlsl",
-                Visual2DRectangle};
-        default:
-            throw std::invalid_argument(
-                "The requested built-in shader is unknown.");
-        }
+        const auto found = std::ranges::find(ShaderSources, shader, &ShaderSource::shader);
+        if (found == ShaderSources.end())
+            throw std::invalid_argument("The requested built-in shader is unknown.");
+        return *found;
     }
 }
 
@@ -57,7 +47,7 @@ Microsoft::WRL::ComPtr<ID3DBlob> CompileShader(
     const char* entryPoint,
     const char* target)
 {
-    const ShaderSource source = GetShaderSource(shader);
+    const ShaderSource& source = GetShaderSource(shader);
     UINT flags = D3DCOMPILE_ENABLE_STRICTNESS;
 #if defined(_DEBUG)
     flags |= D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION;
