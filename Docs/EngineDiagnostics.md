@@ -171,7 +171,9 @@ auto dumps = PhantomCore::CrashDumpService::Start(PhantomCore::ExecutableDirecto
 
 ### 크래시 원인 글
 
-프로세스를 스스로 끝내는 코드는 끝내기 직전에 `NoteCrashCause(글)`로 원인을 남긴다. 빌림 검사 실패(`FailBorrowCheck`)가 쓴다.
+프로세스를 스스로 끝내는 코드는 끝내기 직전에 `NoteCrashCause(글)`로 원인을 남긴다. 깨진 계약(`FailContract`)과 빌림 검사 실패
+(`FailBorrowCheck`)는 프로그램의 `ReportContractFailure`로 보고하고, 덤프 서비스를 쓰는 프로그램은 그것을
+`ReportContractFailureToCrashDump`(stderr·디버거·`NoteCrashCause`)로 넘긴다.
 
 | 남는 곳 | 내용 |
 | --- | --- |

@@ -18,6 +18,25 @@
 #endif
 #endif
 
+// ===== BEGIN Engine\Platform.Win32\System\ContractFailureReport.h =====
+
+// A broken contract's report for a program that runs the crash dump service. FailContract and a broken borrow hand
+// their report to the program's ReportContractFailure (Shared/Contract/ContractFailure.h);
+// such a program defines it by forwarding here.
+
+#include <Contract/ContractFailure.h>
+
+#include <string_view>
+
+namespace PhantomCore
+{
+// Writes the report to stderr and to the debugger now and notes it as the crash cause (NoteCrashCause): the dump that
+// std::terminate then writes carries it as its comment, and the dump observer gets it as CrashDumpReport::cause.
+// Without a crash dump service only stderr and the debugger see it. Any thread; it does not allocate or throw.
+void ReportContractFailureToCrashDump(std::string_view report) noexcept;
+} // namespace PhantomCore
+// ===== END Engine\Platform.Win32\System\ContractFailureReport.h =====
+
 // ===== BEGIN Engine\Platform.Win32\System\Borrowed.h =====
 
 #include <concepts>
@@ -71,8 +90,8 @@ struct BorrowRecord
     void (*describe)(const BorrowRecord&, std::string&){};
 };
 
-// Writes the report to stderr and to the debugger, notes it as the crash cause (NoteCrashCause: the dump's comment
-// and the dump observer's report), then calls std::terminate (a crash dump service writes its dump).
+// Hands the report to the program's ReportContractFailure (Contract/ContractFailure.h), as FailContract does, then calls
+// std::terminate (a crash dump service writes its dump). A game forwards it to ReportContractFailureToCrashDump.
 [[noreturn]] void FailBorrowCheck(std::string_view report) noexcept;
 #else
 struct BorrowRecord

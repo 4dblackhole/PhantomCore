@@ -63,8 +63,9 @@
 | 빌림이 남은 채 객체가 소멸함(힙·값 멤버·지역 객체 모두) | 객체의 `BorrowAnchor` 소멸자 |
 | 빈 `Borrowed`를 `->`·`*`로 씀 | 그 역참조 |
 
-- 보고는 stderr와 디버거 출력(`OutputDebugStringA`)에 쓴다: 객체 타입과 이름(`Name()`이 있으면), 남은 빌림 수,
-  빌림마다 파일(줄)과 함수. 같은 글을 크래시 원인으로 남기고(`NoteCrashCause`) `std::terminate`를 부른다.
+- 보고 글은 객체 타입과 이름(`Name()`이 있으면), 남은 빌림 수, 빌림마다 파일(줄)과 함수다. `FailContract`와 같은 길로 프로그램의
+  `ReportContractFailure`(`Shared/Contract/ContractFailure.h`)에 넘기고 `std::terminate`를 부른다. 게임과 엔진 시험은
+  `ReportContractFailureToCrashDump`로 넘겨 stderr·디버거 출력(`OutputDebugStringA`)에 쓰고 크래시 원인(`NoteCrashCause`)으로 남긴다.
   `CrashDumpService`가 있으면 Terminate 덤프의 comment stream과 관찰자의 `CrashDumpReport::cause`에 그 글이 남는다
   (콘솔·디버거가 없는 QA 실행용, [진단 기록](EngineDiagnostics.md#크래시-원인-글)).
 - 고치는 순서: 빌림을 먼저 끝내고(`Reset`, 빌림을 든 구조체 제거) 객체를 없앤다. 멤버는 빌려 주는 객체를 먼저,
