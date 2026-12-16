@@ -6,6 +6,7 @@
 #include "Texture/TextureManager.h"
 
 #include "../../Math/Math.h"
+#include "System/Borrowed.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -233,10 +234,14 @@ public:
     // mesh/material pairs when it records the frame.
     void Submit(MeshSubmission submission);
 
+    // Visual2D's renderer borrows the mesh system for its images and their textures.
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept { return borrows_; }
+
 private:
     friend struct MeshRenderingBackend;
     struct Impl;
     std::unique_ptr<Impl> implementation_;
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 
     [[nodiscard]] GpuMeshHandle CreateMeshData(
         std::span<const std::byte> vertexBytes,

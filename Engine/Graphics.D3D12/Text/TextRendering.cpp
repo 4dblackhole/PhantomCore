@@ -161,34 +161,32 @@ namespace
         return value;
     }
 
-    [[nodiscard]] DWRITE_TEXT_ALIGNMENT ToDirectWrite(
-        const TextHorizontalAlignment alignment) noexcept
+    // DirectWrite's alignment for each engine alignment; anything else is the first (leading, near).
+    constexpr std::array<std::pair<TextHorizontalAlignment, DWRITE_TEXT_ALIGNMENT>, 3> HorizontalAlignments{{
+        {TextHorizontalAlignment::Leading, DWRITE_TEXT_ALIGNMENT_LEADING},
+        {TextHorizontalAlignment::Center, DWRITE_TEXT_ALIGNMENT_CENTER},
+        {TextHorizontalAlignment::Trailing, DWRITE_TEXT_ALIGNMENT_TRAILING},
+    }};
+    constexpr std::array<std::pair<TextVerticalAlignment, DWRITE_PARAGRAPH_ALIGNMENT>, 3> VerticalAlignments{{
+        {TextVerticalAlignment::Near, DWRITE_PARAGRAPH_ALIGNMENT_NEAR},
+        {TextVerticalAlignment::Center, DWRITE_PARAGRAPH_ALIGNMENT_CENTER},
+        {TextVerticalAlignment::Far, DWRITE_PARAGRAPH_ALIGNMENT_FAR},
+    }};
+    template <typename Table, typename Alignment>
+    [[nodiscard]] auto FindAlignment(const Table& table, const Alignment alignment) noexcept
     {
-        switch (alignment)
-        {
-        case TextHorizontalAlignment::Center:
-            return DWRITE_TEXT_ALIGNMENT_CENTER;
-        case TextHorizontalAlignment::Trailing:
-            return DWRITE_TEXT_ALIGNMENT_TRAILING;
-        case TextHorizontalAlignment::Leading:
-        default:
-            return DWRITE_TEXT_ALIGNMENT_LEADING;
-        }
+        const auto found = std::ranges::find(table, alignment, &Table::value_type::first);
+        return found != table.end() ? found->second : table.front().second;
     }
 
-    [[nodiscard]] DWRITE_PARAGRAPH_ALIGNMENT ToDirectWrite(
-        const TextVerticalAlignment alignment) noexcept
+    [[nodiscard]] DWRITE_TEXT_ALIGNMENT ToDirectWrite(const TextHorizontalAlignment alignment) noexcept
     {
-        switch (alignment)
-        {
-        case TextVerticalAlignment::Center:
-            return DWRITE_PARAGRAPH_ALIGNMENT_CENTER;
-        case TextVerticalAlignment::Far:
-            return DWRITE_PARAGRAPH_ALIGNMENT_FAR;
-        case TextVerticalAlignment::Near:
-        default:
-            return DWRITE_PARAGRAPH_ALIGNMENT_NEAR;
-        }
+        return FindAlignment(HorizontalAlignments, alignment);
+    }
+
+    [[nodiscard]] DWRITE_PARAGRAPH_ALIGNMENT ToDirectWrite(const TextVerticalAlignment alignment) noexcept
+    {
+        return FindAlignment(VerticalAlignments, alignment);
     }
 
     template <typename Value>
@@ -206,7 +204,7 @@ struct Font::Impl final
     ComPtr<IDWriteFontCollection> collection;
 };
 
-Font::Font(std::unique_ptr<Impl> implementation)
+Font::Font(Key, std::unique_ptr<Impl> implementation)
     : implementation_(std::move(implementation))
 {
 }
@@ -1316,6 +1314,7 @@ struct TextRenderSystem::Impl final
 
         struct LayoutKeyView
         {
+            // Borrowed for one lookup: the caller's FontHandle holds the font.
             const Font *font{};
             std::wstring_view text;
             std::uint32_t fontSizeBits{}, widthBits{}, heightBits{};
@@ -1864,8 +1863,7 @@ IDWriteFactory5* TextRenderSystem::Impl::LayoutCache::Factory() const noexcept
 
     auto fontImplementation = std::make_unique<Font::Impl>();
     fontImplementation->familyName = family;
-    return FontHandle(
-        new Font(std::move(fontImplementation)));
+    return std::make_shared<Font>(Font::Key{}, std::move(fontImplementation));
 }
 
 // A file that is missing or is not a font is a result, with the text ThrowIfFailed would report; a failing
@@ -1904,6 +1902,7 @@ IDWriteFactory5* TextRenderSystem::Impl::LayoutCache::Factory() const noexcept
         return std::string("The font bytes are too large for DirectWrite.");
 
     ComPtr<IUnknown> borrowed;
+    // style-allow(raw-new): a COM object owns itself through its reference count; the ComPtr takes the first one.
     borrowed.Attach(new BorrowedFontBytes());
     ComPtr<IDWriteFontFile> directWriteFontFile;
     if (const HRESULT referenced = memoryFontLoader->CreateInMemoryFontFileReference(
@@ -1968,8 +1967,7 @@ IDWriteFactory5* TextRenderSystem::Impl::LayoutCache::Factory() const noexcept
     ThrowIfFailed(
         fontCollection.As(&fontImplementation->collection),
         "IDWriteFontCollection1::QueryInterface");
-    return FontHandle(
-        new Font(std::move(fontImplementation)));
+    return std::make_shared<Font>(Font::Key{}, std::move(fontImplementation));
 }
 
 ComPtr<IDWriteTextFormat> TextRenderSystem::Impl::LayoutCache::FindOrCreateFormat(const TextDrawCommand &command)
@@ -2065,6 +2063,7 @@ TextLayoutHandle TextRenderSystem::Impl::LayoutCache::CompileLayout(std::wstring
     auto prepared = std::make_unique<TextLayout::Impl>();
     prepared->font = command.style.font;
     ComPtr<GlyphRunCollector> collector;
+    // style-allow(raw-new): a COM object, as BorrowedFontBytes.
     collector.Attach(new GlyphRunCollector(*prepared));
     const HRESULT result = layout->Draw(nullptr, collector.Get(), 0, 0);
     if (collector->Error())
@@ -2075,7 +2074,7 @@ TextLayoutHandle TextRenderSystem::Impl::LayoutCache::CompileLayout(std::wstring
     prepared->size = {metrics.widthIncludingTrailingWhitespace, metrics.height};
     if (command.measureCaretStops)
         prepared->caretStops = MeasureCaretStops(*layout.Get());
-    return TextLayoutHandle(new TextLayout(std::move(prepared)));
+    return std::make_shared<TextLayout>(TextLayout::Key{}, std::move(prepared));
 }
 
 [[nodiscard]] TextLayoutHandle TextRenderSystem::Impl::LayoutCache::FindOrCreateLayout(const std::wstring_view text, const TextDrawCommand &command, TextRenderStatistics& statistics)
@@ -2182,7 +2181,7 @@ FontHandle TextRenderSystem::LoadFontFile(
     return RequireFont(implementation_->LoadFontFile(fontFile));
 }
 
-TextLayout::TextLayout(std::unique_ptr<Impl> implementation) : implementation_(std::move(implementation))
+TextLayout::TextLayout(Key, std::unique_ptr<Impl> implementation) : implementation_(std::move(implementation))
 {
 }
 TextLayout::~TextLayout() = default;
