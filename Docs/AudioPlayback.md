@@ -164,13 +164,16 @@ Clip, Voice, Bus, Effect는 Client 소유 RAII 객체다. mixer sample rate나 D
 
 ## 공통 PCM 시간축
 
-`TryDecodeAudioPcm(path, stop, consume)`와 `DecodeAudioPcm`은 장치·`AudioSystem` 없이 쓰는 공개 함수다.
+`TryDecodeAudioPcm(path, stop, consume)`는 장치·`AudioSystem` 없이 쓰는 공개 함수다.
 
 - 첫 callback은 빈 span과 함께 채널 수와 원본 sample rate를 준다. 이후 callback은 최대 4096 frame의
   interleaved float PCM을 빌려준다. callback 밖에서 쓸 데이터는 복사한다.
 - 이미 취소된 요청은 파일을 열지 않는다. 진행 중 취소는 청크 사이에 확인한다. 취소로 받은 부분 결과는 버린다.
-- 열 수 없는 파일(없음, 잠김, 권한 없음): `TryDecodeAudioPcm`은 이유를 `std::optional<std::string>`으로 돌려주고
-  callback을 부르지 않는다. `DecodeAudioPcm`은 `std::runtime_error`로 던진다. 깨진 데이터는 둘 다 던진다.
+- 열 수 없는 파일(없음, 잠김, 권한 없음)과 디코딩되지 않는 데이터(잘린 머리, 코덱 오류, 바뀌는 형식)는 이유를
+  `std::optional<std::string>`으로 돌려준다. 열 수 없는 파일은 callback을 부르지 않는다. 데이터 오류 앞까지 받은 부분은 버린다.
+- `consume`이 비어 있으면 계약 위반이다(`FailContract`).
+- `OpenSeekablePcm`도 같은 이유를 돌려준다. 읽는 도중 데이터 오류가 나면 reader가 멈추고 `ISeekablePcm::Failure()`가
+  이유를 준다. `PcmBlockStream`은 그 이유를 자기 상태로 둔다.
 - MP3는 dr_mp3(Info/Xing 프레임과 LAME 지연·끝 패딩을 뺀다), Ogg Vorbis는 stb_vorbis, WAV와 나머지는
   Media Foundation이다. AAC/Opus 전용 디코더는 없고, 나머지 형식의 gapless 처리는 설치된 Windows 코덱을 따른다.
 - 파일의 앞부분 무음과 원본 sample rate를 보존한다. 음량 임계값으로 자르거나 형식별 고정 ms를 더하지 않는다.
@@ -179,7 +182,9 @@ Clip, Voice, Bus, Effect는 Client 소유 RAII 객체다. mixer sample rate나 D
 FMOD clip도 이 PCM을 쓴다.
 
 - FMOD는 압축 파일을 디코딩하지 않는다. Clip이 PCM을 소유하고 raw PCM으로 FMOD에 넘긴다. Stream 계열도 같다.
-- 열 수 없는 파일은 예외 없이 그 이유로 Failed가 된다(동기 로드는 `LoadSound`가 이유와 `nullptr`를 돌려준다).
+- 열 수 없거나 디코딩되지 않는 파일, PCM이 없는 파일, backend 길이 한도(`unsigned int` 바이트)를 넘는 PCM은 예외 없이 그 이유로
+  Failed가 된다(동기 로드는 `LoadSound`가 이유를 돌려준다). 메모리가 모자라 PCM을 담지 못해도 같다.
+- FMOD가 Clip이 만든 PCM 인자를 `FMOD_ERR_INVALID_PARAM`으로 거절하면 계약 위반이다.
 - 메모리는 frame 수 × 채널 수 × 4바이트다(`StreamAsyncBuffered`는 칸 두 개). 디스크 캐시는 없다.
 - 탐색·재개·재시작은 모두 같은 PCM 좌표를 쓴다.
 
@@ -190,8 +195,9 @@ FMOD clip도 이 PCM을 쓴다.
 - `Poll`은 변환과 native 열기가 끝날 때까지 `Loading`이다.
 - 길이와 `startPositionMicroseconds`는 계속 원본 곡의 좌표다. DSP 예약 시각은 그대로다.
 - 재생 설정의 `pitch`는 추가 조절이다. 음정을 유지하려면 1로 둔다.
-- `TimeStretchPcm`은 같은 변환을 하는 순수 함수다. round(원본 frame 수 / rate)개의 frame을 돌려주고 앞부분 무음을 유지한다.
-  취소되면 빈 `std::optional`이다. 잘못된 인자와 너무 긴 출력은 예외다.
+- `TimeStretchPcm`은 같은 변환을 하는 순수 함수다. `TimeStretchedFrames`(round(원본 frame 수 / rate))개의 frame을 돌려주고
+  앞부분 무음을 유지한다. 취소되면 빈 `std::optional`이다. 잘못된 인자(1~32채널의 온전한 frame이 아님, rate가 0.5~2.0 밖)는
+  계약 위반이다. Clip은 변환 전에 출력이 backend 길이 한도를 넘는지 보고 넘으면 그 이유로 Failed가 된다.
 - Signalsmith Stretch를 쓴다(`Engine/Audio/ThirdParty/Signalsmith/UPSTREAM.md`).
 
 ## 검증
