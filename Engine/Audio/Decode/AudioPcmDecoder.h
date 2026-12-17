@@ -18,14 +18,12 @@ using AudioPcmConsumer = std::function<void(
     std::uint32_t channels, std::uint32_t sampleRate, std::span<const float> samples)>;
 
 // Independent of AudioSystem/device lifetime; suitable for analysis workers.
-// A file that cannot be opened (missing, locked, no access) is expected: the
-// reason is returned and consume is never called. Throws std::runtime_error on
-// codec/format errors in the data. A cancelled read returns nothing and may
-// have delivered a prefix; callers must discard it rather than publish it.
+// A file that cannot be opened (missing, locked, no access) or whose data does
+// not decode is expected: the reason is returned. An unopened file never calls
+// consume; data that stops decoding may have delivered a prefix. A cancelled
+// read returns nothing and may have delivered a prefix too. Callers discard a
+// prefix rather than publish it. `consume` is required (a contract).
 [[nodiscard]] std::optional<std::string> TryDecodeAudioPcm(const std::filesystem::path& path,
                                                          std::stop_token stop, const AudioPcmConsumer& consume);
-// The same, throwing the reason a file cannot be opened as std::runtime_error too.
-void DecodeAudioPcm(const std::filesystem::path& path,
-                    std::stop_token stop, const AudioPcmConsumer& consume);
 
 } // namespace PhantomCore

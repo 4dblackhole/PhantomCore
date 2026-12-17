@@ -44,22 +44,22 @@ std::variant<AudioPlaybackId, std::string> AudioPlaybackManager::Play(
     auto [entry, inserted] = playbacks_.emplace(
         id, Playback{std::move(clip), StartBuses(bus), nullptr});
     static_cast<void>(inserted);
-    try
+    // An entry without a voice is never kept: a failed Play, or memory running out on the way, takes it back.
+    struct Unkept
     {
-        Playback& playback = entry->second;
-        auto voice = playback.clip->Play(settings, bus.get());
-        if (auto* const failed = std::get_if<std::string>(&voice))
+        std::map<AudioPlaybackId, Playback>& playbacks;
+        std::map<AudioPlaybackId, Playback>::iterator entry;
+        ~Unkept()
         {
-            playbacks_.erase(entry);
-            return std::move(*failed);
+            if (!entry->second.voice)
+                playbacks.erase(entry);
         }
-        playback.voice = std::get<std::unique_ptr<AudioVoice>>(std::move(voice));
-    }
-    catch (...)
-    {
-        playbacks_.erase(entry);
-        throw;
-    }
+    } const unkept{playbacks_, entry};
+    Playback& playback = entry->second;
+    auto voice = playback.clip->Play(settings, bus.get());
+    if (auto* const failed = std::get_if<std::string>(&voice))
+        return std::move(*failed);
+    playback.voice = std::get<std::unique_ptr<AudioVoice>>(std::move(voice));
     return id;
 }
 
@@ -138,17 +138,9 @@ void AudioPlaybackManager::StopAll() noexcept
     for (auto& [id, playback] : playbacks_)
     {
         static_cast<void>(id);
-        try
-        {
-            if (playback.voice->IsPlaying())
-            {
-                static_cast<void>(playback.voice->Stop());
-            }
-        }
-        catch (...)
-        {
-            // Shutdown must release all resources even if a backend throws.
-        }
+        // A voice that does not stop is released with its entry below.
+        if (playback.voice->IsPlaying())
+            static_cast<void>(playback.voice->Stop());
     }
     playbacks_.clear();
 }

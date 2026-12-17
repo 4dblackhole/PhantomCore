@@ -5,7 +5,8 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
-#include <stdexcept>
+#include <optional>
+#include <string>
 #include <type_traits>
 #include <vector>
 
@@ -42,25 +43,27 @@ drmp3_bool32 TellSource(void* const source, drmp3_int64* const cursor)
 class Mp3Seekable final : public ISeekablePcm
 {
 public:
-    Mp3Seekable(FileHandle file, std::stop_token stop) : source_{std::move(file), std::move(stop)}
+    Mp3Seekable(FileHandle file, std::stop_token stop) : source_{std::move(file), std::move(stop)} {}
+    // Why the file does not open as MP3; nothing once it is ready to read. The decoder reads through source_, so it
+    // starts once this reader has its place.
+    [[nodiscard]] std::optional<std::string> Open()
     {
         if (!drmp3_init(decoder_.get(), &ReadSource, &SeekSource, &TellSource, nullptr, &source_, nullptr))
-            // style-allow(throw): data that does not decode is a real error, as in the decoders beside this one
-            throw std::runtime_error("MP3 PCM decoding could not open the stream.");
+            return "MP3 PCM decoding could not open the stream.";
         opened_.reset(decoder_.get());
         if (decoder_->channels == 0 || decoder_->channels > 2 || decoder_->sampleRate == 0)
-            // style-allow(throw): data that does not decode is a real error, as in the decoders beside this one
-            throw std::runtime_error("MP3 PCM decoding returned an invalid format.");
+            return "MP3 PCM decoding returned an invalid format.";
         format_ = {decoder_->channels, decoder_->sampleRate, drmp3_get_pcm_frame_count(decoder_.get())};
         interval_ = static_cast<std::uint64_t>(format_.rate) * CheckpointSeconds;
         SaveCheckpoint();
+        return std::nullopt;
     }
     [[nodiscard]] const PcmFormat& Format() const noexcept override { return format_; }
     [[nodiscard]] std::size_t Read(const std::span<float> samples) override
     {
         std::size_t done = 0;
         const std::size_t wanted = samples.size() / format_.channels;
-        while (done < wanted && !source_.stop.stop_requested())
+        while (done < wanted && !source_.stop.stop_requested() && !failure_)
         {
             // A checkpoint is saved between two reads, so a read ends where the next one is due.
             const std::uint64_t toCheckpoint = interval_ - next_ % interval_;
@@ -80,8 +83,9 @@ public:
         const auto reached = std::min<std::uint64_t>(frame / interval_, checkpoints_.size() - 1);
         const std::uint64_t from = reached * interval_;
         // Going on from where the decoder is can be shorter than going back to the checkpoint.
-        if (next_ > frame || next_ < from)
-            Restore(checkpoints_[static_cast<std::size_t>(reached)], from);
+        const bool back = next_ > frame || next_ < from;
+        if (back && !Restore(checkpoints_[static_cast<std::size_t>(reached)], from))
+            return false;
         std::vector<float> skipped(SkipFrames * format_.channels);
         while (next_ < frame)
         {
@@ -91,6 +95,7 @@ public:
         }
         return true;
     }
+    [[nodiscard]] const std::optional<std::string>& Failure() const noexcept override { return failure_; }
 
 private:
     static constexpr std::uint64_t CheckpointSeconds = 30;
@@ -118,20 +123,24 @@ private:
             saved.data.assign(decoder_->pData, decoder_->pData + decoder_->dataConsumed + decoder_->dataSize);
         checkpoints_.push_back(std::move(saved));
     }
-    void Restore(const Checkpoint& saved, const std::uint64_t frame)
+    // False, with the reader failed, when the file does not go back there.
+    [[nodiscard]] bool Restore(const Checkpoint& saved, const std::uint64_t frame)
     {
         // The decoder keeps its own buffer, which only grows, so what was read ahead then fits it now.
         drmp3_uint8* const buffer = decoder_->pData;
         const std::size_t capacity = decoder_->dataCapacity;
         if (saved.data.size() > capacity || _fseeki64(source_.file.get(), saved.cursor, SEEK_SET) != 0)
-            // style-allow(throw): data that does not decode is a real error, as in the decoders beside this one
-            throw std::runtime_error("MP3 PCM decoding could not go back.");
+        {
+            failure_ = "MP3 PCM decoding could not go back.";
+            return false;
+        }
         *decoder_ = *saved.state;
         decoder_->pData = buffer;
         decoder_->dataCapacity = capacity;
         if (!saved.data.empty())
             std::memcpy(buffer, saved.data.data(), saved.data.size());
         next_ = frame;
+        return true;
     }
 
     Mp3Source source_;
@@ -143,16 +152,20 @@ private:
     std::uint64_t interval_{}, next_{};
     // One every CheckpointSeconds from the start, as far as was decoded.
     std::vector<Checkpoint> checkpoints_;
+    std::optional<std::string> failure_;
 };
 } // namespace
 
-std::unique_ptr<ISeekablePcm> OpenSeekableMp3(const std::filesystem::path& path, std::stop_token stop)
+std::variant<std::unique_ptr<ISeekablePcm>, std::string> OpenSeekableMp3(const std::filesystem::path& path,
+                                                                        std::stop_token stop)
 {
     std::FILE* opened{};
     if (_wfopen_s(&opened, path.c_str(), L"rb") != 0 || opened == nullptr)
-        // style-allow(throw): data that does not decode is a real error, as in the decoders beside this one
-        throw std::runtime_error("Could not open the MP3 file for PCM decoding.");
-    return std::make_unique<Mp3Seekable>(FileHandle(opened, &std::fclose), std::move(stop));
+        return "Could not open the MP3 file for PCM decoding.";
+    auto reader = std::make_unique<Mp3Seekable>(FileHandle(opened, &std::fclose), std::move(stop));
+    if (std::optional<std::string> failed = reader->Open())
+        return std::move(*failed);
+    return reader;
 }
 
 } // namespace PhantomCore

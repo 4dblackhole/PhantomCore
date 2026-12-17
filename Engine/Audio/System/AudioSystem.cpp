@@ -179,9 +179,8 @@ void AudioSystem::DiscardClip(std::shared_ptr<AudioClip> clip) noexcept
     {
         retiredClips_.push_back(std::move(clip));
     }
-    catch (...)
+    catch (...) // style-allow(catch): out of memory only; the clip is released here and its native work may be waited for
     {
-        // Without memory for the list the clip is released here; its native work may then be waited for.
     }
 }
 

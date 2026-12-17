@@ -41,11 +41,13 @@ namespace
     Source Decode(const std::filesystem::path& path)
     {
         Source source;
-        DecodeAudioPcm(path, {}, [&](const std::uint32_t channels, const std::uint32_t rate, const std::span<const float> samples) {
+        const auto failed = TryDecodeAudioPcm(path, {}, [&](const std::uint32_t channels, const std::uint32_t rate,
+                                                            const std::span<const float> samples) {
             source.channels = channels;
             source.rate = rate;
             source.samples.insert(source.samples.end(), samples.begin(), samples.end());
         });
+        Require(!failed, failed.value_or(""));
         return source;
     }
 

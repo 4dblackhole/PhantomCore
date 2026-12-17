@@ -404,15 +404,13 @@ using AudioPcmConsumer = std::function<void(
     std::uint32_t channels, std::uint32_t sampleRate, std::span<const float> samples)>;
 
 // Independent of AudioSystem/device lifetime; suitable for analysis workers.
-// A file that cannot be opened (missing, locked, no access) is expected: the
-// reason is returned and consume is never called. Throws std::runtime_error on
-// codec/format errors in the data. A cancelled read returns nothing and may
-// have delivered a prefix; callers must discard it rather than publish it.
+// A file that cannot be opened (missing, locked, no access) or whose data does
+// not decode is expected: the reason is returned. An unopened file never calls
+// consume; data that stops decoding may have delivered a prefix. A cancelled
+// read returns nothing and may have delivered a prefix too. Callers discard a
+// prefix rather than publish it. `consume` is required (a contract).
 [[nodiscard]] std::optional<std::string> TryDecodeAudioPcm(const std::filesystem::path& path,
                                                          std::stop_token stop, const AudioPcmConsumer& consume);
-// The same, throwing the reason a file cannot be opened as std::runtime_error too.
-void DecodeAudioPcm(const std::filesystem::path& path,
-                    std::stop_token stop, const AudioPcmConsumer& consume);
 
 } // namespace PhantomCore
 // ===== END Engine\Audio\Decode\AudioPcmDecoder.h =====
@@ -423,6 +421,7 @@ void DecodeAudioPcm(const std::filesystem::path& path,
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stop_token>
 #include <string>
@@ -437,7 +436,8 @@ struct PcmFormat
     std::uint64_t frames{};
 };
 
-// Reads a file's PCM from any frame, sample for sample what DecodeAudioPcm gives there. One thread uses it at a time.
+// Reads a file's PCM from any frame, sample for sample what TryDecodeAudioPcm gives there. One thread uses it at a time.
+// Data that does not decode ends the reader: Read gives no more frames, Seek fails, and Failure says why.
 class ISeekablePcm
 {
 public:
@@ -447,11 +447,12 @@ public:
     [[nodiscard]] virtual std::size_t Read(std::span<float> samples) = 0;
     // Makes `frame` the next one read. False when the source ends before it or the reader was stopped.
     [[nodiscard]] virtual bool Seek(std::uint64_t frame) = 0;
+    // Why the data stopped decoding; nothing while it decodes.
+    [[nodiscard]] virtual const std::optional<std::string>& Failure() const noexcept = 0;
 };
 
 // The reader, null for a codec that cannot be read this way (the whole file has to be decoded), or the reason the
-// file could not be opened. Throws std::runtime_error on data that does not decode, as DecodeAudioPcm does. `stop`
-// ends a call of the reader early; what it gave is then not used.
+// file does not open or decode. `stop` ends a call of the reader early; what it gave is then not used.
 [[nodiscard]] std::variant<std::unique_ptr<ISeekablePcm>, std::string> OpenSeekablePcm(
     const std::filesystem::path& path, std::stop_token stop);
 
@@ -543,7 +544,8 @@ private:
         bool urgent{};
     };
     void Run(const std::stop_token& stop);
-    void Load(ISeekablePcm& reader, const std::stop_token& stop);
+    // Fills blocks until stopped; why the data stopped decoding, if it did.
+    [[nodiscard]] std::optional<std::string> Load(ISeekablePcm& reader, const std::stop_token& stop);
     // Call the rest with mutex_ held. NextFill gives a block to other frames when one is needed; nothing when what
     // follows is all there.
     [[nodiscard]] std::optional<Fill> NextFill();
@@ -646,10 +648,13 @@ private:
 // Offline fixed-rate conversion. Output sample zero shares the source origin.
 namespace PhantomCore
 {
+// The frames TimeStretchPcm makes of `frames` source frames: round(frames / playbackRate).
+[[nodiscard]] std::uint64_t TimeStretchedFrames(std::uint64_t frames, double playbackRate) noexcept;
+
 // Returns no PCM when stop is requested before the conversion finishes: cancellation is an expected outcome,
-// not an error. Invalid parameters throw std::invalid_argument; an output too long for the audio backend throws
-// std::runtime_error.
-std::optional<std::vector<float>> TimeStretchPcm(std::span<const float> source, std::uint32_t channels,
+// not an error. Contract: whole frames of 1..32 channels at a known sample rate, none missing, and a playback rate of
+// 0.5..2.0.
+[[nodiscard]] std::optional<std::vector<float>> TimeStretchPcm(std::span<const float> source, std::uint32_t channels,
                                                  std::uint32_t sampleRate, double playbackRate, std::stop_token stop);
 
 } // namespace PhantomCore
