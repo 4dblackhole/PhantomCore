@@ -35,6 +35,7 @@
 #include "App/RenderScheduleTests.h"
 #include "App/TextureLifetimeTests.h"
 #include "App/TextureAssetTests.h"
+#include "App/EngineContractTests.h"
 #include "Collision/CollisionTests.h"
 #include "Audio/ManagedPlaybackTests.h"
 #include "TestFailureReporting.h"
@@ -55,6 +56,11 @@ int main(int argc, char** argv)
     // The graphics contract tests run each broken precondition in a child process of this executable.
     if (argc == 3 && std::string_view(argv[1]) == "--graphics-contract")
         return RunGraphicsContractViolation(argv[2]);
+    // TestEngineContracts runs each broken engine contract in a child process of this executable.
+    if (argc == 3 && std::string_view(argv[1]) == "--contract-violation")
+        return RunEngineContractViolation(argv[2]);
+    if (argc == 2 && std::string_view(argv[1]) == "--engine-contracts")
+        return TestEngineContracts();
     if (argc == 3 && std::string_view(argv[1]) == "--texture-assets")
         return TestTextureAssets(argv[2]);
     if (argc == 2 && std::string_view(argv[1]) == "--texture-lifetime")

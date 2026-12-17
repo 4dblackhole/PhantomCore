@@ -1,4 +1,5 @@
 #include "System/ThrownExceptionWatch.h"
+#include "Contract/ContractFailure.h"
 
 #include <Windows.h>
 
@@ -139,7 +140,7 @@ ThrownExceptionWatch::ThrownExceptionWatch()
 {
     bool expected = false;
     if (!State.owned.compare_exchange_strong(expected, true))
-        throw std::logic_error("Only one ThrownExceptionWatch can exist at a time.");
+        FailContract("Only one ThrownExceptionWatch can exist at a time.");
     FindCountedImages();
     Reset();
     // Last in the chain: every other handler sees an exception first, as without the watch.

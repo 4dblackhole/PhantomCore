@@ -159,22 +159,6 @@ namespace
         return true;
     }
 
-    bool CheckSingleObservation(Recorder &recorder)
-    {
-        try
-        {
-            Recorder other;
-            const BackgroundWorkObservation second(other);
-            return Fail("A second observation is refused.");
-        }
-        catch (const std::logic_error &)
-        {
-        }
-        {
-            const BackgroundWork work(TestWork);
-        }
-        return recorder.Take().size() == 2 || Fail("The first observation keeps hearing after a refused second.");
-    }
 
     int Report(const char *message)
     {
@@ -190,7 +174,7 @@ int TestBackgroundWork()
     {
         const BackgroundWorkObservation observation(recorder);
         const bool marks = CheckRunning(recorder) && CheckOutcomes(recorder);
-        if (!marks || !CheckLimit(recorder) || !CheckSingleObservation(recorder))
+        if (!marks || !CheckLimit(recorder))
             return 1;
     }
     // Without an observation a piece is still listed, and nobody is told.
