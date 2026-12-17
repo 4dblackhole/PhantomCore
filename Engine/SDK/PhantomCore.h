@@ -1729,8 +1729,8 @@ public:
     // this prefix beyond keepNewest and starts the service. A directory or
     // dump library that cannot be used is expected (a read-only folder, a
     // stripped system): the reason is returned instead and nothing is
-    // installed, so the caller can run on without dumps. Throws
-    // std::logic_error when a service already exists. observer may be null
+    // installed, so the caller can run on without dumps. A service that
+    // already exists is a broken contract (FailContract). observer may be null
     // and must outlive the service. The service stays where it is made
     // (it cannot move): keep the returned variant itself.
     [[nodiscard]] static std::variant<CrashDumpService, std::string> Start(
@@ -1803,8 +1803,8 @@ class ThrownExceptionWatch final
 public:
     static constexpr std::size_t MaxRecords = 16;
 
-    // Throws std::logic_error when another watch exists and std::runtime_error when the handler cannot be
-    // added; both before the watch counts anything.
+    // Another watch existing is a broken contract (FailContract). Throws std::runtime_error when the handler cannot
+    // be added, before the watch counts anything.
     ThrownExceptionWatch();
     ~ThrownExceptionWatch();
     ThrownExceptionWatch(const ThrownExceptionWatch&) = delete;
@@ -1889,7 +1889,7 @@ protected:
 class BackgroundWorkObservation final
 {
 public:
-    // Throws std::logic_error when another observation exists.
+    // Another observation existing is a broken contract (FailContract).
     explicit BackgroundWorkObservation(IBackgroundWorkObserver& observer);
     ~BackgroundWorkObservation();
     BackgroundWorkObservation(const BackgroundWorkObservation&) = delete;
@@ -2382,6 +2382,8 @@ struct RawKeyReport
 // ===== BEGIN Engine\Platform.Win32\Window\WindowControl.h =====
 
 
+#include <Contract/ContractFailure.h>
+
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -2450,16 +2452,15 @@ class IWindowSize
 class FixedWindowSize final : public IWindowSize
 {
   public:
-    // Throws std::invalid_argument for an empty size: a caller's mistake, not a window state.
+    // An empty size is a caller's mistake, not a window state: FailContract.
     explicit FixedWindowSize(const WindowResolution size) : size_(size)
     {
         if (IsEmpty(size))
-            // style-allow(throw): a fixture or headless run asked for an empty window, which no window reports
-            throw std::invalid_argument("A window client size is never empty.");
+            FailContract("A window client size is never empty.");
     }
     [[nodiscard]] WindowResolution ClientSize() const noexcept override { return size_; }
     // Keeps the last size and returns false for an empty one, as a window keeps it. Unlike the constructor it does
-    // not throw: a resize to nothing is what a window can be asked for (see Win32Window), a size to start from is not.
+    // not end the process: a resize to nothing is what a window can be asked for (see Win32Window), a size to start from is not.
     bool SetClientSize(const WindowResolution size) noexcept
     {
         if (IsEmpty(size))

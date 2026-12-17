@@ -161,16 +161,6 @@ namespace
         Require(!size.SetClientSize({1600, 0}) && !size.SetClientSize({0, 900}) &&
                     size.ClientSize() == WindowResolution{1600, 900},
                 "An empty size is refused and the last one kept.");
-        bool emptyRefused = false;
-        try
-        {
-            static_cast<void>(FixedWindowSize{{0, 720}});
-        }
-        catch (const std::invalid_argument&)
-        {
-            emptyRefused = true;
-        }
-        Require(emptyRefused, "A fixed window size cannot start empty.");
         scenes.Shutdown();
     }
 

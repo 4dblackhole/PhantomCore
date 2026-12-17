@@ -125,6 +125,9 @@
     <ClCompile Include="App\PointerClaimTests.cpp" />
     <ClCompile Include="App\SceneManagerTests.cpp" />
     <ClInclude Include="App\SceneManagerTests.h" />
+    <ClInclude Include="App\ChildProcess.h" />
+    <ClCompile Include="App\EngineContractTests.cpp" />
+    <ClInclude Include="App\EngineContractTests.h" />
     <ClCompile Include="App\Visual2DPixelTests.cpp" />
     <ClInclude Include="App\Visual2DPixelTests.h" />
     <ClCompile Include="App\PixelImageTests.cpp" />
@@ -137,7 +140,6 @@
     <ClInclude Include="App\ReleasedImageDeviceTests.h" />
     <ClInclude Include="App\ImageSlotReuseTests.h" />
     <ClInclude Include="App\FileImageTests.h" />
-    <ClInclude Include="App\ChildProcess.h" />
     <ClInclude Include="App\GraphicsContractTests.h" />
     <ClInclude Include="App\ImageReadbackTests.h" />
     <ClInclude Include="App\ImageFileSaveTests.h" />

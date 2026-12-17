@@ -63,7 +63,7 @@ protected:
 class BackgroundWorkObservation final
 {
 public:
-    // Throws std::logic_error when another observation exists.
+    // Another observation existing is a broken contract (FailContract).
     explicit BackgroundWorkObservation(IBackgroundWorkObserver& observer);
     ~BackgroundWorkObservation();
     BackgroundWorkObservation(const BackgroundWorkObservation&) = delete;

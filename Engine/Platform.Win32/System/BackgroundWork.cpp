@@ -1,11 +1,11 @@
 #include "System/BackgroundWork.h"
+#include "Contract/ContractFailure.h"
 
 #include <Windows.h>
 
 #include <array>
 #include <atomic>
 #include <exception>
-#include <stdexcept>
 #include <thread>
 
 namespace PhantomCore
@@ -77,7 +77,7 @@ BackgroundWorkObservation::BackgroundWorkObservation(IBackgroundWorkObserver& ta
 {
     IBackgroundWorkObserver* none = nullptr;
     if (!observer.compare_exchange_strong(none, &target))
-        throw std::logic_error("Another background work observation exists.");
+        FailContract("Another background work observation exists.");
 }
 
 BackgroundWorkObservation::~BackgroundWorkObservation()

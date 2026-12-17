@@ -1,6 +1,6 @@
 #include "Scene/SceneManager.h"
+#include "Contract/ContractFailure.h"
 
-#include <stdexcept>
 
 namespace PhantomCore
 {
@@ -12,9 +12,7 @@ SceneManager::~SceneManager()
 void SceneManager::Initialize(const EngineServices& services)
 {
     if (initialized_)
-    {
-        throw std::logic_error("SceneManager is already initialized.");
-    }
+        FailContract("SceneManager is already initialized.");
 
     services_ = &services;
     initialized_ = true;
@@ -26,10 +24,7 @@ bool SceneManager::RegisterScene(
     SceneFactory factory)
 {
     if (!initialized_)
-    {
-        throw std::logic_error(
-            "SceneManager must be initialized before registering scenes.");
-    }
+        FailContract("SceneManager must be initialized before registering scenes.");
     if (started_ || sceneId.empty() || !factory)
     {
         return false;
@@ -48,10 +43,7 @@ bool SceneManager::RegisterScene(
 bool SceneManager::Start(const std::string_view sceneId)
 {
     if (!initialized_)
-    {
-        throw std::logic_error(
-            "SceneManager must be initialized before it is started.");
-    }
+        FailContract("SceneManager must be initialized before it is started.");
     if (started_)
     {
         return false;
@@ -221,17 +213,13 @@ const SceneManager::RegisteredScene* SceneManager::FindRegistration(
 std::unique_ptr<GameScene> SceneManager::CreateScene(
     const RegisteredScene& registration) const
 {
+    // RegisterScene refused an empty factory and Initialize set the services before anything is created.
     if (services_ == nullptr || !registration.factory)
-    {
-        throw std::logic_error(
-            "A registered Scene cannot be created without services and a factory.");
-    }
+        FailContract("A registered Scene cannot be created without services and a factory.");
 
     std::unique_ptr<GameScene> scene = registration.factory();
     if (scene == nullptr)
-    {
-        throw std::runtime_error("A registered Scene factory returned null.");
-    }
+        FailContract("A registered Scene factory returned null.");
 
     try
     {
