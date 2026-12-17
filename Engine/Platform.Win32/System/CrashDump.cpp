@@ -366,7 +366,7 @@ namespace
             for (std::size_t index = 0; index + keep < dumps.size(); ++index)
                 std::filesystem::remove(dumps[index], error);
         }
-        catch (...)
+        catch (...) // style-allow(catch): no memory to list old dumps only leaves them; the service still starts.
         {
         }
     }

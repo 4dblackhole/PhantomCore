@@ -61,7 +61,7 @@ msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=Debug
 | `--heap-binds` | 이미지·글자를 번갈아 그려도 프레임당 `SetDescriptorHeaps` 한 번 |
 | `--render-rate` | 실행 중 렌더 속도 모드 전환(1배·2배·무제한) |
 | `--scene-manager` | 지연 전환, 보존 정책, 종료 순서 |
-| `--engine-contracts` | 엔진 계약 위반 8가지(빈 `FixedWindowSize`, 두 번째 `BackgroundWorkObservation`·`CrashDumpService`·`ThrownExceptionWatch`, 초기화 전 `SceneManager` 등록·시작, 등록 안 된 첫 Scene, null을 돌려준 Scene 팩토리). [계약 위반 시험](#계약-위반-시험) |
+| `--engine-contracts` | 엔진 계약 위반 9가지(빈 `FixedWindowSize`, 두 번째 `BackgroundWorkObservation`·`CrashDumpService`·`ThrownExceptionWatch`, 초기화 전 `SceneManager` 등록·시작, 등록 안 된 첫 Scene, null을 돌려준 Scene 팩토리, 다른 COM 모델에 들어간 스레드의 `ComApartment`). [계약 위반 시험](#계약-위반-시험) |
 | `--window-control` | 창 크기·모드·위치, 해상도 조회, 포인터 모양 |
 | `--audio-clock` | 기본 출력의 clock 스냅샷 흔들림 |
 | `--headless-error` | 숨김 실행에서 Update 예외 뒤의 정리와 비차단 종료 |

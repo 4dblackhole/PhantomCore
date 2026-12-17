@@ -148,6 +148,7 @@ ThrownExceptionWatch::ThrownExceptionWatch()
     if (handler_ == nullptr)
     {
         State.owned.store(false);
+        // style-allow(throw): Windows refusing a vectored handler is a real error, before the watch counts anything.
         throw std::runtime_error("The thrown-exception watch could not add its exception handler.");
     }
     State.counting.store(true, std::memory_order_release);

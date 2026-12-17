@@ -1,4 +1,5 @@
 #include "Window/Win32Window.h"
+#include "Contract/ContractFailure.h"
 #include "Input/Win32RawKeys.h"
 
 #include <algorithm>
@@ -205,7 +206,7 @@ namespace
                     static_cast<double>(rate.Denominator);
             }
         }
-        catch (...)
+        catch (...) // style-allow(catch): no memory for the display paths only leaves the rate unknown, as Windows can.
         {
         }
         return std::nullopt;
@@ -243,10 +244,9 @@ void Win32Window::Initialize(const WindowConfig& config, InputState& input)
     instance_ = GetModuleHandleW(nullptr);
     input_ = Borrowed<InputState>(input);
     LARGE_INTEGER performanceCounterFrequency{};
+    // Windows XP and later never fail it: a failure is a broken system, not a state of this PC.
     if (!QueryPerformanceFrequency(&performanceCounterFrequency))
-    {
-        throw MakeWin32Error("QueryPerformanceFrequency");
-    }
+        FailContract(Win32ErrorText("QueryPerformanceFrequency"));
     input_->SetPerformanceCounterFrequency(
         performanceCounterFrequency.QuadPart);
 
@@ -263,6 +263,7 @@ void Win32Window::Initialize(const WindowConfig& config, InputState& input)
         const DWORD error = GetLastError();
         if (error != ERROR_CLASS_ALREADY_EXISTS)
         {
+            // style-allow(throw): a start failure on the player's PC is a real error; Run reports it.
             throw MakeWin32Error("RegisterClassExW");
         }
     }
@@ -274,9 +275,8 @@ void Win32Window::Initialize(const WindowConfig& config, InputState& input)
     for (std::size_t shape = 0; shape < pointerCursorNames.size(); ++shape)
     {
         pointerCursors_[shape] = LoadCursorW(nullptr, pointerCursorNames[shape]);
-        if (pointerCursors_[shape] == nullptr)
-            // style-allow(throw): a missing system cursor is a broken Windows install, failed like the window class above
-            throw MakeWin32Error("LoadCursorW");
+        if (pointerCursors_[shape] == nullptr) // A missing system cursor is a broken Windows install.
+            FailContract(Win32ErrorText("LoadCursorW"));
     }
 
     WNDCLASSEXW backdropClass{};
@@ -290,6 +290,7 @@ void Win32Window::Initialize(const WindowConfig& config, InputState& input)
     if (RegisterClassExW(&backdropClass) == 0 &&
         GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
     {
+        // style-allow(throw): a start failure on the player's PC is a real error; Run reports it.
         throw MakeWin32Error("RegisterClassExW");
     }
 
@@ -303,6 +304,7 @@ void Win32Window::Initialize(const WindowConfig& config, InputState& input)
     if (RegisterClassExW(&pinClass) == 0 &&
         GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
     {
+        // style-allow(throw): a start failure on the player's PC is a real error; Run reports it.
         throw MakeWin32Error("RegisterClassExW");
     }
 
@@ -316,6 +318,7 @@ void Win32Window::Initialize(const WindowConfig& config, InputState& input)
     constexpr DWORD windowStyle = FramedStyle;
     if (!AddFrame(windowRectangle, windowStyle, false, 0, GetDpiForSystem()))
     {
+        // style-allow(throw): a start failure on the player's PC is a real error; Run reports it.
         throw MakeWin32Error("AdjustWindowRectExForDpi");
     }
 
@@ -335,6 +338,7 @@ void Win32Window::Initialize(const WindowConfig& config, InputState& input)
 
     if (window_ == nullptr)
     {
+        // style-allow(throw): a start failure on the player's PC is a real error; Run reports it.
         throw MakeWin32Error("CreateWindowExW");
     }
 
@@ -350,6 +354,7 @@ void Win32Window::Initialize(const WindowConfig& config, InputState& input)
     placement_ = config.position;
     if (auto placementError = Place({config.clientWidth, config.clientHeight}, config.mode))
     {
+        // style-allow(throw): a start failure on the player's PC is a real error; Run reports it.
         throw std::runtime_error(*placementError);
     }
 
@@ -378,6 +383,7 @@ bool Win32Window::PumpMessages()
         TranslateMessage(&message);
         DispatchMessageW(&message);
         if (input_->eventStorageFailed_)
+            // style-allow(throw): no memory for the input stream is a real error; a gap must not reach the Client.
             throw std::runtime_error("Unable to retain the complete timestamped input stream.");
     }
 
@@ -406,6 +412,7 @@ std::vector<WindowResolution> Win32Window::DisplayResolutions() const
     MONITORINFOEXW monitor{};
     monitor.cbSize = sizeof(monitor);
     if (!GetMonitorInfoW(MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST), &monitor))
+        // style-allow(throw): a monitor Windows cannot describe is a real error; Run reports it.
         throw MakeWin32Error("GetMonitorInfoW");
     std::vector<WindowResolution> result;
     DEVMODEW mode{};
@@ -909,6 +916,7 @@ void Win32Window::RegisterRawInputDevices()
             static_cast<UINT>(devices.size()),
             sizeof(RAWINPUTDEVICE)))
     {
+        // style-allow(throw): a start failure on the player's PC is a real error; Run reports it.
         throw MakeWin32Error("RegisterRawInputDevices");
     }
 }

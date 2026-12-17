@@ -32,6 +32,7 @@ std::filesystem::path ExecutablePath()
         if (length == 0)
         {
             const DWORD error = GetLastError();
+            // style-allow(throw): Windows unable to name the running executable is a real error (start).
             throw std::system_error(
                 static_cast<int>(
                     error != ERROR_SUCCESS
@@ -49,6 +50,7 @@ std::filesystem::path ExecutablePath()
 
         if (buffer.size() >= MaximumExtendedPathCapacity)
         {
+            // style-allow(throw): an install path longer than Windows allows is a real error; the start reports it.
             throw std::length_error(
                 "The executable path exceeds the supported Win32 "
                 "extended-path capacity.");

@@ -225,10 +225,10 @@ std::unique_ptr<GameScene> SceneManager::CreateScene(
     {
         scene->Initialize(*services_);
     }
-    catch (...)
+    catch (...) // style-allow(catch): a Scene whose start failed is shut down, then the real error goes on.
     {
         scene->Shutdown();
-        throw;
+        throw; // style-allow(throw): as above
     }
     return scene;
 }
