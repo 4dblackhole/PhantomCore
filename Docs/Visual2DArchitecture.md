@@ -41,7 +41,7 @@ Update는 노드의 컴포넌트 목록을 먼저, 자식 목록을 나중에 �
     Canvas를 가리지 않고 비교해도 된다.
   - 직접 만든 Canvas(`Visual2DCanvas canvas;`, `WorldSpaceVisual2DCanvas`)의 ID는 그 Canvas 안에서만 유일하다.
   - `AddChild`에 넘기는 노드는 부모의 원본으로 만든다(`std::make_unique<Visual2DNode>(parent.NodeIds(), "이름")`).
-    다른 원본의 노드는 `std::invalid_argument`다.
+    다른 원본의 노드는 계약 위반(`FailContract`)이다.
 
 ## 중앙 원점 Y-up 좌표와 9개 앵커
 

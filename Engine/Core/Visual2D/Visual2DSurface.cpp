@@ -1,11 +1,11 @@
 #include "Visual2D/Visual2DSurface.h"
 #include "../../Math/DirectXMathBridge.h"
+#include "Contract/ContractFailure.h"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <numeric>
-#include <stdexcept>
 
 
 namespace PhantomCore
@@ -154,7 +154,7 @@ PlaneVisual2DSurface::PlaneVisual2DSurface(
     const bool finiteSize = std::isfinite(width_) && std::isfinite(height_);
     if (!finiteSize || width_ <= 0.0F || height_ <= 0.0F)
     {
-        throw std::invalid_argument(
+        FailContract(
             "A plane UI surface requires a finite positive size.");
     }
 }
@@ -228,7 +228,7 @@ MeshUvVisual2DSurface::MeshUvVisual2DSurface(
     if (vertices_.empty() || indices_.empty() ||
         indices_.size() % 3 != 0)
     {
-        throw std::invalid_argument(
+        FailContract(
             "A mesh UI surface requires indexed triangles.");
     }
     if (std::ranges::any_of(indices_, [this](const std::uint32_t index)
@@ -236,7 +236,7 @@ MeshUvVisual2DSurface::MeshUvVisual2DSurface(
             return index >= vertices_.size();
         }))
     {
-        throw std::invalid_argument(
+        FailContract(
             "A mesh UI surface contains an invalid vertex index.");
     }
     BuildBvh();
@@ -469,7 +469,7 @@ WorldSpaceVisual2DCanvas::WorldSpaceVisual2DCanvas(
 {
     if (surface_ == nullptr)
     {
-        throw std::invalid_argument(
+        FailContract(
             "A world-space canvas requires a UI surface.");
     }
 }
@@ -498,7 +498,7 @@ void WorldSpaceVisual2DCanvas::SetSurface(std::unique_ptr<IVisual2DSurface> surf
 {
     if (surface == nullptr)
     {
-        throw std::invalid_argument("A UI surface cannot be null.");
+        FailContract("A UI surface cannot be null.");
     }
     surface_ = std::move(surface);
 }

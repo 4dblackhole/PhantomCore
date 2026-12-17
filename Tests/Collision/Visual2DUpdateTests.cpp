@@ -147,10 +147,8 @@ namespace
         const auto id = node.Id();
         node.AddComponent<UpdateAction<1>>(removed, [&](Visual2DNode& owner)
         {
-            bool recursiveRejected{};
-            try { canvas.Update(0.01); }
-            catch (const std::logic_error&) { recursiveRejected = true; }
-            Require(recursiveRejected, "same Canvas recursive Update is rejected without changing the active pass");
+            // A second Update of the same Canvas from a callback breaks the contract and ends the process
+            // (CoreContractTests, node-recursive-update).
             Require(owner.RemoveComponent<UpdateAction<1>>() && canvas.RemoveNode(id),
                 "remove active component and node before throwing");
             throw std::runtime_error("expected update exception");

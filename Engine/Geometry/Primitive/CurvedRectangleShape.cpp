@@ -1,9 +1,9 @@
 #include "Primitive/CurvedRectangleShape.h"
+#include "Contract/ContractFailure.h"
 
 #include <DirectXMath.h>
 
 #include <cmath>
-#include <stdexcept>
 #include <vector>
 
 
@@ -17,17 +17,17 @@ CurvedRectangleShape::CurvedRectangleShape(
 {
     if (width <= 0.0F || height <= 0.0F)
     {
-        throw std::invalid_argument(
+        FailContract(
             "CurvedRectangleShape width and height must be positive.");
     }
     if (curvatureRadians <= 0.0F || curvatureRadians >= Pi)
     {
-        throw std::invalid_argument(
+        FailContract(
             "CurvedRectangleShape curvature must be between zero and pi.");
     }
     if (horizontalSegments == 0)
     {
-        throw std::invalid_argument(
+        FailContract(
             "CurvedRectangleShape requires at least one segment.");
     }
 

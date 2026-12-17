@@ -1,8 +1,8 @@
 #include "System/HighResolutionClock.h"
+#include "Contract/ContractFailure.h"
 
 #include <Windows.h>
 
-#include <stdexcept>
 
 namespace PhantomCore
 {
@@ -13,7 +13,7 @@ HighResolutionClock::HighResolutionClock()
     if (!QueryPerformanceFrequency(&frequency) ||
         !QueryPerformanceCounter(&start))
     {
-        throw std::runtime_error(
+        FailContract(
             "The high-resolution performance counter is unavailable.");
     }
 

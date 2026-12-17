@@ -1,5 +1,5 @@
 #include "ImageReadbackTests.h"
-#include "GraphicsContractTests.h"
+#include "ContractCases.h"
 #include "PhantomCore.h"
 
 #include <array>
@@ -89,7 +89,7 @@ int TestImageReadback()
 {
     try
     {
-        Require(BreaksGraphicsContract("read-image", "A frame image request requires an active engine RenderContext."),
+        Require(BreaksContract("read-image"),
                 "An inactive RenderContext must end the program on a frame image request.");
 
         CaptureState state;

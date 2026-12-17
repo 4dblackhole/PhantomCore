@@ -1,6 +1,7 @@
 #include "Visual2D/Visual2DNode.h"
 #include "../../Math/DirectXMathBridge.h"
 #include "Text/TextBoundaries.h"
+#include "Contract/ContractFailure.h"
 
 #include <algorithm>
 #include <cmath>
@@ -113,7 +114,7 @@ Visual2DNode::RemovalScope::RemovalScope(Visual2DNode& root, const bool update)
         return;
     }
     if (update && root.activeRemovals_->updating)
-        throw std::logic_error("A Visual2D tree cannot be updated recursively.");
+        FailContract("A Visual2D tree cannot be updated recursively.");
     context_ = root.activeRemovals_;
     joinedUpdating_ = context_->updating;
     context_->updating = joinedUpdating_ || update;
@@ -287,7 +288,7 @@ void Visual2DNode::SetPosition(const Point position)
 {
     if (!IsFinite(position))
     {
-        throw std::invalid_argument("Visual2D position must be finite.");
+        FailContract("Visual2D position must be finite.");
     }
     if (position_.x == position.x && position_.y == position.y)
     {
@@ -306,7 +307,7 @@ void Visual2DNode::SetSize(const Size size)
 {
     if (!IsValidSize(size))
     {
-        throw std::invalid_argument(
+        FailContract(
             "Visual2D node size must be finite and non-negative.");
     }
     if (size_.width == size.width && size_.height == size.height)
@@ -326,7 +327,7 @@ void Visual2DNode::SetPivot(const Point normalizedPivot)
 {
     if (!IsFinite(normalizedPivot))
     {
-        throw std::invalid_argument("Visual2D pivot must be finite.");
+        FailContract("Visual2D pivot must be finite.");
     }
     if (pivot_.x == normalizedPivot.x &&
         pivot_.y == normalizedPivot.y)
@@ -347,7 +348,7 @@ void Visual2DNode::SetBounds(const Rect bounds)
     if (!IsFinite({bounds.x, bounds.y}) ||
         !IsValidSize({bounds.width, bounds.height}))
     {
-        throw std::invalid_argument(
+        FailContract(
             "Visual2D bounds must be finite and non-negative.");
     }
     const bool samePosition = position_.x == bounds.x && position_.y == bounds.y;
@@ -432,7 +433,7 @@ void Visual2DNode::SetClipRect(const Rect localRect)
     if (!IsFinite({localRect.x, localRect.y}) ||
         !IsValidSize({localRect.width, localRect.height}))
     {
-        throw std::invalid_argument(
+        FailContract(
             "Visual2D clip bounds must be finite and non-negative.");
     }
     clipRect_ = localRect;
@@ -474,13 +475,13 @@ Visual2DNode& Visual2DNode::AddChild(
 {
     if (child == nullptr || child->parent_ != nullptr)
     {
-        throw std::invalid_argument(
+        FailContract(
             "A Visual2D child must be non-null and unattached.");
     }
     // Ids are unique only within one source, and Find and RemoveChild look children up by id.
     if (&child->nodeIds_ != &nodeIds_)
     {
-        throw std::invalid_argument(
+        FailContract(
             "A Visual2D child must take its id from its parent's NodeIdSource.");
     }
     child->parent_ = this;

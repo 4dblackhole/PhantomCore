@@ -1,5 +1,5 @@
 #include "TextureLifetimeTests.h"
-#include "GraphicsContractTests.h"
+#include "ContractCases.h"
 #include "PhantomCore.h"
 #include <array>
 #include <chrono>
@@ -358,10 +358,9 @@ int TestTextureLifetime()
     Require(full.refusedEveryWay, "Every new texture set must return a reason while the descriptor heap is full.");
     Require(full.madeAgain, "A released set's block must be reused once its upload has finished.");
     std::cout << "Full descriptor heap: refused as reasons, reused after " << full.frames << " frames.\n";
-    Require(BreaksGraphicsContract("texture-foreign-thread", "Texture operations require the renderer owner thread."),
+    Require(BreaksContract("texture-foreign-thread"),
             "A texture call from a foreign thread must end the program before texture mutation.");
-    Require(BreaksGraphicsContract("texture-old-generation",
-                                   "The texture set does not belong to this texture manager generation."),
+    Require(BreaksContract("texture-old-generation"),
             "An old-generation handle must end the program before its path is decoded.");
     GraphicsDiagnostics nextDiagnostics;
     if (RunOnFreshThread(std::make_unique<NextGenerationClient>(report.retained), nextDiagnostics) != 0) return 1;
@@ -371,7 +370,9 @@ int TestTextureLifetime()
     return 0;
 }
 
-int RunTextureContractViolation(const std::string_view kind)
+namespace
+{
+int BreakTextureContract(const std::string_view kind)
 {
     constexpr std::array<std::uint8_t, 4> White{255, 255, 255, 255};
     TextureSetHandle kept;
@@ -392,4 +393,16 @@ int RunTextureContractViolation(const std::string_view kind)
         }));
     }
     return 0;
+}
+} // namespace
+
+std::span<const ContractCase> TextureContractCases()
+{
+    static const std::array<ContractCase, 2> cases{{
+        {"texture-foreign-thread", "Texture operations require the renderer owner thread.",
+         [] { return BreakTextureContract("texture-foreign-thread"); }},
+        {"texture-old-generation", "The texture set does not belong to this texture manager generation.",
+         [] { return BreakTextureContract("texture-old-generation"); }},
+    }};
+    return cases;
 }

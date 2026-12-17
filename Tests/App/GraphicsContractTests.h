@@ -1,9 +1,10 @@
 #pragma once
 
-#include <string_view>
+#include "ContractCases.h"
 
-// Graphics preconditions broken on purpose, each in a child of the device test executable ("--graphics-contract <kind>"),
-// so a test can check that the engine ends the process at once with its contract report.
-int RunGraphicsContractViolation(std::string_view kind);
-// Runs `kind` in a child: true when it ended through FailContract (exit code 3) with a report naming `what`.
-[[nodiscard]] bool BreaksGraphicsContract(std::string_view kind, std::string_view what);
+#include <span>
+
+// Every graphics precondition broken on purpose, each in a child of the device test executable ("--contract <id>"): a
+// frame image requested without an open frame, the texture cases (TextureLifetimeTests) and the text cases
+// (TextBoundaryTests).
+[[nodiscard]] std::span<const ContractCase> GraphicsContractCases();

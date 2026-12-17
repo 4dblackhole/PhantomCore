@@ -1,4 +1,6 @@
 #include "CollisionTests.h"
+#include "CoreContractTests.h"
+#include "TestVisual2DRenderer.h"
 #include "Visual2DUpdateTests.h"
 #include "../App/InputStateTests.h"
 #include "PhantomCore.h"
@@ -14,6 +16,7 @@
 #include <variant>
 
 using namespace PhantomCore;
+using test_support::TestVisual2DRenderer;
 
 namespace
 {
@@ -48,69 +51,6 @@ namespace
     {
         return std::abs(first - second) <= epsilon;
     }
-
-    class TestVisual2DRenderer final :
-        public Visual2DRenderSystem
-    {
-    public:
-        [[nodiscard]] std::variant<ImageHandle, std::string> LoadImageFile(
-            const std::filesystem::path& path, ImageFit) override
-        {
-            if (path.filename() == "missing.png")
-            {
-                return std::string("Image file was not found.");
-            }
-            ++imageLoads;
-            return ImageHandle{static_cast<std::uint64_t>(imageLoads)};
-        }
-
-        [[nodiscard]] std::optional<Size> GetImageSize(
-            const ImageHandle image) const noexcept override
-        {
-            return image ? std::optional{Size{64.0F, 32.0F}}
-                         : std::nullopt;
-        }
-
-        void SubmitScreen(
-            const Visual2DCanvas& canvas,
-            const RenderContext&,
-            const Point screenOrigin,
-            const std::uint32_t canvasZOrder) override
-        {
-            ++screenSubmissions;
-            lastCanvas = &canvas;
-            lastOrigin = screenOrigin;
-            lastZOrder = canvasZOrder;
-        }
-
-        void SubmitPlane(
-            const Visual2DCanvas&,
-            const RenderContext&,
-            const Float4x4&,
-            Size,
-            const Float4x4&) override
-        {
-        }
-
-        [[nodiscard]] RenderTargetTextureHandle
-            CreateCanvasRenderTarget(std::uint32_t, std::uint32_t) override
-        {
-            return {};
-        }
-
-        void RenderToTexture(
-            const Visual2DCanvas&,
-            const RenderTargetTextureHandle&,
-            const RenderContext&) override
-        {
-        }
-
-        int imageLoads{};
-        int screenSubmissions{};
-        const Visual2DCanvas* lastCanvas{};
-        Point lastOrigin{};
-        std::uint32_t lastZOrder{};
-    };
 
     void TestManagedScreenVisual2D()
     {
@@ -1334,19 +1274,7 @@ int TestCollisionAndVisual2D()
               "Font weight changes invalidate shaping without mutating retained content");
         text.SetFontWeight(800);
         Check(TextOf(canvas.BuildDrawList()[0]).text == TextOf(weighted[0]).text, "An unchanged weight preserves content");
-        for (const auto invalid : std::array<std::uint16_t, 2>{0, 1000})
-        {
-            bool rejected = false;
-            try
-            {
-                text.SetFontWeight(invalid);
-            }
-            catch (const std::invalid_argument &)
-            {
-                rejected = true;
-            }
-            Check(rejected && text.FontWeight() == 800, "Invalid weights preserve the previous style");
-        }
+        // A weight outside 1..999 breaks the contract and ends the process (CoreContractTests, text-font-weight).
     }
     {
 
@@ -1400,6 +1328,7 @@ int TestCollisionAndVisual2D()
     TestCustomColliderExceptions();
     TestRouterNodeRemovedByHandler();
     failureCount += TestVisual2DUpdates();
+    failureCount += TestCoreContracts();
     TestVisual2DRouting();
     TestVisual2DClipping();
     TestVisual2DTreeZOrder();
