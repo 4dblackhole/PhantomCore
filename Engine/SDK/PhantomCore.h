@@ -3553,6 +3553,7 @@ struct TextEditKey
 // sprites and widgets are component combinations rather than subclasses.
 
 
+#include <Contract/ContractFailure.h>
 
 #include <atomic>
 #include <cstddef>
@@ -3561,7 +3562,6 @@ struct TextEditKey
 #include <memory>
 #include <optional>
 #include <span>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -4223,7 +4223,7 @@ public:
     {
         if (GetComponent<ComponentType>() != nullptr)
         {
-            throw std::logic_error(
+            FailContract(
                 "A Visual2D node cannot contain the same component type twice.");
         }
         auto component = std::make_unique<ComponentType>(
@@ -4317,7 +4317,7 @@ private:
     class RemovalScope final
     {
     public:
-        // update marks an Update; it throws std::logic_error when an Update of root is already running.
+        // update marks an Update; a second Update of the same root while one runs breaks the contract (FailContract).
         RemovalScope(Visual2DNode& root, bool update);
         ~RemovalScope();
         RemovalScope(const RemovalScope&) = delete;

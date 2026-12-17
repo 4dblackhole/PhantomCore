@@ -1,10 +1,10 @@
 #include "Primitive/SphereShape.h"
+#include "Contract/ContractFailure.h"
 
 #include <cmath>
 #include <cstdint>
 #include <limits>
 #include <numbers>
-#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -20,12 +20,12 @@ SphereShape::SphereShape(
     // connect adjacent rings with indexed triangles.
     if (radius <= 0.0F)
     {
-        throw std::invalid_argument(
+        FailContract(
             "SphereShape radius must be positive.");
     }
     if (sliceCount < 3 || stackCount < 2)
     {
-        throw std::invalid_argument(
+        FailContract(
             "SphereShape requires at least 3 slices and 2 stacks.");
     }
 
@@ -37,7 +37,7 @@ SphereShape::SphereShape(
     if (totalVertexCount >
         std::numeric_limits<std::uint32_t>::max())
     {
-        throw std::length_error(
+        FailContract(
             "SphereShape contains too many vertices for 32-bit indices.");
     }
 

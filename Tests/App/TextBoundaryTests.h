@@ -1,7 +1,9 @@
 #pragma once
 
-#include <string_view>
+#include "ContractCases.h"
+
+#include <span>
 
 int TestTextBoundaries();
-// One refused text value in a child process (GraphicsContractTests, kind "text:<refusal>").
-int RunTextContractViolation(std::string_view refusal);
+// The refused text values, each in a child process: "text:<refusal>".
+[[nodiscard]] std::span<const ContractCase> TextContractCases();

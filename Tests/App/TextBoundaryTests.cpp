@@ -1,5 +1,5 @@
 #include "TextBoundaryTests.h"
-#include "GraphicsContractTests.h"
+#include "ContractCases.h"
 #include "PhantomCore.h"
 
 #include <array>
@@ -496,15 +496,27 @@ namespace
     };
 } // namespace
 
-int RunTextContractViolation(const std::string_view refusal)
+std::span<const ContractCase> TextContractCases()
 {
-    return Run(std::make_unique<RefusedTextClient>(refusal));
+    // The refusals of TextRefusals, and the weight refused by a prepared layout (TestTextRendering checks that one).
+    static const std::vector<ContractCase> cases = [] {
+        std::vector<ContractCase> made;
+        const auto add = [&made](const std::string_view kind, const std::string_view what) {
+            made.emplace_back("text:" + std::string(kind), what,
+                              [kind] { return Run(std::make_unique<RefusedTextClient>(kind)); });
+        };
+        for (const auto &refusal : TextRefusals)
+            add(refusal.kind, refusal.what);
+        add("layout-weight-zero", WeightRefused);
+        return made;
+    }();
+    return cases;
 }
 
 int TestTextBoundaries()
 {
     for (const auto &refusal : TextRefusals)
-        if (!BreaksGraphicsContract("text:" + std::string(refusal.kind), refusal.what))
+        if (!BreaksContract("text:" + std::string(refusal.kind)))
             return EXIT_FAILURE;
     std::cout << "Text boundary: " << TextRefusals.size() << " refused values each end the program.\n";
     bool completed = false;

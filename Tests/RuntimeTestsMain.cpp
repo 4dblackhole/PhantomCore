@@ -7,6 +7,7 @@
 #include "App/HeadlessRunTests.h"
 #include "App/DeviceLossTests.h"
 #include "App/GraphicsOptionsTests.h"
+#include "App/ContractCases.h"
 #include "App/GraphicsContractTests.h"
 #include "App/CrashDumpTests.h"
 #include "App/ThrownExceptionWatchTests.h"
@@ -36,12 +37,23 @@
 #include "App/TextureLifetimeTests.h"
 #include "App/TextureAssetTests.h"
 #include "App/EngineContractTests.h"
+#include "Collision/CoreContractTests.h"
 #include "Collision/CollisionTests.h"
 #include "Audio/ManagedPlaybackTests.h"
 #include "TestFailureReporting.h"
 #include "PhantomCore.h"
+#include <array>
+#include <span>
 #include <string>
 #include <string_view>
+
+// The contract cases this program can run (ContractCases.h).
+std::span<const std::span<const ContractCase>> ContractTables()
+{
+    static const std::array<std::span<const ContractCase>, 3> tables{GraphicsContractCases(), EngineContractCases(),
+                                                                     CoreContractCases()};
+    return tables;
+}
 
 // This program's report of a broken contract (Contract/ContractFailure.h): stderr and the debugger, and the crash cause
 // when a crash dump service runs.
@@ -53,12 +65,9 @@ void ReportContractFailure(const std::string_view report) noexcept
 int main(int argc, char** argv)
 {
     ReportTestFailuresWithoutWindows();
-    // The graphics contract tests run each broken precondition in a child process of this executable.
-    if (argc == 3 && std::string_view(argv[1]) == "--graphics-contract")
-        return RunGraphicsContractViolation(argv[2]);
-    // TestEngineContracts runs each broken engine contract in a child process of this executable.
-    if (argc == 3 && std::string_view(argv[1]) == "--contract-violation")
-        return RunEngineContractViolation(argv[2]);
+    // The contract tests (graphics, engine and core) run each broken contract in a child process of this executable.
+    if (argc == 3 && std::string_view(argv[1]) == "--contract")
+        return RunContractCase(argv[2]);
     if (argc == 2 && std::string_view(argv[1]) == "--engine-contracts")
         return TestEngineContracts();
     if (argc == 3 && std::string_view(argv[1]) == "--texture-assets")

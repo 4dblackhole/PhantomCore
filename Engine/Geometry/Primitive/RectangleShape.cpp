@@ -1,6 +1,6 @@
 #include "Primitive/RectangleShape.h"
+#include "Contract/ContractFailure.h"
 
-#include <stdexcept>
 #include <vector>
 
 namespace PhantomCore
@@ -9,7 +9,7 @@ RectangleShape::RectangleShape(const float width, const float height)
 {
     if (width <= 0.0F || height <= 0.0F)
     {
-        throw std::invalid_argument(
+        FailContract(
             "RectangleShape width and height must be positive.");
     }
 

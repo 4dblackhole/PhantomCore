@@ -2,6 +2,7 @@
 #include "Visual2D/ImageCacheKey.h"
 
 #include "Visual2D/Visual2DRendering.h"
+#include "Contract/ContractFailure.h"
 
 #include <algorithm>
 #include <cassert>
@@ -190,7 +191,7 @@ void ScreenVisual2DManager::Initialize(
 {
     if (rendering_ != nullptr)
     {
-        throw std::logic_error(
+        FailContract(
             "ScreenVisual2DManager is already initialized.");
     }
     rendering_ = Borrowed<Visual2DRenderSystem>(rendering);
@@ -219,12 +220,12 @@ ScreenCanvasId ScreenVisual2DManager::CreateCanvas(
 {
     if (rendering_ == nullptr)
     {
-        throw std::logic_error(
+        FailContract(
             "ScreenVisual2DManager must be initialized before use.");
     }
     if (nextCanvasId_ == InvalidScreenCanvasId)
     {
-        throw std::overflow_error("Screen Canvas IDs are exhausted.");
+        FailContract("Screen Canvas IDs are exhausted.");
     }
 
     const ScreenCanvasId id = nextCanvasId_++;
@@ -290,7 +291,7 @@ std::variant<ImageHandle, std::string> ScreenVisual2DManager::FindOrLoad(const s
 {
     if (rendering_ == nullptr)
     {
-        throw std::logic_error(
+        FailContract(
             "ScreenVisual2DManager must be initialized before use.");
     }
     const std::filesystem::path normalized = path.lexically_normal();
@@ -331,7 +332,7 @@ std::variant<ImageLease, std::string> ScreenVisual2DManager::LeasePixelImage(
     const std::uint32_t width, const std::uint32_t height, const std::span<const std::uint8_t> rgba8)
 {
     if (rendering_ == nullptr)
-        throw std::logic_error("Pixel images require an initialized Visual2D manager.");
+        FailContract("Pixel images require an initialized Visual2D manager.");
     std::variant<ImageHandle, std::string> made = rendering_->CreatePixelImage(width, height, rgba8);
     if (std::string* const failure = std::get_if<std::string>(&made))
         return std::move(*failure);

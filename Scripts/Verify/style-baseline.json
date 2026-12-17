@@ -50,51 +50,6 @@
   "catch": 1,
   "throw": 1
  },
- "Engine/Core/System/Camera.cpp": {
-  "throw": 4
- },
- "Engine/Core/System/HighResolutionClock.cpp": {
-  "throw": 1
- },
- "Engine/Core/System/MeshInstance.cpp": {
-  "throw": 5
- },
- "Engine/Core/System/TransformNode.cpp": {
-  "throw": 1
- },
- "Engine/Core/Visual2D/ScreenVisual2DManager.cpp": {
-  "throw": 5
- },
- "Engine/Core/Visual2D/Visual2DCanvas.cpp": {
-  "throw": 3
- },
- "Engine/Core/Visual2D/Visual2DComponents.cpp": {
-  "throw": 12
- },
- "Engine/Core/Visual2D/Visual2DNode.cpp": {
-  "throw": 8
- },
- "Engine/Core/Visual2D/Visual2DNode.h": {
-  "throw": 1
- },
- "Engine/Core/Visual2D/Visual2DSurface.cpp": {
-  "throw": 5
- },
- "Engine/Geometry/Primitive/CubeShape.cpp": {
-  "throw": 1
- },
- "Engine/Geometry/Primitive/CurvedRectangleShape.cpp": {
-  "throw": 3
- },
- "Engine/Geometry/Primitive/RectangleShape.cpp": {
-  "throw": 1
- },
- "Engine/Geometry/Primitive/SphereShape.cpp": {
-  "throw": 3
- },
- "Engine/Geometry/Shape/Shape.cpp": {
-  "throw": 2
- },
  "Engine/Graphics.D3D12/Renderer/GpuCrashDumps.cpp": {
   "catch": 1,
   "enum-switch": 2
