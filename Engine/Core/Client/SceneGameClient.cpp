@@ -37,13 +37,13 @@ void SceneGameClient::Initialize(const EngineServices& services)
         OnClientInitialized(services);
         initialized_ = true;
     }
-    catch (...)
+    catch (...) // style-allow(catch): releases what a failed start made, then passes the real error on to Run.
     {
         // A derived Client may have created root-level resources in its
         // initialization hook before a later step throws. Shutdown's resets
         // of initialized_ and the playback timer find both still unset.
         Shutdown();
-        throw;
+        throw; // style-allow(throw): as above
     }
 }
 

@@ -261,11 +261,11 @@ void InputState::PushEvent(const InputEvent& event) noexcept
     {
         events_.push_back(event);
     }
-    catch (const std::bad_alloc &)
+    catch (const std::bad_alloc &) // style-allow(catch): no unwinding through the window procedure; PumpMessages throws
     {
         eventStorageFailed_ = true;
     }
-    catch (const std::length_error &)
+    catch (const std::length_error &) // style-allow(catch): as above
     {
         eventStorageFailed_ = true;
     }
