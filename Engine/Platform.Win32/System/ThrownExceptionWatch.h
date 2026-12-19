@@ -52,7 +52,7 @@ public:
     void Reset() noexcept;
 
 private:
-    void* handler_{};
+    void* handler_{}; // The handle AddVectoredExceptionHandler gave; the destructor hands it back.
 };
 
 } // namespace PhantomCore

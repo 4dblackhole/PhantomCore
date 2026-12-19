@@ -42,7 +42,7 @@ struct BackgroundWorkEvent
 // One piece that has started and not ended.
 struct RunningBackgroundWork
 {
-    const char* name{};
+    const char* name{}; // The piece's name: static storage, as BackgroundWork requires.
     std::uint32_t threadId{};
     double milliseconds{}; // since it started
 };
@@ -101,7 +101,7 @@ public:
     [[nodiscard]] static std::size_t Running(std::span<RunningBackgroundWork> running) noexcept;
 
 private:
-    const char* const name_;
+    const char* const name_; // Static storage, as the constructor requires.
     const std::int64_t startTicks_;
     // The table row it shows in; empty when the table was full.
     const std::optional<std::size_t> slot_;

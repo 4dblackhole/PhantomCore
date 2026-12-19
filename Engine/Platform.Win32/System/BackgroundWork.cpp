@@ -21,10 +21,17 @@ namespace
         std::atomic<const char*> name{};
     };
 
-    std::array<Slot, BackgroundWork::MaxRunning> slots;
-    std::atomic<IBackgroundWorkObserver*> observer{};
-    // Calls into the observer that have begun and not returned.
-    std::atomic<std::uint32_t> observerCalls{};
+    // Every piece of work in the process, on any thread, reports here without an object to report to (it allocates
+    // nothing and takes no lock), and the crash and stall reports read it at any moment.
+    struct Registry
+    {
+        std::array<Slot, BackgroundWork::MaxRunning> slots;
+        std::atomic<IBackgroundWorkObserver*> observer{};
+        // Calls into the observer that have begun and not returned.
+        std::atomic<std::uint32_t> observerCalls{};
+    };
+    // style-allow(global-mutable): see Registry; the one table of the process, as the crash reports it feeds are.
+    Registry registry;
 
     [[nodiscard]] std::int64_t Ticks() noexcept
     {
@@ -44,13 +51,13 @@ namespace
     [[nodiscard]] std::optional<std::size_t> TakeSlot(const char* name, const std::uint32_t threadId,
                                                       const std::int64_t startTicks) noexcept
     {
-        for (std::size_t index = 0; index < slots.size(); ++index)
+        for (std::size_t index = 0; index < registry.slots.size(); ++index)
         {
             std::uint32_t free = 0;
-            if (!slots[index].threadId.compare_exchange_strong(free, threadId))
+            if (!registry.slots[index].threadId.compare_exchange_strong(free, threadId))
                 continue;
-            slots[index].startTicks.store(startTicks);
-            slots[index].name.store(name);
+            registry.slots[index].startTicks.store(startTicks);
+            registry.slots[index].name.store(name);
             return index;
         }
         return std::nullopt;
@@ -59,10 +66,10 @@ namespace
     void Tell(const BackgroundWorkEvent& event) noexcept
     {
         // Counted before the observer is read: an observation that ends waits for this call.
-        observerCalls.fetch_add(1);
-        if (IBackgroundWorkObserver* const current = observer.load())
+        registry.observerCalls.fetch_add(1);
+        if (IBackgroundWorkObserver* const current = registry.observer.load())
             current->OnBackgroundWork(event);
-        observerCalls.fetch_sub(1);
+        registry.observerCalls.fetch_sub(1);
     }
 } // namespace
 
@@ -76,14 +83,14 @@ const char* BackgroundWorkOutcomeName(const BackgroundWorkOutcome outcome) noexc
 BackgroundWorkObservation::BackgroundWorkObservation(IBackgroundWorkObserver& target)
 {
     IBackgroundWorkObserver* none = nullptr;
-    if (!observer.compare_exchange_strong(none, &target))
+    if (!registry.observer.compare_exchange_strong(none, &target))
         FailContract("Another background work observation exists.");
 }
 
 BackgroundWorkObservation::~BackgroundWorkObservation()
 {
-    observer.store(nullptr);
-    while (observerCalls.load() != 0)
+    registry.observer.store(nullptr);
+    while (registry.observerCalls.load() != 0)
         std::this_thread::yield();
 }
 
@@ -100,8 +107,8 @@ BackgroundWork::~BackgroundWork()
         outcome_ = BackgroundWorkOutcome::Failed;
     if (slot_.has_value())
     {
-        slots[*slot_].name.store(nullptr);
-        slots[*slot_].threadId.store(0);
+        registry.slots[*slot_].name.store(nullptr);
+        registry.slots[*slot_].threadId.store(0);
     }
     Tell({name_, GetCurrentThreadId(), BackgroundWorkEnd{outcome_, MillisecondsSince(startTicks_)}});
 }
@@ -109,7 +116,7 @@ BackgroundWork::~BackgroundWork()
 std::size_t BackgroundWork::Running(const std::span<RunningBackgroundWork> running) noexcept
 {
     std::size_t count = 0;
-    for (const Slot& slot : slots)
+    for (const Slot& slot : registry.slots)
     {
         if (count == running.size())
             break;
