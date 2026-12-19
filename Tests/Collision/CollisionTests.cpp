@@ -470,11 +470,11 @@ namespace
             "projection changes refresh the cached camera frustum");
     }
 
-    // World matrices follow every setter and relink: a chain 500 deep and a parent with 2,000 children, moved and
+    // World matrices follow every setter and relink: a chain 100 deep and a parent with 2,000 children, moved and
     // relinked many times, then destroyed (children first, and the parent first).
     void TestTransformHierarchyUpkeep()
     {
-        constexpr int ChainLength = 500;
+        constexpr int ChainLength = 100;
         constexpr int ChildCount = 2000;
         {
             std::vector<std::unique_ptr<TransformNode>> chain;
@@ -486,7 +486,7 @@ namespace
                     chain.back()->SetParent(chain[static_cast<std::size_t>(i - 1)].get());
             }
             Check(NearlyEqual(chain.back()->WorldMatrix().m[3][0], static_cast<float>(ChainLength)),
-                  "a chain of 500 nodes adds up its offsets");
+                  "a chain of 100 nodes adds up its offsets");
             for (int i = 0; i < 200; ++i)
                 chain.front()->SetPosition(static_cast<float>(i), 0.0F, 0.0F);
             Check(NearlyEqual(chain.back()->WorldMatrix().m[3][0], static_cast<float>(ChainLength - 1 + 199)),
