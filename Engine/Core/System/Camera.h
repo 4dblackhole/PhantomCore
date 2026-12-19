@@ -76,6 +76,16 @@ public:
     [[nodiscard]] Float4x4 ProjectionMatrix() const noexcept;
     [[nodiscard]] Float4x4 ViewProjectionMatrix() const noexcept;
     [[nodiscard]] const ViewFrustum& Frustum() const noexcept;
+    // How many times the view matrix and the projection matrix were made: setters only mark them stale and a read makes
+    // each once.
+    [[nodiscard]] std::size_t ViewBuilds() const noexcept
+    {
+        return view_.Made();
+    }
+    [[nodiscard]] std::size_t ProjectionBuilds() const noexcept
+    {
+        return projection_.Made();
+    }
 
 private:
     [[nodiscard]] static float ClampPitch(float pitchRadians) noexcept;
