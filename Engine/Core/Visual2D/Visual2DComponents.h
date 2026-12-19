@@ -66,9 +66,14 @@ public:
     [[nodiscard]] Color TextColor() const noexcept;
     void SetTextColor(Color color) noexcept;
     [[nodiscard]] TextAlignment HorizontalAlignment() const noexcept;
-    void SetHorizontalAlignment(TextAlignment alignment);
+    void SetHorizontalAlignment(TextAlignment alignment) noexcept;
     [[nodiscard]] Rect ContentBounds() const noexcept;
     void SetContentBounds(Rect bounds);
+    // How many times the text content was made: setters only empty it and a draw makes it once.
+    [[nodiscard]] std::size_t ContentBuilds() const noexcept
+    {
+        return contentBuilds_;
+    }
     [[nodiscard]] std::optional<Size> MeasuredSize() const noexcept;
     // Asks the renderer to publish caret stops with the size; a text field's label does. Off by default, so
     // other labels cost nothing.
@@ -85,7 +90,10 @@ public:
         std::vector<DrawPacket>& packets) const override;
 
 private:
-    void RenewContent();
+    // Empties what was made; the next draw makes it again.
+    void DropContent() noexcept;
+    // Makes content_ and measurement_ when they are empty and there is text.
+    void MakeContent() const;
 
     std::wstring text_;
     TextFont font_;
@@ -97,9 +105,14 @@ private:
     std::optional<Rect> contentBounds_;
     Point textOffset_{};
     std::optional<Point> repeatOffset_;
-    // Made anew by every change of text, font, size, weight or alignment; null while there is no text.
-    TextContentHandle content_;
-    TextMeasurementHandle measurement_;
+    // Made when drawn after a change of text, font, size, weight, alignment or caret stops request (the setters only
+    // empty them); null before that and while there is no text.
+    // style-allow(mutable): lazy, made by the const AppendDrawPackets after a setter emptied it.
+    mutable TextContentHandle content_;
+    // style-allow(mutable): lazy, made with content_.
+    mutable TextMeasurementHandle measurement_;
+    // style-allow(mutable): counter, how many times content_ was made.
+    mutable std::size_t contentBuilds_{};
 };
 
 class RectangleCollider2DComponent final : public Visual2DComponent

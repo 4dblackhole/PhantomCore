@@ -201,6 +201,82 @@ namespace
               "LH orthographic projection preserves clip-space bounds and depth");
     }
 
+    // The lazy design (EngineOverview): setters only mark a derived value stale, and the first read makes it once.
+    // Making it at each change instead would raise these counts, so this fails for an eager version.
+    void TestLazyWorkIsDoneOnRead()
+    {
+        LazyValue<int> value;
+        int fills = 0;
+        const auto fill = [&fills](int& made) { made = ++fills; };
+        Check(value.Made() == 0, "a new lazy value has not been made");
+        for (int i = 0; i < 10; ++i)
+            value.Invalidate();
+        Check(value.Made() == 0, "invalidating does not make the value");
+        static_cast<void>(value.Get(fill));
+        static_cast<void>(value.Get(fill));
+        Check(value.Made() == 1 && fills == 1, "ten invalidations and two reads make the value once");
+
+        Camera camera;
+        for (int i = 0; i < 10; ++i)
+        {
+            camera.SetPosition(static_cast<float>(i), 0.0F, 0.0F);
+            camera.SetYawPitchRadians(0.1F * static_cast<float>(i), 0.0F);
+            camera.SetPerspective(HalfPi, 1.0F + static_cast<float>(i), 0.5F, 100.0F);
+        }
+        Check(camera.ViewBuilds() == 0 && camera.ProjectionBuilds() == 0, "Camera setters make no matrix");
+        static_cast<void>(camera.ViewProjectionMatrix());
+        static_cast<void>(camera.ViewMatrix());
+        static_cast<void>(camera.ProjectionMatrix());
+        Check(camera.ViewBuilds() == 1 && camera.ProjectionBuilds() == 1,
+              "thirty Camera changes and several reads make the view and the projection once");
+
+        TransformNode parent;
+        TransformNode first;
+        TransformNode second;
+        first.SetParent(&parent);
+        second.SetParent(&parent);
+        for (int i = 0; i < 10; ++i)
+        {
+            parent.SetPosition(static_cast<float>(i), 0.0F, 0.0F);
+            parent.SetScale(1.0F + static_cast<float>(i), 1.0F, 1.0F);
+        }
+        Check(parent.WorldBuilds() == 0 && first.WorldBuilds() == 0 && second.WorldBuilds() == 0,
+              "TransformNode setters make no world matrix, the children's included");
+        static_cast<void>(first.WorldMatrix());
+        Check(first.WorldBuilds() == 1 && parent.WorldBuilds() == 1 && second.WorldBuilds() == 0,
+              "a read makes the world matrix of the node and its parents once, not its siblings'");
+        static_cast<void>(first.WorldMatrix());
+        Check(first.WorldBuilds() == 1, "a second read makes nothing");
+        parent.SetPosition(99.0F, 0.0F, 0.0F);
+        static_cast<void>(first.WorldMatrix());
+        static_cast<void>(second.WorldMatrix());
+        Check(first.WorldBuilds() == 2 && second.WorldBuilds() == 1 && parent.WorldBuilds() == 2,
+              "a change of the parent makes each world matrix again on its next read, once");
+
+        Visual2DCanvas canvas({240.0F, 140.0F}, CanvasScaleMode::Fixed);
+        for (int i = 0; i < 20; ++i)
+            canvas.Root().CreateChild("child").SetZIndex(20 - i);
+        Check(canvas.Root().PaintOrderBuilds() == 0, "adding and re-ordering children does not make the paint order");
+        static_cast<void>(canvas.BuildDrawList());
+        static_cast<void>(canvas.BuildDrawList());
+        Check(canvas.Root().PaintOrderBuilds() == 1, "twenty added children and two draws make the paint order once");
+
+        auto& label = CreateLabel(canvas.Root(), {0, 0, 120, 32}, L"Lazy");
+        auto& text = *label.GetComponent<TextVisualComponent>();
+        for (int i = 0; i < 5; ++i)
+        {
+            text.SetText(std::to_wstring(i));
+            text.SetFontSize(12.0F + static_cast<float>(i));
+        }
+        Check(text.ContentBuilds() == 0, "TextVisualComponent setters make no content");
+        static_cast<void>(canvas.BuildDrawList());
+        static_cast<void>(canvas.BuildDrawList());
+        Check(text.ContentBuilds() == 1, "ten text changes and two draws make the content once");
+        text.SetText(L"Again");
+        static_cast<void>(canvas.BuildDrawList());
+        Check(text.ContentBuilds() == 2, "a change after a draw makes the content again on the next draw");
+    }
+
     // A derived value is made once until its owner says that what it derives from changed, and a container keeps its
     // storage when it is made again.
     void TestLazyValue()
@@ -1425,6 +1501,7 @@ int TestCollisionAndVisual2D()
     TestManagedScreenVisual2D();
     TestPublicMathTransforms();
     TestLazyValue();
+    TestLazyWorkIsDoneOnRead();
     TestCameraMatrices();
     TestPerspectiveFrustum();
     TestOrthographicFrustum();

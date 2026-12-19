@@ -667,6 +667,12 @@ public:
     [[nodiscard]] const Visual2DNode* Parent() const noexcept;
     [[nodiscard]] const std::vector<std::unique_ptr<Visual2DNode>>&
         Children() const noexcept;
+    // How many times the paint order of the children was made: adding, removing and re-ordering children only mark it
+    // stale, and drawing or hit testing makes it once.
+    [[nodiscard]] std::size_t PaintOrderBuilds() const noexcept
+    {
+        return paintOrder_.Made();
+    }
     // The node of this subtree (this one included) with id; null when there is none.
     [[nodiscard]] Visual2DNode* Find(NodeId id) noexcept;
     [[nodiscard]] const Visual2DNode* Find(NodeId id) const noexcept;
