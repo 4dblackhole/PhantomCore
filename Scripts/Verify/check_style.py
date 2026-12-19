@@ -416,14 +416,17 @@ def self_test():
     strict_hits = scan(strict_snippet, frozenset({'raw-pointer-member'}))
     if [h[0] for h in strict_hits] != ['raw-pointer-member'] or scan(strict_snippet):
         failures.append(f'strict raw-pointer-member: 엄격 {strict_hits}, 기본 {scan(strict_snippet)}')
-    # Allow conditions: a reason word for enum-switch, a path for global-mutable.
-    policy = {'allow-reasons': {'enum-switch': ['closed']}, 'allow-only': {'global-mutable': ['Watch/*']}}
+    # Allow conditions: a reason word for enum-switch and mutable, a path for global-mutable.
+    policy = {'allow-reasons': {'enum-switch': ['closed'], 'mutable': ['counter', 'lazy']},
+              'allow-only': {'global-mutable': ['Watch/*']}}
     conditioned = ('int J(int k)\n{\n    switch (k) // style-allow(enum-switch): closed, three states\n    { default: return 0; }\n'
                    '    switch (k) // style-allow(enum-switch): the one place\n    { default: return 1; }\n}\n'
-                   'namespace n\n{\n    // style-allow(global-mutable): the one log.\n    int log = 0;\n}\n')
+                   'namespace n\n{\n    // style-allow(global-mutable): the one log.\n    int log = 0;\n}\n'
+                   'class C\n{\n    // style-allow(mutable): lazy, rebuilt by a const get\n    mutable int world_{};\n'
+                   '    // style-allow(mutable): a lock for a const getter\n    mutable int lock_{};\n};\n')
     inside = scan(conditioned, accepts=inline_policy('Watch/Log.cpp', policy))
     outside = scan(conditioned, accepts=inline_policy('Other/Log.cpp', policy))
-    if inside != [('enum-switch', 5)] or outside != [('enum-switch', 5), ('global-mutable', 11)]:
+    if inside != [('enum-switch', 5), ('mutable', 18)] or outside != [('enum-switch', 5), ('global-mutable', 11), ('mutable', 18)]:
         failures.append(f'allow conditions: 감시 모듈 안 {inside}, 밖 {outside}')
     # The ratchet: one more than the baseline fails, one fewer asks to lower it, a new file starts at zero.
     rel = 'Example/Ratchet.cpp'
