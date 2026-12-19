@@ -49,18 +49,18 @@ public:
     PcmBlockStream(const PcmBlockStream&) = delete;
     PcmBlockStream& operator=(const PcmBlockStream&) = delete;
 
-    [[nodiscard]] State Current() const;
+    [[nodiscard]] State Current();
     // Reading goes on at `frame`. Until Arrive, reads elsewhere (what a player still has in flight) load nothing.
     void Request(std::uint64_t frame);
     // Whether what is needed from there (the whole first block, later ReadySeconds) or the rest of the source is in
     // memory.
-    [[nodiscard]] bool Available(std::uint64_t frame) const;
+    [[nodiscard]] bool Available(std::uint64_t frame);
     // The player reads on from there now.
     void Arrive(std::uint64_t frame);
     // Copies the frames from there that are in memory and returns how many; whole frames only.
     [[nodiscard]] std::size_t Read(std::uint64_t frame, std::span<float> samples);
     // Reads that found fewer frames than they asked for before the source's end.
-    [[nodiscard]] std::uint64_t Underruns() const;
+    [[nodiscard]] std::uint64_t Underruns();
 
 private:
     struct Block
@@ -98,7 +98,7 @@ private:
     const double blockSeconds_;
     // Guards everything below it but the worker. Samples are written outside it: only the filled part of a block is
     // read, and only the worker writes past that part or gives the block to other frames, which it does holding it.
-    mutable std::mutex mutex_; // style-allow(mutable): the const queries lock it to read the worker's progress
+    std::mutex mutex_;
     std::condition_variable_any changed_;
     State state_;
     // neededFrames_: after a position before it counts as there; a block until the first is there, then readyFrames_.

@@ -62,7 +62,7 @@ void AudioMixerClockEstimator::RecordMixedBlock(
 
 AudioMixerClockEstimate AudioMixerClockEstimator::Estimate(
     const std::int64_t performanceCounterTicks,
-    const std::uint64_t rawDspClock) const noexcept
+    const std::uint64_t rawDspClock) noexcept
 {
     const std::optional<double> smoothed = EstimateSmoothed(
         performanceCounterTicks,
@@ -247,7 +247,7 @@ std::optional<double> AudioMixerClockEstimator::EstimateSmoothed(
 
 std::uint64_t AudioMixerClockEstimator::ApplyMonotonicFloor(
     const std::uint64_t candidate,
-    const std::uint64_t rawDspClock) const noexcept
+    const std::uint64_t rawDspClock) noexcept
 {
     const int sampleRate = sampleRate_.load(std::memory_order_relaxed);
     const auto restartTolerance = static_cast<std::uint64_t>(

@@ -510,18 +510,18 @@ public:
     PcmBlockStream(const PcmBlockStream&) = delete;
     PcmBlockStream& operator=(const PcmBlockStream&) = delete;
 
-    [[nodiscard]] State Current() const;
+    [[nodiscard]] State Current();
     // Reading goes on at `frame`. Until Arrive, reads elsewhere (what a player still has in flight) load nothing.
     void Request(std::uint64_t frame);
     // Whether what is needed from there (the whole first block, later ReadySeconds) or the rest of the source is in
     // memory.
-    [[nodiscard]] bool Available(std::uint64_t frame) const;
+    [[nodiscard]] bool Available(std::uint64_t frame);
     // The player reads on from there now.
     void Arrive(std::uint64_t frame);
     // Copies the frames from there that are in memory and returns how many; whole frames only.
     [[nodiscard]] std::size_t Read(std::uint64_t frame, std::span<float> samples);
     // Reads that found fewer frames than they asked for before the source's end.
-    [[nodiscard]] std::uint64_t Underruns() const;
+    [[nodiscard]] std::uint64_t Underruns();
 
 private:
     struct Block
@@ -559,7 +559,7 @@ private:
     const double blockSeconds_;
     // Guards everything below it but the worker. Samples are written outside it: only the filled part of a block is
     // read, and only the worker writes past that part or gives the block to other frames, which it does holding it.
-    mutable std::mutex mutex_; // style-allow(mutable): the const queries lock it to read the worker's progress
+    std::mutex mutex_;
     std::condition_variable_any changed_;
     State state_;
     // neededFrames_: after a position before it counts as there; a block until the first is there, then readyFrames_.
@@ -1145,7 +1145,7 @@ public:
     // monotonic floor (the mixer clock was reset without Reset).
     [[nodiscard]] AudioMixerClockEstimate Estimate(
         std::int64_t performanceCounterTicks,
-        std::uint64_t rawDspClock) const noexcept;
+        std::uint64_t rawDspClock) noexcept;
 
 private:
     struct Slot
@@ -1196,7 +1196,7 @@ private:
         std::uint64_t rawDspClock) const noexcept;
     [[nodiscard]] std::uint64_t ApplyMonotonicFloor(
         std::uint64_t candidate,
-        std::uint64_t rawDspClock) const noexcept;
+        std::uint64_t rawDspClock) noexcept;
 
     std::array<Slot, ObservationCapacity> slots_{};
     std::atomic<std::uint64_t> startedCount_{};
@@ -1204,10 +1204,9 @@ private:
     std::atomic<std::uint64_t> historyStart_{};
     std::atomic<int> sampleRate_{};
     std::atomic<std::int64_t> performanceCounterFrequency_{};
-    // The floor that keeps estimates monotonic across the const queries of every thread: what was already answered,
-    // not the estimator's value.
-    // style-allow(mutable): see above.
-    mutable std::atomic<std::uint64_t> lastEstimate_{};
+    // The floor that keeps estimates monotonic across the queries of every thread: what was already answered, not
+    // the estimator's value.
+    std::atomic<std::uint64_t> lastEstimate_{};
 };
 
 } // namespace PhantomCore
@@ -1415,7 +1414,7 @@ public:
     // The clock at a QPC time, without block steps when the backend can
     // observe its mixer. Backends that cannot return the raw clock.
     [[nodiscard]] virtual AudioMixerClockEstimate EstimateDspClock(
-        const std::int64_t performanceCounterTicks) const noexcept
+        const std::int64_t performanceCounterTicks) noexcept
     {
         static_cast<void>(performanceCounterTicks);
         return AudioMixerClockEstimate{DspClock(), false};
@@ -1505,7 +1504,7 @@ public:
         int bufferCount);
 
     [[nodiscard]] std::uint64_t DspClock() const noexcept;
-    [[nodiscard]] AudioClockSnapshot CaptureClockSnapshot() const noexcept;
+    [[nodiscard]] AudioClockSnapshot CaptureClockSnapshot() noexcept;
     [[nodiscard]] std::variant<std::unique_ptr<AudioClip>, std::string> LoadSound(
         const std::filesystem::path& path,
         AudioLoadMode loadMode);
