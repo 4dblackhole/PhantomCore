@@ -210,6 +210,13 @@ namespace
              node.AddComponent<SpriteVisualComponent>();
          }},
 
+        {"scroll-content-length", "A scroll view's content length must be finite and non-negative.",
+         [] { ScrollViewComponent(ScrollAxis::Vertical).SetContentLength(-1.0F); }},
+        {"scroll-viewport-length", "A scroll view's viewport length must be finite and non-negative.",
+         [] { ScrollViewComponent(ScrollAxis::Vertical).SetViewportLength(NotANumber); }},
+        {"scroll-wheel-step", "A scroll view's wheel step must be finite and non-negative.",
+         [] { ScrollViewComponent(ScrollAxis::Horizontal).SetWheelStep(-1.0F); }},
+
         {"surface-plane-size", "A plane UI surface requires a finite positive size.",
          [] { [[maybe_unused]] const PlaneVisual2DSurface made(0.0F, 1.0F, IdentityMatrix()); }},
         {"surface-world-canvas-null", "A world-space canvas requires a UI surface.",

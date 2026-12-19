@@ -1,10 +1,11 @@
 #include "Visual2D/Controls/ScrollView.h"
 
 #include "Visual2D/Visual2DComponents.h"
+#include "Contract/ContractFailure.h"
 
 #include <algorithm>
 #include <cmath>
-#include <stdexcept>
+#include <string_view>
 #include <utility>
 
 
@@ -19,10 +20,11 @@ namespace
         return axis == ScrollAxis::Vertical ? size.height : size.width;
     }
 
-    void RequireFiniteNonNegative(const float value, const char* message)
+    // A negative or NaN length is a caller's bug, as in the other Visual2D setters.
+    void RequireFiniteNonNegative(const float value, const std::string_view what) noexcept
     {
         if (!std::isfinite(value) || value < 0.0F)
-            throw std::invalid_argument(message); // style-allow(throw): a caller's programming error, as in the other Visual2D setters
+            FailContract(what);
     }
 }
 
