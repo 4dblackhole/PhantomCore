@@ -20,6 +20,7 @@
 #include <cctype>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 
@@ -609,7 +610,7 @@ std::optional<GraphicsMemoryInfo> D3D12Renderer::MemoryInfo() const noexcept
 }
 
 std::optional<GraphicsDeviceLossReport> D3D12Renderer::DeviceLossReport(
-    const char* operation,
+    const std::string_view operation,
     const std::uint32_t resultCode)
 {
     if (device_ == nullptr)
@@ -618,12 +619,12 @@ std::optional<GraphicsDeviceLossReport> D3D12Renderer::DeviceLossReport(
     validationMessages_.Forward();
     const HRESULT reason = device_->GetDeviceRemovedReason();
     // A failed call that named the loss is reported even if the device gives no reason.
-    if (reason == S_OK && operation == nullptr)
+    if (reason == S_OK && operation.empty())
         return std::nullopt;
 
     GraphicsDeviceLossReport report;
-    if (operation != nullptr)
-        report.failedCall = FailedCall{operation, resultCode};
+    if (!operation.empty())
+        report.failedCall = FailedCall{std::string(operation), resultCode};
     report.removedReason = static_cast<std::uint32_t>(reason);
     report.removedReasonName = D3D12Detail::DeviceRemovedReasonName(reason);
     report.renderIndex = nextRenderIndex_ - 1;

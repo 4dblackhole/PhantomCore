@@ -123,7 +123,7 @@ std::size_t BackgroundWork::Running(const std::span<RunningBackgroundWork> runni
         const char* const name = slot.name.load();
         if (name == nullptr)
             continue;
-        running[count++] = {name, slot.threadId.load(), MillisecondsSince(slot.startTicks.load())};
+        running[count++] = {std::string_view(name), slot.threadId.load(), MillisecondsSince(slot.startTicks.load())};
     }
     return count;
 }

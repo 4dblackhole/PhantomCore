@@ -20,6 +20,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -148,7 +149,7 @@ namespace
             return;
         try
         {
-            const char* operation = nullptr;
+            std::string_view operation;
             std::uint32_t resultCode = 0;
             try
             {

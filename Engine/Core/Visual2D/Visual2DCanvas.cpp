@@ -34,7 +34,8 @@ Visual2DCanvas::Visual2DCanvas(
       logicalSize_(referenceSize),
       viewportSize_(referenceSize),
       scaleMode_(scaleMode),
-      root_(nodeIds, "Visual2DCanvas.Root")
+      root_(nodeIds, "Visual2DCanvas.Root"),
+      overlays_(actions_)
 {
     if (!IsPositiveFinite(referenceSize_))
     {
@@ -44,7 +45,7 @@ Visual2DCanvas::Visual2DCanvas(
     root_.SetSize(referenceSize_);
     CreateAnchors();
     UpdateAnchorTransforms();
-    overlays_.Attach(root_, actions_, logicalSize_);
+    overlays_.Attach(root_, logicalSize_);
 }
 
 Size Visual2DCanvas::ReferenceSize() const noexcept

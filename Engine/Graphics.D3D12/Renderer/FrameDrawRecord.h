@@ -21,7 +21,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace PhantomCore
@@ -59,8 +61,8 @@ namespace D3D12Detail
         std::uint64_t bufferBytes{};
         // The first descriptor of the textures the draw may sample; empty when it samples none.
         std::optional<std::uint64_t> textureDescriptors;
-        // What the CPU wrote for these instances; copied when the draw is recorded. May be null.
-        const std::byte* instanceData{};
+        // What the CPU wrote for these instances; copied when the draw is recorded. May be empty.
+        std::span<const std::byte> instanceData;
     };
 
     // The frame ring holds two frames; the record keeps more, so the notes show what led up to them.
@@ -93,7 +95,7 @@ namespace D3D12Detail
         // Something that happened to a GPU resource (created, grown, uploaded, retired). It is kept with
         // the frame begun last and with the draw it came before; one after the last draw happened after
         // that frame was recorded and before the next began. what must be a string literal.
-        void Note(const char* what, std::uint64_t first, std::uint64_t second) noexcept;
+        void Note(std::string_view what, std::uint64_t first, std::uint64_t second) noexcept;
 
         // Draw calls since BeginFrame, for PerformanceStatistics.
         [[nodiscard]] std::uint32_t DrawCalls() const noexcept { return drawCalls_; }
@@ -117,7 +119,7 @@ namespace D3D12Detail
         struct StoredNote
         {
             // A string literal (Note's what).
-            const char* what{};
+            std::string_view what;
             std::uint64_t first{};
             std::uint64_t second{};
             std::size_t beforeDraw{};
@@ -182,8 +184,8 @@ namespace D3D12Detail
     }
 
     // What each number means is part of the text, for example "text instance page created (bytes, address)".
-    inline void RecordFrameNote(FrameDrawRecorder* const recorder, const char* what, const std::uint64_t first = 0,
-        const std::uint64_t second = 0) noexcept
+    inline void RecordFrameNote(FrameDrawRecorder* const recorder, const std::string_view what,
+        const std::uint64_t first = 0, const std::uint64_t second = 0) noexcept
     {
         if (recorder != nullptr && recorder->Enabled())
             recorder->Note(what, first, second);

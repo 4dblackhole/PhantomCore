@@ -7,6 +7,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string>
+#include <string_view>
 
 namespace PhantomCore
 {
@@ -42,8 +44,7 @@ namespace
     struct OperationEntry
     {
         D3D12_AUTO_BREADCRUMB_OP operation;
-        // A string literal.
-        const char* name;
+        std::string_view name;
     };
     constexpr std::array<OperationEntry, 9> Operations{{
         {D3D12_AUTO_BREADCRUMB_OP_DRAWINSTANCED, "DrawInstanced"},
@@ -57,18 +58,18 @@ namespace
         {D3D12_AUTO_BREADCRUMB_OP_PRESENT, "Present"},
     }};
 
-    [[nodiscard]] const char* OperationName(const D3D12_AUTO_BREADCRUMB_OP operation) noexcept
+    // Empty for an operation the table does not name.
+    [[nodiscard]] std::string_view OperationName(const D3D12_AUTO_BREADCRUMB_OP operation) noexcept
     {
         const auto found = std::ranges::find(Operations, operation, &OperationEntry::operation);
-        return found != Operations.end() ? found->name : nullptr;
+        return found != Operations.end() ? found->name : std::string_view{};
     }
 
     // The device removed reasons named in a report; any other is written as its HRESULT.
     struct ReasonEntry
     {
         HRESULT reason;
-        // A string literal.
-        const char* name;
+        std::string_view name;
     };
     constexpr std::array<ReasonEntry, 6> RemovedReasons{{
         {S_OK, "S_OK"},
@@ -81,8 +82,8 @@ namespace
 
     [[nodiscard]] std::string DescribeOperation(const D3D12_AUTO_BREADCRUMB_OP operation)
     {
-        const char* name = OperationName(operation);
-        return name != nullptr ? name : "operation " + std::to_string(static_cast<int>(operation));
+        const std::string_view name = OperationName(operation);
+        return !name.empty() ? std::string(name) : "operation " + std::to_string(static_cast<int>(operation));
     }
 
     // "command list Frame on queue Main: completed 41 of 57 operations; ... DrawInstanced >> DrawInstanced ..."

@@ -159,11 +159,14 @@ bool FrameImageReadbackQueue::CopyPixels(PendingImage& pending)
     const D3D12Detail::ScopedMap mapped(*readback.buffer.Get(), &range, false);
     if (FAILED(mapped.Result()))
         return false;
-    const std::byte* const bytes = mapped.Data() + readback.footprint.Offset;
+    const std::span<const std::byte> bytes = mapped.Data().subspan(readback.footprint.Offset);
     const std::size_t rowBytes = static_cast<std::size_t>(pending.image.width) * 4;
     for (std::uint32_t row = 0; row < pending.image.height; ++row)
-        std::memcpy(pending.image.pixels.data() + row * rowBytes,
-                    bytes + static_cast<std::size_t>(row) * readback.footprint.Footprint.RowPitch, rowBytes);
+    {
+        const std::span<const std::byte> line =
+            bytes.subspan(static_cast<std::size_t>(row) * readback.footprint.Footprint.RowPitch, rowBytes);
+        std::memcpy(pending.image.pixels.data() + row * rowBytes, line.data(), line.size());
+    }
     return true;
 }
 

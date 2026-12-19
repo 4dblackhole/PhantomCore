@@ -245,8 +245,9 @@ namespace
         }
         report.threadId = state.threadId;
         report.dumpWritten = state.written;
-        report.dumpPath = state.dumpPath;
-        report.cause = cause;
+        report.dumpPath = std::wstring_view(state.dumpPath);
+        if (cause != nullptr)
+            report.cause = std::string_view(cause, state.causeLength);
         CallObserver(report);
     }
 

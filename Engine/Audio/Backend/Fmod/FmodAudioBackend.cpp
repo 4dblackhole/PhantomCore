@@ -12,6 +12,7 @@
 #include <cmath>
 #include <iterator>
 #include <string>
+#include <string_view>
 #include <utility>
 
 
@@ -25,8 +26,7 @@ namespace
     {
         AudioOutputBackend backend;
         FMOD_OUTPUTTYPE fmod;
-        // A string literal.
-        const char* name;
+        std::string_view name;
     };
     constexpr std::array<OutputEntry, 4> Outputs{{
         {AudioOutputBackend::Automatic, FMOD_OUTPUTTYPE_AUTODETECT, "Automatic"},
@@ -52,10 +52,9 @@ namespace
         return found != Outputs.end() ? found->backend : Outputs.front().backend;
     }
 
-    const char* OutputBackendName(
-        const AudioOutputBackend backend) noexcept
+    std::string OutputBackendName(const AudioOutputBackend backend)
     {
-        return OutputOf(backend).name;
+        return std::string(OutputOf(backend).name);
     }
 
     bool OutputMatchesRequest(

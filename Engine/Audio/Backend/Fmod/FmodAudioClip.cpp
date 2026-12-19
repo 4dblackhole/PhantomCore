@@ -12,6 +12,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 
@@ -321,8 +322,8 @@ namespace
         // An FMOD call's result with the call's name; result FMOD_OK when nothing failed.
         struct ChannelResult
         {
-            // A string literal: the FMOD call's name.
-            const char* operation{""};
+            // The FMOD call's name.
+            std::string_view operation;
             FMOD_RESULT result{FMOD_OK};
         };
 
@@ -437,7 +438,7 @@ namespace
         }
 
         [[nodiscard]] static std::optional<std::string> Apply(
-            const char* operation,
+            const std::string_view operation,
             const FMOD_RESULT result)
         {
             if (result != FMOD_OK)
@@ -518,7 +519,7 @@ std::variant<std::unique_ptr<IAudioVoiceBackend>, std::string> FmodAudioClip::Pl
     }
 
     const auto failPlayback = [&](
-        const char* operation,
+        const std::string_view operation,
         const FMOD_RESULT failure)
     {
         static_cast<void>(channel->stop());
