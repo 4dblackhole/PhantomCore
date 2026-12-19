@@ -53,6 +53,7 @@ private:
     const HWND window_;
     // Read only by the watch thread, which runs only for a positive limit.
     const double stallSeconds_;
+    // Not owned: the sink outlives Run, as said above; null when diagnostics are off.
     IEngineDiagnosticSink* const sink_;
     const DWORD watchedThreadId_;
     // Declared before thread_, so it is closed only after the destructor has joined the thread.

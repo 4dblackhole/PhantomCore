@@ -54,6 +54,8 @@ namespace
         std::atomic<std::uint64_t> count{};
         std::array<ThrownExceptionRecord, ThrownExceptionWatch::MaxRecords> records{};
     };
+    // A vectored exception handler is a process-wide entry point that gets no object; one watch exists at a time.
+    // style-allow(global-mutable): the handler's one state, as said above.
     WatchState State;
 
     // Cuts the text to fit and ends it with a null; no allocation.

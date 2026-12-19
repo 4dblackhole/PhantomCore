@@ -7,6 +7,7 @@
 #include <strsafe.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdlib>
 #include <exception>
@@ -94,7 +95,7 @@ namespace
     struct State
     {
         WriteDumpFunction write{};
-        ICrashDumpObserver* observer{};
+        ICrashDumpObserver* observer{}; // Not owned: Start's caller keeps it alive while the service lives.
         NeverDestroyed<OpenedHandles> opened;
         DWORD writerThreadId{};
         wchar_t directoryAndPrefix[PathCapacity]{};
@@ -103,7 +104,7 @@ namespace
         // One request at a time: the thread that sets busy fills these.
         std::atomic<bool> busy{};
         CrashDumpReason reason{};
-        EXCEPTION_POINTERS* exception{};
+        EXCEPTION_POINTERS* exception{}; // The crashing thread's record, valid while that thread waits for the writer.
         DWORD threadId{};
         char suffix[SuffixCapacity]{};
         bool written{};
@@ -123,27 +124,35 @@ namespace
         std::filesystem::path directory;
         std::wstring prefix;
         std::uint32_t keepNewest{};
+
+        // Whether a service exists (one at a time).
+        std::atomic<bool> installed{};
+        // SubmitHere: the context and record of a crash that came without an exception. The first thread to set
+        // submitted fills them; another waits while the first ends the process.
+        std::atomic<bool> submitted{};
+        CONTEXT submittedContext{};
+        EXCEPTION_RECORD submittedRecord{};
     };
 
+    // The crash handlers (SEH filter, terminate, pure call, invalid parameter) are process-wide entry points that
+    // get no object. One service exists at a time, so this is its one state, reachable from anywhere as a crash dump
+    // of the C runtime is (user decision on crash reporting).
+    // style-allow(global-mutable): the crash handlers' one state, as said above.
     State state;
-    std::atomic<bool> installed{};
+
+    // The file name suffix of each reason (string literals).
+    constexpr std::array<std::pair<CrashDumpReason, const char*>, 5> ReasonSuffixes{{
+        {CrashDumpReason::UnhandledException, "crash"},
+        {CrashDumpReason::Terminate, "terminate"},
+        {CrashDumpReason::PureVirtualCall, "purecall"},
+        {CrashDumpReason::InvalidParameter, "invalid-parameter"},
+        {CrashDumpReason::Requested, "requested"},
+    }};
 
     [[nodiscard]] const char* DefaultSuffix(const CrashDumpReason reason) noexcept
     {
-        switch (reason)
-        {
-        case CrashDumpReason::UnhandledException:
-            return "crash";
-        case CrashDumpReason::Terminate:
-            return "terminate";
-        case CrashDumpReason::PureVirtualCall:
-            return "purecall";
-        case CrashDumpReason::InvalidParameter:
-            return "invalid-parameter";
-        case CrashDumpReason::Requested:
-            return "requested";
-        }
-        return "dump";
+        const auto entry = std::ranges::find(ReasonSuffixes, reason, &std::pair<CrashDumpReason, const char*>::first);
+        return entry != ReasonSuffixes.end() ? entry->second : "dump";
     }
 
     // The writer and the observer are foreign code running in a damaged
@@ -258,7 +267,7 @@ namespace
     bool Submit(const CrashDumpReason reason, EXCEPTION_POINTERS* exception, const char* suffix) noexcept
     {
         // A fault on the writer thread itself cannot be written by it.
-        if (!installed.load() || GetCurrentThreadId() == state.writerThreadId)
+        if (!state.installed.load() || GetCurrentThreadId() == state.writerThreadId)
             return false;
         // Another thread is being written. Its dump shows this thread too, so
         // waiting is enough; a crash does not wait forever.
@@ -292,10 +301,9 @@ namespace
     // that asked.
     __declspec(noinline) void SubmitHere(const CrashDumpReason reason) noexcept
     {
-        static CONTEXT context;
-        static EXCEPTION_RECORD record;
-        static std::atomic<bool> used;
-        if (used.exchange(true))
+        CONTEXT& context = state.submittedContext;
+        EXCEPTION_RECORD& record = state.submittedRecord;
+        if (state.submitted.exchange(true))
         {
             // A second thread arrives while the first is ending the process.
             Sleep(DumpWaitMilliseconds);
@@ -398,7 +406,7 @@ namespace
         state.causeReady.store(false);
         state.causeLength = 0;
         state.causeTaken.store(false);
-        installed.store(false);
+        state.installed.store(false);
     }
 
     // The reason the dump library or the writer thread cannot be used, or nothing when both are ready.
@@ -478,7 +486,7 @@ std::variant<CrashDumpService, std::string> CrashDumpService::Start(
     ICrashDumpObserver* observer)
 {
     using Started = std::variant<CrashDumpService, std::string>;
-    if (installed.exchange(true))
+    if (state.installed.exchange(true))
         FailContract("A CrashDumpService already exists in this process.");
     StartRollback rollback;
     if (std::optional<std::string> failure = PrepareState(directory, filePrefix, keepNewest, observer))
@@ -522,7 +530,7 @@ bool CrashDumpService::WriteNow(const std::string_view suffix) noexcept
 
 void NoteCrashCause(const std::string_view text) noexcept
 {
-    if (!installed.load() || state.causeTaken.exchange(true))
+    if (!state.installed.load() || state.causeTaken.exchange(true))
         return;
     const std::size_t length = std::min(text.size(), CrashCauseCapacity - 1);
     std::copy_n(text.data(), length, state.cause);

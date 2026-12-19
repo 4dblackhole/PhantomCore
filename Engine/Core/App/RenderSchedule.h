@@ -3,6 +3,7 @@
 #include "System/Borrowed.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <optional>
 
@@ -133,17 +134,23 @@ class RenderSchedule final
     }
 
   private:
+    // How many display refreshes one render takes in each mode (Unlimited: none, so no wait).
+    struct ModeRefreshes
+    {
+        RenderRateMode mode;
+        double refreshes;
+    };
+    static constexpr std::array<ModeRefreshes, 3> RefreshesPerRender{{
+        {RenderRateMode::Display, 1.0},
+        {RenderRateMode::DisplayDouble, 0.5},
+        {RenderRateMode::Unlimited, 0.0},
+    }};
+
     [[nodiscard]] double ModeIntervalSeconds() const noexcept
     {
-        switch (mode_)
-        {
-        case RenderRateMode::DisplayDouble:
-            return 0.5 / baseRateHz_;
-        case RenderRateMode::Unlimited:
-            return 0.0;
-        default:
-            return 1.0 / baseRateHz_;
-        }
+        const auto entry = std::ranges::find(RefreshesPerRender, mode_, &ModeRefreshes::mode);
+        const double refreshes = entry != RefreshesPerRender.end() ? entry->refreshes : 1.0;
+        return refreshes / baseRateHz_;
     }
 
     RenderRateMode mode_{RenderRateMode::Display};
