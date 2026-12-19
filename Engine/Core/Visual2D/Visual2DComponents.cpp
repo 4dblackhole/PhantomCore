@@ -230,18 +230,22 @@ ImageHandle SpriteVisualComponent::CurrentImage() const noexcept
 TextVisualComponent::TextVisualComponent(std::wstring text)
     : text_(std::move(text))
 {
-    RenewContent();
 }
 
-void TextVisualComponent::RenewContent()
+void TextVisualComponent::DropContent() noexcept
 {
     content_.reset();
     measurement_.reset();
-    if (text_.empty())
+}
+
+void TextVisualComponent::MakeContent() const
+{
+    if (content_ || text_.empty())
         return;
     content_ = std::make_shared<const TextContent>(TextContent{text_, font_, fontSize_, alignment_, fontWeight_});
     measurement_ = std::make_shared<TextMeasurement>();
     measurement_->caretStopsRequested = caretStopsRequested_;
+    ++contentBuilds_;
 }
 
 std::wstring_view TextVisualComponent::Text() const noexcept
@@ -254,7 +258,7 @@ void TextVisualComponent::SetText(std::wstring text)
     if (text_ == text)
         return;
     text_ = std::move(text);
-    RenewContent();
+    DropContent();
 }
 
 const TextFont& TextVisualComponent::Font() const noexcept
@@ -268,7 +272,7 @@ void TextVisualComponent::SetFont(TextFont font)
     if (font_ == font)
         return;
     font_ = std::move(font);
-    RenewContent();
+    DropContent();
 }
 
 float TextVisualComponent::FontSize() const noexcept
@@ -282,7 +286,7 @@ void TextVisualComponent::SetFontSize(const float fontSize)
     if (fontSize_ == fontSize)
         return;
     fontSize_ = fontSize;
-    RenewContent();
+    DropContent();
 }
 
 Color TextVisualComponent::TextColor() const noexcept
@@ -302,7 +306,7 @@ void TextVisualComponent::SetFontWeight(const std::uint16_t weight)
     if (fontWeight_ == weight)
         return;
     fontWeight_ = weight;
-    RenewContent();
+    DropContent();
 }
 
 void TextVisualComponent::SetTextColor(const Color color) noexcept
@@ -316,12 +320,12 @@ TextAlignment TextVisualComponent::HorizontalAlignment() const noexcept
 }
 
 void TextVisualComponent::SetHorizontalAlignment(
-    const TextAlignment alignment)
+    const TextAlignment alignment) noexcept
 {
     if (alignment_ == alignment)
         return;
     alignment_ = alignment;
-    RenewContent();
+    DropContent();
 }
 
 Rect TextVisualComponent::ContentBounds() const noexcept
@@ -342,6 +346,7 @@ void TextVisualComponent::SetContentBounds(const Rect bounds)
 void TextVisualComponent::AppendDrawPackets(
     std::vector<DrawPacket>& packets) const
 {
+    MakeContent();
     if (content_)
     {
         const Rect bounds = ContentBounds();
@@ -366,7 +371,7 @@ void TextVisualComponent::SetCaretStopsRequested(const bool requested)
     if (caretStopsRequested_ == requested)
         return;
     caretStopsRequested_ = requested;
-    RenewContent();
+    DropContent();
 }
 
 std::span<const CaretStop> TextVisualComponent::CaretStops() const noexcept

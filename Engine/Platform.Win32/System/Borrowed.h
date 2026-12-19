@@ -110,7 +110,7 @@ private:
     };
     // A const object is borrowed too (Borrowed<const T>): the borrow list is bookkeeping about the object, not part
     // of its value, the way Rust's RefCell keeps its borrow count.
-    // style-allow(mutable): registering a borrow does not change the object's logical state (see above).
+    // style-allow(mutable): counter, live borrows of this object (lets Borrowed<const T> work)
     mutable State state_;
 #endif
 };

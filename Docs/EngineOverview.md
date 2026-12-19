@@ -50,6 +50,24 @@
 | 통합 SDK | `Engine/SDK` | `PhantomCore.lib`, 생성된 `PhantomCore.h` |
 | 계약 위반 | `Shared/Contract`(헤더 하나), `Engine/Platform.Win32/System` | `FailContract`(버그를 그 자리에서 끝냄)와 실행 파일마다 정의하는 `ReportContractFailure`, 덤프 서비스로 넘기는 `ReportContractFailureToCrashDump`. 표준 라이브러리만 쓰는 엔진 기능의 일부라 엔진을 쓰는 도메인 라이브러리도 엔진 구현 없이 include한다. 엔진 API의 전제 위반(잘못된 인자·상태: Camera·MeshInstance·TransformNode·Visual2D 노드와 컴포넌트·Canvas·표면·Geometry의 Shape)은 이것으로 끝낸다 |
 
+#### 게으른 갱신(확정 설계)
+
+바뀐 것에서 파생되는 값은 setter에서 바로 다시 계산하지 않는다. setter는 값을 "낡음"(dirty)으로만 표시하고, 값은 읽을 때(`const` get) 한 번
+계산한다. 정리·최적화·리팩터링으로 setter마다 즉시 갱신으로 바꾸지 않는다(바꾸려면 사용자 결정이 먼저다).
+
+| 값 | 낡음 표시 | 계산하는 때 |
+| --- | --- | --- |
+| `Camera` 뷰·투영 행렬, 뷰투영 행렬, 절두체 | `SetPosition`·`SetYawPitchRadians`·`SetPerspective` 등 | `ViewMatrix`·`ProjectionMatrix`·`ViewProjectionMatrix`·`Frustum` |
+| `TransformNode` 월드 행렬 | 자기와 자식 부분트리에 낡음을 퍼뜨림(`MarkWorldDirty`) | `WorldMatrix` |
+| `Visual2DNode` 자식 그리기 순서 | `AddChild`·`RemoveChild`·`SetZIndex` | 그리기·hit test |
+| `TextVisualComponent` 글자 내용·측정값 | 글자·글꼴·크기·굵기·정렬·caret 요청 setter(비우기만) | `AppendDrawPackets` |
+
+- 공용 부품은 `LazyValue`다(`Invalidate`, `Get(fill)`, 시험용 `Made()`). `mutable`은 이 `LazyValue`와 `TextVisualComponent`의 내용에만
+  `style-allow(mutable): lazy, ...`로 허용하고, 계산 횟수 세기는 `counter,`다.
+- 읽는 쪽은 한 스레드에서 읽는다(`const`이지만 스레드 안전하지 않다).
+- 시험: `TestLazyWorkIsDoneOnRead`가 setter를 여러 번 부르고 두 번 읽어 계산이 읽을 때 한 번만 일어남을 센다(`Made()`·`ViewBuilds`·
+  `WorldBuilds`·`PaintOrderBuilds`·`ContentBuilds`). 즉시 갱신으로 바꾸면 실패한다.
+
 프로젝트와 의존 방향(`ProjectReference` 기준):
 
 - `PhantomCore.Platform.Win32`, `PhantomCore.Audio`, `PhantomCore.Collision`, `PhantomCore.Geometry`: 참조 없음.

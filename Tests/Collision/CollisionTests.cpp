@@ -201,6 +201,82 @@ namespace
               "LH orthographic projection preserves clip-space bounds and depth");
     }
 
+    // The lazy design (EngineOverview): setters only mark a derived value stale, and the first read makes it once.
+    // Making it at each change instead would raise these counts, so this fails for an eager version.
+    void TestLazyWorkIsDoneOnRead()
+    {
+        LazyValue<int> value;
+        int fills = 0;
+        const auto fill = [&fills](int& made) { made = ++fills; };
+        Check(value.Made() == 0, "a new lazy value has not been made");
+        for (int i = 0; i < 10; ++i)
+            value.Invalidate();
+        Check(value.Made() == 0, "invalidating does not make the value");
+        static_cast<void>(value.Get(fill));
+        static_cast<void>(value.Get(fill));
+        Check(value.Made() == 1 && fills == 1, "ten invalidations and two reads make the value once");
+
+        Camera camera;
+        for (int i = 0; i < 10; ++i)
+        {
+            camera.SetPosition(static_cast<float>(i), 0.0F, 0.0F);
+            camera.SetYawPitchRadians(0.1F * static_cast<float>(i), 0.0F);
+            camera.SetPerspective(HalfPi, 1.0F + static_cast<float>(i), 0.5F, 100.0F);
+        }
+        Check(camera.ViewBuilds() == 0 && camera.ProjectionBuilds() == 0, "Camera setters make no matrix");
+        static_cast<void>(camera.ViewProjectionMatrix());
+        static_cast<void>(camera.ViewMatrix());
+        static_cast<void>(camera.ProjectionMatrix());
+        Check(camera.ViewBuilds() == 1 && camera.ProjectionBuilds() == 1,
+              "thirty Camera changes and several reads make the view and the projection once");
+
+        TransformNode parent;
+        TransformNode first;
+        TransformNode second;
+        first.SetParent(&parent);
+        second.SetParent(&parent);
+        for (int i = 0; i < 10; ++i)
+        {
+            parent.SetPosition(static_cast<float>(i), 0.0F, 0.0F);
+            parent.SetScale(1.0F + static_cast<float>(i), 1.0F, 1.0F);
+        }
+        Check(parent.WorldBuilds() == 0 && first.WorldBuilds() == 0 && second.WorldBuilds() == 0,
+              "TransformNode setters make no world matrix, the children's included");
+        static_cast<void>(first.WorldMatrix());
+        Check(first.WorldBuilds() == 1 && parent.WorldBuilds() == 1 && second.WorldBuilds() == 0,
+              "a read makes the world matrix of the node and its parents once, not its siblings'");
+        static_cast<void>(first.WorldMatrix());
+        Check(first.WorldBuilds() == 1, "a second read makes nothing");
+        parent.SetPosition(99.0F, 0.0F, 0.0F);
+        static_cast<void>(first.WorldMatrix());
+        static_cast<void>(second.WorldMatrix());
+        Check(first.WorldBuilds() == 2 && second.WorldBuilds() == 1 && parent.WorldBuilds() == 2,
+              "a change of the parent makes each world matrix again on its next read, once");
+
+        Visual2DCanvas canvas({240.0F, 140.0F}, CanvasScaleMode::Fixed);
+        for (int i = 0; i < 20; ++i)
+            canvas.Root().CreateChild("child").SetZIndex(20 - i);
+        Check(canvas.Root().PaintOrderBuilds() == 0, "adding and re-ordering children does not make the paint order");
+        static_cast<void>(canvas.BuildDrawList());
+        static_cast<void>(canvas.BuildDrawList());
+        Check(canvas.Root().PaintOrderBuilds() == 1, "twenty added children and two draws make the paint order once");
+
+        auto& label = CreateLabel(canvas.Root(), {0, 0, 120, 32}, L"Lazy");
+        auto& text = *label.GetComponent<TextVisualComponent>();
+        for (int i = 0; i < 5; ++i)
+        {
+            text.SetText(std::to_wstring(i));
+            text.SetFontSize(12.0F + static_cast<float>(i));
+        }
+        Check(text.ContentBuilds() == 0, "TextVisualComponent setters make no content");
+        static_cast<void>(canvas.BuildDrawList());
+        static_cast<void>(canvas.BuildDrawList());
+        Check(text.ContentBuilds() == 1, "ten text changes and two draws make the content once");
+        text.SetText(L"Again");
+        static_cast<void>(canvas.BuildDrawList());
+        Check(text.ContentBuilds() == 2, "a change after a draw makes the content again on the next draw");
+    }
+
     // A derived value is made once until its owner says that what it derives from changed, and a container keeps its
     // storage when it is made again.
     void TestLazyValue()
@@ -392,6 +468,55 @@ namespace
             Classify(camera.Frustum(), projectionProbe) ==
                 VolumeIntersection::Outside,
             "projection changes refresh the cached camera frustum");
+    }
+
+    // World matrices follow every setter and relink: a chain 100 deep and a parent with 2,000 children, moved and
+    // relinked many times, then destroyed (children first, and the parent first).
+    void TestTransformHierarchyUpkeep()
+    {
+        constexpr int ChainLength = 100;
+        constexpr int ChildCount = 2000;
+        {
+            std::vector<std::unique_ptr<TransformNode>> chain;
+            for (int i = 0; i < ChainLength; ++i)
+            {
+                chain.push_back(std::make_unique<TransformNode>());
+                chain.back()->SetPosition(1.0F, 0.0F, 0.0F);
+                if (i > 0)
+                    chain.back()->SetParent(chain[static_cast<std::size_t>(i - 1)].get());
+            }
+            Check(NearlyEqual(chain.back()->WorldMatrix().m[3][0], static_cast<float>(ChainLength)),
+                  "a chain of 100 nodes adds up its offsets");
+            for (int i = 0; i < 200; ++i)
+                chain.front()->SetPosition(static_cast<float>(i), 0.0F, 0.0F);
+            Check(NearlyEqual(chain.back()->WorldMatrix().m[3][0], static_cast<float>(ChainLength - 1 + 199)),
+                  "a change at the root reaches the end of the chain");
+            chain[ChainLength / 2]->SetParent(nullptr);
+            Check(NearlyEqual(chain.back()->WorldMatrix().m[3][0], static_cast<float>(ChainLength - ChainLength / 2)),
+                  "cutting the chain in the middle restarts the lower half's world matrices");
+            // The root goes first: the nodes below it are unlinked and keep their own world matrices.
+            chain.front().reset();
+            Check(NearlyEqual(chain[1]->WorldMatrix().m[3][0], 1.0F), "a node whose parent was destroyed stands alone");
+        }
+        TransformNode parent;
+        std::vector<std::unique_ptr<TransformNode>> children;
+        for (int i = 0; i < ChildCount; ++i)
+        {
+            children.push_back(std::make_unique<TransformNode>());
+            children.back()->SetPosition(static_cast<float>(i), 0.0F, 0.0F);
+            children.back()->SetParent(&parent);
+        }
+        for (int step = 1; step <= 100; ++step)
+            parent.SetPosition(0.0F, static_cast<float>(step), 0.0F);
+        bool followed = true;
+        for (int i = 0; i < ChildCount; ++i)
+        {
+            const Float4x4& world = children[static_cast<std::size_t>(i)]->WorldMatrix();
+            followed = followed && NearlyEqual(world.m[3][0], static_cast<float>(i)) && NearlyEqual(world.m[3][1], 100.0F);
+        }
+        Check(followed, "2,000 children follow a parent moved 100 times");
+        children.clear();
+        Check(parent.Children().empty(), "destroyed children leave their parent");
     }
 
     void TestFrustumAndWorldBoundsUpdates()
@@ -1060,6 +1185,66 @@ namespace
             "Visual2D clip rectangles can be cleared at runtime");
     }
 
+    // The paint order of the children follows adding, removing and z index changes: by z index, and by creation order
+    // among equals. Checked against a model on a tree of 2,000 children.
+    void TestVisual2DPaintOrderUpkeep()
+    {
+        struct Entry
+        {
+            int z{};
+            bool alive{true};
+            NodeId id{};
+        };
+        constexpr int ChildCount = 2000;
+        Visual2DCanvas canvas({240.0F, 140.0F}, CanvasScaleMode::Fixed);
+        std::vector<Entry> model;
+        std::vector<Visual2DNode*> nodes;
+        for (int i = 0; i < ChildCount; ++i)
+        {
+            auto& label = CreateLabel(canvas.Root(), {0, 0, 20, 10}, std::to_wstring(i));
+            label.SetZIndex((i * 7919) % 13 - 6);
+            model.push_back({(i * 7919) % 13 - 6, true, label.Id()});
+            nodes.push_back(&label);
+        }
+        const auto expectedOrder = [&model] {
+            std::vector<int> order;
+            for (std::size_t i = 0; i < model.size(); ++i)
+                if (model[i].alive)
+                    order.push_back(static_cast<int>(i));
+            std::stable_sort(order.begin(), order.end(), [&model](const int left, const int right) {
+                return model[static_cast<std::size_t>(left)].z < model[static_cast<std::size_t>(right)].z;
+            });
+            return order;
+        };
+        const auto drawnOrder = [&canvas] {
+            std::vector<int> order;
+            for (const DrawPacket& packet : canvas.BuildDrawList())
+                if (const auto* text = TextContentOf(packet))
+                    order.push_back(std::stoi(std::wstring(text->value)));
+            return order;
+        };
+        Check(drawnOrder() == expectedOrder(), "2,000 children paint by z index, then by creation order");
+        for (int i = 0; i < ChildCount; i += 3)
+        {
+            const bool removed = canvas.RemoveNode(model[static_cast<std::size_t>(i)].id);
+            model[static_cast<std::size_t>(i)].alive = false;
+            Check(removed, "a child is removed");
+        }
+        Check(drawnOrder() == expectedOrder(), "removing every third child keeps the paint order");
+        for (int i = 1; i < ChildCount; i += 4)
+        {
+            if (!model[static_cast<std::size_t>(i)].alive)
+                continue;
+            model[static_cast<std::size_t>(i)].z = (i * 31) % 9 - 4;
+            nodes[static_cast<std::size_t>(i)]->SetZIndex(model[static_cast<std::size_t>(i)].z);
+        }
+        Check(drawnOrder() == expectedOrder(), "changing z indices keeps creation order among equals");
+        auto& late = CreateLabel(canvas.Root(), {0, 0, 20, 10}, std::to_wstring(ChildCount));
+        late.SetZIndex(-4);
+        model.push_back({-4, true, late.Id()});
+        Check(drawnOrder() == expectedOrder(), "a child added later paints after the children with its z index");
+    }
+
     void TestVisual2DTreeZOrder()
     {
         Visual2DCanvas canvas(
@@ -1316,9 +1501,11 @@ int TestCollisionAndVisual2D()
     TestManagedScreenVisual2D();
     TestPublicMathTransforms();
     TestLazyValue();
+    TestLazyWorkIsDoneOnRead();
     TestCameraMatrices();
     TestPerspectiveFrustum();
     TestOrthographicFrustum();
+    TestTransformHierarchyUpkeep();
     TestFrustumAndWorldBoundsUpdates();
     TestPlaneAndLines();
     TestTwoDimensionalQueries();
@@ -1332,6 +1519,7 @@ int TestCollisionAndVisual2D()
     TestVisual2DRouting();
     TestVisual2DClipping();
     TestVisual2DTreeZOrder();
+    TestVisual2DPaintOrderUpkeep();
     TestVisual2DAnchorsAndComponents();
 
     if (failureCount != 0)

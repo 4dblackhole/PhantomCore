@@ -149,7 +149,7 @@ private:
     };
     // A const object is borrowed too (Borrowed<const T>): the borrow list is bookkeeping about the object, not part
     // of its value, the way Rust's RefCell keeps its borrow count.
-    // style-allow(mutable): registering a borrow does not change the object's logical state (see above).
+    // style-allow(mutable): counter, live borrows of this object (lets Borrowed<const T> work)
     mutable State state_;
 #endif
 };
@@ -3114,6 +3114,7 @@ public:
 
 // System feature: a value derived from other state, computed on first use after that state changed.
 
+#include <cstddef>
 #include <utility>
 
 namespace PhantomCore
@@ -3133,6 +3134,11 @@ public:
     {
         return stale_;
     }
+    // How many times Get has made the value: a test checks that many changes make it once, on the read.
+    [[nodiscard]] std::size_t Made() const noexcept
+    {
+        return made_;
+    }
     // The value. When it is stale, fill(value) makes it first: fill gets the stored value to overwrite in place, so
     // a container keeps its capacity.
     template <class Fill> const T& Get(Fill&& fill) const
@@ -3141,15 +3147,18 @@ public:
         {
             std::forward<Fill>(fill)(value_);
             stale_ = false;
+            ++made_;
         }
         return value_;
     }
 
 private:
-    // style-allow(mutable): a lazily made value is a cache of the owner's state, not part of it (see the class).
+    // style-allow(mutable): lazy, the value made by the const Get after Invalidate (see the class).
     mutable T value_{};
-    // style-allow(mutable): as value_.
+    // style-allow(mutable): lazy, the dirty flag of value_.
     mutable bool stale_{true};
+    // style-allow(mutable): counter, how many times Get made value_.
+    mutable std::size_t made_{};
 };
 
 } // namespace PhantomCore
@@ -3210,6 +3219,11 @@ public:
     [[nodiscard]] const Float4x4& WorldMatrix() const;
     // Fills the cached world matrices of this subtree; the transforms themselves do not change.
     void UpdateWorldRecursive() const;
+    // How many times the world matrix of this node was made: setters only mark it stale and a read makes it once.
+    [[nodiscard]] std::size_t WorldBuilds() const noexcept
+    {
+        return world_.Made();
+    }
 
 private:
     void MarkWorldDirty() noexcept;
@@ -4214,6 +4228,12 @@ public:
     [[nodiscard]] const Visual2DNode* Parent() const noexcept;
     [[nodiscard]] const std::vector<std::unique_ptr<Visual2DNode>>&
         Children() const noexcept;
+    // How many times the paint order of the children was made: adding, removing and re-ordering children only mark it
+    // stale, and drawing or hit testing makes it once.
+    [[nodiscard]] std::size_t PaintOrderBuilds() const noexcept
+    {
+        return paintOrder_.Made();
+    }
     // The node of this subtree (this one included) with id; null when there is none.
     [[nodiscard]] Visual2DNode* Find(NodeId id) noexcept;
     [[nodiscard]] const Visual2DNode* Find(NodeId id) const noexcept;
@@ -5178,9 +5198,14 @@ public:
     [[nodiscard]] Color TextColor() const noexcept;
     void SetTextColor(Color color) noexcept;
     [[nodiscard]] TextAlignment HorizontalAlignment() const noexcept;
-    void SetHorizontalAlignment(TextAlignment alignment);
+    void SetHorizontalAlignment(TextAlignment alignment) noexcept;
     [[nodiscard]] Rect ContentBounds() const noexcept;
     void SetContentBounds(Rect bounds);
+    // How many times the text content was made: setters only empty it and a draw makes it once.
+    [[nodiscard]] std::size_t ContentBuilds() const noexcept
+    {
+        return contentBuilds_;
+    }
     [[nodiscard]] std::optional<Size> MeasuredSize() const noexcept;
     // Asks the renderer to publish caret stops with the size; a text field's label does. Off by default, so
     // other labels cost nothing.
@@ -5197,7 +5222,10 @@ public:
         std::vector<DrawPacket>& packets) const override;
 
 private:
-    void RenewContent();
+    // Empties what was made; the next draw makes it again.
+    void DropContent() noexcept;
+    // Makes content_ and measurement_ when they are empty and there is text.
+    void MakeContent() const;
 
     std::wstring text_;
     TextFont font_;
@@ -5209,9 +5237,14 @@ private:
     std::optional<Rect> contentBounds_;
     Point textOffset_{};
     std::optional<Point> repeatOffset_;
-    // Made anew by every change of text, font, size, weight or alignment; null while there is no text.
-    TextContentHandle content_;
-    TextMeasurementHandle measurement_;
+    // Made when drawn after a change of text, font, size, weight, alignment or caret stops request (the setters only
+    // empty them); null before that and while there is no text.
+    // style-allow(mutable): lazy, made by the const AppendDrawPackets after a setter emptied it.
+    mutable TextContentHandle content_;
+    // style-allow(mutable): lazy, made with content_.
+    mutable TextMeasurementHandle measurement_;
+    // style-allow(mutable): counter, how many times content_ was made.
+    mutable std::size_t contentBuilds_{};
 };
 
 class RectangleCollider2DComponent final : public Visual2DComponent
@@ -9025,6 +9058,16 @@ public:
     [[nodiscard]] Float4x4 ProjectionMatrix() const noexcept;
     [[nodiscard]] Float4x4 ViewProjectionMatrix() const noexcept;
     [[nodiscard]] const ViewFrustum& Frustum() const noexcept;
+    // How many times the view matrix and the projection matrix were made: setters only mark them stale and a read makes
+    // each once.
+    [[nodiscard]] std::size_t ViewBuilds() const noexcept
+    {
+        return view_.Made();
+    }
+    [[nodiscard]] std::size_t ProjectionBuilds() const noexcept
+    {
+        return projection_.Made();
+    }
 
 private:
     [[nodiscard]] static float ClampPitch(float pitchRadians) noexcept;

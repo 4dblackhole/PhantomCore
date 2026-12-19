@@ -1,7 +1,4 @@
 {
- "Engine/Core/System/LazyValue.h": {
-  "mutable": 2
- },
  "Engine/Graphics.D3D12/Renderer/GpuCrashDumps.cpp": {
   "catch": 1,
   "enum-switch": 2
@@ -11,8 +8,5 @@
  },
  "Engine/Graphics.D3D12/Visual2D/Visual2DRendering.cpp": {
   "catch": 1
- },
- "Engine/Platform.Win32/System/Borrowed.h": {
-  "mutable": 1
  }
 }
