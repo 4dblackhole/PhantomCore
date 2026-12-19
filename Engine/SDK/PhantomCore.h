@@ -1689,7 +1689,7 @@ struct CrashDumpReport
     // The thread that crashed or asked.
     std::uint32_t threadId{};
     bool dumpWritten{};
-    const wchar_t* dumpPath{};
+    const wchar_t* dumpPath{}; // Into the service's own buffer.
     // What the code that ended the process said about it (NoteCrashCause): null when nothing was noted, and for
     // WriteNow. Valid while the service lives; may hold several lines.
     const char* cause{};
@@ -1824,7 +1824,7 @@ public:
     void Reset() noexcept;
 
 private:
-    void* handler_{};
+    void* handler_{}; // The handle AddVectoredExceptionHandler gave; the destructor hands it back.
 };
 
 } // namespace PhantomCore
@@ -1874,7 +1874,7 @@ struct BackgroundWorkEvent
 // One piece that has started and not ended.
 struct RunningBackgroundWork
 {
-    const char* name{};
+    const char* name{}; // The piece's name: static storage, as BackgroundWork requires.
     std::uint32_t threadId{};
     double milliseconds{}; // since it started
 };
@@ -1933,7 +1933,7 @@ public:
     [[nodiscard]] static std::size_t Running(std::span<RunningBackgroundWork> running) noexcept;
 
 private:
-    const char* const name_;
+    const char* const name_; // Static storage, as the constructor requires.
     const std::int64_t startTicks_;
     // The table row it shows in; empty when the table was full.
     const std::optional<std::size_t> slot_;
@@ -8354,6 +8354,7 @@ private:
 
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <optional>
 
@@ -8484,17 +8485,23 @@ class RenderSchedule final
     }
 
   private:
+    // How many display refreshes one render takes in each mode (Unlimited: none, so no wait).
+    struct ModeRefreshes
+    {
+        RenderRateMode mode;
+        double refreshes;
+    };
+    static constexpr std::array<ModeRefreshes, 3> RefreshesPerRender{{
+        {RenderRateMode::Display, 1.0},
+        {RenderRateMode::DisplayDouble, 0.5},
+        {RenderRateMode::Unlimited, 0.0},
+    }};
+
     [[nodiscard]] double ModeIntervalSeconds() const noexcept
     {
-        switch (mode_)
-        {
-        case RenderRateMode::DisplayDouble:
-            return 0.5 / baseRateHz_;
-        case RenderRateMode::Unlimited:
-            return 0.0;
-        default:
-            return 1.0 / baseRateHz_;
-        }
+        const auto entry = std::ranges::find(RefreshesPerRender, mode_, &ModeRefreshes::mode);
+        const double refreshes = entry != RefreshesPerRender.end() ? entry->refreshes : 1.0;
+        return refreshes / baseRateHz_;
     }
 
     RenderRateMode mode_{RenderRateMode::Display};
@@ -8570,7 +8577,7 @@ public:
     }
 
 private:
-    const char* operation_;
+    const char* operation_; // Static storage, as the constructor requires.
     std::uint32_t resultCode_;
 };
 
