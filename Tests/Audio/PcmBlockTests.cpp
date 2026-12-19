@@ -96,7 +96,7 @@ namespace
         Require(!ended.Seek(whole.Frames() - 1), "A stopped reader does not go on to a far place.");
     }
 
-    PcmFormat WaitFormat(const PcmBlockStream& stream)
+    PcmFormat WaitFormat(PcmBlockStream& stream)
     {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
         while (true)
@@ -109,7 +109,7 @@ namespace
             std::this_thread::sleep_for(std::chrono::milliseconds{1});
         }
     }
-    void WaitAvailable(const PcmBlockStream& stream, const std::uint64_t frame)
+    void WaitAvailable(PcmBlockStream& stream, const std::uint64_t frame)
     {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
         while (!stream.Available(frame))
@@ -214,7 +214,7 @@ namespace
     void VerifyOpening(const std::filesystem::path& mp3, const std::filesystem::path& wave)
     {
         const ThrownExceptionWatch watch;
-        const auto settled = [](const PcmBlockStream& stream) {
+        const auto settled = [](PcmBlockStream&& stream) {
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
             auto state = stream.Current();
             while (std::holds_alternative<PcmBlockStream::Opening>(state) && std::chrono::steady_clock::now() < deadline)
