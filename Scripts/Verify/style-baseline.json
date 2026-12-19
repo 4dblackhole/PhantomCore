@@ -1,45 +1,9 @@
 {
- "Engine/Core/App/Engine.cpp": {
-  "enum-switch": 3
- },
- "Engine/Core/App/MainLoopWatch.h": {
-  "raw-pointer-member": 1
- },
- "Engine/Core/App/RenderSchedule.h": {
-  "enum-switch": 1
- },
- "Engine/Core/Diagnostics/EngineDiagnostics.h": {
-  "raw-pointer-member": 1
- },
  "Engine/Graphics.D3D12/Renderer/GpuCrashDumps.cpp": {
   "catch": 1,
   "enum-switch": 2
  },
  "Engine/Graphics.D3D12/Visual2D/Visual2DRendering.cpp": {
   "catch": 1
- },
- "Engine/Platform.Win32/System/BackgroundWork.cpp": {
-  "global-mutable": 3
- },
- "Engine/Platform.Win32/System/BackgroundWork.h": {
-  "raw-pointer-member": 2
- },
- "Engine/Platform.Win32/System/CrashDump.cpp": {
-  "enum-switch": 1,
-  "global-mutable": 2,
-  "raw-pointer-member": 2,
-  "static-local": 3
- },
- "Engine/Platform.Win32/System/CrashDump.h": {
-  "raw-pointer-member": 1
- },
- "Engine/Platform.Win32/System/ThrownExceptionWatch.cpp": {
-  "global-mutable": 1
- },
- "Engine/Platform.Win32/System/ThrownExceptionWatch.h": {
-  "raw-pointer-member": 1
- },
- "Engine/Platform.Win32/Window/Win32Window.cpp": {
-  "enum-switch": 1
  }
 }
