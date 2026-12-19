@@ -243,6 +243,8 @@ namespace
 
 struct D3D12Visual2DRenderer::Impl
 {
+    explicit Impl(IEngineDiagnosticSink& sink) noexcept : diagnostics(sink) {}
+
     struct RectangleInstance
     {
         Float4 bounds{};
@@ -558,7 +560,7 @@ struct D3D12Visual2DRenderer::Impl
         const FontHandle& defaultFont,
         std::unordered_map<std::wstring, FontHandle>& cache,
         const TextFont& font,
-        IEngineDiagnosticSink* const diagnostics)
+        IEngineDiagnosticSink& diagnostics)
     {
         if (UsesDefaultFont(font))
         {
@@ -575,8 +577,7 @@ struct D3D12Visual2DRenderer::Impl
         if (const std::string* const failure = std::get_if<std::string>(&loaded))
         {
             cache.emplace(std::move(key), FontHandle{});
-            if (diagnostics != nullptr)
-                diagnostics->OnEngineRecord("Visual2D font not loaded, its text is not drawn: " + *failure);
+            diagnostics.OnEngineRecord("Visual2D font not loaded, its text is not drawn: " + *failure);
             return {};
         }
         FontHandle resolved = std::get<FontHandle>(std::move(loaded));
@@ -626,7 +627,7 @@ struct D3D12Visual2DRenderer::Impl
 
     static TextLayoutHandle ResolveLayout(TextRenderSystem &rendering, TextPath &path,
                                           const TextContentHandle &source, TextDrawCommand &command,
-                                          std::uint64_t renderIndex, IEngineDiagnosticSink* const diagnostics)
+                                          std::uint64_t renderIndex, IEngineDiagnosticSink& diagnostics)
     {
         if (!source)
             FailContract("A Visual2D text packet requires content.");
@@ -665,10 +666,9 @@ struct D3D12Visual2DRenderer::Impl
 
     void Initialize(MeshRenderSystem &meshes, TextRenderSystem &text, const DXGI_FORMAT depthStencilFormat,
                     D3D12Detail::FrameDrawRecorder *const recorder, const D3D12Detail::FrameFence &fence,
-                    const ReleasedImageLimits limits, IEngineDiagnosticSink *const sink)
+                    const ReleasedImageLimits limits)
     {
         frameDraws = recorder;
-        diagnostics = sink;
         if (initialized)
         {
             FailContract("The D3D12 Visual2D renderer is already initialized.");
@@ -1719,8 +1719,8 @@ struct D3D12Visual2DRenderer::Impl
 
     // Borrowed siblings and device: D3D12Renderer owns them and declares this system after them, so it is
     // destroyed (and shut down) first.
-    // Borrowed: the run's diagnostic sink (EngineConfig), which outlives the renderer; null without one.
-    IEngineDiagnosticSink* diagnostics{};
+    // Borrowed: the run's diagnostic sink (EngineConfig) or D3D12Renderer's null sink, both of which outlive this.
+    IEngineDiagnosticSink& diagnostics;
     Borrowed<MeshRenderSystem> meshRendering;
     Borrowed<TextRenderSystem> screenTextRendering;
     ID3D12Device* device{}; // Borrowed (a COM object), as above.
@@ -1780,8 +1780,8 @@ struct D3D12Visual2DRenderer::Impl
         false, rectanglePipeline, visualPipeline, &Impl::ResolveTextureText, &Impl::DrawTextureText};
 };
 
-D3D12Visual2DRenderer::D3D12Visual2DRenderer()
-    : implementation_(std::make_unique<Impl>())
+D3D12Visual2DRenderer::D3D12Visual2DRenderer(IEngineDiagnosticSink& diagnostics)
+    : implementation_(std::make_unique<Impl>(diagnostics))
 {
 }
 
@@ -1793,11 +1793,10 @@ void D3D12Visual2DRenderer::Initialize(
     const DXGI_FORMAT depthStencilFormat,
     D3D12Detail::FrameDrawRecorder* const frameDraws,
     const D3D12Detail::FrameFence& frameFence,
-    const ReleasedImageLimits releasedImages,
-    IEngineDiagnosticSink* const diagnostics)
+    const ReleasedImageLimits releasedImages)
 {
     implementation_->Initialize(
-        meshRendering, textRendering, depthStencilFormat, frameDraws, frameFence, releasedImages, diagnostics);
+        meshRendering, textRendering, depthStencilFormat, frameDraws, frameFence, releasedImages);
 }
 
 void D3D12Visual2DRenderer::Shutdown() noexcept
