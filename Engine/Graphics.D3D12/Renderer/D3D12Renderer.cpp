@@ -200,10 +200,11 @@ D3D12Renderer::~D3D12Renderer()
         }
     }
 
-    if (validationMessages_.Active() && device_ != nullptr)
+    const bool relaying = validationMessages_.has_value() && validationMessages_->Active();
+    if (relaying && device_ != nullptr)
     {
         ReleaseAllButDevice();
-        validationMessages_.Finish(*device_.Get());
+        validationMessages_->Finish(*device_.Get());
     }
 
     frameLatencyWait_.Reset();
@@ -259,16 +260,16 @@ void D3D12Renderer::Initialize(
 
     // Visual2D is one engine-owned service. Scenes share its pipelines,
     // texture pages, font atlases, and frame upload arenas.
+    IEngineDiagnosticSink& sink = diagnostics.sink != nullptr ? *diagnostics.sink : noDiagnostics_;
     auto visual2DBackend =
-        std::make_unique<D3D12Visual2DRenderer>();
+        std::make_unique<D3D12Visual2DRenderer>(sink);
     visual2DBackend->Initialize(
         *meshRenderSystem_,
         *textRenderSystem_,
         depthStencilFormat_,
         &frameDraws_,
         frameFence_,
-        releasedImages,
-        diagnostics.sink);
+        releasedImages);
     visual2DRenderSystem_ = std::move(visual2DBackend);
     imageReadbacks_ = std::make_unique<FrameImageReadbackQueue>(*device_.Get(), D3D12Detail::FrameCount);
 }
@@ -476,7 +477,8 @@ void D3D12Renderer::EndFrame()
     frameOpen_ = false;
     frameContext_.EndBorrows();
     frameBindings_.reset();
-    validationMessages_.Forward();
+    if (validationMessages_.has_value())
+        validationMessages_->Forward();
 }
 
 // The diagnostics test hook: one draw the GPU never finishes, into the back
@@ -616,7 +618,8 @@ std::optional<GraphicsDeviceLossReport> D3D12Renderer::DeviceLossReport(
     if (device_ == nullptr)
         return std::nullopt;
     // The messages of the frame that failed come before the loss report.
-    validationMessages_.Forward();
+    if (validationMessages_.has_value())
+        validationMessages_->Forward();
     const HRESULT reason = device_->GetDeviceRemovedReason();
     // A failed call that named the loss is reported even if the device gives no reason.
     if (reason == S_OK && operation.empty())
@@ -694,7 +697,7 @@ bool D3D12Renderer::SupportsTearing() const noexcept
     return tearingSupported_;
 }
 
-void D3D12Renderer::CreateDeviceAndFactory(IEngineDiagnosticSink* const sink)
+void D3D12Renderer::CreateDeviceAndFactory(IEngineDiagnosticSink* const clientSink)
 {
     // Validation must be on before the device exists. Debug builds keep the
     // debug layer they always had.
@@ -740,9 +743,10 @@ void D3D12Renderer::CreateDeviceAndFactory(IEngineDiagnosticSink* const sink)
         "D3D12CreateDevice");
     gpuCrashDumps_.AttachDevice(*device_.Get());
 
-    // Only a Client that asked for validation gets its messages as records.
-    if (graphics_.validation != GraphicsValidation::Off && validation_.debugLayer)
-        validationMessages_.Attach(*device_.Get(), sink, graphics_.validationMessageLimit);
+    // Only a Client that asked for validation and gave a sink gets its messages as records.
+    const bool validated = graphics_.validation != GraphicsValidation::Off && validation_.debugLayer;
+    if (validated && clientSink != nullptr)
+        validationMessages_.emplace(*device_.Get(), *clientSink, graphics_.validationMessageLimit);
 }
 
 // Both only watch devices created after they were switched on. The driver's

@@ -122,15 +122,13 @@ std::string DescribeValidation(const ValidationState& state)
     return state.requested == GraphicsValidation::GpuBased ? "debug layer (GPU-based unavailable)" : "debug layer";
 }
 
-void ValidationMessageRelay::Attach(
+ValidationMessageRelay::ValidationMessageRelay(
     ID3D12Device& device,
-    IEngineDiagnosticSink* sink,
+    IEngineDiagnosticSink& sink,
     const std::uint32_t limit) noexcept
+    : sink_(sink), limit_(limit)
 {
-    queue_.Reset();
-    sink_ = sink;
-    limit_ = limit;
-    if (sink == nullptr || FAILED(device.QueryInterface(IID_PPV_ARGS(queue_.GetAddressOf()))))
+    if (FAILED(device.QueryInterface(IID_PPV_ARGS(queue_.GetAddressOf()))))
         queue_.Reset();
 }
 
@@ -238,8 +236,7 @@ void ValidationMessageRelay::Record(const D3D12_MESSAGE& message) noexcept
 
 void ValidationMessageRelay::Send(const std::string& line) noexcept
 {
-    if (sink_ != nullptr)
-        sink_->OnEngineRecord(line);
+    sink_.OnEngineRecord(line);
 }
 
 } // namespace D3D12Detail

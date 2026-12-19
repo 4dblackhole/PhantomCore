@@ -46,10 +46,14 @@ namespace D3D12Detail
     class ValidationMessageRelay
     {
     public:
-        void Attach(
+        // Reads device's message queue (Active is false when it has none) and sends to sink, which must outlive
+        // this relay.
+        ValidationMessageRelay(
             ID3D12Device& device,
-            IEngineDiagnosticSink* sink,
+            IEngineDiagnosticSink& sink,
             std::uint32_t limit) noexcept;
+        ValidationMessageRelay(const ValidationMessageRelay&) = delete;
+        ValidationMessageRelay& operator=(const ValidationMessageRelay&) = delete;
         [[nodiscard]] bool Active() const noexcept
         {
             return queue_ != nullptr;
@@ -68,7 +72,7 @@ namespace D3D12Detail
         Microsoft::WRL::ComPtr<ID3D12InfoQueue> queue_;
         // Borrowed: EngineDiagnosticsConfig::sink must outlive Run, and the
         // renderer that owns this relay is a local of Run.
-        IEngineDiagnosticSink* sink_{};
+        IEngineDiagnosticSink& sink_;
         std::uint32_t limit_{};
         // Position in the queue's whole history: stored plus discarded messages.
         std::uint64_t next_{};
