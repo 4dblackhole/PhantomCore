@@ -32,6 +32,16 @@ public:
     // Called once before the manager releases the scene. Renderer frame
     // resources retain submitted GPU handles until their fences complete.
     virtual void Shutdown() noexcept;
+
+    // Lends this object to Borrowed (see BorrowAnchor): a SceneManager borrows the current Scene.
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
+
+private:
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore

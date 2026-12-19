@@ -19,6 +19,15 @@ public:
     virtual ~IFmodSeekSource() = default;
     // Starts loading that source position; true once reading can go on there. Called again until it is.
     [[nodiscard]] virtual bool PrepareSeek(std::uint64_t microseconds) = 0;
+    // Lends this object to Borrowed (see BorrowAnchor): a clip and its voices borrow their source.
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
+
+private:
+    // Last member of the interface, so it is checked first when the source goes: no Borrowed may still point at it.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 class FmodAudioClip final : public IAudioClipBackend
@@ -39,8 +48,8 @@ public:
 private:
     // The sound is never null; it is released with this clip while its generation lives.
     FmodHandle<FMOD::Sound> sound_;
-    // Null when the sound reads from memory that holds all of it. Its owner owns this clip.
-    IFmodSeekSource* seekSource_{};
+    // Empty when the sound reads from memory that holds all of it. Its owner owns this clip.
+    Borrowed<IFmodSeekSource> seekSource_;
 };
 
 } // namespace PhantomCore

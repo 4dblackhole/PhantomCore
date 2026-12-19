@@ -4,6 +4,7 @@
 #include <functional>
 #include <iostream>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -184,6 +185,54 @@ namespace
             "removal outside Update still destroys immediately");
     }
 
+    // Writes what its Owner looks like at the moment this component is destroyed.
+    template<int Tag> class DestroyLog final : public Visual2DComponent
+    {
+    public:
+        DestroyLog(std::vector<std::string>& log, std::string label) : log_(log), label_(std::move(label)) {}
+        ~DestroyLog() override
+        {
+            log_.push_back(Owner().Name() + "/" + label_ + "/children=" + std::to_string(Owner().Children().size()));
+        }
+    private:
+        std::vector<std::string>& log_;
+        std::string label_;
+    };
+
+    // A removed subtree is destroyed components first, then children, each in the order it was added, and a
+    // component sees its Owner whole, children included, while it is destroyed.
+    void TestDestructionOrder()
+    {
+        std::vector<std::string> log;
+        Visual2DCanvas canvas;
+        auto& host = canvas.Root().CreateChild("host");
+        host.AddComponent<DestroyLog<1>>(log, "A");
+        host.AddComponent<DestroyLog<2>>(log, "B");
+        auto& first = host.CreateChild("first");
+        first.AddComponent<DestroyLog<3>>(log, "C");
+        first.CreateChild("grandchild").AddComponent<DestroyLog<4>>(log, "D");
+        host.CreateChild("second").AddComponent<DestroyLog<5>>(log, "E");
+        Require(canvas.RemoveNode(host.Id()), "the subtree is removed");
+        const std::vector<std::string> expected{"host/A/children=2", "host/B/children=2", "first/C/children=1",
+            "grandchild/D/children=0", "second/E/children=0"};
+        Require(log == expected, "a subtree is destroyed components first, then children front to back");
+        // The same subtree removed while an Update runs is destroyed in the same order when the Update ends.
+        log.clear();
+        auto& later = canvas.Root().CreateChild("host");
+        later.AddComponent<DestroyLog<1>>(log, "A");
+        later.AddComponent<DestroyLog<2>>(log, "B");
+        auto& firstLater = later.CreateChild("first");
+        firstLater.AddComponent<DestroyLog<3>>(log, "C");
+        firstLater.CreateChild("grandchild").AddComponent<DestroyLog<4>>(log, "D");
+        later.CreateChild("second").AddComponent<DestroyLog<5>>(log, "E");
+        const NodeId laterId = later.Id();
+        Probe trigger;
+        canvas.Root().CreateChild("trigger").AddComponent<UpdateAction<1>>(
+            trigger, [&](Visual2DNode&) { Require(canvas.RemoveNode(laterId), "removal during Update"); });
+        canvas.Update(0.01);
+        Require(log == expected, "a subtree removed during an Update is destroyed in the same order when it ends");
+    }
+
     // Records the pointer events its node receives.
     class EventProbe final : public Visual2DComponent
     {
@@ -289,6 +338,7 @@ int TestVisual2DUpdates()
         TestExceptionCleanup();
         TestRetirementQueue();
         TestClickRemovesOwnPanel();
+        TestDestructionOrder();
         std::cout << "Visual2D Update mutation and lifetime tests passed.\n";
         return 0;
     }
