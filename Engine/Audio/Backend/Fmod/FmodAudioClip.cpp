@@ -74,7 +74,7 @@ namespace
     public:
         FmodChannel() = default;
         FmodChannel(const FmodSystemGeneration& system, FMOD::Channel* const channel) noexcept
-            : system_(&system), channel_(channel)
+            : system_(system), channel_(channel)
         {
         }
 
@@ -114,7 +114,7 @@ namespace
         // The channel while the system that made it lives; null for an empty handle or a released system.
         [[nodiscard]] FMOD::Channel* Native() const noexcept
         {
-            return system_ != nullptr && system_->IsLive() ? channel_ : nullptr;
+            return system_ && system_->IsLive() ? channel_ : nullptr;
         }
 
     private:
@@ -132,7 +132,7 @@ namespace
         }
 
         // Borrowed from the voice that owns the ring holding this handle.
-        const FmodSystemGeneration* system_{};
+        Borrowed<const FmodSystemGeneration> system_;
         // Borrowed from FMOD, which owns the channel.
         FMOD::Channel* channel_{};
     };
@@ -143,12 +143,12 @@ namespace
     public:
         FmodAudioVoice(
             FmodSystemGeneration system,
-            FMOD::Channel* const channel, FMOD::Sound* const sound, IFmodSeekSource* const seekSource) noexcept
+            FMOD::Channel* const channel, FMOD::Sound* const sound, const Borrowed<IFmodSeekSource>& seekSource) noexcept
             : system_(std::move(system)),
               channels_(FmodChannel(system_, channel)),
               sound_(sound),
               seekSource_(seekSource),
-              sample_(IsSample(sound, seekSource))
+              sample_(IsSample(sound, seekSource.Get()))
         {
         }
 
@@ -179,7 +179,7 @@ namespace
                 return state;
             if (seekStage_ == SeekStage::AwaitSource)
             {
-                if (seekSource_ != nullptr && !seekSource_->PrepareSeek(sourcePosition_))
+                if (seekSource_ && !seekSource_->PrepareSeek(sourcePosition_))
                     return AudioPreparationState::Loading;
                 const auto result = SetSourcePosition(Newest(), sourcePosition_);
                 if (result == FMOD_ERR_NOTREADY)
@@ -457,7 +457,7 @@ namespace
         // clip alive until the voice is destroyed; AudioPlaybackManager holds the clip with each voice.
         FMOD::Sound* sound_{};
         // Borrowed from that clip's owner, as the sound is.
-        IFmodSeekSource* seekSource_{};
+        Borrowed<IFmodSeekSource> seekSource_;
         // Whether a restart starts the ring's next channel (a sample) or seeks the newest (a stream).
         bool sample_{};
         SeekStage seekStage_{};
@@ -553,7 +553,7 @@ std::variant<std::unique_ptr<IAudioVoiceBackend>, std::string> FmodAudioClip::Pl
     }
     auto voice = std::make_unique<FmodAudioVoice>(sound_.System(), channel, sound_.Get(), seekSource_);
     // The start of a source that is not all loaded is a place to load like any other.
-    if (settings.startPositionMicroseconds != 0 || seekSource_ != nullptr)
+    if (settings.startPositionMicroseconds != 0 || seekSource_)
     {
         if (auto failed = voice->BeginSeek(settings.startPositionMicroseconds, settings.startPaused))
         {

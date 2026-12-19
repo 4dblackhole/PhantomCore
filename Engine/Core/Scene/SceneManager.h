@@ -158,11 +158,12 @@ private:
 
     // Borrowed from Run, which keeps the services valid from Initialize through the start of Shutdown
     // (EngineServices contract). CreateScene and ActivateScene (the window size) read it; Shutdown clears it.
-    const EngineServices* services_{};
+    Borrowed<const EngineServices> services_;
     std::unordered_map<std::string, RegisteredScene, SceneIdHash, std::equal_to<>> registrations_;
     std::unique_ptr<GameScene> transientScene_;
-    // A Scene this manager owns (a retainedScene or transientScene_); cleared before that Scene is destroyed.
-    GameScene* currentScene_{};
+    // A Scene this manager owns (a retainedScene or transientScene_); cleared before that Scene is destroyed. After the
+    // owners above, so that it goes first if the manager does.
+    Borrowed<GameScene> currentScene_;
     std::string currentSceneId_;
     std::optional<PendingAction> pendingAction_;
     bool initialized_{};

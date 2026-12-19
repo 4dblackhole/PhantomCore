@@ -95,13 +95,13 @@ bool Rect::Contains(const Point point) const noexcept
 
 Visual2DNode::RemovalContext::RemovalContext(Visual2DNode& owner) noexcept : root(owner)
 {
-    root.activeRemovals_ = this;
+    root.activeRemovals_ = Borrowed<RemovalContext>(*this);
 }
 
 Visual2DNode::RemovalContext::~RemovalContext()
 {
     running = false;
-    root.activeRemovals_ = nullptr;
+    root.activeRemovals_.Reset();
     Visual2DNode::DestroyRetired(*this);
 }
 
@@ -109,7 +109,7 @@ Visual2DNode::RemovalScope::RemovalScope(Visual2DNode& root, const bool update)
 {
     if (root.activeRemovals_ == nullptr)
     {
-        context_ = &owned_.emplace(root);
+        context_ = Borrowed<RemovalContext>(owned_.emplace(root));
         context_->updating = update;
         return;
     }
@@ -247,7 +247,12 @@ Visual2DNode::Visual2DNode(NodeIdSource& nodeIds, std::string name)
 {
 }
 
-Visual2DNode::~Visual2DNode() = default;
+Visual2DNode::~Visual2DNode()
+{
+    // The components and children let go of this node (their Borrowed) before its own anchor is checked.
+    components_.clear();
+    children_.clear();
+}
 
 NodeId Visual2DNode::Id() const noexcept
 {
@@ -456,12 +461,12 @@ bool Visual2DNode::IsPressed() const noexcept
 
 Visual2DNode* Visual2DNode::Parent() noexcept
 {
-    return parent_;
+    return parent_.Get();
 }
 
 const Visual2DNode* Visual2DNode::Parent() const noexcept
 {
-    return parent_;
+    return parent_.Get();
 }
 
 const std::vector<std::unique_ptr<Visual2DNode>>&
@@ -484,7 +489,7 @@ Visual2DNode& Visual2DNode::AddChild(
         FailContract(
             "A Visual2D child must take its id from its parent's NodeIdSource.");
     }
-    child->parent_ = this;
+    child->parent_ = Borrowed<Visual2DNode>(*this);
     child->transform_.SetParent(&transform_);
     Visual2DNode& result = *child;
     children_.push_back(std::move(child));
@@ -508,13 +513,13 @@ bool Visual2DNode::RemoveChild(const NodeId id) noexcept
     nodeIds_.NoteRemoval();
     auto removed = std::move(*iterator);
     removed->transform_.SetParent(nullptr);
-    removed->parent_ = nullptr;
+    removed->parent_.Reset();
     children_.erase(iterator);
     InvalidatePaintOrder();
     if (context != nullptr)
     {
         removed->retired_ = true;
-        removed->activeRemovals_ = context;
+        removed->activeRemovals_ = Borrowed<RemovalContext>(*context);
         auto* tail = removed.get();
         if (context->nodeTail != nullptr)
             context->nodeTail->retiredNext_ = std::move(removed);
@@ -558,7 +563,7 @@ Visual2DNode::HitResult Visual2DNode::HitTest(
             canvasPosition,
             activeClip,
             skip);
-        if (childHit.node != nullptr)
+        if (childHit.node)
         {
             return childHit;
         }
@@ -573,7 +578,7 @@ Visual2DNode::HitResult Visual2DNode::HitTest(
     {
         if (component->HitTest(*local))
         {
-            return {this, *local};
+            return {Borrowed<Visual2DNode>(*this), *local};
         }
     }
     return {};
@@ -647,17 +652,17 @@ const Visual2DNode* Visual2DNode::Find(const NodeId id) const noexcept
 
 Visual2DNode::RemovalContext* Visual2DNode::ActiveRemovals() noexcept
 {
-    for (auto* node = this; node != nullptr; node = node->parent_)
+    for (auto* node = this; node != nullptr; node = node->parent_.Get())
     {
-        if (node->activeRemovals_ != nullptr)
-            return node->activeRemovals_->running ? node->activeRemovals_ : nullptr;
+        if (node->activeRemovals_)
+            return node->activeRemovals_->running ? node->activeRemovals_.Get() : nullptr;
     }
     return nullptr;
 }
 
 bool Visual2DNode::HasRetiredAncestor() const noexcept
 {
-    for (auto* node = this; node != nullptr; node = node->parent_)
+    for (auto* node = this; node != nullptr; node = node->parent_.Get())
     {
         if (node->retired_)
             return true;

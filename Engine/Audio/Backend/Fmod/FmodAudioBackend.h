@@ -2,6 +2,7 @@
 
 #include "Decode/BackgroundRelease.h"
 #include "System/AudioSystem.h"
+#include "System/Borrowed.h"
 
 #include <fmod.hpp>
 
@@ -42,6 +43,12 @@ public:
     {
     }
 
+    // Lends this object to Borrowed (see BorrowAnchor): a channel handle borrows the generation of its voice.
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
+
     [[nodiscard]] bool IsLive() const noexcept
     {
         return lifetime_ != nullptr && lifetime_->system != nullptr && lifetime_->generation == generation_;
@@ -73,6 +80,8 @@ private:
     // Shared with the backend, which clears the system and advances the generation when it closes.
     std::shared_ptr<FmodSystemLifetime> lifetime_;
     std::uint64_t generation_{};
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 // Owns one native FMOD object (Sound, ChannelGroup, DSP) of one system generation and releases it

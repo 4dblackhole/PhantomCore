@@ -38,7 +38,7 @@ void Visual2DInputRouter::Process(
     std::optional<NodeId> hitId;
     if (input.available)
     {
-        if (const Visual2DNode* hit = canvas.HitTest(input.position).node)
+        if (const Visual2DNode* hit = canvas.HitTest(input.position).node.Get())
         {
             hitId = hit->Id();
         }
@@ -180,7 +180,7 @@ void Visual2DInputRouter::DispatchWheel(const Pass& pass, const std::optional<No
     });
     if (passes)
     {
-        const Visual2DNode* const below = pass.canvas.HitTest(pass.input.position, hit).node;
+        const Visual2DNode* const below = pass.canvas.HitTest(pass.input.position, hit).node.Get();
         current = below != nullptr ? std::optional<NodeId>{below->Id()} : std::nullopt;
     }
     while (Visual2DNode* const node = Find(pass.canvas, current))
