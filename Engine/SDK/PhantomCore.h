@@ -1688,10 +1688,10 @@ struct CrashDumpReport
     // The thread that crashed or asked.
     std::uint32_t threadId{};
     bool dumpWritten{};
-    const wchar_t* dumpPath{}; // Into the service's own buffer.
-    // What the code that ended the process said about it (NoteCrashCause): null when nothing was noted, and for
+    std::wstring_view dumpPath; // Into the service's own buffer.
+    // What the code that ended the process said about it (NoteCrashCause): empty when nothing was noted, and for
     // WriteNow. Valid while the service lives; may hold several lines.
-    const char* cause{};
+    std::string_view cause;
 };
 
 // The most bytes of a noted cause that a dump and its report keep; the rest is cut.
@@ -1842,6 +1842,7 @@ private:
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string_view>
 
 namespace PhantomCore
 {
@@ -1864,7 +1865,7 @@ struct BackgroundWorkEnd
 // The start or the end of one piece of work.
 struct BackgroundWorkEvent
 {
-    const char* name{}; // has static storage
+    std::string_view name; // has static storage
     std::uint32_t threadId{};
     // Empty for the start.
     std::optional<BackgroundWorkEnd> end;
@@ -1873,7 +1874,7 @@ struct BackgroundWorkEvent
 // One piece that has started and not ended.
 struct RunningBackgroundWork
 {
-    const char* name{}; // The piece's name: static storage, as BackgroundWork requires.
+    std::string_view name; // The piece's name: static storage, as BackgroundWork requires.
     std::uint32_t threadId{};
     double milliseconds{}; // since it started
 };
@@ -1932,7 +1933,7 @@ public:
     [[nodiscard]] static std::size_t Running(std::span<RunningBackgroundWork> running) noexcept;
 
 private:
-    const char* const name_; // Static storage, as the constructor requires.
+    const std::string_view name_; // Static storage, as the constructor requires.
     const std::int64_t startTicks_;
     // The table row it shows in; empty when the table was full.
     const std::optional<std::size_t> slot_;
@@ -4493,7 +4494,8 @@ using OverlayId = std::uint64_t;
 class Visual2DOverlayLayer final
 {
 public:
-    Visual2DOverlayLayer() = default;
+    // actions is the Canvas's queue, which reports Dismissed; the Canvas declares it before this layer.
+    explicit Visual2DOverlayLayer(std::vector<Action>& actions) noexcept : actions_(actions) {}
     Visual2DOverlayLayer(const Visual2DOverlayLayer&) = delete;
     Visual2DOverlayLayer& operator=(const Visual2DOverlayLayer&) = delete;
 
@@ -4550,7 +4552,7 @@ private:
 
     // Called by the Canvas: makes the layer node under root and keeps the Canvas's actions for Dismissed reports.
     // Both belong to the Canvas, which owns this layer and outlives every call.
-    void Attach(Visual2DNode& root, std::vector<Action>& actions, Size logicalSize);
+    void Attach(Visual2DNode& root, Size logicalSize);
     void Resize(Size logicalSize);
     // Closes content whose owner left the tree, and forgets entries removed from outside (a scrim press).
     void Update();
@@ -4572,7 +4574,7 @@ private:
 
     // The Canvas root, borrowed from the Canvas that owns this layer and declares the root before it.
     Borrowed<Visual2DNode> root_;
-    std::vector<Action>* actions_{}; // The Canvas's actions, borrowed the same way.
+    std::vector<Action>& actions_; // The Canvas's actions, borrowed the same way.
     std::optional<NodeId> layer_;
     std::vector<Entry> entries_;
     OverlayId nextId_{1};
@@ -8594,12 +8596,12 @@ class GraphicsDeviceLostError final : public std::runtime_error
 {
 public:
     // operation must have static storage (the backend passes string literals).
-    GraphicsDeviceLostError(const char* operation, const std::uint32_t resultCode, const std::string& message)
+    GraphicsDeviceLostError(const std::string_view operation, const std::uint32_t resultCode, const std::string& message)
         : std::runtime_error(message), operation_(operation), resultCode_(resultCode)
     {
     }
 
-    [[nodiscard]] const char* Operation() const noexcept
+    [[nodiscard]] std::string_view Operation() const noexcept
     {
         return operation_;
     }
@@ -8609,7 +8611,7 @@ public:
     }
 
 private:
-    const char* operation_; // Static storage, as the constructor requires.
+    std::string_view operation_; // Static storage, as the constructor requires.
     std::uint32_t resultCode_;
 };
 

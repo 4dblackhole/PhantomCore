@@ -26,6 +26,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 
@@ -77,7 +78,7 @@ public:
     // Diagnostics. StartupRecord describes the adapter, its driver and the
     // swap chain, one fact per line. DeviceLossReport is empty while the
     // device works; operation and resultCode name the call that failed, when
-    // one is known. With validation on it first sends the validation messages
+    // one is known (operation is empty when none is). With validation on it first sends the validation messages
     // still queued, and with GPU crash dumps on it waits for the driver's dump.
     // RemoveDeviceForDiagnosticsTest loses the device on purpose;
     // HangDeviceForDiagnosticsTest makes the next frame one the GPU never
@@ -86,7 +87,7 @@ public:
     [[nodiscard]] std::optional<GraphicsMemoryInfo> MemoryInfo() const noexcept;
     [[nodiscard]] TextureDescriptorUsage DescriptorUsage() const noexcept;
     [[nodiscard]] std::optional<GraphicsDeviceLossReport> DeviceLossReport(
-        const char* operation,
+        std::string_view operation,
         std::uint32_t resultCode);
     void RemoveDeviceForDiagnosticsTest();
     void HangDeviceForDiagnosticsTest() noexcept;

@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string_view>
 
 namespace PhantomCore
 {
@@ -33,7 +34,7 @@ struct BackgroundWorkEnd
 // The start or the end of one piece of work.
 struct BackgroundWorkEvent
 {
-    const char* name{}; // has static storage
+    std::string_view name; // has static storage
     std::uint32_t threadId{};
     // Empty for the start.
     std::optional<BackgroundWorkEnd> end;
@@ -42,7 +43,7 @@ struct BackgroundWorkEvent
 // One piece that has started and not ended.
 struct RunningBackgroundWork
 {
-    const char* name{}; // The piece's name: static storage, as BackgroundWork requires.
+    std::string_view name; // The piece's name: static storage, as BackgroundWork requires.
     std::uint32_t threadId{};
     double milliseconds{}; // since it started
 };
@@ -101,7 +102,7 @@ public:
     [[nodiscard]] static std::size_t Running(std::span<RunningBackgroundWork> running) noexcept;
 
 private:
-    const char* const name_; // Static storage, as the constructor requires.
+    const std::string_view name_; // Static storage, as the constructor requires.
     const std::int64_t startTicks_;
     // The table row it shows in; empty when the table was full.
     const std::optional<std::size_t> slot_;

@@ -3,6 +3,7 @@
 #include <cwchar>
 #include <imm.h>
 #include <new>
+#include <span>
 #include <utility>
 
 #pragma comment(lib, "imm32.lib")
@@ -115,29 +116,36 @@ namespace
         bool open_{};
     };
 
-    // Global memory locked for one read or write, unlocked when it ends.
+    // Global memory of UTF-16 text locked for one read or write, unlocked when it ends.
     class GlobalLockScope final
     {
     public:
-        explicit GlobalLockScope(const HGLOBAL memory) noexcept : memory_(memory), data_(GlobalLock(memory))
+        explicit GlobalLockScope(const HGLOBAL memory) noexcept : memory_(memory)
         {
+            if (auto* const data = static_cast<wchar_t*>(GlobalLock(memory)))
+                characters_ = {data, GlobalSize(memory) / sizeof(wchar_t)};
         }
         ~GlobalLockScope()
         {
-            if (data_ != nullptr)
+            if (characters_.data() != nullptr)
                 GlobalUnlock(memory_);
         }
         GlobalLockScope(const GlobalLockScope&) = delete;
         GlobalLockScope& operator=(const GlobalLockScope&) = delete;
 
-        [[nodiscard]] void* Data() const noexcept
+        [[nodiscard]] bool Locked() const noexcept
         {
-            return data_;
+            return characters_.data() != nullptr;
+        }
+        // The whole block; its text need not end with a null. Valid until the destructor unlocks it.
+        [[nodiscard]] std::span<wchar_t> Characters() const noexcept
+        {
+            return characters_;
         }
 
     private:
         HGLOBAL memory_{};
-        void* data_{}; // The locked memory; valid until the destructor unlocks it.
+        std::span<wchar_t> characters_;
     };
 }
 
@@ -291,12 +299,11 @@ std::optional<std::wstring> Win32TextInputHost::ReadClipboardText()
     if (data == nullptr)
         return std::nullopt;
     const GlobalLockScope locked(data);
-    if (locked.Data() == nullptr)
+    if (!locked.Locked())
         return std::nullopt;
     // The terminating null may be missing; never read past the block.
-    const std::size_t capacity = GlobalSize(data) / sizeof(wchar_t);
-    const auto* text = static_cast<const wchar_t*>(locked.Data());
-    return std::wstring(text, wcsnlen(text, capacity));
+    const std::span<const wchar_t> text = locked.Characters();
+    return std::wstring(text.data(), wcsnlen(text.data(), text.size()));
 }
 
 bool Win32TextInputHost::WriteClipboardText(const std::wstring_view text) noexcept
@@ -309,13 +316,13 @@ bool Win32TextInputHost::WriteClipboardText(const std::wstring_view text) noexce
         return false;
     {
         const GlobalLockScope locked(memory);
-        if (locked.Data() == nullptr)
+        if (!locked.Locked())
         {
             GlobalFree(memory);
             return false;
         }
-        auto* target = static_cast<wchar_t*>(locked.Data());
-        text.copy(target, text.size());
+        const std::span<wchar_t> target = locked.Characters();
+        text.copy(target.data(), text.size());
         target[text.size()] = L'\0';
     }
     // On success the clipboard owns the memory.

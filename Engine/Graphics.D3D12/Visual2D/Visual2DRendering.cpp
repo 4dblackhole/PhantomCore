@@ -1345,10 +1345,9 @@ struct D3D12Visual2DRenderer::Impl
             sizeof(RectangleInstance),
             "Create Visual2D rectangle upload arena page",
             firstInstance);
-        std::memcpy(
-            page.buffer.Data() + firstInstance * sizeof(RectangleInstance),
-            rectangles.data(),
-            rectangles.size() * sizeof(RectangleInstance));
+        const std::span<std::byte> written = page.buffer.Data().subspan(
+            firstInstance * sizeof(RectangleInstance), rectangles.size() * sizeof(RectangleInstance));
+        std::memcpy(written.data(), rectangles.data(), written.size());
 
         bindings.RootSignature(*rectangleRootSignature.Get());
         bindings.Pipeline(*target.policy.rectanglePipeline.Get());
@@ -1380,7 +1379,7 @@ struct D3D12Visual2DRenderer::Impl
             page.buffer.Resource()->GetGPUVirtualAddress() + firstInstance * sizeof(RectangleInstance),
             page.capacity * sizeof(RectangleInstance),
             std::nullopt,
-            page.buffer.Data() + firstInstance * sizeof(RectangleInstance)});
+            written});
     }
 
     void DrawVisuals(
@@ -1402,10 +1401,9 @@ struct D3D12Visual2DRenderer::Impl
             sizeof(VisualInstance),
             "Create Visual2D image upload arena page",
             firstInstance);
-        std::memcpy(
-            page.buffer.Data() + firstInstance * sizeof(VisualInstance),
-            visuals.data(),
-            visuals.size() * sizeof(VisualInstance));
+        const std::span<std::byte> written =
+            page.buffer.Data().subspan(firstInstance * sizeof(VisualInstance), visuals.size() * sizeof(VisualInstance));
+        std::memcpy(written.data(), visuals.data(), written.size());
 
         // Images, glyphs and meshes share the texture heap, so it is bound once for the frame. Root
         // signature, pipeline and table reach the list only when they change from the previous batch.
@@ -1441,7 +1439,7 @@ struct D3D12Visual2DRenderer::Impl
             page.buffer.Resource()->GetGPUVirtualAddress() + firstInstance * sizeof(VisualInstance),
             page.capacity * sizeof(VisualInstance),
             TextureRenderingBackend::GpuDescriptorStart(meshRendering->Textures(), textures).ptr,
-            page.buffer.Data() + firstInstance * sizeof(VisualInstance)});
+            written});
     }
 
     void RecordCanvases(
