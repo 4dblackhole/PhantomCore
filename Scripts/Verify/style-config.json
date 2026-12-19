@@ -1,5 +1,7 @@
 {
  "dirs": ["Engine"],
  "skip": ["/ThirdParty/", "/Shader/Generated/", "/Engine/SDK/PhantomCore.h"],
- "allow": []
+ "allow": [],
+ "allow-reasons": {"enum-switch": ["small", "simple", "closed"], "mutable": ["counter"]},
+ "allow-only": {"global-mutable": ["Engine/Platform.Win32/System/CrashDump.cpp", "Engine/Platform.Win32/System/ThrownExceptionWatch.cpp", "Engine/Platform.Win32/System/BackgroundWork.cpp"]}
 }
