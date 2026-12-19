@@ -34,9 +34,9 @@ public:
     }
 
 private:
-    // style-allow(mutable): a lazily made value is a cache of the owner's state, not part of it (see the class).
+    // style-allow(mutable): lazy, the value made by the const Get after Invalidate (see the class).
     mutable T value_{};
-    // style-allow(mutable): as value_.
+    // style-allow(mutable): lazy, the dirty flag of value_.
     mutable bool stale_{true};
 };
 
