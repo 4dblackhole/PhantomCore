@@ -435,12 +435,14 @@ struct TextureManager::Impl::DescriptorBlockPool final
             if (!single)
             {
                 pool->used[offset / MaxTexturesPerSet] = false;
+                pool->blocksInUse.fetch_sub(1, std::memory_order_relaxed);
                 return;
             }
             // The holders kept this lease until no recorded frame reads the view, so it can be cleared now. A
             // neighbouring render target table then reads a null view here, never a released texture.
             WriteNullShaderView(*pool->device.Get(), pool->CpuDescriptor(offset));
             pool->singleUsed[offset - SingleDescriptorStart] = false;
+            pool->singlesInUse.fetch_sub(1, std::memory_order_relaxed);
         }
     };
 
@@ -454,6 +456,7 @@ struct TextureManager::Impl::DescriptorBlockPool final
         lease->pool = owner;
         lease->offset = static_cast<std::uint32_t>(available - used.begin()) * MaxTexturesPerSet;
         *available = true;
+        blocksInUse.fetch_add(1, std::memory_order_relaxed);
         return lease;
     }
 
@@ -469,16 +472,16 @@ struct TextureManager::Impl::DescriptorBlockPool final
         lease->offset = SingleDescriptorStart + static_cast<std::uint32_t>(available - singleUsed.begin());
         lease->single = true;
         *available = true;
+        singlesInUse.fetch_add(1, std::memory_order_relaxed);
         return lease;
     }
 
-    [[nodiscard]] TextureDescriptorUsage Usage() const
+    [[nodiscard]] TextureDescriptorUsage Usage() const noexcept
     {
-        const std::lock_guard lock(mutex);
         TextureDescriptorUsage usage;
-        usage.blocksInUse = static_cast<std::uint32_t>(std::ranges::count(used, true));
+        usage.blocksInUse = blocksInUse.load(std::memory_order_relaxed);
         usage.blockCapacity = DescriptorBlockCount;
-        usage.renderTargetDescriptorsInUse = static_cast<std::uint32_t>(std::ranges::count(singleUsed, true));
+        usage.renderTargetDescriptorsInUse = singlesInUse.load(std::memory_order_relaxed);
         usage.renderTargetDescriptorCapacity = SingleDescriptorCapacity;
         return usage;
     }
@@ -493,11 +496,15 @@ struct TextureManager::Impl::DescriptorBlockPool final
     ComPtr<ID3D12DescriptorHeap> heap;
     ComPtr<ID3D12Device> device;
     std::uint32_t descriptorSize{};
-    // Leases are released on any thread; Usage only reads under the lock.
-    // style-allow(mutable): the lock a const reader takes is not part of the pool's value.
-    mutable std::mutex mutex;
+    // Leases are taken and released on any thread under this lock.
+    std::mutex mutex;
     std::array<bool, DescriptorBlockCount> used{};
     std::array<bool, SingleDescriptorCapacity> singleUsed{};
+    // The counts of used and singleUsed, changed under the lock and read by Usage without it. The two are read one
+    // after the other, so a lease taken or released between them can show in one count and not yet in the other:
+    // fine for statistics and for Visual2D's reserve, while Acquire still finds a free block in used itself.
+    std::atomic<std::uint32_t> blocksInUse{};
+    std::atomic<std::uint32_t> singlesInUse{};
 };
 
 TextureSet::~TextureSet() = default;

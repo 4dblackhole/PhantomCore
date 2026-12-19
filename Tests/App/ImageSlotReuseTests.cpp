@@ -12,6 +12,7 @@
 #include <future>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -39,6 +40,9 @@ namespace
     constexpr double StoppedSeconds = 1.5;
     constexpr int StoppedRounds = 300;
     constexpr std::size_t StoppedFiles = 200;
+    // Rounds that release every slot at once and take them all again: the most slots that can wait to be reclaimed.
+    constexpr int FullChurnRounds = 20;
+    constexpr int FullFileChurnRounds = 3;
     constexpr double TimeLimitSeconds = 60.0;
 
     [[nodiscard]] std::vector<std::uint8_t> Solid(const Rgba colour)
@@ -62,7 +66,8 @@ namespace
     //    not give its slot back in it.
     // 2. Between the frames the red image is released too. Its slot is refused while the GPU works and given once it is
     //    done, before the next frame; the busy frame still shows red.
-    // 3. Minimized, nothing is rendered: released slots come back at once, for pixels and for files.
+    // 3. Minimized, nothing is rendered: released slots come back at once, for pixels and for files. Every pixel slot,
+    //    then a slot for every file, is released at once and taken again, round after round.
     class SlotReuseClient final : public IGameClient
     {
     public:
@@ -187,6 +192,7 @@ namespace
         {
             Expect(frame_ == stoppedFrame_, "A minimized window must not render.");
             Show({});
+            ChurnEverySlot();
             for (int round = 1; round <= StoppedRounds; ++round)
             {
                 rendering_->ReleaseImage(shown_);
@@ -213,6 +219,50 @@ namespace
             Show(shown_);
             ShowEngineWindow(SW_SHOWNOACTIVATE);
             step_ = Step::FrameAfterStop;
+        }
+
+        // Releases every pixel image at once and makes them all again, then the same with one image per file. Leaves
+        // every pixel slot taken, as before, with shown_ one of them.
+        void ChurnEverySlot()
+        {
+            for (int round = 0; round < FullChurnRounds; ++round)
+            {
+                rendering_->ReleaseImage(shown_);
+                for (const ImageHandle image : others_)
+                    rendering_->ReleaseImage(image);
+                others_.clear();
+                shown_ = Make(Grey);
+                while (shown_ && others_.size() + 1 < MaxPixelImages)
+                {
+                    others_.push_back(Make(Grey));
+                    if (!others_.back())
+                        break;
+                }
+                if (!shown_ || !others_.back() || Make(Grey))
+                {
+                    failures_.push_back("Every pixel slot released at once must come back, and no more.");
+                    return;
+                }
+            }
+            std::optional<std::uint32_t> blocks;
+            for (int round = 0; round < FullFileChurnRounds; ++round)
+            {
+                std::vector<ImageHandle> held;
+                for (const auto &file : files_)
+                {
+                    const auto loaded = rendering_->LoadImageFile(file);
+                    if (const ImageHandle *const image = std::get_if<ImageHandle>(&loaded))
+                        held.push_back(*image);
+                }
+                Expect(held.size() == files_.size(), "Every file must load again after all were released.");
+                for (const ImageHandle image : held)
+                    rendering_->ReleaseImage(image);
+                const std::uint32_t now = textures_->DescriptorUsage().blocksInUse;
+                Expect(!blocks || *blocks == now, "Taking every file slot again must not take descriptor blocks.");
+                blocks = now;
+            }
+            std::cout << "Image slot churn: " << FullChurnRounds << " rounds of " << MaxPixelImages << " pixel slots, "
+                      << FullFileChurnRounds << " of " << files_.size() << " file slots\n";
         }
 
         void Draw(const RenderContext &context, const std::string_view what, const Rgba colour, const Step next)
