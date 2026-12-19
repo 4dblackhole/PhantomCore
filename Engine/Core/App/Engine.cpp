@@ -12,6 +12,7 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -27,10 +28,20 @@ namespace PhantomCore
 {
 namespace
 {
+    // The validation messages the report keeps; the others (warnings, information) are left out.
+    struct ReportedSeverity
+    {
+        D3D12_MESSAGE_SEVERITY d3d12;
+        GraphicsDiagnostics::Severity severity;
+    };
+    constexpr std::array<ReportedSeverity, 2> ReportedSeverities{{
+        {D3D12_MESSAGE_SEVERITY_ERROR, GraphicsDiagnostics::Severity::Error},
+        {D3D12_MESSAGE_SEVERITY_CORRUPTION, GraphicsDiagnostics::Severity::Corruption},
+    }};
+
     GraphicsDiagnostics ReadGraphicsDiagnostics(ID3D12InfoQueue& queue) noexcept
     {
         using Status = GraphicsDiagnostics::Status;
-        using Severity = GraphicsDiagnostics::Severity;
         try
         {
             GraphicsDiagnostics result{Status::Collected, {}};
@@ -45,17 +56,9 @@ namespace
                 auto* message = reinterpret_cast<D3D12_MESSAGE*>(storage.data());
                 if (FAILED(queue.GetMessage(index, message, &bytes)))
                     return {Status::ReadFailed, {}};
-                switch (message->Severity)
-                {
-                case D3D12_MESSAGE_SEVERITY_ERROR:
-                    result.messages.push_back({Severity::Error, message->pDescription});
-                    break;
-                case D3D12_MESSAGE_SEVERITY_CORRUPTION:
-                    result.messages.push_back({Severity::Corruption, message->pDescription});
-                    break;
-                default:
-                    break;
-                }
+                const auto kept = std::ranges::find(ReportedSeverities, message->Severity, &ReportedSeverity::d3d12);
+                if (kept != ReportedSeverities.end())
+                    result.messages.push_back({kept->severity, message->pDescription});
             }
             return result;
         }
@@ -82,30 +85,33 @@ namespace
             sink->OnEngineRecord(line);
     }
 
+    // The names the engine record gives the window and render rate modes (string literals).
+    constexpr std::array<std::pair<WindowMode, const char*>, 2> WindowModeNames{{
+        {WindowMode::Windowed, "Windowed"},
+        {WindowMode::Borderless, "Borderless"},
+    }};
+    constexpr std::array<std::pair<RenderRateMode, const char*>, 3> RenderRateModeNames{{
+        {RenderRateMode::Display, "Display"},
+        {RenderRateMode::DisplayDouble, "DisplayDouble"},
+        {RenderRateMode::Unlimited, "Unlimited"},
+    }};
+
+    template <typename Mode, std::size_t Count>
+    [[nodiscard]] const char* NameIn(const std::array<std::pair<Mode, const char*>, Count>& names,
+                                     const Mode mode) noexcept
+    {
+        const auto entry = std::ranges::find(names, mode, &std::pair<Mode, const char*>::first);
+        return entry != names.end() ? entry->second : "unknown";
+    }
+
     [[nodiscard]] const char* Name(const WindowMode mode) noexcept
     {
-        switch (mode)
-        {
-        case WindowMode::Windowed:
-            return "Windowed";
-        case WindowMode::Borderless:
-            return "Borderless";
-        }
-        return "unknown";
+        return NameIn(WindowModeNames, mode);
     }
 
     [[nodiscard]] const char* Name(const RenderRateMode mode) noexcept
     {
-        switch (mode)
-        {
-        case RenderRateMode::Display:
-            return "Display";
-        case RenderRateMode::DisplayDouble:
-            return "DisplayDouble";
-        case RenderRateMode::Unlimited:
-            return "Unlimited";
-        }
-        return "unknown";
+        return NameIn(RenderRateModeNames, mode);
     }
 
     [[nodiscard]] std::string Size(const std::uint32_t width, const std::uint32_t height)
