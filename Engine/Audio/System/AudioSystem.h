@@ -204,7 +204,7 @@ public:
     // The clock at a QPC time, without block steps when the backend can
     // observe its mixer. Backends that cannot return the raw clock.
     [[nodiscard]] virtual AudioMixerClockEstimate EstimateDspClock(
-        const std::int64_t performanceCounterTicks) const noexcept
+        const std::int64_t performanceCounterTicks) noexcept
     {
         static_cast<void>(performanceCounterTicks);
         return AudioMixerClockEstimate{DspClock(), false};
@@ -294,7 +294,7 @@ public:
         int bufferCount);
 
     [[nodiscard]] std::uint64_t DspClock() const noexcept;
-    [[nodiscard]] AudioClockSnapshot CaptureClockSnapshot() const noexcept;
+    [[nodiscard]] AudioClockSnapshot CaptureClockSnapshot() noexcept;
     [[nodiscard]] std::variant<std::unique_ptr<AudioClip>, std::string> LoadSound(
         const std::filesystem::path& path,
         AudioLoadMode loadMode);

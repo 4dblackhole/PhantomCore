@@ -474,7 +474,7 @@ std::uint64_t FmodAudioBackend::DspClock() const noexcept
 }
 
 AudioMixerClockEstimate FmodAudioBackend::EstimateDspClock(
-    const std::int64_t performanceCounterTicks) const noexcept
+    const std::int64_t performanceCounterTicks) noexcept
 {
     return mixerClock_.Estimate(performanceCounterTicks, DspClock());
 }

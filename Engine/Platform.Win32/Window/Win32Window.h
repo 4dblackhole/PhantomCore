@@ -81,6 +81,25 @@ private:
         LPARAM lParam);
 
     LRESULT WindowProcedure(UINT message, WPARAM wParam, LPARAM lParam);
+    // A handler returns the message's result, or nothing to leave the message to default processing.
+    using HandleMessage = std::optional<LRESULT> (Win32Window::*)(WPARAM wParam, LPARAM lParam);
+    struct MessageHandler
+    {
+        UINT message{};
+        HandleMessage handle{};
+    };
+    std::optional<LRESULT> OnInput(WPARAM wParam, LPARAM lParam);
+    std::optional<LRESULT> OnActivateApp(WPARAM wParam, LPARAM lParam);
+    std::optional<LRESULT> OnSize(WPARAM wParam, LPARAM lParam);
+    std::optional<LRESULT> OnDisplayChange(WPARAM wParam, LPARAM lParam);
+    std::optional<LRESULT> OnGetDpiScaledSize(WPARAM wParam, LPARAM lParam);
+    std::optional<LRESULT> OnDpiChanged(WPARAM wParam, LPARAM lParam);
+    std::optional<LRESULT> OnWindowPosChanged(WPARAM wParam, LPARAM lParam);
+    std::optional<LRESULT> OnExitSizeMove(WPARAM wParam, LPARAM lParam);
+    std::optional<LRESULT> OnSysCommand(WPARAM wParam, LPARAM lParam);
+    std::optional<LRESULT> OnSetCursor(WPARAM wParam, LPARAM lParam);
+    std::optional<LRESULT> OnClose(WPARAM wParam, LPARAM lParam);
+    std::optional<LRESULT> OnDestroy(WPARAM wParam, LPARAM lParam);
     void RegisterRawInputDevices();
     void ProcessRawInput(HRAWINPUT rawInputHandle);
     void ProcessRawKeyboard(

@@ -30,6 +30,23 @@ namespace
     // draws, the monitor and work area are its real size, and Windows does not stretch the window at 150 %. Set once
     // for the process before its first window; a later call (another window, a manifest that set it) is refused and
     // changes nothing.
+    // Whether no two entries of a table have the same key.
+    template <class Entry, std::size_t Count, class Key>
+    [[nodiscard]] constexpr bool EachOnce(const std::array<Entry, Count>& entries, Key Entry::*key) noexcept
+    {
+        for (std::size_t i = 0; i < Count; ++i)
+        {
+            for (std::size_t j = i + 1; j < Count; ++j)
+            {
+                if (entries[i].*key == entries[j].*key)
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     void UsePhysicalPixels() noexcept
     {
         static_cast<void>(SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2));
@@ -759,143 +776,183 @@ LRESULT Win32Window::WindowProcedure(
     {
         return *handled;
     }
-    // style-allow(enum-switch): a window procedure dispatches Win32 message numbers, which are not an engine enum.
-    switch (message)
+    // The messages this window handles, each once. A message with no handler here, or whose handler leaves it to
+    // Windows, gets default processing.
+    static constexpr std::array<MessageHandler, 12> handlers{{
+        {WM_INPUT, &Win32Window::OnInput},
+        {WM_ACTIVATEAPP, &Win32Window::OnActivateApp},
+        {WM_SIZE, &Win32Window::OnSize},
+        {WM_DISPLAYCHANGE, &Win32Window::OnDisplayChange},
+        {WM_GETDPISCALEDSIZE, &Win32Window::OnGetDpiScaledSize},
+        {WM_DPICHANGED, &Win32Window::OnDpiChanged},
+        {WM_WINDOWPOSCHANGED, &Win32Window::OnWindowPosChanged},
+        {WM_EXITSIZEMOVE, &Win32Window::OnExitSizeMove},
+        {WM_SYSCOMMAND, &Win32Window::OnSysCommand},
+        {WM_SETCURSOR, &Win32Window::OnSetCursor},
+        {WM_CLOSE, &Win32Window::OnClose},
+        {WM_DESTROY, &Win32Window::OnDestroy},
+    }};
+    static_assert(EachOnce(handlers, &MessageHandler::message), "A message has one handler.");
+    for (const MessageHandler& handler : handlers)
     {
-    case WM_INPUT:
-        ProcessRawInput(reinterpret_cast<HRAWINPUT>(lParam));
-        UpdateMouseCapture();
-        // Foreground Raw Input requires default processing to release system resources.
-        if (GET_RAWINPUT_CODE_WPARAM(wParam) == RIM_INPUT)
+        if (handler.message == message)
         {
-            DefWindowProcW(window_, message, wParam, lParam);
+            if (const std::optional<LRESULT> handled = (this->*handler.handle)(wParam, lParam); handled.has_value())
+            {
+                return *handled;
+            }
+            break;
         }
-        return 0;
-
-    case WM_ACTIVATEAPP:
-        // On deactivation lParam is the thread that owns the window being
-        // activated; a window of another thread of this process still counts
-        // as this program being in front.
-        processInFront_ = wParam != FALSE || IsThreadOfThisProcess(static_cast<DWORD>(lParam));
-        if (wParam == FALSE)
-        {
-            input_->Reset();
-            ReleaseMouseCapture();
-        }
-        textInput_.OnActivateApp(wParam != FALSE);
-        return 0;
-
-    case WM_SIZE:
-    {
-        minimized_ = wParam == SIZE_MINIMIZED;
-        const auto width = static_cast<std::uint32_t>(LOWORD(lParam));
-        const auto height = static_cast<std::uint32_t>(HIWORD(lParam));
-        // A minimized window, or a client area dragged down to nothing (the bottom edge up to the title bar), keeps
-        // its last size and resize: ClientSize is never empty, and Run never sends an empty size.
-        if (!minimized_ && IsDrawable(width, height))
-        {
-            clientWidth_ = width;
-            clientHeight_ = height;
-            pendingResize_ = WindowSize{width, height};
-        }
-        return 0;
-    }
-
-    case WM_DISPLAYCHANGE:
-        // The same monitor may now run a mode with the same whole-number rate.
-        rateMonitor_ = nullptr;
-        RefreshDisplayRate();
-        // The monitor may have a new size: centre or fill it again.
-        if (!IsIconic(window_) && !IsZoomed(window_))
-        {
-            static_cast<void>(Place(ClientSize(), mode_));
-        }
-        break;
-
-    case WM_GETDPISCALEDSIZE:
-    {
-        // Asked before a scale change (also while the user drags the window to another monitor): the size for the
-        // new scale is the same client with that scale's frame, so the suggested rectangle in WM_DPICHANGED is
-        // already right and the dragged title bar stays under the cursor.
-        const std::optional<RECT> outer = FramedClient(static_cast<UINT>(wParam));
-        if (!outer)
-            return FALSE;
-        SIZE& size = *reinterpret_cast<SIZE*>(lParam);
-        size = SIZE{Width(*outer), Height(*outer)};
-        return TRUE;
-    }
-
-    case WM_DPICHANGED:
-    {
-        // The window reached a monitor with another scale. The client keeps its pixel size (the game's resolution);
-        // only the frame follows the new scale. The suggested rectangle gives where Windows wants it.
-        const RECT& suggested = *reinterpret_cast<const RECT*>(lParam);
-        const std::optional<RECT> outer = FramedClient(HIWORD(wParam));
-        if (outer)
-        {
-            SetWindowPos(window_, nullptr, suggested.left, suggested.top, Width(*outer), Height(*outer),
-                         SWP_NOZORDER | SWP_NOACTIVATE);
-        }
-        return 0;
-    }
-
-    case WM_WINDOWPOSCHANGED:
-        RefreshDisplayRate();
-        // Keeps the backdrop behind the game window when it is raised,
-        // minimized or restored.
-        UpdateBackdrop();
-        break;
-
-    case WM_EXITSIZEMOVE:
-        // The user dropped the framed window somewhere: remember it so later
-        // size and mode changes keep it, and let the Client save it.
-        if (mode_ == WindowMode::Windowed && !IsZoomed(window_))
-        {
-            placement_ = Position();
-            userMoved_ = true;
-        }
-        break;
-
-    case WM_SYSCOMMAND:
-        // Alt or F10 alone would enter the modal window-menu loop, which stops the game loop until the
-        // menu is dismissed; games keep Alt as a modifier (for example Alt+wheel, Alt with -/+). Alt with
-        // another character key names it in lParam, and default processing then looks for a menu mnemonic
-        // and beeps when there is none. Only Alt+Space still opens the system menu. Alt+F4 (SC_CLOSE) and
-        // Alt+Tab (the shell) do not come through here.
-        if ((wParam & 0xFFF0) == SC_KEYMENU && lParam != VK_SPACE)
-            return 0;
-        break;
-
-    case WM_SETCURSOR:
-        if (LOWORD(lParam) == HTCLIENT)
-        {
-            SetCursor(PointerCursor());
-            return TRUE;
-        }
-        break;
-
-    case WM_CLOSE:
-        DestroyWindow(window_);
-        return 0;
-
-    case WM_DESTROY:
-        textInput_.Detach();
-        ReleaseMouseCapture();
-        if (backdrop_ != nullptr)
-        {
-            DestroyWindow(backdrop_);
-            backdrop_ = nullptr;
-        }
-        compositionPin_ = nullptr;
-        window_ = nullptr;
-        PostQuitMessage(0);
-        return 0;
-
-    default:
-        break;
     }
 
     return DefWindowProcW(window_, message, wParam, lParam);
+}
+
+std::optional<LRESULT> Win32Window::OnInput(const WPARAM wParam, const LPARAM lParam)
+{
+    ProcessRawInput(reinterpret_cast<HRAWINPUT>(lParam));
+    UpdateMouseCapture();
+    // Foreground Raw Input requires default processing to release system resources.
+    if (GET_RAWINPUT_CODE_WPARAM(wParam) == RIM_INPUT)
+    {
+        DefWindowProcW(window_, WM_INPUT, wParam, lParam);
+    }
+    return 0;
+}
+
+std::optional<LRESULT> Win32Window::OnActivateApp(const WPARAM wParam, const LPARAM lParam)
+{
+    // On deactivation lParam is the thread that owns the window being
+    // activated; a window of another thread of this process still counts
+    // as this program being in front.
+    processInFront_ = wParam != FALSE || IsThreadOfThisProcess(static_cast<DWORD>(lParam));
+    if (wParam == FALSE)
+    {
+        input_->Reset();
+        ReleaseMouseCapture();
+    }
+    textInput_.OnActivateApp(wParam != FALSE);
+    return 0;
+}
+
+std::optional<LRESULT> Win32Window::OnSize(const WPARAM wParam, const LPARAM lParam)
+{
+    minimized_ = wParam == SIZE_MINIMIZED;
+    const auto width = static_cast<std::uint32_t>(LOWORD(lParam));
+    const auto height = static_cast<std::uint32_t>(HIWORD(lParam));
+    // A minimized window, or a client area dragged down to nothing (the bottom edge up to the title bar), keeps
+    // its last size and resize: ClientSize is never empty, and Run never sends an empty size.
+    if (!minimized_ && IsDrawable(width, height))
+    {
+        clientWidth_ = width;
+        clientHeight_ = height;
+        pendingResize_ = WindowSize{width, height};
+    }
+    return 0;
+}
+
+std::optional<LRESULT> Win32Window::OnDisplayChange(WPARAM, LPARAM)
+{
+    // The same monitor may now run a mode with the same whole-number rate.
+    rateMonitor_ = nullptr;
+    RefreshDisplayRate();
+    // The monitor may have a new size: centre or fill it again.
+    if (!IsIconic(window_) && !IsZoomed(window_))
+    {
+        static_cast<void>(Place(ClientSize(), mode_));
+    }
+    return std::nullopt;
+}
+
+std::optional<LRESULT> Win32Window::OnGetDpiScaledSize(const WPARAM wParam, const LPARAM lParam)
+{
+    // Asked before a scale change (also while the user drags the window to another monitor): the size for the
+    // new scale is the same client with that scale's frame, so the suggested rectangle in WM_DPICHANGED is
+    // already right and the dragged title bar stays under the cursor.
+    const std::optional<RECT> outer = FramedClient(static_cast<UINT>(wParam));
+    if (!outer)
+        return FALSE;
+    SIZE& size = *reinterpret_cast<SIZE*>(lParam);
+    size = SIZE{Width(*outer), Height(*outer)};
+    return TRUE;
+}
+
+std::optional<LRESULT> Win32Window::OnDpiChanged(const WPARAM wParam, const LPARAM lParam)
+{
+    // The window reached a monitor with another scale. The client keeps its pixel size (the game's resolution);
+    // only the frame follows the new scale. The suggested rectangle gives where Windows wants it.
+    const RECT& suggested = *reinterpret_cast<const RECT*>(lParam);
+    const std::optional<RECT> outer = FramedClient(HIWORD(wParam));
+    if (outer)
+    {
+        SetWindowPos(window_, nullptr, suggested.left, suggested.top, Width(*outer), Height(*outer),
+                     SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    return 0;
+}
+
+std::optional<LRESULT> Win32Window::OnWindowPosChanged(WPARAM, LPARAM)
+{
+    RefreshDisplayRate();
+    // Keeps the backdrop behind the game window when it is raised,
+    // minimized or restored.
+    UpdateBackdrop();
+    return std::nullopt;
+}
+
+std::optional<LRESULT> Win32Window::OnExitSizeMove(WPARAM, LPARAM)
+{
+    // The user dropped the framed window somewhere: remember it so later
+    // size and mode changes keep it, and let the Client save it.
+    if (mode_ == WindowMode::Windowed && !IsZoomed(window_))
+    {
+        placement_ = Position();
+        userMoved_ = true;
+    }
+    return std::nullopt;
+}
+
+std::optional<LRESULT> Win32Window::OnSysCommand(const WPARAM wParam, const LPARAM lParam)
+{
+    // Alt or F10 alone would enter the modal window-menu loop, which stops the game loop until the
+    // menu is dismissed; games keep Alt as a modifier (for example Alt+wheel, Alt with -/+). Alt with
+    // another character key names it in lParam, and default processing then looks for a menu mnemonic
+    // and beeps when there is none. Only Alt+Space still opens the system menu. Alt+F4 (SC_CLOSE) and
+    // Alt+Tab (the shell) do not come through here.
+    if ((wParam & 0xFFF0) == SC_KEYMENU && lParam != VK_SPACE)
+        return 0;
+    return std::nullopt;
+}
+
+std::optional<LRESULT> Win32Window::OnSetCursor(WPARAM, const LPARAM lParam)
+{
+    if (LOWORD(lParam) == HTCLIENT)
+    {
+        SetCursor(PointerCursor());
+        return TRUE;
+    }
+    return std::nullopt;
+}
+
+std::optional<LRESULT> Win32Window::OnClose(WPARAM, LPARAM)
+{
+    DestroyWindow(window_);
+    return 0;
+}
+
+std::optional<LRESULT> Win32Window::OnDestroy(WPARAM, LPARAM)
+{
+    textInput_.Detach();
+    ReleaseMouseCapture();
+    if (backdrop_ != nullptr)
+    {
+        DestroyWindow(backdrop_);
+        backdrop_ = nullptr;
+    }
+    compositionPin_ = nullptr;
+    window_ = nullptr;
+    PostQuitMessage(0);
+    return 0;
 }
 
 void Win32Window::RegisterRawInputDevices()

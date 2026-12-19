@@ -55,7 +55,7 @@ public:
     // monotonic floor (the mixer clock was reset without Reset).
     [[nodiscard]] AudioMixerClockEstimate Estimate(
         std::int64_t performanceCounterTicks,
-        std::uint64_t rawDspClock) const noexcept;
+        std::uint64_t rawDspClock) noexcept;
 
 private:
     struct Slot
@@ -106,7 +106,7 @@ private:
         std::uint64_t rawDspClock) const noexcept;
     [[nodiscard]] std::uint64_t ApplyMonotonicFloor(
         std::uint64_t candidate,
-        std::uint64_t rawDspClock) const noexcept;
+        std::uint64_t rawDspClock) noexcept;
 
     std::array<Slot, ObservationCapacity> slots_{};
     std::atomic<std::uint64_t> startedCount_{};
@@ -114,10 +114,9 @@ private:
     std::atomic<std::uint64_t> historyStart_{};
     std::atomic<int> sampleRate_{};
     std::atomic<std::int64_t> performanceCounterFrequency_{};
-    // The floor that keeps estimates monotonic across the const queries of every thread: what was already answered,
-    // not the estimator's value.
-    // style-allow(mutable): see above.
-    mutable std::atomic<std::uint64_t> lastEstimate_{};
+    // The floor that keeps estimates monotonic across the queries of every thread: what was already answered, not
+    // the estimator's value.
+    std::atomic<std::uint64_t> lastEstimate_{};
 };
 
 } // namespace PhantomCore
