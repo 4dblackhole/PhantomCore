@@ -36,7 +36,7 @@ public:
     }
 
 private:
-    const char* operation_;
+    const char* operation_; // Static storage, as the constructor requires.
     std::uint32_t resultCode_;
 };
 

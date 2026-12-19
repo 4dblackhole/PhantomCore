@@ -759,6 +759,7 @@ LRESULT Win32Window::WindowProcedure(
     {
         return *handled;
     }
+    // style-allow(enum-switch): a window procedure dispatches Win32 message numbers, which are not an engine enum.
     switch (message)
     {
     case WM_INPUT:
