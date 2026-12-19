@@ -8,7 +8,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <mutex>
+#include <new>
 #include <thread>
 
 #if defined(PHANTOMCORE_AFTERMATH)
@@ -77,48 +79,35 @@ namespace
         return FormatHResult(static_cast<HRESULT>(result));
     }
 
+    // The SDK's status values count up from zero, so each name is the entry at its value (the asserts hold the
+    // order). A value past the table, from a newer driver, reads "unknown".
+    constexpr const char* UnknownStatus = "unknown";
+    constexpr std::array<const char*, 6> CrashDumpStatusNames{
+        "not started", "still collecting", "collecting failed", "still in the callback", "finished", UnknownStatus};
+    static_assert(GFSDK_Aftermath_CrashDump_Status_NotStarted == 0);
+    static_assert(GFSDK_Aftermath_CrashDump_Status_Finished == 4);
+    static_assert(GFSDK_Aftermath_CrashDump_Status_Unknown == 5);
+    constexpr std::array<const char*, 9> DeviceStatusNames{"active", "timeout", "out of memory", "page fault",
+        "stopped", "reset", UnknownStatus, "DMA fault", "device removed without a GPU fault"};
+    static_assert(GFSDK_Aftermath_Device_Status_Active == 0);
+    static_assert(GFSDK_Aftermath_Device_Status_Unknown == 6);
+    static_assert(GFSDK_Aftermath_Device_Status_DeviceRemovedNoGpuFault == 8);
+
+    template <std::size_t Count>
+    [[nodiscard]] const char* NameAt(const std::array<const char*, Count>& names, const int value) noexcept
+    {
+        const auto index = static_cast<std::size_t>(value);
+        return value >= 0 && index < Count ? names[index] : UnknownStatus;
+    }
+
     [[nodiscard]] const char* Name(const GFSDK_Aftermath_CrashDump_Status status) noexcept
     {
-        switch (status)
-        {
-        case GFSDK_Aftermath_CrashDump_Status_NotStarted:
-            return "not started";
-        case GFSDK_Aftermath_CrashDump_Status_CollectingData:
-            return "still collecting";
-        case GFSDK_Aftermath_CrashDump_Status_CollectingDataFailed:
-            return "collecting failed";
-        case GFSDK_Aftermath_CrashDump_Status_InvokingCallback:
-            return "still in the callback";
-        case GFSDK_Aftermath_CrashDump_Status_Finished:
-            return "finished";
-        default:
-            return "unknown";
-        }
+        return NameAt(CrashDumpStatusNames, static_cast<int>(status));
     }
 
     [[nodiscard]] const char* Name(const GFSDK_Aftermath_Device_Status status) noexcept
     {
-        switch (status)
-        {
-        case GFSDK_Aftermath_Device_Status_Active:
-            return "active";
-        case GFSDK_Aftermath_Device_Status_Timeout:
-            return "timeout";
-        case GFSDK_Aftermath_Device_Status_OutOfMemory:
-            return "out of memory";
-        case GFSDK_Aftermath_Device_Status_PageFault:
-            return "page fault";
-        case GFSDK_Aftermath_Device_Status_Stopped:
-            return "stopped";
-        case GFSDK_Aftermath_Device_Status_Reset:
-            return "reset";
-        case GFSDK_Aftermath_Device_Status_DmaFault:
-            return "DMA fault";
-        case GFSDK_Aftermath_Device_Status_DeviceRemovedNoGpuFault:
-            return "device removed without a GPU fault";
-        default:
-            return "unknown";
-        }
+        return NameAt(DeviceStatusNames, static_cast<int>(status));
     }
 
     // The library next to the executable, by its full path: nothing else on
@@ -168,9 +157,10 @@ struct GpuCrashDumps::Implementation
     decltype(GFSDK_Aftermath_GpuCrashDump_GenerateJSON)* generateJson{};
     decltype(GFSDK_Aftermath_GpuCrashDump_GetJSON)* json{};
 
-    // The driver calls back on a thread of its own.
+    // The driver calls back on a thread of its own and hands over the dump there (OnDump).
     std::mutex mutex;
-    std::vector<std::uint8_t> dump;
+    std::unique_ptr<std::uint8_t[]> dump;
+    std::size_t dumpSize{};
 
     ~Implementation()
     {
@@ -205,15 +195,15 @@ struct GpuCrashDumps::Implementation
         auto* self = static_cast<Implementation*>(user);
         if (self == nullptr || data == nullptr)
             return;
-        try
-        {
-            const auto* bytes = static_cast<const std::uint8_t*>(data);
-            const std::scoped_lock lock(self->mutex);
-            self->dump.assign(bytes, bytes + size);
-        }
-        catch (...)
-        {
-        }
+        // Nothing may leave this callback; without memory for a copy no dump is kept.
+        // style-allow(raw-new): a C callback boundary, an allocation that does not throw, owned at once.
+        std::unique_ptr<std::uint8_t[]> copy(new (std::nothrow) std::uint8_t[size]);
+        if (copy == nullptr)
+            return;
+        std::memcpy(copy.get(), data, size);
+        const std::scoped_lock lock(self->mutex);
+        self->dump = std::move(copy);
+        self->dumpSize = size;
     }
 
     // Only what names the program; no paths and nothing about the user.
@@ -439,7 +429,9 @@ GpuCrashDumpResult GpuCrashDumps::Collect() const
     const GFSDK_Aftermath_CrashDump_Status status = implementation_->WaitForDump();
     {
         const std::scoped_lock lock(implementation_->mutex);
-        result.dump = implementation_->dump;
+        const std::uint8_t* const bytes = implementation_->dump.get();
+        if (bytes != nullptr)
+            result.dump.assign(bytes, bytes + implementation_->dumpSize);
     }
     result.status = std::string("dump ") + Name(status) + ", " + std::to_string(result.dump.size()) + " bytes";
 
