@@ -1,10 +1,4 @@
 {
- "Engine/Audio/Decode/PcmBlockStream.h": {
-  "mutable": 1
- },
- "Engine/Audio/System/AudioMixerClock.h": {
-  "mutable": 1
- },
  "Engine/Core/System/LazyValue.h": {
   "mutable": 2
  },
@@ -20,8 +14,5 @@
  },
  "Engine/Platform.Win32/System/Borrowed.h": {
   "mutable": 1
- },
- "Engine/Platform.Win32/Window/Win32Window.cpp": {
-  "enum-switch": 1
  }
 }
