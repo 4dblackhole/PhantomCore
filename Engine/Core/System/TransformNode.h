@@ -55,6 +55,11 @@ public:
     [[nodiscard]] const Float4x4& WorldMatrix() const;
     // Fills the cached world matrices of this subtree; the transforms themselves do not change.
     void UpdateWorldRecursive() const;
+    // How many times the world matrix of this node was made: setters only mark it stale and a read makes it once.
+    [[nodiscard]] std::size_t WorldBuilds() const noexcept
+    {
+        return world_.Made();
+    }
 
 private:
     void MarkWorldDirty() noexcept;
