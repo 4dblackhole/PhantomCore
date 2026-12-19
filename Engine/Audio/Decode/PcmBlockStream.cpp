@@ -32,7 +32,7 @@ PcmBlockStream::PcmBlockStream(std::filesystem::path path, const double blockSec
 
 PcmBlockStream::~PcmBlockStream() = default;
 
-PcmBlockStream::State PcmBlockStream::Current() const
+PcmBlockStream::State PcmBlockStream::Current()
 {
     const std::lock_guard lock(mutex_);
     return state_;
@@ -234,7 +234,7 @@ bool PcmBlockStream::IsThere(const std::uint64_t frame) const
     return true;
 }
 
-bool PcmBlockStream::Available(const std::uint64_t frame) const
+bool PcmBlockStream::Available(const std::uint64_t frame)
 {
     const std::lock_guard lock(mutex_);
     return IsThere(frame);
@@ -276,7 +276,7 @@ std::size_t PcmBlockStream::Read(const std::uint64_t frame, const std::span<floa
     return done;
 }
 
-std::uint64_t PcmBlockStream::Underruns() const
+std::uint64_t PcmBlockStream::Underruns()
 {
     const std::lock_guard lock(mutex_);
     return underruns_;

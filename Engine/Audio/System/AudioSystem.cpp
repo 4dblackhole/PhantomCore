@@ -326,7 +326,7 @@ std::uint64_t AudioSystem::DspClock() const noexcept
     return backend_ != nullptr ? backend_->DspClock() : 0;
 }
 
-AudioClockSnapshot AudioSystem::CaptureClockSnapshot() const noexcept
+AudioClockSnapshot AudioSystem::CaptureClockSnapshot() noexcept
 {
     LARGE_INTEGER counter{};
     LARGE_INTEGER frequency{};

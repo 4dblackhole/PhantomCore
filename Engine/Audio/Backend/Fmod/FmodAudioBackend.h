@@ -180,7 +180,7 @@ public:
 
     [[nodiscard]] std::uint64_t DspClock() const noexcept override;
     [[nodiscard]] AudioMixerClockEstimate EstimateDspClock(
-        std::int64_t performanceCounterTicks) const noexcept override;
+        std::int64_t performanceCounterTicks) noexcept override;
     [[nodiscard]] std::variant<std::unique_ptr<IAudioBusBackend>, std::string> CreateBus(
         std::string_view name,
         IAudioBusBackend* parent) override;
