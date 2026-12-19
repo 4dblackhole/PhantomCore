@@ -1,9 +1,27 @@
 {
+ "Engine/Audio/Decode/PcmBlockStream.h": {
+  "mutable": 1
+ },
+ "Engine/Audio/System/AudioMixerClock.h": {
+  "mutable": 1
+ },
+ "Engine/Core/System/LazyValue.h": {
+  "mutable": 2
+ },
  "Engine/Graphics.D3D12/Renderer/GpuCrashDumps.cpp": {
   "catch": 1,
   "enum-switch": 2
  },
+ "Engine/Graphics.D3D12/Texture/TextureManager.cpp": {
+  "mutable": 1
+ },
  "Engine/Graphics.D3D12/Visual2D/Visual2DRendering.cpp": {
   "catch": 1
+ },
+ "Engine/Platform.Win32/System/Borrowed.h": {
+  "mutable": 1
+ },
+ "Engine/Platform.Win32/Window/Win32Window.cpp": {
+  "enum-switch": 1
  }
 }

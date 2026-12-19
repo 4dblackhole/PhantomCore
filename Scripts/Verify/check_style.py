@@ -30,6 +30,9 @@
 
 허용: 위반 줄이나 바로 윗줄에 `style-allow(규칙): 이유` 주석을 달면 그 자리는 세지 않습니다. 폴더·파일 단위 예외는
 `style-config.json`의 "allow"에 이유와 함께 둡니다. 정확한 문법 분석이 아니라서 못 잡는 것은 Verification.md에 적었습니다.
+
+허용 조건: "allow-reasons"에 든 규칙은 이유가 정해 둔 낱말(예: enum-switch의 `closed,`)로 시작할 때만, "allow-only"에 든
+규칙은 그 경로의 파일에서만 style-allow를 받습니다. 그 밖의 style-allow는 없는 것으로 칩니다.
 """
 import fnmatch, json, os, re, subprocess, sys
 
@@ -143,13 +146,37 @@ def has_comment(original_lines, first, last):
     return False
 
 
-def allowed(original_lines, number, rule):
+def accept_any(rule, reason):
+    return True
+
+
+def allowed(original_lines, number, rule, accepts=accept_any):
+    """A `style-allow(rule): reason` on the line or the line above whose reason `accepts` takes."""
+    marker = f'style-allow({rule})'
     for candidate in (number, number - 1):
         if 1 <= candidate <= len(original_lines):
             text = original_lines[candidate - 1]
-            if f'style-allow({rule})' in text:
-                return True
+            if marker in text:
+                reason = text.split(marker, 1)[1].lstrip(':').strip()
+                if accepts(rule, reason):
+                    return True
     return False
+
+
+def inline_policy(rel, config):
+    """Which style-allow reasons count for the file `rel`: "allow-reasons" asks the reason to start with one of its
+    words, "allow-only" takes style-allow only in its paths."""
+    reasons = config.get('allow-reasons', {})
+    places = config.get('allow-only', {})
+
+    def accepts(rule, reason):
+        if rule in places and not any(fnmatch.fnmatch(rel, path) for path in places[rule]):
+            return False
+        if rule in reasons:
+            words = reason.split(maxsplit=1)
+            return bool(words) and words[0].rstrip(',:;.') in reasons[rule]
+        return True
+    return accepts
 
 
 def statement_hits(code, start, end, scope, original_lines, strict=frozenset()):
@@ -194,8 +221,9 @@ def statement_hits(code, start, end, scope, original_lines, strict=frozenset()):
     return hits
 
 
-def scan(raw, strict=frozenset()):
-    """(rule, line) for every place the rules find in one file's text; strict rules count even with a comment."""
+def scan(raw, strict=frozenset(), accepts=accept_any):
+    """(rule, line) for every place the rules find in one file's text; strict rules count even with a comment, and a
+    style-allow counts only if `accepts` takes its reason."""
     original_lines = raw.split('\n')
     code = strip(raw)
     hits = []
@@ -226,7 +254,7 @@ def scan(raw, strict=frozenset()):
                 hits.extend(statement_hits(code, start, i, scope, original_lines, strict))
             start = i + 1
     # Token rules and statement rules have different names, so no place is counted twice.
-    result = [h for h in sorted(hits, key=lambda h: (h[1], h[0])) if not allowed(original_lines, h[1], h[0])]
+    result = [h for h in sorted(hits, key=lambda h: (h[1], h[0])) if not allowed(original_lines, h[1], h[0], accepts)]
     return result
 
 
@@ -279,7 +307,7 @@ def changed_files(config, base):
 
 def count_file(rel, config):
     with open(os.path.join(REPO_ROOT, rel), encoding='utf-8-sig', errors='replace') as stream:
-        found = scan(stream.read(), frozenset(config.get('strict', [])))
+        found = scan(stream.read(), frozenset(config.get('strict', [])), inline_policy(rel, config))
         hits = [h for h in found if not allowed_by_config(rel, h[0], config)]
     counts = {}
     for rule, _ in hits:
@@ -388,6 +416,18 @@ def self_test():
     strict_hits = scan(strict_snippet, frozenset({'raw-pointer-member'}))
     if [h[0] for h in strict_hits] != ['raw-pointer-member'] or scan(strict_snippet):
         failures.append(f'strict raw-pointer-member: 엄격 {strict_hits}, 기본 {scan(strict_snippet)}')
+    # Allow conditions: a reason word for enum-switch and mutable, a path for global-mutable.
+    policy = {'allow-reasons': {'enum-switch': ['closed'], 'mutable': ['counter', 'lazy']},
+              'allow-only': {'global-mutable': ['Watch/*']}}
+    conditioned = ('int J(int k)\n{\n    switch (k) // style-allow(enum-switch): closed, three states\n    { default: return 0; }\n'
+                   '    switch (k) // style-allow(enum-switch): the one place\n    { default: return 1; }\n}\n'
+                   'namespace n\n{\n    // style-allow(global-mutable): the one log.\n    int log = 0;\n}\n'
+                   'class C\n{\n    // style-allow(mutable): lazy, rebuilt by a const get\n    mutable int world_{};\n'
+                   '    // style-allow(mutable): a lock for a const getter\n    mutable int lock_{};\n};\n')
+    inside = scan(conditioned, accepts=inline_policy('Watch/Log.cpp', policy))
+    outside = scan(conditioned, accepts=inline_policy('Other/Log.cpp', policy))
+    if inside != [('enum-switch', 5), ('mutable', 18)] or outside != [('enum-switch', 5), ('global-mutable', 11), ('mutable', 18)]:
+        failures.append(f'allow conditions: 감시 모듈 안 {inside}, 밖 {outside}')
     # The ratchet: one more than the baseline fails, one fewer asks to lower it, a new file starts at zero.
     rel = 'Example/Ratchet.cpp'
     more, _ = compare_counts(rel, {'throw': 2}, [('throw', 3), ('throw', 9)], {'throw': 1})
