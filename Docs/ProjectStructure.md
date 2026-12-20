@@ -14,7 +14,7 @@ PhantomCore/
 │  ├─ Core/                loop, Client 계약, 진단, Scene, System, Visual2D
 │  └─ SDK/                 통합 PhantomCore.lib와 생성 PhantomCore.h
 ├─ Tests/                  Cpu.Tests, Collision.Tests, StressClient
-├─ Scripts/Verify/         스타일 검사
+├─ Scripts/Verify/         스타일 검사, 병합 전 검증, 공유 검증 잠금
 ├─ Docs/
 └─ PhantomCore.sln
 ```
