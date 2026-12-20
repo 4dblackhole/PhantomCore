@@ -79,6 +79,36 @@ msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=Debug
 
 GPU를 쓰는 검사는 GPU 오류·손상 진단의 수집 성공·불가·실패를 구분한다. 수집 불가는 오류 없음이 아니다.
 
+## 병합 전 검증
+
+`Scripts/Verify/VerifyEngine.ps1`이 엔진 PR의 병합 전 검증 전부를 차례로 돌리고 끝에 결과 표를 적는다. 하나라도 실패하면 종료 코드 1이다.
+로그와 결과 표(`engine-summary.txt`)는 `build/verify/`다.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File Scripts/Verify/VerifyEngine.ps1
+```
+
+| 단계 | 내용 |
+| --- | --- |
+| 빌드 | `PhantomCore.sln` Debug·Release·QA를 Code Analysis와 함께 다시 빌드(`-Target Build`면 증분). 오류·경고 줄이 하나라도 있으면 실패 |
+| 생성 파일 | 빌드 뒤 `Engine/SDK/PhantomCore.h`와 `Engine/Graphics.D3D12/Shader/Generated`가 커밋한 것과 같은지 |
+| 장치 옵션 목록 | 스크립트가 돌리는 옵션과 돌리지 않는 옵션(자식 프로세스용, 인자가 필요한 것, 측정)을 합친 목록이 `Tests/RuntimeTestsMain.cpp`의 옵션과 같은지 |
+| CPU 테스트 | Debug·Release·QA |
+| 장치 테스트 | Debug·Release는 인자 없이 한 번과 [장치 옵션](#장치-통합-테스트)마다 한 번(`--texture-assets`, `--image-file-timing` 제외). QA는 인자 없이와 `--crash-dump` |
+| 스타일 | `check_style.py --self-test`, `check_style.py` |
+
+- **공유 잠금**: 처음부터 끝까지 Engine 잠금(`VerifyLock.ps1`)을 쥔다. 엔진을 쓰는 Client 검증 스크립트도 서브모듈의 이 도우미로
+  같은 잠금을 쓴다. 잠금 폴더는 `PHANTOMCORE_VERIFY_LOCKS`, 없으면 작업 폴더(저장소 주 체크아웃들을 담은 폴더)의 `verify-locks`다.
+  Engine은 배타 잠금, Build는 다른 산출물을 건드리지 않는 코드 분석용 공유 잠금이다. 먼저 받은 번호표가 먼저 잡는다.
+- **테스트 음량**: 이 저장소 아래 exe의 앱별 볼륨만 10%로 줄인다(`TestAudioVolume.ps1`, Windows 전체 볼륨은 그대로).
+- **CPU**: 스크립트와 그 자식을 논리 코어 절반(affinity `0x43FC`)·BelowNormal로 돌리고 `cl /MP4`, `msbuild /m:4 /nodeReuse:false`를 쓴다.
+  `-FullCpu`는 사용자가 PC를 비워 둔 때만 쓴다.
+- **사용자 프로그램**: 바탕화면 `youmu-demo`나 EternalReturn이 떠 있으면 잠금을 잡기 전과 장치 테스트마다 끝날 때까지 기다린다.
+- **빌드 재시도**: 손상된 obj·pdb(LNK1103, LNK4209, LNK1236)로 실패하면 그 구성의 중간 파일 폴더를 지우고 한 번만 다시 빌드한다
+  (`BuildRetry.ps1`). 첫 로그는 `.log.first`로 남는다. 다시 실패하면 중간 파일을 지우지 않고 남긴다.
+- `-SkipDevice`는 장치 테스트를 건너뛴다. 창·GPU를 쓸 수 없을 때만 쓰고, 병합 전 검증으로는 부족하다.
+- 장치 옵션을 더하거나 지우면 `VerifyEngine.ps1`의 목록과 위 [표](#장치-통합-테스트)를 함께 고친다.
+
 ## 계약 위반 시험
 
 `FailContract`로 끝나야 하는 전제 위반은 사례 표(`ContractCase`, `Tests/App/ContractCases.h`) 하나로 둔다. 사례마다 시험 실행 파일이 자기 자신을
