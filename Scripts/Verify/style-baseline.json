@@ -1,12 +1,1 @@
-{
- "Engine/Graphics.D3D12/Renderer/GpuCrashDumps.cpp": {
-  "catch": 1,
-  "enum-switch": 2
- },
- "Engine/Graphics.D3D12/Texture/TextureManager.cpp": {
-  "mutable": 1
- },
- "Engine/Graphics.D3D12/Visual2D/Visual2DRendering.cpp": {
-  "catch": 1
- }
-}
+{}
