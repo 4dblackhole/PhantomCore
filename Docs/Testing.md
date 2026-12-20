@@ -91,7 +91,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File Scripts/Verify/VerifyEngine.
 | 단계 | 내용 |
 | --- | --- |
 | 빌드 | `PhantomCore.sln` Debug·Release·QA를 Code Analysis와 함께 다시 빌드(`-Target Build`면 증분). 오류·경고 줄이 하나라도 있으면 실패 |
-| 생성 파일 | 빌드 뒤 `Engine/SDK/PhantomCore.h`와 `Engine/Graphics.D3D12/Shader/Generated`가 커밋한 것과 같은지 |
+| 생성 파일 | [생성 헤더 검사](#생성-헤더-검사), 빌드 뒤 `Engine/Graphics.D3D12/Shader/Generated`가 커밋한 것과 같은지 |
 | 장치 옵션 목록 | 스크립트가 돌리는 옵션과 돌리지 않는 옵션(자식 프로세스용, 인자가 필요한 것, 측정)을 합친 목록이 `Tests/RuntimeTestsMain.cpp`의 옵션과 같은지 |
 | CPU 테스트 | Debug·Release·QA |
 | 장치 테스트 | Debug·Release는 인자 없이 한 번과 [장치 옵션](#장치-통합-테스트)마다 한 번(`--texture-assets`, `--image-file-timing` 제외). QA는 인자 없이와 `--crash-dump` |
