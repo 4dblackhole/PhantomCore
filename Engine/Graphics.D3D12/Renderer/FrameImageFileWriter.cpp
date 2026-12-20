@@ -24,7 +24,7 @@ namespace
         const D3D12Detail::ScopedMap mapped(*job.buffer.Get(), &range, false);
         if (FAILED(mapped.Result()))
             return {ImageFileOutcome::Failed, static_cast<std::int32_t>(mapped.Result()), "Map the frame image"};
-        const D3D12Detail::RgbaRows rows{mapped.Data() + job.footprint.Offset, job.width, job.height,
+        const D3D12Detail::RgbaRows rows{mapped.Data().subspan(job.footprint.Offset), job.width, job.height,
                                          job.footprint.Footprint.RowPitch};
         return D3D12Detail::WritePngFile(rows, job.path);
     }

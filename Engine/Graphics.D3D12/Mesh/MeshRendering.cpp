@@ -713,7 +713,7 @@ void MeshRenderSystem::Impl::UploadPendingInstances(
     for (std::size_t index = 0; index < pendingItems_.size(); ++index)
     {
         std::memcpy(
-            instanceBuffer.instances.Data() + index * sizeof(InstanceData),
+            instanceBuffer.instances.Data().subspan(index * sizeof(InstanceData), sizeof(InstanceData)).data(),
             &pendingItems_[index].instance,
             sizeof(InstanceData));
     }
@@ -796,7 +796,7 @@ void MeshRenderSystem::Impl::DrawBatch(
         instanceView.BufferLocation,
         instanceBuffer.capacity * sizeof(InstanceData),
         textureDescriptors,
-        instanceBuffer.instances.Data() + batchStart * sizeof(InstanceData)});
+        instanceBuffer.instances.Data().subspan(batchStart * sizeof(InstanceData), batchCount * sizeof(InstanceData))});
 }
 
 GpuMeshHandle MeshRenderSystem::Impl::CreateMeshData(
@@ -835,7 +835,7 @@ GpuMeshHandle MeshRenderSystem::Impl::CreateMeshData(
         const D3D12Detail::ScopedMap vertices(*mesh->implementation_->vertexBuffer_.Get(), &noReadRange, true);
         D3D12Detail::ThrowIfFailed(vertices.Result(), "Map mesh vertex buffer");
         std::memcpy(
-            vertices.Data(),
+            vertices.Data().first(vertexBytes.size()).data(),
             vertexBytes.data(),
             vertexBytes.size());
     }
@@ -853,7 +853,7 @@ GpuMeshHandle MeshRenderSystem::Impl::CreateMeshData(
         const D3D12Detail::ScopedMap mappedIndices(*mesh->implementation_->indexBuffer_.Get(), &noReadRange, true);
         D3D12Detail::ThrowIfFailed(mappedIndices.Result(), "Map mesh index buffer");
         std::memcpy(
-            mappedIndices.Data(),
+            mappedIndices.Data().first(indices.size_bytes()).data(),
             indices.data(),
             indices.size_bytes());
     }

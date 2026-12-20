@@ -77,6 +77,7 @@
     <ClInclude Include="App\WindowFrontWatch.h" />
     <ClInclude Include="App\MainLoopWatch.h" />
     <ClInclude Include="Diagnostics\EngineDiagnostics.h" />
+    <ClInclude Include="Diagnostics\NullEngineDiagnosticSink.h" />
     <ClInclude Include="Rendering\ImageMipChain.h" />
     <ClInclude Include="Rendering\ImageFit.h" />
     <ClInclude Include="Rendering\ImageFileStamp.h" />

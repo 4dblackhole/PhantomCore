@@ -21,8 +21,9 @@ class MainLoopWatch final
 {
 public:
     // Watches the thread that constructs it, which must own window. Does
-    // nothing when sink is null or stallSeconds is empty, zero or less.
-    MainLoopWatch(HWND window, std::optional<double> stallSeconds, IEngineDiagnosticSink* sink);
+    // nothing when stallSeconds is empty, zero or less (Run passes none
+    // when the Client gives no sink).
+    MainLoopWatch(HWND window, std::optional<double> stallSeconds, IEngineDiagnosticSink& sink);
     ~MainLoopWatch();
 
     MainLoopWatch(const MainLoopWatch&) = delete;
@@ -49,12 +50,12 @@ private:
 
     std::atomic<std::uint64_t> passes_{};
     // Borrowed for the watch thread. RunMainLoop keeps this watch as a local, so Run's window and the sink
-    // (EngineDiagnosticsConfig::sink must outlive Run) outlive it.
+    // (EngineDiagnosticsConfig::sink must outlive Run; Run's own null sink is declared before everything) outlive it.
     const HWND window_;
     // Read only by the watch thread, which runs only for a positive limit.
     const double stallSeconds_;
-    // Not owned: the sink outlives Run, as said above; null when diagnostics are off.
-    IEngineDiagnosticSink* const sink_;
+    // Not owned: the sink outlives Run, as said above.
+    IEngineDiagnosticSink& sink_;
     const DWORD watchedThreadId_;
     // Declared before thread_, so it is closed only after the destructor has joined the thread.
     std::unique_ptr<std::remove_pointer_t<HANDLE>, HandleCloser> stopEvent_;

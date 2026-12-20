@@ -46,10 +46,10 @@ namespace
         {
             // The cause's first line, on the same line as the rest.
             char cause[160]{};
-            for (std::size_t index = 0; report.cause != nullptr && index + 1 < sizeof(cause); ++index)
+            for (std::size_t index = 0; index < report.cause.size() && index + 1 < sizeof(cause); ++index)
             {
                 const char character = report.cause[index];
-                if (character == '\0' || character == '\n')
+                if (character == '\n')
                     break;
                 cause[index] = character;
             }

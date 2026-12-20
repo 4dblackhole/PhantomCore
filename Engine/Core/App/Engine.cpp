@@ -1,6 +1,7 @@
 #include "App/Engine.h"
 #include "App/MainLoopWatch.h"
 #include "App/WindowFrontWatch.h"
+#include "Diagnostics/NullEngineDiagnosticSink.h"
 #include "Renderer/D3D12Renderer.h"
 
 #include "System/ComApartment.h"
@@ -17,9 +18,11 @@
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
+#include <functional>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -79,10 +82,9 @@ namespace
         return config.renderRateOverrideHz.has_value() && *config.renderRateOverrideHz > 1.0;
     }
 
-    void Record(IEngineDiagnosticSink* sink, const std::string& line) noexcept
+    void Record(IEngineDiagnosticSink& sink, const std::string& line) noexcept
     {
-        if (sink != nullptr)
-            sink->OnEngineRecord(line);
+        sink.OnEngineRecord(line);
     }
 
     // The names the engine record gives the window and render rate modes (string literals).
@@ -126,15 +128,13 @@ namespace
 
     // What the run starts with. Later changes are recorded one line each.
     void RecordStart(
-        IEngineDiagnosticSink* sink,
+        IEngineDiagnosticSink& sink,
         const D3D12Renderer& renderer,
         const Win32Window& window,
         const RenderRateMode renderRate)
     {
-        if (sink == nullptr)
-            return;
         for (const std::string& line : renderer.StartupRecord())
-            sink->OnEngineRecord(line);
+            sink.OnEngineRecord(line);
         Record(sink, std::string("window: ") + Size(window.ClientWidth(), window.ClientHeight()) + " " +
             Name(window.Mode()) + ", display " + Hertz(window.RefreshRateHz()) + ", render rate " + Name(renderRate));
     }
@@ -142,13 +142,11 @@ namespace
     // Called from a handler, while the renderer still exists: a lost device is
     // described before anything is released. The exception that revealed the
     // loss continues afterwards and ends the run as a fatal error.
-    void ReportDeviceLoss(D3D12Renderer& renderer, IEngineDiagnosticSink* sink) noexcept
+    void ReportDeviceLoss(D3D12Renderer& renderer, IEngineDiagnosticSink& sink) noexcept
     {
-        if (sink == nullptr)
-            return;
         try
         {
-            const char* operation = nullptr;
+            std::string_view operation;
             std::uint32_t resultCode = 0;
             try
             {
@@ -163,7 +161,7 @@ namespace
             {
             }
             if (const auto report = renderer.DeviceLossReport(operation, resultCode))
-                sink->OnGraphicsDeviceLost(*report);
+                sink.OnGraphicsDeviceLost(*report);
         }
         catch (...) // style-allow(catch): the report of a failure must not throw over the failure itself (noexcept).
         {
@@ -181,14 +179,13 @@ namespace
         }
     }
 
-    void ReportFatalError(const std::exception &error, bool showDialog, IEngineDiagnosticSink* sink) noexcept
+    void ReportFatalError(const std::exception &error, bool showDialog, IEngineDiagnosticSink& sink) noexcept
     {
         OutputDebugStringA("PhantomCore fatal error: ");
         OutputDebugStringA(error.what());
         OutputDebugStringA("\n");
         DiscardQueuedMessages();
-        const bool handled =
-            sink != nullptr && sink->OnFatalError(error.what()) == FatalErrorPresentation::Handled;
+        const bool handled = sink.OnFatalError(error.what()) == FatalErrorPresentation::Handled;
         if (showDialog && !handled)
             MessageBoxA(nullptr, error.what(), "PhantomCore fatal error", MB_OK | MB_ICONERROR);
     }
@@ -233,8 +230,9 @@ namespace
     {
         MainLoopState(
             const EngineConfig& config,
+            IEngineDiagnosticSink& sink,
             const double refreshRateHz)
-            : diagnosticSink(config.diagnostics.sink),
+            : diagnosticSink(sink),
               recordedRefreshRate(Hertz(refreshRateHz)),
               recordedWindowMode(config.windowMode),
               recordedRenderRate(config.renderRateMode),
@@ -268,7 +266,8 @@ namespace
         // Empty until the first reporting interval ends.
         std::optional<PerformanceStatistics> performance;
         // Diagnostics: the last values recorded, so only a change adds a line.
-        IEngineDiagnosticSink* const diagnosticSink;
+        // The Client's sink or Run's null sink; both outlive the loop.
+        IEngineDiagnosticSink& diagnosticSink;
         std::string recordedRefreshRate;
         std::string recordedSize;
         WindowMode recordedWindowMode{};
@@ -291,8 +290,6 @@ namespace
         const IRenderRateControl& renderRate,
         MainLoopState& state)
     {
-        if (state.diagnosticSink == nullptr)
-            return;
         if (window.Mode() != state.recordedWindowMode)
         {
             state.recordedWindowMode = window.Mode();
@@ -311,8 +308,6 @@ namespace
 
     void RecordBackgroundChanges(MainLoopState& state)
     {
-        if (state.diagnosticSink == nullptr)
-            return;
         const bool limited = state.schedule.IsBackgroundLimited();
         if (limited != state.lastBackgroundLimited)
         {
@@ -418,8 +413,7 @@ namespace
 
     void ServiceAudio(
         AudioSystem& audioSystem,
-        MainLoopState& state,
-        IEngineDiagnosticSink* sink)
+        MainLoopState& state)
     {
         if (state.totalSeconds < state.nextAudioUpdateTime)
         {
@@ -428,7 +422,7 @@ namespace
 
         audioSystem.Update();
         for (const auto& line : audioSystem.TakeRecords())
-            Record(sink, "audio: " + line);
+            Record(state.diagnosticSink, "audio: " + line);
         AdvanceDeadline(
             state.nextAudioUpdateTime,
             state.audioInterval,
@@ -570,11 +564,15 @@ namespace
         D3D12Renderer& renderer,
         AudioSystem& audioSystem,
         const EngineConfig& config,
-        const IRenderRateControl& renderRate)
+        const IRenderRateControl& renderRate,
+        IEngineDiagnosticSink& diagnosticSink)
     {
-        MainLoopState state(config, window.RefreshRateHz());
+        MainLoopState state(config, diagnosticSink, window.RefreshRateHz());
         state.recordedSize = Size(window.ClientWidth(), window.ClientHeight());
-        MainLoopWatch watch(window.Handle(), config.diagnostics.mainLoopStallSeconds, config.diagnostics.sink);
+        // Without a Client sink nobody hears of a stall, so nothing watches for one.
+        const std::optional<double> stallSeconds =
+            config.diagnostics.sink != nullptr ? config.diagnostics.mainLoopStallSeconds : std::nullopt;
+        MainLoopWatch watch(window.Handle(), stallSeconds, diagnosticSink);
         bool running = true;
         while (running && window.PumpMessages())
         {
@@ -601,7 +599,7 @@ namespace
                 rawDeltaSeconds,
                 state);
             window.ShowRequestedPointer();
-            ServiceAudio(audioSystem, state, config.diagnostics.sink);
+            ServiceAudio(audioSystem, state);
             if (running)
             {
                 running = RenderIfDue(
@@ -625,7 +623,7 @@ namespace
         Win32Window& window,
         D3D12Renderer& renderer,
         AudioSystem& audioSystem,
-        IEngineDiagnosticSink* diagnosticSink,
+        IEngineDiagnosticSink& diagnosticSink,
         Microsoft::WRL::ComPtr<ID3D12InfoQueue>* diagnosticsQueue)
     {
         window.Initialize(
@@ -687,7 +685,7 @@ namespace
         const bool clientInitialized,
         D3D12Renderer& renderer,
         AudioSystem& audioSystem,
-        IEngineDiagnosticSink* diagnosticSink) noexcept
+        IEngineDiagnosticSink& diagnosticSink) noexcept
     {
         ReportDeviceLoss(renderer, diagnosticSink);
         if (clientInitialized)
@@ -716,12 +714,16 @@ static int RunClient(std::unique_ptr<IGameClient> client,
     }
 
     bool showErrorDialog = true;
-    IEngineDiagnosticSink* diagnosticSink = nullptr;
+    // Where the run reports when the Client gives no sink. Declared before everything that borrows it (the services,
+    // the main loop, the failure handlers), so it outlives them.
+    NullEngineDiagnosticSink noDiagnostics;
+    std::reference_wrapper<IEngineDiagnosticSink> diagnosticSink = noDiagnostics;
     try
     {
         EngineConfig config = client->GetEngineConfig();
         showErrorDialog = config.showWindow;
-        diagnosticSink = config.diagnostics.sink;
+        if (config.diagnostics.sink != nullptr)
+            diagnosticSink = *config.diagnostics.sink;
         // The Win32 main thread owns the message pump and must remain an
         // STA so COM-based ASIO drivers can be created by FMOD.
         const ComApartment comApartment(
@@ -765,7 +767,8 @@ static int RunClient(std::unique_ptr<IGameClient> client,
                 renderer,
                 audioSystem,
                 config,
-                renderRate);
+                renderRate,
+                diagnosticSink);
 
             // Client scenes own D3D12 resources. First ensure no submitted
             // frame refers to them, then release Client resources while

@@ -31,6 +31,7 @@
 #include <list>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <variant>
@@ -795,8 +796,9 @@ namespace
                 instances.size(),
                 allocationStart);
             auto* destination =
-                reinterpret_cast<GpuGlyphInstance*>(page.buffer.Data()) +
-                allocationStart;
+                reinterpret_cast<GpuGlyphInstance*>(page.buffer.Data()
+                    .subspan(allocationStart * sizeof(GpuGlyphInstance), instances.size() * sizeof(GpuGlyphInstance))
+                    .data());
             for (std::size_t index = 0;
                  index < instances.size();
                  ++index)
@@ -862,7 +864,7 @@ namespace
                 page.buffer.Resource()->GetGPUVirtualAddress() + firstByte,
                 page.capacity * sizeof(GpuGlyphInstance),
                 descriptorBlock.gpuStart.ptr,
-                page.buffer.Data() + firstByte});
+                page.buffer.Data().subspan(firstByte, instanceCount * sizeof(GpuGlyphInstance))});
         }
 
         // Whether an empty page can hold a glyph of this size with its padding: the copied image has
@@ -1162,8 +1164,12 @@ namespace
                 const auto offset = bufferOffset + localOffset;
                 const auto rowPitch = Align(upload.width, D3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
                 for (std::uint32_t row = 0; row < upload.height; ++row)
-                    std::memcpy(arena.buffer.Data() + offset + static_cast<std::size_t>(row) * rowPitch,
-                                upload.pixels.data() + static_cast<std::size_t>(row) * upload.width, upload.width);
+                {
+                    const std::span<std::byte> line =
+                        arena.buffer.Data().subspan(offset + static_cast<std::size_t>(row) * rowPitch, upload.width);
+                    std::memcpy(line.data(), upload.pixels.data() + static_cast<std::size_t>(row) * upload.width,
+                                line.size());
+                }
                 D3D12_TEXTURE_COPY_LOCATION destination{};
                 destination.pResource = atlasPages[upload.pageIndex].texture.Get();
                 destination.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
@@ -1309,19 +1315,27 @@ struct TextRenderSystem::Impl final
 
         struct LayoutKeyView
         {
-            // Borrowed for one lookup: the caller's FontHandle holds the font.
-            const Font *font{};
+            // Borrowed for one lookup: the caller's FontHandle holds the font. Compared by identity.
+            const Font &font;
             std::wstring_view text;
             std::uint32_t fontSizeBits{}, widthBits{}, heightBits{};
             TextHorizontalAlignment horizontalAlignment{};
             TextVerticalAlignment verticalAlignment{};
             std::uint16_t fontWeight{400};
             bool caretStops{};
-            bool operator==(const LayoutKeyView &) const noexcept = default;
+            [[nodiscard]] auto Fields() const noexcept
+            {
+                return std::tie(text, fontSizeBits, widthBits, heightBits, horizontalAlignment, verticalAlignment,
+                                fontWeight, caretStops);
+            }
+            bool operator==(const LayoutKeyView &other) const noexcept
+            {
+                return &font == &other.font && Fields() == other.Fields();
+            }
         };
         static LayoutKeyView KeyView(const LayoutKey &key) noexcept
         {
-            return {key.font.get(),        key.text,       key.fontSizeBits,
+            return {*key.font,             key.text,       key.fontSizeBits,
                     key.widthBits,         key.heightBits, key.horizontalAlignment,
                     key.verticalAlignment, key.fontWeight, key.caretStops};
         }
@@ -1335,7 +1349,7 @@ struct TextRenderSystem::Impl final
             std::size_t operator()(const LayoutKeyView &key) const noexcept
             {
                 std::size_t result = 0;
-                HashCombine(result, reinterpret_cast<std::uintptr_t>(key.font));
+                HashCombine(result, reinterpret_cast<std::uintptr_t>(&key.font));
                 HashCombine(result, key.text);
                 HashCombine(result, key.fontSizeBits);
                 HashCombine(result, key.widthBits);
@@ -2075,7 +2089,7 @@ TextLayoutHandle TextRenderSystem::Impl::LayoutCache::CompileLayout(std::wstring
 
 [[nodiscard]] TextLayoutHandle TextRenderSystem::Impl::LayoutCache::FindOrCreateLayout(const std::wstring_view text, const TextDrawCommand &command, TextRenderStatistics& statistics)
 {
-    const LayoutKeyView lookup{command.style.font.get(),
+    const LayoutKeyView lookup{*command.style.font,
                                text,
                                std::bit_cast<std::uint32_t>(command.style.fontSizePixels),
                                std::bit_cast<std::uint32_t>(command.layoutSizePixels.x),

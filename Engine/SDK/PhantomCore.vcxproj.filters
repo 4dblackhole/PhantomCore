@@ -187,6 +187,7 @@
     <ClInclude Include="..\Core\App\WindowFrontWatch.h"><Filter>Core\App</Filter></ClInclude>
     <ClInclude Include="..\Core\App\MainLoopWatch.h"><Filter>Core\App</Filter></ClInclude>
     <ClInclude Include="..\Core\Diagnostics\EngineDiagnostics.h"><Filter>Core\Diagnostics</Filter></ClInclude>
+    <ClInclude Include="..\Core\Diagnostics\NullEngineDiagnosticSink.h"><Filter>Core\Diagnostics</Filter></ClInclude>
     <ClInclude Include="..\Core\System\Camera.h"><Filter>Core\System</Filter></ClInclude>
     <ClInclude Include="..\Platform.Win32\System\Borrowed.h"><Filter>Platform.Win32\System</Filter></ClInclude>
     <ClInclude Include="..\Platform.Win32\System\HResult.h"><Filter>Platform.Win32\System</Filter></ClInclude>

@@ -101,10 +101,9 @@ bool Visual2DOverlayLayer::CloseContaining(Visual2DNode& node) noexcept
     return false;
 }
 
-void Visual2DOverlayLayer::Attach(Visual2DNode& root, std::vector<Action>& actions, const Size logicalSize)
+void Visual2DOverlayLayer::Attach(Visual2DNode& root, const Size logicalSize)
 {
     root_ = Borrowed<Visual2DNode>(root);
-    actions_ = &actions;
     logicalSize_ = logicalSize;
     Visual2DNode& layer = root.CreateChild(LayerName);
     layer.SetZIndex(std::numeric_limits<std::int32_t>::max());
@@ -208,8 +207,7 @@ void Visual2DOverlayLayer::Shut(Visual2DNode& layer, const Entry& entry, const b
 
 void Visual2DOverlayLayer::Report(const Entry& entry)
 {
-    if (actions_ != nullptr)
-        actions_->push_back(Action{entry.owner, Action::Dismissed{}, 0});
+    actions_.push_back(Action{entry.owner, Action::Dismissed{}, 0});
 }
 
 bool Visual2DOverlayLayer::Close(const OverlayId id) noexcept

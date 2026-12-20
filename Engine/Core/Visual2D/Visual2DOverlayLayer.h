@@ -58,7 +58,8 @@ using OverlayId = std::uint64_t;
 class Visual2DOverlayLayer final
 {
 public:
-    Visual2DOverlayLayer() = default;
+    // actions is the Canvas's queue, which reports Dismissed; the Canvas declares it before this layer.
+    explicit Visual2DOverlayLayer(std::vector<Action>& actions) noexcept : actions_(actions) {}
     Visual2DOverlayLayer(const Visual2DOverlayLayer&) = delete;
     Visual2DOverlayLayer& operator=(const Visual2DOverlayLayer&) = delete;
 
@@ -115,7 +116,7 @@ private:
 
     // Called by the Canvas: makes the layer node under root and keeps the Canvas's actions for Dismissed reports.
     // Both belong to the Canvas, which owns this layer and outlives every call.
-    void Attach(Visual2DNode& root, std::vector<Action>& actions, Size logicalSize);
+    void Attach(Visual2DNode& root, Size logicalSize);
     void Resize(Size logicalSize);
     // Closes content whose owner left the tree, and forgets entries removed from outside (a scrim press).
     void Update();
@@ -137,7 +138,7 @@ private:
 
     // The Canvas root, borrowed from the Canvas that owns this layer and declares the root before it.
     Borrowed<Visual2DNode> root_;
-    std::vector<Action>* actions_{}; // The Canvas's actions, borrowed the same way.
+    std::vector<Action>& actions_; // The Canvas's actions, borrowed the same way.
     std::optional<NodeId> layer_;
     std::vector<Entry> entries_;
     OverlayId nextId_{1};

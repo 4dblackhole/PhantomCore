@@ -6,6 +6,7 @@
 #include <wrl/client.h>
 
 #include <cstddef>
+#include <span>
 #include <utility>
 
 namespace PhantomCore
@@ -14,6 +15,12 @@ namespace D3D12Detail
 {
     // A buffer resource has one subresource.
     inline constexpr UINT BufferSubresource = 0;
+
+    // The bytes of a mapped buffer: from the mapped address to the end of the buffer.
+    [[nodiscard]] inline std::span<std::byte> MappedBytes(ID3D12Resource& resource, void* const data) noexcept
+    {
+        return {static_cast<std::byte*>(data), static_cast<std::size_t>(resource.GetDesc().Width)};
+    }
 
     // Owns an upload-heap buffer that stays mapped for the CPU while it is held: the frame arenas the CPU
     // writes instances into. Reset, Release and destruction unmap it, so the mapped address never outlives
@@ -28,12 +35,12 @@ namespace D3D12Detail
         {
             void* data = nullptr;
             ThrowIfFailed(resource->Map(BufferSubresource, readRange, &data), operation);
+            data_ = MappedBytes(*resource.Get(), data);
             resource_ = std::move(resource);
-            data_ = static_cast<std::byte*>(data);
         }
         ~MappedBuffer() { Reset(); }
         MappedBuffer(MappedBuffer&& other) noexcept
-            : resource_(std::move(other.resource_)), data_(std::exchange(other.data_, nullptr))
+            : resource_(std::move(other.resource_)), data_(std::exchange(other.data_, {}))
         {
         }
         MappedBuffer& operator=(MappedBuffer&& other) noexcept
@@ -42,7 +49,7 @@ namespace D3D12Detail
             {
                 Reset();
                 resource_ = std::move(other.resource_);
-                data_ = std::exchange(other.data_, nullptr);
+                data_ = std::exchange(other.data_, {});
             }
             return *this;
         }
@@ -50,7 +57,8 @@ namespace D3D12Detail
         MappedBuffer& operator=(const MappedBuffer&) = delete;
 
         [[nodiscard]] ID3D12Resource* Resource() const noexcept { return resource_.Get(); }
-        [[nodiscard]] std::byte* Data() const noexcept { return data_; }
+        // Empty when nothing is mapped.
+        [[nodiscard]] std::span<std::byte> Data() const noexcept { return data_; }
         [[nodiscard]] explicit operator bool() const noexcept { return resource_ != nullptr; }
 
         // Unmaps the buffer and hands it over, for a caller that keeps it until the GPU is done with it.
@@ -68,14 +76,14 @@ namespace D3D12Detail
     private:
         void Unmap() noexcept
         {
-            if (resource_ != nullptr && data_ != nullptr)
+            if (resource_ != nullptr && data_.data() != nullptr)
                 resource_->Unmap(BufferSubresource, nullptr);
-            data_ = nullptr;
+            data_ = {};
         }
 
         Microsoft::WRL::ComPtr<ID3D12Resource> resource_;
-        // style-allow(raw-pointer-member): the CPU address of resource_'s mapping, which Unmap clears.
-        std::byte* data_{};
+        // resource_'s mapping, which Unmap clears.
+        std::span<std::byte> data_;
     };
 
     // Maps a borrowed buffer for one scope and unmaps it at the end, for a one-time upload or readback.
@@ -90,11 +98,11 @@ namespace D3D12Detail
             void* data = nullptr;
             result_ = resource_.Map(BufferSubresource, readRange, &data);
             if (SUCCEEDED(result_))
-                data_ = static_cast<std::byte*>(data);
+                data_ = MappedBytes(resource_, data);
         }
         ~ScopedMap()
         {
-            if (data_ == nullptr)
+            if (FAILED(result_))
                 return;
             const D3D12_RANGE noWrites{0, 0};
             resource_.Unmap(BufferSubresource, cpuWrites_ ? nullptr : &noWrites);
@@ -103,16 +111,16 @@ namespace D3D12Detail
         ScopedMap& operator=(const ScopedMap&) = delete;
 
         [[nodiscard]] HRESULT Result() const noexcept { return result_; }
-        // Null when Map failed.
-        [[nodiscard]] std::byte* Data() const noexcept { return data_; }
+        // Empty when Map failed.
+        [[nodiscard]] std::span<std::byte> Data() const noexcept { return data_; }
 
     private:
         // Borrowed: the caller's buffer outlives this scope.
         ID3D12Resource& resource_;
         const bool cpuWrites_;
         HRESULT result_{};
-        // style-allow(raw-pointer-member): the CPU address of the mapping, unmapped by the destructor.
-        std::byte* data_{};
+        // The mapping, unmapped by the destructor.
+        std::span<std::byte> data_;
     };
 }
 

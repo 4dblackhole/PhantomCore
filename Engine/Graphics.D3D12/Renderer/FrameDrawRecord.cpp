@@ -88,14 +88,14 @@ void FrameDrawRecorder::Add(const RecordedDraw& draw) noexcept
     try
     {
         StoredDraw stored{draw, frame.data.size(), 0};
-        stored.draw.instanceData = nullptr;
-        const std::size_t wanted = static_cast<std::size_t>(draw.instances) * draw.instanceBytes;
+        stored.draw.instanceData = {};
+        const std::size_t wanted = draw.instanceData.size();
         const std::size_t room = MaximumBytesPerFrame - std::min(MaximumBytesPerFrame, frame.data.size());
         const std::size_t bytes = std::min({wanted, MaximumBytesPerDraw, room});
-        if (draw.instanceData != nullptr && bytes != 0)
+        if (bytes != 0)
         {
             frame.data.resize(frame.data.size() + bytes);
-            std::memcpy(frame.data.data() + stored.dataOffset, draw.instanceData, bytes);
+            std::memcpy(frame.data.data() + stored.dataOffset, draw.instanceData.data(), bytes);
             stored.dataBytes = bytes;
         }
         frame.draws.push_back(stored);
@@ -106,7 +106,7 @@ void FrameDrawRecorder::Add(const RecordedDraw& draw) noexcept
     }
 }
 
-void FrameDrawRecorder::Note(const char* what, const std::uint64_t first, const std::uint64_t second) noexcept
+void FrameDrawRecorder::Note(const std::string_view what, const std::uint64_t first, const std::uint64_t second) noexcept
 {
     Frame& frame = frames_[current_];
     if (!frame.header || frame.notes.size() >= MaximumNotesPerFrame)
@@ -153,7 +153,7 @@ void FrameDrawRecorder::Describe(std::vector<std::string>& lines, std::vector<st
             while (nextNote < frame->notes.size() && frame->notes[nextNote].beforeDraw <= beforeDraw)
             {
                 const StoredNote& note = frame->notes[nextNote++];
-                lines.push_back(std::string("  note: ") + note.what + ": " + std::to_string(note.first) + ", " +
+                lines.push_back(std::string("  note: ").append(note.what) + ": " + std::to_string(note.first) + ", " +
                     Hex(note.second));
             }
         };
