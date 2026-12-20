@@ -113,6 +113,58 @@ namespace
       private:
         FailedStart &record_;
     };
+
+    class IdleScene final : public GameScene
+    {
+      public:
+        void Update(const UpdateContext &, SceneManager &) override
+        {
+        }
+        void Render(const RenderContext &) override
+        {
+        }
+    };
+
+    // A Scene game whose first Update fails after a normal start: the failure handler runs the Client's Shutdown,
+    // which ends the SceneManager's borrow of EngineServices, so the services must still exist then.
+    class FailingUpdateSceneClient final : public SceneGameClient
+    {
+      public:
+        explicit FailingUpdateSceneClient(bool &shutdown) : shutdown_(shutdown)
+        {
+        }
+        EngineConfig GetEngineConfig() const override
+        {
+            EngineConfig config;
+            config.showWindow = false;
+            config.windowWidth = 64;
+            config.windowHeight = 36;
+            config.audio.preferredBackend = AudioOutputBackend::NoSound;
+            return config;
+        }
+
+      protected:
+        void RegisterScenes(SceneManager &scenes) override
+        {
+            static_cast<void>(scenes.RegisterScene(
+                "Idle", SceneRetention::KeepAlive, [] { return std::make_unique<IdleScene>(); }));
+        }
+        [[nodiscard]] std::string_view InitialSceneId() const noexcept override
+        {
+            return "Idle";
+        }
+        void OnClientUpdated(const UpdateContext &) override
+        {
+            throw std::runtime_error("Expected Scene client Update failure.");
+        }
+        void OnClientShuttingDown() noexcept override
+        {
+            shutdown_ = true;
+        }
+
+      private:
+        bool &shutdown_;
+    };
 } // namespace
 
 namespace
@@ -397,6 +449,12 @@ int TestHeadlessRunError()
         !failedStart.clientShutdown)
     {
         std::cerr << "A failed Scene start must shut the Scene and the Scene Client down before Run reports it.\n";
+        return EXIT_FAILURE;
+    }
+    bool updateShutdown = false;
+    if (Run(std::make_unique<FailingUpdateSceneClient>(updateShutdown)) != EXIT_FAILURE || !updateShutdown)
+    {
+        std::cerr << "A Scene game that fails in Update must shut down while the engine services still exist.\n";
         return EXIT_FAILURE;
     }
     std::cout << "Hidden fatal-error cleanup passed without a modal dialog, a failed Scene start included.\n";

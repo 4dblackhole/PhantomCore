@@ -3263,6 +3263,12 @@ public:
     [[nodiscard]] std::span<TransformNode* const> Children() noexcept;
     [[nodiscard]] std::span<const TransformNode* const> Children() const noexcept;
 
+    // Lends this object to Borrowed (see BorrowAnchor): a child borrows its parent.
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
+
     [[nodiscard]] const Float4x4& WorldMatrix() const;
     // Fills the cached world matrices of this subtree; the transforms themselves do not change.
     void UpdateWorldRecursive() const;
@@ -3280,9 +3286,12 @@ private:
     Float3 pivot_{};
     Float4 rotation_{0.0F, 0.0F, 0.0F, 1.0F};
     LazyValue<Float4x4> world_;
-    // Not owned: the link is two-way and neither end owns the other (see SetParent); a destroyed node unlinks itself.
-    TransformNode* parent_{};
+    // Not owned: the link is two-way and neither end owns the other (see SetParent); a destroyed node unlinks itself,
+    // so no Borrowed outlives the parent.
+    Borrowed<TransformNode> parent_;
     std::vector<TransformNode*> children_;
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore
@@ -4206,7 +4215,7 @@ private:
     friend class Visual2DNode;
     // The node that holds this component. A removed component is destroyed while that node is still alive,
     // deferred removals included (DestroyRetired destroys components before nodes).
-    Visual2DNode* owner_{};
+    Borrowed<Visual2DNode> owner_;
     std::unique_ptr<Visual2DComponent> retiredNext_;
     bool updatePending_{};
     // Pointer dispatch has its own mark, so an Update that dispatches pointer input keeps its own visits.
@@ -4300,7 +4309,7 @@ public:
         }
         auto component = std::make_unique<ComponentType>(
             std::forward<ArgumentTypes>(arguments)...);
-        component->owner_ = this;
+        component->owner_ = Borrowed<Visual2DNode>(*this);
         ComponentType& result = *component;
         components_.push_back(std::move(component));
         return result;
@@ -4346,8 +4355,8 @@ private:
 
     struct HitResult
     {
-        // Not owned: a node of the tested tree, valid until the tree changes.
-        Visual2DNode* node{};
+        // A node of the tested tree, valid until the tree changes.
+        Borrowed<Visual2DNode> node;
         Point localPosition{};
     };
 
@@ -4382,6 +4391,15 @@ private:
         std::unique_ptr<Visual2DNode> nodes;
         // Not owned: as componentTail, for the chain of nodes.
         Visual2DNode* nodeTail{};
+        // Lends this object to Borrowed (see BorrowAnchor).
+        [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+        {
+            return borrows_;
+        }
+
+      private:
+        // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
+        [[msvc::no_unique_address]] BorrowAnchor borrows_;
     };
 
     // Opens a RemovalContext on root for its own lifetime, or joins the one an Update or Process further up the
@@ -4401,7 +4419,7 @@ private:
         // Set when this scope opened the context; empty when it joined an outer one.
         std::optional<RemovalContext> owned_;
         // owned_ or the joined context, which the outer call keeps alive past this scope.
-        RemovalContext* context_{};
+        Borrowed<RemovalContext> context_;
         // The joined context's updating flag, restored when this scope ends.
         bool joinedUpdating_{};
     };
@@ -4458,11 +4476,11 @@ private:
     Point pivot_{};
     std::int32_t zIndex_{};
     // The node whose children_ owns this node; RemoveChild clears it when it detaches this node.
-    Visual2DNode* parent_{};
+    Borrowed<Visual2DNode> parent_;
     // The RemovalContext on the stack of a running Update or Process: set on its root and on each node it
     // defers. The context clears the root's pointer and destroys the deferred nodes when it ends, so it
     // outlives both.
-    RemovalContext* activeRemovals_{};
+    Borrowed<RemovalContext> activeRemovals_;
     std::unique_ptr<Visual2DNode> retiredNext_;
     bool retired_{};
     bool updatePending_{};
@@ -7049,9 +7067,11 @@ private:
     // The Canvas this was made for; it must be dropped before the Canvas goes.
     Borrowed<Visual2DCanvas> canvas_;
     ModalStyle style_;
-    // The scrim: owned by the overlay layer once opened there, else (a layer of no Canvas) by unplaced_.
-    Visual2DNode* scrim_{};
+    // The scrim of a Modal made for a layer of no Canvas: it owns it (else the overlay layer does once opened there).
+    // Before scrim_, so that scrim_ lets go first.
     std::unique_ptr<Visual2DNode> unplaced_;
+    // The scrim, owned by the overlay layer once opened there, else by unplaced_. Let go before the owner removes it.
+    Borrowed<Visual2DNode> scrim_;
     std::optional<OverlayId> overlay_;
     Size panelSize_{};
     float scale_{1.0F};
@@ -8968,6 +8988,15 @@ struct EngineServices
     IWindowControl *windowControl{}; // Nullable in offscreen/test contexts.
     IRenderRateControl *renderRateControl{}; // Nullable in offscreen/test contexts.
     ITextInputHost *textInput{}; // Nullable in offscreen/test contexts.
+    // Lends this object to Borrowed (see BorrowAnchor): a SceneManager borrows it from Initialize to Shutdown.
+    [[nodiscard]] const BorrowAnchor &Borrows() const noexcept
+    {
+        return borrows_;
+    }
+
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it. Public only so
+    // that EngineServices stays an aggregate (a private member would stop the brace initialization); use Borrows().
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 // One Update invocation. deltaSeconds is QPC-derived and clamped by
@@ -9222,6 +9251,16 @@ public:
     // Called once before the manager releases the scene. Renderer frame
     // resources retain submitted GPU handles until their fences complete.
     virtual void Shutdown() noexcept;
+
+    // Lends this object to Borrowed (see BorrowAnchor): a SceneManager borrows the current Scene.
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
+
+private:
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore
@@ -9459,11 +9498,12 @@ private:
 
     // Borrowed from Run, which keeps the services valid from Initialize through the start of Shutdown
     // (EngineServices contract). CreateScene and ActivateScene (the window size) read it; Shutdown clears it.
-    const EngineServices* services_{};
+    Borrowed<const EngineServices> services_;
     std::unordered_map<std::string, RegisteredScene, SceneIdHash, std::equal_to<>> registrations_;
     std::unique_ptr<GameScene> transientScene_;
-    // A Scene this manager owns (a retainedScene or transientScene_); cleared before that Scene is destroyed.
-    GameScene* currentScene_{};
+    // A Scene this manager owns (a retainedScene or transientScene_); cleared before that Scene is destroyed. After the
+    // owners above, so that it goes first if the manager does.
+    Borrowed<GameScene> currentScene_;
     std::string currentSceneId_;
     std::optional<PendingAction> pendingAction_;
     bool initialized_{};

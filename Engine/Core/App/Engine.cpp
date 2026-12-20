@@ -746,9 +746,25 @@ static int RunClient(std::unique_ptr<IGameClient> client,
                 audioSystem,
                 diagnosticSink,
                 diagnosticsQueue);
+        }
+        catch (...) // style-allow(catch): the Client does not exist yet; releases the subsystems, then passes the failure on.
+        {
+            ShutdownAfterFailure(
+                *client,
+                false,
+                renderer,
+                audioSystem,
+                diagnosticSink);
+            throw; // style-allow(throw): as above
+        }
 
-            const EngineServices services =
-                MakeServices(renderer, audioSystem, window, renderRate);
+        // Declared outside the try below: the Client borrows it (SceneManager)
+        // until Shutdown, and the failure handler runs Shutdown after the try
+        // block's locals are gone.
+        const EngineServices services =
+            MakeServices(renderer, audioSystem, window, renderRate);
+        try
+        {
             // Client resource creation uses the high-level mesh/material
             // service; root signatures and PSOs remain owned by Graphics.
             client->Initialize(services);

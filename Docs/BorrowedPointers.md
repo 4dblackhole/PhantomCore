@@ -47,14 +47,17 @@
 | Visual2D | `Visual2DNode`, `Visual2DCanvas`, `ScreenVisual2DManager`, `Visual2DInputRouter`, `Tooltip`, `Visual2DRenderSystem` |
 | 오디오 | `AudioSystem`, `AudioPlaybackManager` |
 | 창·입력·실행 | `IWindowSize`(`IWindowControl` 포함), `ITextInputHost`, `InputState`, `IRenderRateControl`, `CrashDumpService` |
+| 장면·변환 | `TransformNode`, `GameScene`, `EngineServices` |
+| FMOD 백엔드 | `FmodSystemGeneration`, `IFmodSeekSource` |
 
 - 인터페이스(`IWindowSize`, `ITextInputHost`, `IRenderRateControl`, `Visual2DRenderSystem`)는 앵커를 인터페이스에 둔다. 구현은 따로
   할 일이 없고, 검사는 구현의 멤버가 소멸한 뒤에 한다.
 - 엔진 안의 빌림도 `Borrowed`다: `ScreenCanvasHandle`·`ImageLease`·`ImageAliasLease`의 관리자, 관리자의 `Visual2DRenderSystem`,
   `Modal`·`Tooltip`의 Canvas, 키보드 포커스의 Canvas와 입력 호스트, 겹침 층의 Canvas 루트, `Win32Window`·입력 호스트의 `InputState`.
-- 소유자를 가리키는 위쪽 포인터(노드의 `Parent()`, 컴포넌트의 `Owner()`)는 raw pointer로 둔다. 소유자가 자기 것을 먼저 없애므로
-  소유자보다 오래 살 수 없고, 앵커가 먼저 검사되는 순서와도 맞지 않는다.
-- `Modal`의 scrim 포인터는 겹침 층이 주인 노드와 함께 없앨 수 있어 아직 raw pointer다(열린 동안에만 쓴다).
+- 소유자를 가리키는 위쪽 포인터(노드의 `Parent()`, 컴포넌트의 `Owner()`, `TransformNode`의 부모)와 `Modal`의 scrim도 `Borrowed`다.
+  `~Visual2DNode`가 컴포넌트와 자식을 먼저 정리해 빌림이 앵커 검사보다 먼저 끝나도록 순서를 맞춘다.
+  `Visual2DOverlayLayer`의 `ownerNode`는 제거 뒤에 다시 찾는 캐시라서 raw pointer다.
+- `EngineServices`의 앵커는 집합체(aggregate) 초기화를 유지하려고 공개 멤버다.
 
 ## 위반과 보고
 
