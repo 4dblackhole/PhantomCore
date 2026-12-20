@@ -44,7 +44,8 @@
 
 - **ENG-03.1** 바뀐 것에서 파생되는 값은 setter에서 다시 계산하지 않고 "낡음"으로만 표시하며, `const` get이 읽을 때 한 번 계산한다(게으른 갱신).
   정리·최적화·리팩터링으로 즉시 갱신으로 바꾸지 않는다. 바꾸려면 사용자 결정이 먼저다.
-- **ENG-03.2** (구현 선택) 공용 부품은 `LazyValue`다. `mutable`은 `style-allow(mutable)`에 `lazy,`(지연 값)나 `counter,`(횟수 세기) 이유로만 허용한다.
+- **ENG-03.2** `mutable`은 dirty 플래그와 `const` get 갱신(lazy)과 감시 카운터(counter)에만 쓴다. 그 밖의 `mutable`은 두지 않는다.
+- **ENG-03.3** (구현 선택) 공용 부품은 `LazyValue`다. `style-allow(mutable)`에 `lazy,`나 `counter,`로 시작하는 이유를 적는다.
   읽는 쪽은 한 스레드이고, 시험 `TestLazyWorkIsDoneOnRead`가 계산이 읽을 때 한 번만 일어남을 센다.
 
 상세: [EngineOverview](EngineOverview.md#게으른-갱신확정-설계).
@@ -63,7 +64,7 @@
 
 ## ENG-05 오류와 진단
 
-- **ENG-05.1** (구현 선택) crash와 장치 손실 때 덤프와 진단 보고(`CrashDumpService`, 장치 끊김 보고서, DRED)를 남기는 장치를 유지한다.
+- **ENG-05.1** crash와 장치 손실 때 덤프와 진단 보고(`CrashDumpService`, 장치 끊김 보고서, DRED)를 남기는 장치를 유지한다.
 
 상세: [EngineDiagnostics](EngineDiagnostics.md). 계약 위반은 Client `ERR-01`이다.
 
@@ -78,6 +79,6 @@
 
 - **ENG-07.1** 엔진을 바꾸면 `PhantomCore.sln`을 Debug·Release x64로 코드 분석과 함께 다시 빌드하고 두 테스트 실행 파일을 돌린다. 테스트는 `PhantomCore.h`만 include한다.
 - **ENG-07.2** `PhantomCore.StressClient`처럼 자원·시간이 오래 걸리는 시험은 그 경로(그리기, 오디오 등)를 바꿨을 때만 돌린다.
-- **ENG-07.3** (구현 선택) `check_style.py`의 기준치는 늘지 않게 막는다.
+- **ENG-07.3** `Scripts/Verify/check_style.py`는 위반이 하나라도 있으면 실패한다. 고칠 수 없는 자리만 `// style-allow(규칙): 이유`를 단다.
 
 상세: [Testing](Testing.md).
