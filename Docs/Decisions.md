@@ -26,8 +26,9 @@
   기준은 "다른 게임에서도 같은 뜻으로 재사용되는가"다.
 - **ENG-01.2** Client에 주는 것은 `Engine/SDK/PhantomCore.vcxproj`(정적 라이브러리 `PhantomCore.lib`) 하나와 공개 헤더 `PhantomCore.h` 하나다.
 - **ENG-01.3** 공개 API에 FMOD·D3D12 구현 전용 타입을 노출하지 않는다. FMOD는 backend-neutral 오디오 API 뒤에 둔다.
-- **ENG-01.4** (구현 선택) 공개 헤더 목록과 선언 순서는 `Engine/SDK/PublicHeaders.props` 한 곳에 적는다. `PhantomCore.h`는 생성 파일이고 생성 결과도 커밋한다.
+- **ENG-01.4** 생성 헤더 `PhantomCore.h`는 커밋한다. 생성 파일 표시(`.gitattributes`)와 CI의 생성 결과 일치 검사를 둔다.
 - **ENG-01.5** (구현 선택) FMOD SDK 파일·import library·런타임 DLL을 커밋하지 않는다.
+- **ENG-01.6** (구현 선택) 공개 헤더 목록과 선언 순서는 `Engine/SDK/PublicHeaders.props` 한 곳에 적는다.
 
 상세: [EngineOverview](EngineOverview.md#1-가장-먼저-알아야-할-것), [EngineIntegration](EngineIntegration.md).
 
