@@ -68,7 +68,7 @@ Client의 코드 구조 원칙을 그대로 적용한다(새 코드와 기존 �
   `Tests/PhantomCore.Cpu.Tests.vcxproj`도 고친다.
 - `python Scripts/Verify/check_style.py`가 코드 원칙의 기계적 위반을 찾고, 하나라도 있으면 실패한다.
   PR 전에는 `--changed`. 위반은 고치고, 고칠 수 없는 자리만 `// style-allow(규칙): 이유`. CPU CI와 Client의 `VerifyAll.ps1`도 돌린다.
-- 다른 빌드나 테스트가 PC를 쓰는 동안 시간에 민감한 장치 테스트를 돌리지 않는다(Client의 공유 검증 잠금).
+- 다른 빌드나 테스트가 PC를 쓰는 동안 시간에 민감한 장치 테스트를 돌리지 않는다(공유 검증 잠금, `Docs/Testing.md`의 병합 전 검증).
 - `PhantomCore.StressClient` 같은 장시간 시험은 그 경로(그리기, 오디오 등)를 바꿨을 때만 돌린다. 새 기능·바꾼 기능은
   그 동작을 빠르게 되풀이하는 대상 시험으로 자원 해제·재할당, 재생, 버벅임을 확인한다. 건너뛴 시험은 이유를 보고한다.
 - crash·장치 손실을 고치는 PR은 재발 방지 테스트(CPU 테스트나 Collision 장치 옵션)를 더한다. 자동 재현이 안 되면
