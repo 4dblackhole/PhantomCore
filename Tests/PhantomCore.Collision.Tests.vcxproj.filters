@@ -86,6 +86,7 @@
   <ItemGroup>
     <ClCompile Include="RuntimeTestsMain.cpp" />
     <ClInclude Include="TestFailureReporting.h" />
+    <ClInclude Include="TestImageLease.h" />
     <ClCompile Include="Audio\ManagedPlaybackTests.cpp"><Filter>Audio</Filter></ClCompile>
     <ClCompile Include="Audio\AudioMixerClockTests.cpp"><Filter>Audio</Filter></ClCompile>
     <ClCompile Include="Audio\AudioClockSnapshotTests.cpp"><Filter>Audio</Filter></ClCompile>

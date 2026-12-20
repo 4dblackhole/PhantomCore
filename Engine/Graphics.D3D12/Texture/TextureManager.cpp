@@ -1,5 +1,6 @@
 #include "Texture/TextureManager.h"
 #include "Contract/ContractFailure.h"
+#include "System/ScopeGuard.h"
 #include <atomic>
 #include <unordered_map>
 #include "Texture/D3D12TextureRendering.h"
@@ -339,16 +340,10 @@ struct TextureManager::Impl final
     void RecordUploadCommands(const char* const closeOperation, Record&& record)
     {
         BeginUploadCommands();
-        try
-        {
-            record();
-            RequireSucceeded(uploadCommandList_->Close(), closeOperation);
-        }
-        catch (...) // style-allow(catch): closes the list it opened; the failure continues to the caller.
-        {
-            uploadCommandList_->Close();
-            throw; // style-allow(throw): the same failure, after the cleanup above.
-        }
+        ScopeGuard closeAfterFailure{[this]() noexcept { uploadCommandList_->Close(); }};
+        record();
+        closeAfterFailure.Dismiss();
+        RequireSucceeded(uploadCommandList_->Close(), closeOperation);
     }
     // The first descriptor of a new block for textureSet, or none while every block is taken.
     [[nodiscard]] std::optional<D3D12_CPU_DESCRIPTOR_HANDLE>
@@ -752,66 +747,61 @@ void TextureManager::Impl::Initialize(
     device_ = &device;
     commandQueue_ = &commandQueue;
     frameDraws_ = frameDraws;
-    try
-    {
-        D3D12_DESCRIPTOR_HEAP_DESC heapDescription{};
-        heapDescription.Type =
-            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        heapDescription.NumDescriptors = DescriptorHeapCapacity;
-        heapDescription.Flags =
-            D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-        D3D12Detail::ThrowIfFailed(
-            device.CreateDescriptorHeap(
-                &heapDescription,
-                IID_PPV_ARGS(
-                    descriptorHeap_.ReleaseAndGetAddressOf())),
-            "Create texture descriptor heap");
-        D3D12Detail::SetDebugName(*descriptorHeap_.Get(), L"Texture views");
-        descriptorSize_ = device.GetDescriptorHandleIncrementSize(
-            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-        descriptorBlocks_ = std::make_shared<DescriptorBlockPool>();
-        descriptorBlocks_->heap = descriptorHeap_;
-        descriptorBlocks_->device = &device;
-        descriptorBlocks_->descriptorSize = descriptorSize_;
-        // The render-target region and its guard hold null views until a render target writes its own.
-        for (std::uint32_t index = SingleDescriptorStart; index < DescriptorHeapCapacity; ++index)
-            WriteNullShaderView(device, descriptorBlocks_->CpuDescriptor(index));
+    // A failure undoes the half-made initialization, then continues to the caller.
+    ScopeGuard undoAfterFailure{[this]() noexcept { Shutdown(); }};
+    D3D12_DESCRIPTOR_HEAP_DESC heapDescription{};
+    heapDescription.Type =
+        D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+    heapDescription.NumDescriptors = DescriptorHeapCapacity;
+    heapDescription.Flags =
+        D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+    D3D12Detail::ThrowIfFailed(
+        device.CreateDescriptorHeap(
+            &heapDescription,
+            IID_PPV_ARGS(
+                descriptorHeap_.ReleaseAndGetAddressOf())),
+        "Create texture descriptor heap");
+    D3D12Detail::SetDebugName(*descriptorHeap_.Get(), L"Texture views");
+    descriptorSize_ = device.GetDescriptorHandleIncrementSize(
+        D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    descriptorBlocks_ = std::make_shared<DescriptorBlockPool>();
+    descriptorBlocks_->heap = descriptorHeap_;
+    descriptorBlocks_->device = &device;
+    descriptorBlocks_->descriptorSize = descriptorSize_;
+    // The render-target region and its guard hold null views until a render target writes its own.
+    for (std::uint32_t index = SingleDescriptorStart; index < DescriptorHeapCapacity; ++index)
+        WriteNullShaderView(device, descriptorBlocks_->CpuDescriptor(index));
 
-        uploadAllocator_ = D3D12Detail::CreateCommandAllocator(device, "Create texture upload command allocator");
-        D3D12Detail::SetDebugName(*uploadAllocator_.Get(), L"Texture upload allocator");
-        D3D12Detail::ThrowIfFailed(
-            device.CreateCommandList(
-                0,
-                D3D12_COMMAND_LIST_TYPE_DIRECT,
-                uploadAllocator_.Get(),
-                nullptr,
-                IID_PPV_ARGS(
-                    uploadCommandList_.ReleaseAndGetAddressOf())),
-            "Create texture upload command list");
-        RequireSucceeded(
-            uploadCommandList_->Close(),
-            "Close initial texture upload command list");
+    uploadAllocator_ = D3D12Detail::CreateCommandAllocator(device, "Create texture upload command allocator");
+    D3D12Detail::SetDebugName(*uploadAllocator_.Get(), L"Texture upload allocator");
+    D3D12Detail::ThrowIfFailed(
+        device.CreateCommandList(
+            0,
+            D3D12_COMMAND_LIST_TYPE_DIRECT,
+            uploadAllocator_.Get(),
+            nullptr,
+            IID_PPV_ARGS(
+                uploadCommandList_.ReleaseAndGetAddressOf())),
+        "Create texture upload command list");
+    RequireSucceeded(
+        uploadCommandList_->Close(),
+        "Close initial texture upload command list");
 
-        D3D12Detail::ThrowIfFailed(
-            device.CreateFence(
-                0,
-                D3D12_FENCE_FLAG_NONE,
-                IID_PPV_ARGS(uploadFence_.ReleaseAndGetAddressOf())),
-            "Create texture upload fence");
-        D3D12Detail::SetDebugName(*uploadFence_.Get(), L"Texture upload fence");
-        uploadFenceEvent_.Reset(CreateEventW(nullptr, FALSE, FALSE, nullptr));
-        if (!uploadFenceEvent_)
-            // style-allow(throw): a real error (2-A): Windows has no event left at start; Engine::Run reports it.
-            throw std::runtime_error("CreateEventW failed for texture uploads.");
+    D3D12Detail::ThrowIfFailed(
+        device.CreateFence(
+            0,
+            D3D12_FENCE_FLAG_NONE,
+            IID_PPV_ARGS(uploadFence_.ReleaseAndGetAddressOf())),
+        "Create texture upload fence");
+    D3D12Detail::SetDebugName(*uploadFence_.Get(), L"Texture upload fence");
+    uploadFenceEvent_.Reset(CreateEventW(nullptr, FALSE, FALSE, nullptr));
+    if (!uploadFenceEvent_)
+        // style-allow(throw): a real error (2-A): Windows has no event left at start; Engine::Run reports it.
+        throw std::runtime_error("CreateEventW failed for texture uploads.");
 
-        initialized_ = true;
-        ownerThreadId_.store(GetCurrentThreadId(), std::memory_order_release);
-    }
-    catch (...) // style-allow(catch): undoes a half-made initialization; the failure continues to the caller.
-    {
-        Shutdown();
-        throw; // style-allow(throw): the same failure, after the cleanup above.
-    }
+    initialized_ = true;
+    ownerThreadId_.store(GetCurrentThreadId(), std::memory_order_release);
+    undoAfterFailure.Dismiss();
 }
 
 void TextureManager::Impl::Shutdown() noexcept

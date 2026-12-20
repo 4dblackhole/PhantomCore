@@ -24,16 +24,10 @@ public:
     // Waits until every value taken before this call is destroyed (a caller that needs what they held let go now,
     // such as a file a released sound read).
     void WaitUntilIdle();
-    // Takes the value. When there is no memory to remember it, it is destroyed at once, here.
+    // Takes the value. No memory to remember it ends the process (noexcept: std::terminate, then the crash dump).
     template <class Value> void Take(Value value) noexcept
     {
-        try
-        {
-            Add(std::make_unique<Held<Value>>(std::move(value)));
-        }
-        catch (...) // style-allow(catch): out of memory only; the value is destroyed as this returns
-        {
-        }
+        Add(std::make_unique<Held<Value>>(std::move(value)));
     }
 
 private:

@@ -1,9 +1,11 @@
 #include "CollisionTests.h"
 #include "CoreContractTests.h"
 #include "TestVisual2DRenderer.h"
+#include "../TestImageLease.h"
 #include "Visual2DUpdateTests.h"
 #include "../App/InputStateTests.h"
 #include "PhantomCore.h"
+#include "../TestImageLease.h"
 
 
 #include <algorithm>
@@ -76,9 +78,8 @@ namespace
 
         // The images end before the Shutdown below, so it finds no lease left.
         {
-            const ImageLease first = manager.LeaseImage("images/test.png");
-            const ImageLease duplicate = manager.LeaseImage(
-                "IMAGES/folder/../TEST.PNG");
+            const ImageLease first = RequireImageLease(manager, "images/test.png");
+            const ImageLease duplicate = RequireImageLease(manager, "IMAGES/folder/../TEST.PNG");
             Check(first.Get().value == duplicate.Get().value && renderer.imageLoads == 1 &&
                 manager.ImageCount() == 1,
                 "screen presentation manager caches normalized image paths");
@@ -87,20 +88,9 @@ namespace
             const std::variant<ImageLease, std::string> missing = manager.TryLeaseImage("images/missing.png");
             Check(std::holds_alternative<std::string>(missing) && manager.ImageCount() == 1,
                 "a file that does not load is a reason and registers nothing");
-            bool missingThrows = false;
-            try
-            {
-                static_cast<void>(manager.LeaseImage("images/missing.png"));
-            }
-            catch (const std::runtime_error&)
-            {
-                missingThrows = true;
-            }
-            Check(missingThrows && manager.ImageCount() == 1,
-                "LeaseImage throws the reason of a file that does not load");
 
             // An alias answers every fit of its path without opening the file, while its lease lives.
-            const ImageLease fallback = manager.LeaseImage("images/fallback.png");
+            const ImageLease fallback = RequireImageLease(manager, "images/fallback.png");
             const int loadsBeforeAlias = renderer.imageLoads;
             ImageAliasLease alias = manager.LeaseAlias("images/missing.png", fallback);
             Check(static_cast<bool>(alias), "a path that is not registered takes an alias");
@@ -110,10 +100,10 @@ namespace
                 Check(aliased != nullptr && aliased->Get().value == fallback.Get().value &&
                     renderer.imageLoads == loadsBeforeAlias,
                     "an aliased path returns its alias for a fit without opening the file");
-                Check(manager.LeaseImage("IMAGES/MISSING.PNG").Get().value == fallback.Get().value,
+                Check(RequireImageLease(manager, "IMAGES/MISSING.PNG").Get().value == fallback.Get().value,
                     "an aliased path returns its alias at its own size");
             }
-            const ImageLease stepped = manager.LeaseImage("images/stepped.png", {100, 100});
+            const ImageLease stepped = RequireImageLease(manager, "images/stepped.png", {100, 100});
             Check(!manager.LeaseAlias("images/stepped.png", fallback),
                 "a path registered only at a fit step keeps its own image");
             Check(!manager.LeaseAlias("images/test.png", fallback),

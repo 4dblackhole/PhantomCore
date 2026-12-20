@@ -12,6 +12,7 @@
 #include <iostream>
 #include <iterator>
 #include <memory>
+#include <new>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -103,6 +104,20 @@ namespace
         }
     };
 
+    // A value whose copy runs out of memory, as the allocation inside a noexcept engine function may: no catch keeps
+    // it there (out of memory is a crash), so the process ends through std::terminate and leaves a dump. It has no
+    // move, so BackgroundRelease::Take copies it where it would move another value.
+    struct OutOfMemoryOnCopy final
+    {
+        OutOfMemoryOnCopy() = default;
+        OutOfMemoryOnCopy(const OutOfMemoryOnCopy&)
+        {
+            throw std::bad_alloc();
+        }
+        OutOfMemoryOnCopy& operator=(const OutOfMemoryOnCopy&) = delete;
+        ~OutOfMemoryOnCopy() = default;
+    };
+
     void CrashAs(const std::string_view kind)
     {
         if (kind == "crash")
@@ -114,6 +129,11 @@ namespace
         }
         if (kind == "terminate")
             std::terminate();
+        if (kind == "noexcept-out-of-memory")
+        {
+            BackgroundRelease release;
+            release.Take(OutOfMemoryOnCopy{});
+        }
         if (kind == "noted-cause")
         {
             NoteCrashCause("first cause\nsecond line");
@@ -169,6 +189,7 @@ namespace
         {"crash", L"crash", 0, true, 1},
         {"stack-overflow", L"crash", 0, true, 1},
         {"terminate", L"terminate", 1, true, 1},
+        {"noexcept-out-of-memory", L"terminate", 1, true, 1},
         {"purecall", L"purecall", 2, true, 1},
         {"invalid-parameter", L"invalid-parameter", 3, true, 1},
         {"requested", L"stall", 4, false, 2},
@@ -317,7 +338,8 @@ int TestCrashDump()
     std::filesystem::remove_all(root, error);
     if (!passed)
         return EXIT_FAILURE;
-    std::cout << "Crash dumps passed: unhandled exception, stack overflow, terminate, pure call, invalid parameter, "
+    std::cout << "Crash dumps passed: unhandled exception, stack overflow, terminate, out of memory in a noexcept "
+                 "function, pure call, invalid parameter, "
                  "requested dumps, the keep-newest limit, a noted cause"
               << (PHANTOMCORE_CHECK_BORROWS != 0 ? " and a broken borrow" : "") << ".\n";
     return EXIT_SUCCESS;

@@ -9,6 +9,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <variant>
 #include <vector>
 
 
@@ -99,7 +100,8 @@ class FixedWindowSize final : public IWindowSize
 class IWindowControl : public IWindowSize
 {
   public:
-    [[nodiscard]] virtual std::vector<WindowResolution> DisplayResolutions() const = 0;
+    // The sizes the window's monitor lists, smallest first, or why Windows could not describe the monitor.
+    [[nodiscard]] virtual std::variant<std::vector<WindowResolution>, std::string> DisplayResolutions() const = 0;
     // Each setter returns why the window refused the change (it keeps what it had), or nothing once it changed.
     [[nodiscard]] virtual std::optional<std::string> SetClientSize(WindowResolution size) = 0;
     // Optional for offscreen/test implementations, which stay Windowed.

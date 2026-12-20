@@ -1,5 +1,6 @@
 #include "Scene/SceneManager.h"
 #include "Contract/ContractFailure.h"
+#include "System/ScopeGuard.h"
 
 
 namespace PhantomCore
@@ -221,15 +222,10 @@ std::unique_ptr<GameScene> SceneManager::CreateScene(
     if (scene == nullptr)
         FailContract("A registered Scene factory returned null.");
 
-    try
-    {
-        scene->Initialize(*services_);
-    }
-    catch (...) // style-allow(catch): a Scene whose start failed is shut down, then the real error goes on.
-    {
-        scene->Shutdown();
-        throw; // style-allow(throw): as above
-    }
+    // A Scene whose start failed is shut down, then the real error goes on.
+    ScopeGuard shutDownAfterFailure{[&scene]() noexcept { scene->Shutdown(); }};
+    scene->Initialize(*services_);
+    shutDownAfterFailure.Dismiss();
     return scene;
 }
 

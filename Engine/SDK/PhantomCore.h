@@ -601,16 +601,10 @@ public:
     // Waits until every value taken before this call is destroyed (a caller that needs what they held let go now,
     // such as a file a released sound read).
     void WaitUntilIdle();
-    // Takes the value. When there is no memory to remember it, it is destroyed at once, here.
+    // Takes the value. No memory to remember it ends the process (noexcept: std::terminate, then the crash dump).
     template <class Value> void Take(Value value) noexcept
     {
-        try
-        {
-            Add(std::make_unique<Held<Value>>(std::move(value)));
-        }
-        catch (...) // style-allow(catch): out of memory only; the value is destroyed as this returns
-        {
-        }
+        Add(std::make_unique<Held<Value>>(std::move(value)));
     }
 
 private:
@@ -2395,6 +2389,7 @@ struct RawKeyReport
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <variant>
 #include <vector>
 
 
@@ -2485,7 +2480,8 @@ class FixedWindowSize final : public IWindowSize
 class IWindowControl : public IWindowSize
 {
   public:
-    [[nodiscard]] virtual std::vector<WindowResolution> DisplayResolutions() const = 0;
+    // The sizes the window's monitor lists, smallest first, or why Windows could not describe the monitor.
+    [[nodiscard]] virtual std::variant<std::vector<WindowResolution>, std::string> DisplayResolutions() const = 0;
     // Each setter returns why the window refused the change (it keeps what it had), or nothing once it changed.
     [[nodiscard]] virtual std::optional<std::string> SetClientSize(WindowResolution size) = 0;
     // Optional for offscreen/test implementations, which stay Windowed.
@@ -3164,6 +3160,56 @@ private:
 
 } // namespace PhantomCore
 // ===== END Engine\Core\System\LazyValue.h =====
+
+// ===== BEGIN Engine\Core\System\ScopeGuard.h =====
+
+// System feature: undoing a step that did not finish, on every way out of a scope.
+
+#include <concepts>
+#include <type_traits>
+#include <utility>
+
+namespace PhantomCore
+{
+// Runs its undo action when the scope ends, unless Dismiss was called first. A function arms one before a step that
+// leaves half-made state when it fails (an exception or an early return) and dismisses it once the step succeeded:
+//
+//     ScopeGuard undo{[&]() noexcept { Shutdown(); }};
+//     ...steps that may throw...
+//     undo.Dismiss();
+//
+// The action runs from a destructor, possibly while an exception unwinds, so it must not throw.
+template <std::invocable Undo> class [[nodiscard]] ScopeGuard final
+{
+public:
+    static_assert(std::is_nothrow_invocable_v<Undo&>, "The undo action runs from a destructor and must be noexcept.");
+
+    explicit ScopeGuard(Undo undo) noexcept(std::is_nothrow_move_constructible_v<Undo>) : undo_(std::move(undo))
+    {
+    }
+    ScopeGuard(const ScopeGuard&) = delete;
+    ScopeGuard& operator=(const ScopeGuard&) = delete;
+    ScopeGuard(ScopeGuard&&) = delete;
+    ScopeGuard& operator=(ScopeGuard&&) = delete;
+    ~ScopeGuard()
+    {
+        if (armed_)
+            undo_();
+    }
+
+    // The step succeeded: the scope ends without the undo action.
+    void Dismiss() noexcept
+    {
+        armed_ = false;
+    }
+
+private:
+    Undo undo_;
+    bool armed_{true};
+};
+
+} // namespace PhantomCore
+// ===== END Engine\Core\System\ScopeGuard.h =====
 
 // ===== BEGIN Engine\Core\System\TransformNode.h =====
 
@@ -5054,11 +5100,10 @@ public:
     // just large enough to cover its screen pixels, and a live image of the path that covers the step may lend its
     // picture (Visual2DRenderSystem::LoadImageFile). The backend owns the GPU texture; this manager owns the
     // game-facing registry. A file that is missing or does not decode is expected for user content: TryLeaseImage
-    // returns the decoder's reason and leases nothing, so the caller can show a fallback (LeaseAlias). LeaseImage
-    // throws it, for built-in files that must exist.
+    // returns the decoder's reason and leases nothing, so the caller can show a fallback (LeaseAlias). For a
+    // built-in file that must exist, the caller decides what its failure means (a damaged installation, a bug).
     [[nodiscard]] std::variant<ImageLease, std::string> TryLeaseImage(const std::filesystem::path& path,
                                                                       ImageFit fit = {});
-    [[nodiscard]] ImageLease LeaseImage(const std::filesystem::path& path, ImageFit fit = {});
     // A pixel image (see Visual2DRenderSystem::CreatePixelImage) owned by the returned lease. A backend without
     // textures returns an empty lease.
     [[nodiscard]] std::variant<ImageLease, std::string> LeasePixelImage(std::uint32_t width, std::uint32_t height,

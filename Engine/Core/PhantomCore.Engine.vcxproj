@@ -91,6 +91,7 @@
     <ClInclude Include="System\Camera.h" />
     <ClInclude Include="System\HighResolutionClock.h" />
     <ClInclude Include="System\LazyValue.h" />
+    <ClInclude Include="System\ScopeGuard.h" />
     <ClInclude Include="System\MeshInstance.h" />
     <ClInclude Include="System\TransformNode.h" />
     <ClInclude Include="Visual2D\Visual2DNode.h" />
