@@ -70,9 +70,11 @@ private:
     // The Canvas this was made for; it must be dropped before the Canvas goes.
     Borrowed<Visual2DCanvas> canvas_;
     ModalStyle style_;
-    // The scrim: owned by the overlay layer once opened there, else (a layer of no Canvas) by unplaced_.
-    Visual2DNode* scrim_{};
+    // The scrim of a Modal made for a layer of no Canvas: it owns it (else the overlay layer does once opened there).
+    // Before scrim_, so that scrim_ lets go first.
     std::unique_ptr<Visual2DNode> unplaced_;
+    // The scrim, owned by the overlay layer once opened there, else by unplaced_. Let go before the owner removes it.
+    Borrowed<Visual2DNode> scrim_;
     std::optional<OverlayId> overlay_;
     Size panelSize_{};
     float scale_{1.0F};

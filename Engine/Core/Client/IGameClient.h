@@ -8,6 +8,7 @@
 #include "Rendering/ReleasedImageCache.h"
 #include "Rendering/RenderContext.h"
 #include "System/AudioSystem.h"
+#include "System/Borrowed.h"
 #include "Text/TextRendering.h"
 #include "Window/WindowControl.h"
 
@@ -116,6 +117,15 @@ struct EngineServices
     IWindowControl *windowControl{}; // Nullable in offscreen/test contexts.
     IRenderRateControl *renderRateControl{}; // Nullable in offscreen/test contexts.
     ITextInputHost *textInput{}; // Nullable in offscreen/test contexts.
+    // Lends this object to Borrowed (see BorrowAnchor): a SceneManager borrows it from Initialize to Shutdown.
+    [[nodiscard]] const BorrowAnchor &Borrows() const noexcept
+    {
+        return borrows_;
+    }
+
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it. Public only so
+    // that EngineServices stays an aggregate (a private member would stop the brace initialization); use Borrows().
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 // One Update invocation. deltaSeconds is QPC-derived and clamped by

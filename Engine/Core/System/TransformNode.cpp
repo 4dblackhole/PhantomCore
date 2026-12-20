@@ -34,7 +34,7 @@ TransformNode::~TransformNode()
     SetParent(nullptr);
     for (TransformNode* child : children_)
     {
-        child->parent_ = nullptr;
+        child->parent_.Reset();
         child->MarkWorldDirty();
     }
 }
@@ -129,14 +129,14 @@ const Float4& TransformNode::Rotation() const noexcept
 
 void TransformNode::SetParent(TransformNode* parent)
 {
-    if (parent == parent_)
+    if (parent_ == parent)
     {
         return;
     }
 
     for (TransformNode* ancestor = parent;
         ancestor != nullptr;
-        ancestor = ancestor->parent_)
+        ancestor = ancestor->parent_.Get())
     {
         if (ancestor == this)
         {
@@ -149,7 +149,7 @@ void TransformNode::SetParent(TransformNode* parent)
     {
         std::erase(parent_->children_, this);
     }
-    parent_ = parent;
+    parent_ = Borrowed<TransformNode>(parent);
     if (parent_ != nullptr)
     {
         parent_->children_.push_back(this);
@@ -159,12 +159,12 @@ void TransformNode::SetParent(TransformNode* parent)
 
 TransformNode* TransformNode::Parent() noexcept
 {
-    return parent_;
+    return parent_.Get();
 }
 
 const TransformNode* TransformNode::Parent() const noexcept
 {
-    return parent_;
+    return parent_.Get();
 }
 
 std::span<TransformNode* const> TransformNode::Children() noexcept

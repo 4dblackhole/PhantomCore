@@ -2,6 +2,7 @@
 
 // System feature: reusable hierarchical local and world transforms.
 
+#include "System/Borrowed.h"
 #include "System/LazyValue.h"
 
 #include "../../Math/Math.h"
@@ -52,6 +53,12 @@ public:
     [[nodiscard]] std::span<TransformNode* const> Children() noexcept;
     [[nodiscard]] std::span<const TransformNode* const> Children() const noexcept;
 
+    // Lends this object to Borrowed (see BorrowAnchor): a child borrows its parent.
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
+
     [[nodiscard]] const Float4x4& WorldMatrix() const;
     // Fills the cached world matrices of this subtree; the transforms themselves do not change.
     void UpdateWorldRecursive() const;
@@ -69,9 +76,12 @@ private:
     Float3 pivot_{};
     Float4 rotation_{0.0F, 0.0F, 0.0F, 1.0F};
     LazyValue<Float4x4> world_;
-    // Not owned: the link is two-way and neither end owns the other (see SetParent); a destroyed node unlinks itself.
-    TransformNode* parent_{};
+    // Not owned: the link is two-way and neither end owns the other (see SetParent); a destroyed node unlinks itself,
+    // so no Borrowed outlives the parent.
+    Borrowed<TransformNode> parent_;
     std::vector<TransformNode*> children_;
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore

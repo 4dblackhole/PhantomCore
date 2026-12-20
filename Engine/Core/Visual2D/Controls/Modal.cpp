@@ -45,7 +45,7 @@ Modal::Modal(Visual2DCanvas& canvas, const ModalStyle style, const std::string& 
     scrim->AddComponent<RectangleCollider2DComponent>();
     scrim->AddComponent<PointerReceiverComponent>();
     static_cast<void>(CreatePanel(*scrim, {}, name + ".Panel"));
-    scrim_ = scrim.get();
+    scrim_ = Borrowed<Visual2DNode>(*scrim);
     if (!canvas_->Overlays().CanOpen())
     {
         scrim_->SetVisible(false);
@@ -64,6 +64,7 @@ Modal::Modal(Visual2DCanvas& canvas, const ModalStyle style, const std::string& 
 
 Modal::~Modal()
 {
+    scrim_.Reset();
     if (overlay_.has_value())
         static_cast<void>(canvas_->Overlays().Remove(*overlay_));
 }

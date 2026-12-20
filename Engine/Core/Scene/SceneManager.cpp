@@ -15,7 +15,7 @@ void SceneManager::Initialize(const EngineServices& services)
     if (initialized_)
         FailContract("SceneManager is already initialized.");
 
-    services_ = &services;
+    services_ = Borrowed<const EngineServices>(services);
     initialized_ = true;
 }
 
@@ -105,7 +105,7 @@ void SceneManager::Quit() noexcept
 
 bool SceneManager::Update(const UpdateContext& context)
 {
-    if (!started_ || currentScene_ == nullptr)
+    if (!started_ || !currentScene_)
     {
         return false;
     }
@@ -118,7 +118,7 @@ bool SceneManager::Update(const UpdateContext& context)
 
 void SceneManager::Render(const RenderContext& context)
 {
-    if (started_ && currentScene_ != nullptr)
+    if (started_ && currentScene_)
     {
         currentScene_->Render(context);
     }
@@ -128,7 +128,7 @@ void SceneManager::OnResize(
     const std::uint32_t width,
     const std::uint32_t height)
 {
-    if (started_ && currentScene_ != nullptr)
+    if (started_ && currentScene_)
     {
         currentScene_->OnResize(width, height);
     }
@@ -141,12 +141,12 @@ void SceneManager::Shutdown() noexcept
         return;
     }
 
-    if (started_ && currentScene_ != nullptr)
+    if (started_ && currentScene_)
     {
         EndCurrentScene();
     }
 
-    currentScene_ = nullptr;
+    currentScene_.Reset();
     currentSceneId_.clear();
     pendingAction_.reset();
     started_ = false;
@@ -167,7 +167,7 @@ void SceneManager::Shutdown() noexcept
     }
     registrations_.clear();
 
-    services_ = nullptr;
+    services_.Reset();
     initialized_ = false;
 }
 
@@ -183,12 +183,12 @@ std::string_view SceneManager::CurrentSceneId() const noexcept
 
 GameScene* SceneManager::CurrentScene() noexcept
 {
-    return currentScene_;
+    return currentScene_.Get();
 }
 
 const GameScene* SceneManager::CurrentScene() const noexcept
 {
-    return currentScene_;
+    return currentScene_.Get();
 }
 
 bool SceneManager::IsCurrentSceneTransient() const noexcept
@@ -215,7 +215,7 @@ std::unique_ptr<GameScene> SceneManager::CreateScene(
     const RegisteredScene& registration) const
 {
     // RegisterScene refused an empty factory and Initialize set the services before anything is created.
-    if (services_ == nullptr || !registration.factory)
+    if (!services_ || !registration.factory)
         FailContract("A registered Scene cannot be created without services and a factory.");
 
     std::unique_ptr<GameScene> scene = registration.factory();
@@ -265,7 +265,7 @@ bool SceneManager::ApplyPendingAction()
 void SceneManager::ApplyQuit()
 {
     EndCurrentScene();
-    currentScene_ = nullptr;
+    currentScene_.Reset();
     currentSceneId_.clear();
     pendingAction_.reset();
     started_ = false;
@@ -305,7 +305,7 @@ void SceneManager::ActivateScene(
     GameScene& scene,
     std::string sceneId)
 {
-    currentScene_ = &scene;
+    currentScene_ = Borrowed<GameScene>(scene);
     currentSceneId_ = std::move(sceneId);
     currentScene_->BeginScene();
     // The window's size now, also when it changed while another Scene was active.
@@ -315,7 +315,7 @@ void SceneManager::ActivateScene(
 
 void SceneManager::EndCurrentScene()
 {
-    if (currentScene_ != nullptr)
+    if (currentScene_)
     {
         currentScene_->EndScene();
     }
@@ -330,7 +330,7 @@ void SceneManager::DestroyActiveTransientScene() noexcept
 
     if (currentScene_ == transientScene_.get())
     {
-        currentScene_ = nullptr;
+        currentScene_.Reset();
     }
     transientScene_->Shutdown();
     transientScene_.reset();
