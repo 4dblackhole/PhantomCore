@@ -10,8 +10,8 @@
 - 공개 이름은 `PhantomCore` 네임스페이스에 둔다. 전역 별칭은 없다. 내부 링크는 익명 네임스페이스.
 - `Engine/SDK/PhantomCore.h`는 생성 파일이다. 원본 기능 헤더를 고치면 빌드가 `Engine/SDK/GenerateCoreHeader.ps1`로 다시 만든다.
   생성 결과도 커밋한다. CPU CI가 커밋본이 생성 결과와 같은지 보고([생성 헤더 검사](Testing.md#생성-헤더-검사)),
-  GitHub PR diff에서는 생성 파일로 접힌다(`.gitattributes`).
-- 공개 헤더 목록과 선언 순서는 `Engine/SDK/PublicHeaders.props` 한 곳에 둔다(생성기와 MSBuild가 공유).
+  GitHub PR diff에서는 생성 파일로 접힌다(`.gitattributes`, [ENG-01.4](Decisions.md#eng-01-경계와-공개-면)).
+- 공개 헤더 목록과 선언 순서는 `Engine/SDK/PublicHeaders.props` 한 곳에 둔다(생성기와 MSBuild가 공유, [ENG-01.6](Decisions.md#eng-01-경계와-공개-면)).
   경로는 저장소 루트 기준, 조건 없음. 생성기가 내부 include를 지우므로 선언 순서가 곧 의존 순서다.
 - 공개 API에 FMOD·D3D12 타입을 노출하지 않는다. FMOD는 기본 오디오 backend일 뿐이다([ENG-01.3](Decisions.md#eng-01-경계와-공개-면)).
 - 게임 규칙, Scene ID, 게임 asset, 화면 전환 정책은 Client 저장소에 둔다([ENG-01.1](Decisions.md#eng-01-경계와-공개-면)).
