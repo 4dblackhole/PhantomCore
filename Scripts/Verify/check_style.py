@@ -1,12 +1,11 @@
-"""코드 구조 원칙(Rust식 소유권, 트리 참조, 정상 실행 예외 금지 등)을 어긴 자리를 기계적으로 세고, 파일별 기준치보다
-늘면 실패합니다(ratchet). PhantomCore와 YOUMU가 같은 파일을 쓰고, 저장소마다 `style-config.json`이 범위를 정합니다.
+"""코드 구조 원칙(Rust식 소유권, 트리 참조, 정상 실행 예외 금지 등)을 어긴 자리를 기계적으로 찾고, 하나라도 있으면
+실패합니다. PhantomCore와 YOUMU가 같은 파일을 쓰고, 저장소마다 `style-config.json`이 범위를 정합니다.
 
 사용(저장소 어디서든):
-    python Scripts/Verify/check_style.py                 # 검사(기본). 늘어난 곳이 있으면 종료 코드 1
+    python Scripts/Verify/check_style.py                 # 검사(기본). 위반이 있으면 종료 코드 1
     python Scripts/Verify/check_style.py --changed       # origin/main과 다른 파일만 검사(PR 전 대상 검사)
     python Scripts/Verify/check_style.py --files a.cpp b.h
     python Scripts/Verify/check_style.py --list [규칙]   # 지금 잡히는 자리를 모두 보여 줌
-    python Scripts/Verify/check_style.py --update-baseline   # 줄어든 기준치를 낮춤(늘리지는 않음)
     python Scripts/Verify/check_style.py --self-test     # 규칙마다 일부러 넣은 위반이 잡히는지 확인
 
 규칙(이름: 무엇을 셈):
@@ -39,7 +38,6 @@ import fnmatch, json, os, re, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
 CONFIG_PATH = os.path.join(HERE, 'style-config.json')
-BASELINE_PATH = os.path.join(HERE, 'style-baseline.json')
 EXTENSIONS = ('.cpp', '.h', '.hpp', '.inl')
 RULES = ('singleton-instance', 'static-local', 'global-mutable', 'shared-ptr-reason', 'raw-pointer-member',
          'raw-new', 'release', 'throw', 'catch', 'mutable', 'const-cast', 'bool-out-error', 'sentinel-default',
@@ -305,62 +303,18 @@ def changed_files(config, base):
                 yield rel
 
 
-def count_file(rel, config):
+def file_hits(rel, config):
     with open(os.path.join(REPO_ROOT, rel), encoding='utf-8-sig', errors='replace') as stream:
         found = scan(stream.read(), frozenset(config.get('strict', [])), inline_policy(rel, config))
-        hits = [h for h in found if not allowed_by_config(rel, h[0], config)]
-    counts = {}
-    for rule, _ in hits:
-        counts[rule] = counts.get(rule, 0) + 1
-    return counts, hits
+    return [h for h in found if not allowed_by_config(rel, h[0], config)]
 
 
-def compare_counts(rel, counts, hits, allowed_counts):
-    """Ratchet for one file: rules above their baseline, and rules below it."""
-    increases, decreases = [], []
-    for rule in RULES:
-        now, before = counts.get(rule, 0), allowed_counts.get(rule, 0)
-        if now > before:
-            lines = ', '.join(str(n) for r, n in hits if r == rule)
-            increases.append(f'{rel}: {rule} {before} -> {now} (줄 {lines})')
-        elif now < before:
-            decreases.append(f'{rel}: {rule} {before} -> {now}')
-    return increases, decreases
-
-
-def check(files, config, baseline, listing, only_rule):
-    increases, decreases = [], []
+def violations(files, config):
+    """`path:line: rule` for every place the rules find in files."""
+    found = []
     for rel in files:
-        counts, hits = count_file(rel, config)
-        if listing:
-            for rule, number in hits:
-                if only_rule in (None, rule):
-                    print(f'{rel}:{number}: {rule}')
-        more, fewer = compare_counts(rel, counts, hits, baseline.get(rel, {}))
-        increases += more
-        decreases += fewer
-    return increases, decreases
-
-
-def update_baseline(config, baseline):
-    """Lowers each entry to the current count; never raises one or adds a new one."""
-    updated = {}
-    for rel in sorted(source_files(config)):
-        counts, _ = count_file(rel, config)
-        entry = {}
-        for rule in RULES:
-            value = min(counts.get(rule, 0), baseline.get(rel, {}).get(rule, 0))
-            if value:
-                entry[rule] = value
-        if entry:
-            updated[rel] = entry
-    return updated
-
-
-def write_baseline(baseline):
-    with open(BASELINE_PATH, 'w', encoding='utf-8', newline='\n') as stream:
-        json.dump(baseline, stream, ensure_ascii=False, indent=1, sort_keys=True)
-        stream.write('\n')
+        found += [(rel, number, rule) for rule, number in file_hits(rel, config)]
+    return found
 
 
 SELF_TEST = {
@@ -428,13 +382,6 @@ def self_test():
     outside = scan(conditioned, accepts=inline_policy('Other/Log.cpp', policy))
     if inside != [('enum-switch', 5), ('mutable', 18)] or outside != [('enum-switch', 5), ('global-mutable', 11), ('mutable', 18)]:
         failures.append(f'allow conditions: 감시 모듈 안 {inside}, 밖 {outside}')
-    # The ratchet: one more than the baseline fails, one fewer asks to lower it, a new file starts at zero.
-    rel = 'Example/Ratchet.cpp'
-    more, _ = compare_counts(rel, {'throw': 2}, [('throw', 3), ('throw', 9)], {'throw': 1})
-    _, fewer = compare_counts(rel, {}, [], {'throw': 1})
-    fresh, _ = compare_counts(rel, {'catch': 1}, [('catch', 4)], {})
-    if len(more) != 1 or len(fewer) != 1 or len(fresh) != 1:
-        failures.append(f'ratchet: 늘어남 {more}, 줄어듦 {fewer}, 새 파일 {fresh}')
     for message in failures:
         print('SELF-TEST FAIL', message)
     if failures:
@@ -454,23 +401,6 @@ def main(argv):
     if config is None:
         print(f'style-config.json이 없습니다: {CONFIG_PATH}')
         return 2
-    baseline = load_json(BASELINE_PATH, {})
-    if '--update-baseline' in argv:
-        updated = update_baseline(config, baseline)
-        write_baseline(updated)
-        total = sum(sum(v.values()) for v in updated.values())
-        print(f'기준치를 낮췄습니다: 파일 {len(updated)}개, 합계 {total}.')
-        return 0
-    if '--write-initial-baseline' in argv:
-        # Only for introducing the check: records today's counts as the starting baseline.
-        initial = {}
-        for rel in sorted(source_files(config)):
-            counts, _ = count_file(rel, config)
-            if counts:
-                initial[rel] = dict(sorted(counts.items()))
-        write_baseline(initial)
-        print(f'처음 기준치를 썼습니다: 파일 {len(initial)}개, 합계 {sum(sum(v.values()) for v in initial.values())}.')
-        return 0
     listing = '--list' in argv
     only_rule = None
     if listing:
@@ -485,18 +415,17 @@ def main(argv):
         files = list(changed_files(config, base))
     else:
         files = sorted(source_files(config))
-    increases, decreases = check(files, config, baseline, listing, only_rule)
-    for message in increases:
-        print('STYLE FAIL', message)
-    if decreases:
-        print(f'줄어든 곳 {len(decreases)}개: `python Scripts/Verify/check_style.py --update-baseline`로 기준치를 낮춰 '
-              '같은 PR에 커밋해 주세요.')
-        for message in decreases[:20]:
-            print('  ', message)
-    total = sum(sum(v.values()) for v in baseline.values())
-    print(f'style: 파일 {len(files)}개 검사, 늘어난 곳 {len(increases)}개, 기준치 합계 {total}.')
-    if increases:
-        print('새 위반은 고치거나, 정말 필요한 자리면 그 줄에 `// style-allow(규칙): 이유`를 답니다.')
+    found = violations(files, config)
+    if listing:
+        for rel, number, rule in found:
+            if only_rule in (None, rule):
+                print(f'{rel}:{number}: {rule}')
+    else:
+        for rel, number, rule in found:
+            print(f'STYLE FAIL {rel}:{number}: {rule}')
+    print(f'style: 파일 {len(files)}개 검사, 위반 {len(found)}개.')
+    if found:
+        print('위반은 고칩니다. 고칠 수 없는 자리만 그 줄에 `// style-allow(규칙): 이유`를 답니다.')
         return 1
     return 0
 
