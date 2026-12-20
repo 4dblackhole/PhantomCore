@@ -28,7 +28,6 @@
 #include <cstring>
 #include <cmath>
 #include <cwctype>
-#include <deque>
 #include <filesystem>
 #include <limits>
 #include <optional>
@@ -307,17 +306,59 @@ struct D3D12Visual2DRenderer::Impl
     };
 
     // The released slots of one kind of image page: retired ones wait for their frames, then become free for
-    // the next image of that kind.
-    struct ImageSlotPool
+    // the next image of that kind. Every slot is live, kept, retired or free, so neither list holds more than the
+    // slots made; room for that many is taken when a slot is made, and releasing an image never allocates.
+    class ImageSlotPool final
     {
+    public:
         std::vector<ImageResource> free;
-        std::deque<RetiredImageSlot> retired;
 
+        // A slot was added to one of this kind's pages. Throws only when there is no memory for its room.
+        void AddSlot()
+        {
+            free.reserve(slots_ + 1);
+            retired_.reserve(slots_ + 1);
+            ++slots_;
+        }
+        void Retire(const RetiredImageSlot slot) noexcept
+        {
+            if (Waiting() + free.size() >= slots_)
+                FailContract("A Visual2D image slot was retired that its pages do not hold.");
+            // The reclaimed entries before the front make room again; erasing them moves plain values only.
+            if (retired_.size() == retired_.capacity())
+            {
+                retired_.erase(retired_.begin(), retired_.begin() + static_cast<std::ptrdiff_t>(front_));
+                front_ = 0;
+            }
+            retired_.push_back(slot);
+        }
+        [[nodiscard]] bool HasRetired() const noexcept { return front_ < retired_.size(); }
+        [[nodiscard]] const RetiredImageSlot& OldestRetired() const noexcept { return retired_[front_]; }
+        void ReclaimOldest() noexcept
+        {
+            free.push_back({retired_[front_].pageIndex, retired_[front_].textureIndex});
+            ++front_;
+            if (front_ == retired_.size())
+            {
+                retired_.clear();
+                front_ = 0;
+            }
+        }
         void Clear() noexcept
         {
             free.clear();
-            retired.clear();
+            retired_.clear();
+            front_ = 0;
+            slots_ = 0;
         }
+
+    private:
+        [[nodiscard]] std::size_t Waiting() const noexcept { return retired_.size() - front_; }
+
+        // In release order; the entries before front_ are free again.
+        std::vector<RetiredImageSlot> retired_;
+        std::size_t front_{};
+        std::size_t slots_{};
     };
 
     // The cache key of a file image: its path's key and the size step it was read at (to forget it on release).
@@ -812,6 +853,7 @@ struct D3D12Visual2DRenderer::Impl
                 return std::move(*failure);
             page.textures = std::get<TextureSetHandle>(std::move(appended));
         }
+        fileSlots.AddSlot();
 
         const auto pageIndex = static_cast<std::uint32_t>(*fileImagePage);
         return RememberFileImage(
@@ -943,14 +985,11 @@ struct D3D12Visual2DRenderer::Impl
     // also while nothing is rendered (a minimized window).
     void ReclaimRetiredSlots(ImageSlotPool& pool) const
     {
-        if (pool.retired.empty())
+        if (!pool.HasRetired())
             return;
         const std::uint64_t completed = frameFence->CompletedValue();
-        while (!pool.retired.empty() && pool.retired.front().reusableAt <= completed)
-        {
-            pool.free.push_back({pool.retired.front().pageIndex, pool.retired.front().textureIndex});
-            pool.retired.pop_front();
-        }
+        while (pool.HasRetired() && pool.OldestRetired().reusableAt <= completed)
+            pool.ReclaimOldest();
     }
 
     [[nodiscard]] std::variant<ImageHandle, std::string> CreatePixelImage(
@@ -1004,6 +1043,7 @@ struct D3D12Visual2DRenderer::Impl
                 imagePages.push_back({std::get<TextureSetHandle>(std::move(created)), true});
                 resource = {static_cast<std::uint32_t>(imagePages.size() - 1), 0};
             }
+            pixelSlots.AddSlot();
         }
         const std::uint64_t handleValue = nextImageHandle++;
         imagesByHandle.emplace(handleValue, LiveImage{resource, std::nullopt});
@@ -1067,14 +1107,7 @@ struct D3D12Visual2DRenderer::Impl
     void RetireSlot(const ImageResource resource, ImageSlotPool& pool, const std::uint64_t reusableAt) noexcept
     {
         D3D12Detail::RecordFrameNote(frameDraws, "image slot retired (page, slot)", resource.pageIndex, resource.textureIndex);
-        try
-        {
-            pool.retired.push_back({resource.pageIndex, resource.textureIndex, reusableAt});
-        }
-        catch (...)
-        {
-            // Without memory to remember it the slot stays unused; the image is already gone.
-        }
+        pool.Retire({resource.pageIndex, resource.textureIndex, reusableAt});
     }
 
     [[nodiscard]] std::optional<Size> GetImageSize(
