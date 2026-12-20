@@ -27,15 +27,15 @@ namespace
     // Views of the caller's output block for one process call.
     struct Output
     {
-        // The block's interleaved samples.
-        float *samples; std::size_t channels;
+        // The block's interleaved samples, to the end of the caller's buffer.
+        std::span<float> samples; std::size_t channels;
         struct Channel
         {
-            // The channel's first sample in the block.
-            float *samples; std::size_t stride;
-            float &operator[](int index) const { return samples[static_cast<std::size_t>(index) * stride]; }
+            // The block's samples, and where the channel's first one is.
+            std::span<float> samples; std::size_t first, stride;
+            float &operator[](int index) const { return samples[first + static_cast<std::size_t>(index) * stride]; }
         };
-        Channel operator[](int channel) const { return {samples + channel, channels}; }
+        Channel operator[](int channel) const { return {samples, static_cast<std::size_t>(channel), channels}; }
     };
 
     // Whole frames of 1..32 channels at a known sample rate.
@@ -87,11 +87,13 @@ std::optional<std::vector<float>> TimeStretchPcm(const std::span<const float> so
         const auto nextInput = std::min(inputPosition + 512, frames);
         const auto nextOutput = nextInput == frames ? count : static_cast<std::size_t>(std::llround(nextInput / rate));
         stretch.process(Input{source, channels, lookahead + inputPosition}, static_cast<int>(nextInput - inputPosition),
-                        Output{delayed.data() + outputPosition * channels, channels}, static_cast<int>(nextOutput - outputPosition));
+                        Output{std::span(delayed).subspan(outputPosition * channels), channels},
+                        static_cast<int>(nextOutput - outputPosition));
         inputPosition = nextInput;
         outputPosition = nextOutput;
     }
-    stretch.flush(Output{delayed.data() + count * channels, channels}, static_cast<int>(latency), static_cast<float>(rate));
+    stretch.flush(Output{std::span(delayed).subspan(count * channels), channels}, static_cast<int>(latency),
+                  static_cast<float>(rate));
     // Drop the output latency in place: the stretched PCM never exists twice.
     delayed.erase(delayed.begin(), delayed.begin() + static_cast<std::ptrdiff_t>(latency * channels));
     return delayed;

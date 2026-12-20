@@ -14,12 +14,12 @@ namespace
 }
 
 MainLoopWatch::MainLoopWatch(const HWND window, const std::optional<double> stallSeconds,
-                             IEngineDiagnosticSink* sink)
+                             IEngineDiagnosticSink& sink)
     : window_(window), stallSeconds_(stallSeconds.value_or(0.0)), sink_(sink),
       watchedThreadId_(GetCurrentThreadId())
 {
     const bool watches = stallSeconds.has_value() && *stallSeconds > 0.0;
-    if (sink_ == nullptr || !watches)
+    if (!watches)
         return;
     stopEvent_.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
     if (stopEvent_ == nullptr)
@@ -59,7 +59,7 @@ void MainLoopWatch::Watch() noexcept
         if (passes != seen)
         {
             if (reported)
-                sink_->OnMainLoopResumed(stillSeconds);
+                sink_.OnMainLoopResumed(stillSeconds);
             seen = passes;
             stillSeconds = 0.0;
             reported = false;
@@ -80,7 +80,7 @@ void MainLoopWatch::Watch() noexcept
         if (windowLoop)
             continue;
         reported = true;
-        sink_->OnMainLoopStalled({stillSeconds, watchedThreadId_, passes});
+        sink_.OnMainLoopStalled({stillSeconds, watchedThreadId_, passes});
     }
 }
 

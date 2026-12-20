@@ -5,6 +5,7 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <span>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -63,13 +64,15 @@ namespace
             const std::uint32_t count = std::min(RowsPerWrite, rows.height - top);
             for (std::uint32_t row = 0; row < count; ++row)
             {
-                const std::byte* source = rows.data + (static_cast<std::size_t>(top) + row) * rows.rowPitch;
+                const std::size_t start = (static_cast<std::size_t>(top) + row) * rows.rowPitch;
+                const std::span<const std::byte> source =
+                    rows.data.subspan(start, static_cast<std::size_t>(rows.width) * RgbaBytes);
                 BYTE* target = converted.data() + row * stride;
-                for (std::uint32_t x = 0; x < rows.width; ++x, source += RgbaBytes, target += BgrBytes)
+                for (std::size_t pixel = 0; pixel < source.size(); pixel += RgbaBytes, target += BgrBytes)
                 {
-                    target[0] = static_cast<BYTE>(source[2]);
-                    target[1] = static_cast<BYTE>(source[1]);
-                    target[2] = static_cast<BYTE>(source[0]);
+                    target[0] = static_cast<BYTE>(source[pixel + 2]);
+                    target[1] = static_cast<BYTE>(source[pixel + 1]);
+                    target[2] = static_cast<BYTE>(source[pixel]);
                 }
             }
             const HRESULT written = frame.WritePixels(count, static_cast<UINT>(stride),
@@ -126,7 +129,11 @@ namespace
 ImageFileResult WritePngFile(const RgbaRows& rows, const std::filesystem::path& path)
 {
     const bool empty = rows.width == 0 || rows.height == 0;
-    if (empty || rows.data == nullptr || rows.rowPitch < rows.width * RgbaBytes)
+    if (empty || rows.rowPitch < rows.width * RgbaBytes)
+        return Failure(E_INVALIDARG, "Check the image size");
+    const std::size_t lastRowEnd =
+        (static_cast<std::size_t>(rows.height) - 1) * rows.rowPitch + static_cast<std::size_t>(rows.width) * RgbaBytes;
+    if (rows.data.size() < lastRowEnd)
         return Failure(E_INVALIDARG, "Check the image size");
     std::error_code folderError;
     if (const auto folder = path.parent_path(); !folder.empty())
@@ -165,6 +172,6 @@ ImageFileResult SaveImageFile(const RgbaImage& image, const std::filesystem::pat
         }
     } guard{SUCCEEDED(apartment)};
     return D3D12Detail::WritePngFile(
-        {reinterpret_cast<const std::byte*>(image.pixels.data()), image.width, image.height, rowBytes}, path);
+        {std::as_bytes(std::span(image.pixels)), image.width, image.height, rowBytes}, path);
 }
 } // namespace PhantomCore

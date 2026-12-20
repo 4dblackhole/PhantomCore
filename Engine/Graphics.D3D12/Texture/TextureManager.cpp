@@ -1306,10 +1306,11 @@ TextureManager::Impl::FilledUpload TextureManager::Impl::CreateFilledUpload(
             const D3D12_PLACED_SUBRESOURCE_FOOTPRINT& footprint = upload.footprints[level];
             for (UINT row = 0; row < rowCounts[level]; ++row)
             {
-                std::memcpy(
-                    mappedPixels.Data() + footprint.Offset + static_cast<std::size_t>(row) * footprint.Footprint.RowPitch,
-                    image.pixels.data() + start + static_cast<std::size_t>(row) * sourceStride,
-                    sourceStride);
+                const std::size_t rowStart =
+                    footprint.Offset + static_cast<std::size_t>(row) * footprint.Footprint.RowPitch;
+                const std::span<std::byte> line = mappedPixels.Data().subspan(rowStart, sourceStride);
+                std::memcpy(line.data(), image.pixels.data() + start + static_cast<std::size_t>(row) * sourceStride,
+                            line.size());
             }
         }
     }

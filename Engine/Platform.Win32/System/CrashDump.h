@@ -39,10 +39,10 @@ struct CrashDumpReport
     // The thread that crashed or asked.
     std::uint32_t threadId{};
     bool dumpWritten{};
-    const wchar_t* dumpPath{}; // Into the service's own buffer.
-    // What the code that ended the process said about it (NoteCrashCause): null when nothing was noted, and for
+    std::wstring_view dumpPath; // Into the service's own buffer.
+    // What the code that ended the process said about it (NoteCrashCause): empty when nothing was noted, and for
     // WriteNow. Valid while the service lives; may hold several lines.
-    const char* cause{};
+    std::string_view cause;
 };
 
 // The most bytes of a noted cause that a dump and its report keep; the rest is cut.

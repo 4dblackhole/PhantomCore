@@ -24,22 +24,23 @@ class TextRenderSystem;
 class D3D12Visual2DRenderer final : public Visual2DRenderSystem
 {
 public:
-    D3D12Visual2DRenderer();
+    // diagnostics (the run's sink, or the owning renderer's null sink; both outlive this renderer) gets one line for
+    // each font that does not load.
+    explicit D3D12Visual2DRenderer(IEngineDiagnosticSink& diagnostics);
     ~D3D12Visual2DRenderer() override;
 
     D3D12Visual2DRenderer(const D3D12Visual2DRenderer&) = delete;
     D3D12Visual2DRenderer& operator=(const D3D12Visual2DRenderer&) = delete;
 
     // frameFence is the owning renderer's; it outlives this renderer and is asked when an image slot is released or
-    // wanted again. diagnostics (the run's sink, or null) gets one line for each font that does not load.
+    // wanted again.
     void Initialize(
         MeshRenderSystem& meshRendering,
         TextRenderSystem& textRendering,
         DXGI_FORMAT depthStencilFormat,
         D3D12Detail::FrameDrawRecorder* frameDraws,
         const D3D12Detail::FrameFence& frameFence,
-        ReleasedImageLimits releasedImages,
-        IEngineDiagnosticSink* diagnostics);
+        ReleasedImageLimits releasedImages);
     void Shutdown() noexcept;
     void BeginScreenFrame(std::uint64_t renderIndex, std::uint32_t frameIndex);
     void DrawScreen(D3D12Detail::GraphicsBindings& bindings, std::uint32_t frameIndex,

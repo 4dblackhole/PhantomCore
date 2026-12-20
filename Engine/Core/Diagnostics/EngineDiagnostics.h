@@ -21,12 +21,12 @@ class GraphicsDeviceLostError final : public std::runtime_error
 {
 public:
     // operation must have static storage (the backend passes string literals).
-    GraphicsDeviceLostError(const char* operation, const std::uint32_t resultCode, const std::string& message)
+    GraphicsDeviceLostError(const std::string_view operation, const std::uint32_t resultCode, const std::string& message)
         : std::runtime_error(message), operation_(operation), resultCode_(resultCode)
     {
     }
 
-    [[nodiscard]] const char* Operation() const noexcept
+    [[nodiscard]] std::string_view Operation() const noexcept
     {
         return operation_;
     }
@@ -36,7 +36,7 @@ public:
     }
 
 private:
-    const char* operation_; // Static storage, as the constructor requires.
+    std::string_view operation_; // Static storage, as the constructor requires.
     std::uint32_t resultCode_;
 };
 

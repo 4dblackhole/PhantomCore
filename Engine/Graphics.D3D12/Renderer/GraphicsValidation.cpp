@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace PhantomCore
@@ -33,8 +35,7 @@ namespace
     struct SeverityEntry
     {
         D3D12_MESSAGE_SEVERITY severity;
-        // A string literal.
-        const char* name;
+        std::string_view name;
     };
     constexpr std::array<SeverityEntry, 3> Severities{{
         {D3D12_MESSAGE_SEVERITY_CORRUPTION, "corruption"},
@@ -42,10 +43,11 @@ namespace
         {D3D12_MESSAGE_SEVERITY_WARNING, "warning"},
     }};
 
-    [[nodiscard]] const char* SeverityName(const D3D12_MESSAGE_SEVERITY severity) noexcept
+    // Empty for a severity the relay does not record.
+    [[nodiscard]] std::string_view SeverityName(const D3D12_MESSAGE_SEVERITY severity) noexcept
     {
         const auto found = std::ranges::find(Severities, severity, &SeverityEntry::severity);
-        return found != Severities.end() ? found->name : nullptr;
+        return found != Severities.end() ? found->name : std::string_view{};
     }
 
     // Reads the queue's message at index into storage. Null when it cannot.
@@ -120,15 +122,13 @@ std::string DescribeValidation(const ValidationState& state)
     return state.requested == GraphicsValidation::GpuBased ? "debug layer (GPU-based unavailable)" : "debug layer";
 }
 
-void ValidationMessageRelay::Attach(
+ValidationMessageRelay::ValidationMessageRelay(
     ID3D12Device& device,
-    IEngineDiagnosticSink* sink,
+    IEngineDiagnosticSink& sink,
     const std::uint32_t limit) noexcept
+    : sink_(sink), limit_(limit)
 {
-    queue_.Reset();
-    sink_ = sink;
-    limit_ = limit;
-    if (sink == nullptr || FAILED(device.QueryInterface(IID_PPV_ARGS(queue_.GetAddressOf()))))
+    if (FAILED(device.QueryInterface(IID_PPV_ARGS(queue_.GetAddressOf()))))
         queue_.Reset();
 }
 
@@ -206,8 +206,8 @@ void ValidationMessageRelay::Record(const D3D12_MESSAGE& message) noexcept
 {
     try
     {
-        const char* severity = SeverityName(message.Severity);
-        if (severity == nullptr)
+        const std::string_view severity = SeverityName(message.Severity);
+        if (severity.empty())
             return;
         if (message.Severity == D3D12_MESSAGE_SEVERITY_CORRUPTION)
             ++corruptions_;
@@ -226,7 +226,7 @@ void ValidationMessageRelay::Record(const D3D12_MESSAGE& message) noexcept
             return;
         }
         ++recorded_;
-        Send(std::string("graphics validation ") + severity + " #" + std::to_string(static_cast<int>(message.ID)) +
+        Send(std::string("graphics validation ").append(severity) + " #" + std::to_string(static_cast<int>(message.ID)) +
             ": " + OneLine(message.pDescription));
     }
     catch (...) // style-allow(catch): Record is noexcept; a failed allocation only drops this validation line.
@@ -236,8 +236,7 @@ void ValidationMessageRelay::Record(const D3D12_MESSAGE& message) noexcept
 
 void ValidationMessageRelay::Send(const std::string& line) noexcept
 {
-    if (sink_ != nullptr)
-        sink_->OnEngineRecord(line);
+    sink_.OnEngineRecord(line);
 }
 
 } // namespace D3D12Detail

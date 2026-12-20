@@ -5,7 +5,9 @@
 #include <mfreadwrite.h>
 #include <wrl/client.h>
 #include <algorithm>
+#include <cstddef>
 #include <optional>
+#include <span>
 #include <string>
 
 #pragma comment(lib, "mfplat.lib")
@@ -90,20 +92,34 @@ namespace
         bool ownsCom_{}, started_{};
         std::optional<std::string> failure_;
     };
-    struct LockedBuffer
+    // Locks a buffer for one scope.
+    class LockedBuffer
     {
-        explicit LockedBuffer(IMFMediaBuffer& source) : buffer(source), result(buffer.Lock(&data, nullptr, nullptr)) {}
+    public:
+        explicit LockedBuffer(IMFMediaBuffer& source) : buffer_(source)
+        {
+            BYTE* data{};
+            DWORD length{};
+            result_ = buffer_.Lock(&data, nullptr, &length);
+            if (SUCCEEDED(result_))
+                bytes_ = {reinterpret_cast<const std::byte*>(data), length};
+        }
         ~LockedBuffer()
         {
-            if (SUCCEEDED(result))
-                static_cast<void>(buffer.Unlock());
+            if (SUCCEEDED(result_))
+                static_cast<void>(buffer_.Unlock());
         }
         LockedBuffer(const LockedBuffer&) = delete;
         LockedBuffer& operator=(const LockedBuffer&) = delete;
-        IMFMediaBuffer& buffer;
-        // The buffer's bytes, valid while this lock lives. Declared before result, which the lock writes it with.
-        BYTE* data{};
-        const HRESULT result;
+
+        [[nodiscard]] HRESULT Result() const noexcept { return result_; }
+        // The buffer's current bytes, valid while this lock lives; empty when the lock failed.
+        [[nodiscard]] std::span<const std::byte> Bytes() const noexcept { return bytes_; }
+
+    private:
+        IMFMediaBuffer& buffer_;
+        HRESULT result_{};
+        std::span<const std::byte> bytes_;
     };
 }
 
@@ -153,15 +169,13 @@ std::optional<std::string> DecodeMediaFoundation(const std::filesystem::path& pa
             ComPtr<IMFMediaBuffer> buffer;
             if (auto failed = Failed(sample->ConvertToContiguousBuffer(&buffer)))
                 return failed;
-            DWORD bytes{};
-            if (auto failed = Failed(buffer->GetCurrentLength(&bytes)))
-                return failed;
-            if (bytes % (sizeof(float) * channels) != 0)
-                return "PCM decoding returned an incomplete sample frame.";
             const LockedBuffer locked(*buffer.Get());
-            if (auto failed = Failed(locked.result))
+            if (auto failed = Failed(locked.Result()))
                 return failed;
-            auto samples = std::span{reinterpret_cast<const float*>(locked.data), bytes / sizeof(float)};
+            const std::span<const std::byte> bytes = locked.Bytes();
+            if (bytes.size() % (sizeof(float) * channels) != 0)
+                return "PCM decoding returned an incomplete sample frame.";
+            auto samples = std::span{reinterpret_cast<const float*>(bytes.data()), bytes.size() / sizeof(float)};
             while (!samples.empty() && !stop.stop_requested())
             {
                 const auto count = std::min(samples.size(), std::size_t{4096} * channels);

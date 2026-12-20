@@ -3,6 +3,7 @@
 // Renderer feature: D3D12 device, frame resources, and presentation.
 
 #include "Diagnostics/EngineDiagnostics.h"
+#include "Diagnostics/NullEngineDiagnosticSink.h"
 #include "Renderer/RenderFrameContext.h"
 #include "Renderer/FenceWait.h"
 #include "Renderer/FrameFence.h"
@@ -26,6 +27,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 
@@ -77,7 +79,7 @@ public:
     // Diagnostics. StartupRecord describes the adapter, its driver and the
     // swap chain, one fact per line. DeviceLossReport is empty while the
     // device works; operation and resultCode name the call that failed, when
-    // one is known. With validation on it first sends the validation messages
+    // one is known (operation is empty when none is). With validation on it first sends the validation messages
     // still queued, and with GPU crash dumps on it waits for the driver's dump.
     // RemoveDeviceForDiagnosticsTest loses the device on purpose;
     // HangDeviceForDiagnosticsTest makes the next frame one the GPU never
@@ -86,7 +88,7 @@ public:
     [[nodiscard]] std::optional<GraphicsMemoryInfo> MemoryInfo() const noexcept;
     [[nodiscard]] TextureDescriptorUsage DescriptorUsage() const noexcept;
     [[nodiscard]] std::optional<GraphicsDeviceLossReport> DeviceLossReport(
-        const char* operation,
+        std::string_view operation,
         std::uint32_t resultCode);
     void RemoveDeviceForDiagnosticsTest();
     void HangDeviceForDiagnosticsTest() noexcept;
@@ -105,8 +107,9 @@ private:
     // has completed, and BeginFrame waits for the frame FrameCount back.
     static constexpr std::uint32_t MaximumSwapChainBuffers = 3;
 
-    // sink: the Client's diagnostic sink (it outlives Run), or null; the validation relay keeps it.
-    void CreateDeviceAndFactory(IEngineDiagnosticSink* sink);
+    // clientSink: the Client's diagnostic sink (it outlives Run), or null. With one, a validation relay sends it the
+    // messages; without one they stay in the device's queue for whoever reads it.
+    void CreateDeviceAndFactory(IEngineDiagnosticSink* clientSink);
     void EnableLossDiagnostics();
     void RecordHangIfRequested();
     void CreateCommandObjects();
@@ -147,9 +150,11 @@ private:
     D3D12Detail::GpuHangObjects gpuHang_;
     // "default", "WARP", "index 1 (not found, default used)", ...
     std::string adapterRequest_;
+    // Lent to Visual2D when the Client gives no sink; declared before visual2DRenderSystem_, so it outlives it.
+    NullEngineDiagnosticSink noDiagnostics_;
     // DeviceLossReport sends what the queue still holds before the report, since the failed frame never reached
-    // EndFrame's forwarding.
-    D3D12Detail::ValidationMessageRelay validationMessages_;
+    // EndFrame's forwarding. Empty without a Client sink or without validation.
+    std::optional<D3D12Detail::ValidationMessageRelay> validationMessages_;
     UniqueHandle frameLatencyWait_;
 
     DXGI_FORMAT renderTargetFormat_{DXGI_FORMAT_R8G8B8A8_UNORM};
