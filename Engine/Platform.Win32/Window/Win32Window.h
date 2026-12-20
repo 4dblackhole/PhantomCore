@@ -45,7 +45,7 @@ public:
     void SetTitle(const std::wstring& title) const noexcept;
 
     [[nodiscard]] WindowResolution ClientSize() const noexcept override;
-    [[nodiscard]] std::vector<WindowResolution> DisplayResolutions() const override;
+    [[nodiscard]] std::variant<std::vector<WindowResolution>, std::string> DisplayResolutions() const override;
     [[nodiscard]] std::optional<std::string> SetClientSize(WindowResolution size) override;
     [[nodiscard]] WindowMode Mode() const noexcept override;
     [[nodiscard]] std::optional<std::string> SetMode(WindowMode mode) override;

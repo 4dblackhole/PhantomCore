@@ -1,5 +1,6 @@
 #include "Renderer/FrameDrawRecord.h"
 #include "Contract/ContractFailure.h"
+#include "System/ScopeGuard.h"
 #include "Renderer/GpuCrashDumps.h"
 #include "Renderer/GraphicsBindings.h"
 #include "Text/TextRendering.h"
@@ -133,6 +134,21 @@ namespace
         return (value + alignment - 1U) & ~(alignment - 1U);
     }
 
+    // Every font of the family has design units: glyph sizes are design-unit metrics divided by them.
+    [[nodiscard]] bool HasDesignUnits(IDWriteFontFamily& family)
+    {
+        for (UINT32 index = 0; index < family.GetFontCount(); ++index)
+        {
+            ComPtr<IDWriteFont> font;
+            ThrowIfFailed(family.GetFont(index, font.ReleaseAndGetAddressOf()), "IDWriteFontFamily::GetFont");
+            DWRITE_FONT_METRICS metrics{};
+            font->GetMetrics(&metrics);
+            if (metrics.designUnitsPerEm == 0)
+                return false;
+        }
+        return true;
+    }
+
     [[nodiscard]] std::wstring LocalizedString(
         IDWriteLocalizedStrings& strings)
     {
@@ -240,17 +256,18 @@ struct TextLayout::Impl final
     {
         if (source.isSideways)
             FailContract("Vertical text is not supported by this text renderer.");
+        DWRITE_FONT_METRICS fontMetrics{};
+        source.fontFace->GetMetrics(&fontMetrics);
+        // Loading refuses a font without design units (HasDesignUnits); a system fallback face that still has none
+        // has no glyph sizes, so its run draws nothing.
+        if (fontMetrics.designUnitsPerEm == 0)
+            return;
         Run run;
         run.face = source.fontFace;
         ThrowIfFailed(source.fontFace->QueryInterface(IID_PPV_ARGS(run.identity.GetAddressOf())),
                       "IDWriteFontFace::QueryInterface");
         run.size = source.fontEmSize;
         run.measuringMode = mode;
-        DWRITE_FONT_METRICS fontMetrics{};
-        source.fontFace->GetMetrics(&fontMetrics);
-        if (fontMetrics.designUnitsPerEm == 0)
-            // style-allow(throw): a real error (2-A): a broken font DirectWrite accepted; Engine::Run reports it.
-            throw std::invalid_argument("A font must have nonzero design units per em.");
         const float scale = source.fontEmSize / static_cast<float>(fontMetrics.designUnitsPerEm);
         std::vector<DWRITE_GLYPH_METRICS> metrics(source.glyphCount);
         ThrowIfFailed(
@@ -1965,6 +1982,8 @@ IDWriteFactory5* TextRenderSystem::Impl::LayoutCache::Factory() const noexcept
             0,
             family.ReleaseAndGetAddressOf()),
         "IDWriteFontCollection::GetFontFamily");
+    if (!HasDesignUnits(*family.Get()))
+        return std::string("A font must have nonzero design units per em.");
     ComPtr<IDWriteLocalizedStrings> familyNames;
     ThrowIfFailed(
         family->GetFamilyNames(
@@ -2018,15 +2037,10 @@ ComPtr<IDWriteTextFormat> TextRenderSystem::Impl::LayoutCache::FindOrCreateForma
         formatRecency.pop_back();
     }
     formatRecency.push_front(formatKey);
-    try
-    {
-        formatCache.emplace(std::move(formatKey), FormatEntry{format, formatRecency.begin()});
-    }
-    catch (...) // style-allow(catch): undoes the recency entry when the cache cannot grow; the failure continues.
-    {
-        formatRecency.pop_front();
-        throw; // style-allow(throw): the same failure, after the cleanup above.
-    }
+    // Undoes the recency entry when the cache cannot grow; the failure continues.
+    ScopeGuard undoRecency{[this]() noexcept { formatRecency.pop_front(); }};
+    formatCache.emplace(std::move(formatKey), FormatEntry{format, formatRecency.begin()});
+    undoRecency.Dismiss();
 
     return format;
 }
@@ -2117,16 +2131,11 @@ TextLayoutHandle TextRenderSystem::Impl::LayoutCache::CompileLayout(std::wstring
     auto handle = CompileLayout(text, command, FindOrCreateFormat(command));
     ++statistics.layoutCreations;
     const auto inserted = layoutCache.emplace(std::move(key), LayoutEntry{handle, {}}).first;
-    try
-    {
-        layoutRecency.push_front(&inserted->first);
-        inserted->second.recency = layoutRecency.begin();
-    }
-    catch (...) // style-allow(catch): undoes the cache entry when its recency cannot grow; the failure continues.
-    {
-        layoutCache.erase(inserted);
-        throw; // style-allow(throw): the same failure, after the cleanup above.
-    }
+    // Undoes the cache entry when its recency cannot grow; the failure continues.
+    ScopeGuard undoEntry{[this, inserted]() noexcept { layoutCache.erase(inserted); }};
+    layoutRecency.push_front(&inserted->first);
+    inserted->second.recency = layoutRecency.begin();
+    undoEntry.Dismiss();
     return handle;
 }
 

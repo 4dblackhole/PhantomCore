@@ -75,6 +75,7 @@
   <ItemGroup>
     <ClCompile Include="CpuTestsMain.cpp" />
     <ClInclude Include="TestFailureReporting.h" />
+    <ClInclude Include="TestImageLease.h" />
     <ClCompile Include="Collision\CollisionTests.cpp" />
     <ClCompile Include="Collision\CoreContractTests.cpp" />
     <ClCompile Include="Collision\Visual2DUpdateTests.cpp" />
@@ -88,6 +89,7 @@
     <ClCompile Include="App\ReleasedImageCacheTests.cpp" />
     <ClCompile Include="App\FrameFenceTests.cpp" />
     <ClCompile Include="App\BorrowedTests.cpp" />
+    <ClCompile Include="App\ScopeGuardTests.cpp" />
     <ClCompile Include="App\Win32ResourceTests.cpp" />
     <ClCompile Include="App\ImageLeaseTests.cpp" />
     <ClCompile Include="App\ImageFileDecodingTests.cpp" />
@@ -107,6 +109,7 @@
     <ClInclude Include="App\ReleasedImageCacheTests.h" />
     <ClInclude Include="App\FrameFenceTests.h" />
     <ClInclude Include="App\BorrowedTests.h" />
+    <ClInclude Include="App\ScopeGuardTests.h" />
     <ClInclude Include="App\Win32ResourceTests.h" />
     <ClInclude Include="App\ImageLeaseTests.h" />
     <ClInclude Include="App\ImageFileDecodingTests.h" />

@@ -1,5 +1,6 @@
 #include "Renderer/FrameDrawRecord.h"
 #include "Contract/ContractFailure.h"
+#include "System/ScopeGuard.h"
 #include "Renderer/GraphicsBindings.h"
 #include "Mesh/MeshRendering.h"
 #include "../../Math/DirectXMathBridge.h"
@@ -422,32 +423,27 @@ void MeshRenderSystem::Impl::Initialize(
     renderTargetFormat_ = renderTargetFormat;
     depthStencilFormat_ = depthStencilFormat;
 
-    try
-    {
-        TextureRenderingBackend::Initialize(textureManager_, device, commandQueue, frameDraws);
+    // A failure undoes the half-made initialization, then continues to the caller.
+    ScopeGuard undoAfterFailure{[this]() noexcept { Shutdown(); }};
+    TextureRenderingBackend::Initialize(textureManager_, device, commandQueue, frameDraws);
 
-        // MaterialTemplate creation compiles the common engine shader and
-        // owns its root signature/PSO.  Client scenes never create them.
-        unlitVertexColorTemplate_ =
-            CreateUnlitVertexColorTemplate();
-        unlitVertexColorTextureArrayTemplate_ =
-            CreateUnlitVertexColorTextureArrayTemplate(
-                BuiltInMaterial::UnlitVertexColorTextureArray,
-                false);
-        unlitVertexColorTextureArrayAlphaBlendTemplate_ =
-            CreateUnlitVertexColorTextureArrayTemplate(
-                BuiltInMaterial::
-                    UnlitVertexColorTextureArrayAlphaBlend,
-                true);
-        premultipliedTextureTemplate_ = CreateUnlitVertexColorTextureArrayTemplate(
-            BuiltInMaterial::UnlitVertexColorTextureArrayAlphaBlend, true, true);
-        initialized_ = true;
-    }
-    catch (...) // style-allow(catch): undoes a half-made initialization; the failure continues to the caller.
-    {
-        Shutdown();
-        throw; // style-allow(throw): the same failure, after the cleanup above.
-    }
+    // MaterialTemplate creation compiles the common engine shader and
+    // owns its root signature/PSO.  Client scenes never create them.
+    unlitVertexColorTemplate_ =
+        CreateUnlitVertexColorTemplate();
+    unlitVertexColorTextureArrayTemplate_ =
+        CreateUnlitVertexColorTextureArrayTemplate(
+            BuiltInMaterial::UnlitVertexColorTextureArray,
+            false);
+    unlitVertexColorTextureArrayAlphaBlendTemplate_ =
+        CreateUnlitVertexColorTextureArrayTemplate(
+            BuiltInMaterial::
+                UnlitVertexColorTextureArrayAlphaBlend,
+            true);
+    premultipliedTextureTemplate_ = CreateUnlitVertexColorTextureArrayTemplate(
+        BuiltInMaterial::UnlitVertexColorTextureArrayAlphaBlend, true, true);
+    initialized_ = true;
+    undoAfterFailure.Dismiss();
 }
 
 void MeshRenderSystem::Impl::Shutdown() noexcept

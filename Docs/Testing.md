@@ -18,6 +18,7 @@
   장 수·바이트 한도, 경로·단계, 바뀐 파일, 프레임 링을 지난 칸, 20만 번 되풀이에 할당 0(Release·QA), 파일 크기·수정 시각 읽기), 프레임 fence(`FrameFenceTests`: 기록 중·제출·완료, 기록 중에 다른 값이 signal되거나 장치가 제거돼도 그 프레임은 끝나지 않음, 버린 프레임, 10만 프레임), 화면 관리자 별칭(모든 단계, 단계로만 등록한 경로 거부),
   글자 편집(`Tests/Text`: 버퍼·키 표·경계·caret 위치), Win32 글자 메시지 변환(가짜 IMM), 입력칸·키보드 포커스(가짜 호스트),
   게으른 갱신(`TestLazyWorkIsDoneOnRead`: setter를 여러 번 부르고 읽어 계산 횟수가 읽을 때 한 번뿐), 월드 행렬·그리기 순서 유지(체인 100단·자식 2,000개), 컨트롤 공통·스크롤 영역·스크롤바·겹침 층과 짧은 스트레스(`Visual2DControlsTests`), 목록·드롭다운·검색(부분 일치·낱말·전각 공백·악센트·키릴·전각 대문자·한글 자모·조합 중 거르기·결과 없음·Esc 두 번·목록 안 누르기·칸 이동)과 짧은 스트레스(항목 1만 개 검색 포함, `Visual2DDropdownTests`), 버튼·그림 조각·스위치·탭(꺼진 탭·채운 탭·테두리)·슬라이더(그림·손잡이 크기·상태)·숫자 상자(정수·실수 step, 범위 양 끝, 자리 반올림·표시, 끌기·휠·↑↓·입력·Enter·Esc·포커스 잃음, 끌기 취소·숨김, 비활성, 캡션·단위 누르기, 큰 정수)와 짧은 스트레스(`Visual2DButtonTests`), 툴팁·팝업 메뉴(오른쪽 글·체크·꺼진 항목, 열고 닫기 100회)·흐르는 글자·줄바꿈과 힌트 1,000개 스트레스(`Visual2DHintTests`), 대화상자 틀·맞춤 배율·크기 변경·Enter/Esc 버튼·겹침 순서·닫을 때 정리·층이 닫을 때 `Dismissed`·주인 제거와 열고 닫기 1만 회, 노드 2,000개 위 프레임 1만 회(`Visual2DModalTests`),
+  실패한 단계 되돌리기(`ScopeGuardTests`: 예외와 일찍 돌아감에 한 번, `Dismiss` 뒤 없음, 앞서 만든 객체보다 먼저, 캐시 두 곳의 되돌림),
   빌린 포인터(`BorrowedTests`: 빌림·복사·이동·대입·자기 대입·변환·리셋 뒤 빌림 수, 두 스레드 10만 회, 대상 1만 개 10회, 검사 안 함의
   크기·trivially copyable, 자식 프로세스(`--borrow-violation <종류>`)로 힙·지역 대상 소멸, 복사가 남은 소멸, 빌림 둘, 빈 역참조는
   보고 줄과 함께 멈추고 먼저 리셋하면 통과. 엔진 대상: 노드·Canvas 빌림 수, null 포인터 빌림, Update 중 자기 제거, 빌린 노드·부모
@@ -64,13 +65,13 @@ msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=Debug
 | `--engine-contracts` | 엔진 계약 위반 9가지(빈 `FixedWindowSize`, 두 번째 `BackgroundWorkObservation`·`CrashDumpService`·`ThrownExceptionWatch`, 초기화 전 `SceneManager` 등록·시작, 등록 안 된 첫 Scene, null을 돌려준 Scene 팩토리, 다른 COM 모델에 들어간 스레드의 `ComApartment`). [계약 위반 시험](#계약-위반-시험) |
 | `--window-control` | 창 크기·모드·위치, 해상도 조회, 포인터 모양 |
 | `--audio-clock` | 기본 출력의 clock 스냅샷 흔들림 |
-| `--headless-error` | 숨김 실행에서 Update 예외 뒤의 정리와 비차단 종료 |
+| `--headless-error` | 숨김 실행에서 Update 예외 뒤의 정리와 비차단 종료. 첫 Scene 시작이 실패하면 그 Scene과 `SceneGameClient`가 정리된 뒤 `Run`이 보고 |
 | `--device-loss` | 시작 기록, 일부러 제거한 장치(그림 칸을 쓰고 놓는 중인 실행, 제거 뒤 `Present` 전에 픽셀·파일 그림을 올리는 실행 포함)의 보고서와 순서(보고서 → Client `Shutdown` → 치명적 오류), DRED 켬·끔, Aftermath 없음 기록. 그림을 올리는 실행은 디버그 레이어를 끄고·켜고 하며, 켠 것은 프로세스 전체라 마지막에 실행 |
 | `--graphics-options` | 그래픽 장치 시험 설정 전부. 검증 레이어는 프로세스 전체라 마지막에 실행. 디버그 레이어 없는 PC는 건너뜀을 출력 |
 | `--main-loop-watch` | 멈춘 Update는 멈춤·풀림 한 번씩, 창 메시지 루프는 알리지 않음 |
 | `--background-work` | `BackgroundWork` 목록·알림·결과, 표 한도 |
 | `--thrown-exceptions` | `ThrownExceptionWatch` 계수·기록 |
-| `--crash-dump` | 자식 프로세스를 다섯 방법으로 죽여 덤프·통지 확인, 보관 한도, 크래시 원인 글(덤프 comment·통지, 처음 글만), 검사하는 구성(Debug·QA)의 빌림 위반 원인. 임시 폴더 사용 |
+| `--crash-dump` | 자식 프로세스를 여섯 방법으로 죽여 덤프·통지 확인(noexcept 함수 안의 메모리 부족 → `std::terminate` 포함), 보관 한도, 크래시 원인 글(덤프 comment·통지, 처음 글만), 검사하는 구성(Debug·QA)의 빌림 위반 원인. 임시 폴더 사용 |
 | `--pcm-blocks [경로]` | 칸으로 나눠 푼 PCM이 통째로 푼 것과 샘플까지 같은지, 이동·멈춤·해제, `BackgroundRelease::WaitUntilIdle`이 넘긴 값이 모두 없어진 뒤 돌아옴(200회) |
 | `--block-playback [경로]` | 칸 단위 실제 재생이 원본과 샘플까지 같은지, 2배속. 30초쯤 |
 | `--sample-channels` | 샘플 voice의 다시 시작: 소리 끝 ±8 ms를 0.25 ms씩 훑어 아직 재생 중일 때 다시 시작하면 모두 울림(채널을 되감으면 빠짐), 1~6번 시작에 울리는 채널 1·2·2·2·2·2(세 번째부터 가장 오래된 칸을 멈춤), 멈춤·일시정지·음량·피치가 앞 채널에도 닿음, 다시 시작의 피치·버스는 새 채널에만, 일시정지된 voice의 다시 시작은 멈춘 앞 꼬리를 남기지 않음, 위치를 지정한 일시정지 다시 시작은 새 채널만 붙잡음, 새 채널을 연 뒤 실패한 다시 시작은 그 채널을 멈춤, manager의 ID 하나와 앞 꼬리의 bus 보관, 스트림은 채널 하나, 다시 시작 3,000회와 한 번에 1,000회 뒤 채널 2개. NoSound 출력이라 소리가 나지 않음 |

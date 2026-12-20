@@ -176,55 +176,49 @@ namespace
     // second, which shows as a periodic repeated frame.
     std::optional<double> ExactRefreshRate(const wchar_t* gdiDeviceName) noexcept
     {
-        try
+        UINT32 pathCount = 0;
+        UINT32 modeCount = 0;
+        if (GetDisplayConfigBufferSizes(
+                QDC_ONLY_ACTIVE_PATHS,
+                &pathCount,
+                &modeCount) != ERROR_SUCCESS)
         {
-            UINT32 pathCount = 0;
-            UINT32 modeCount = 0;
-            if (GetDisplayConfigBufferSizes(
-                    QDC_ONLY_ACTIVE_PATHS,
-                    &pathCount,
-                    &modeCount) != ERROR_SUCCESS)
-            {
-                return std::nullopt;
-            }
-            std::vector<DISPLAYCONFIG_PATH_INFO> paths(pathCount);
-            std::vector<DISPLAYCONFIG_MODE_INFO> modes(modeCount);
-            if (QueryDisplayConfig(
-                    QDC_ONLY_ACTIVE_PATHS,
-                    &pathCount,
-                    paths.data(),
-                    &modeCount,
-                    modes.data(),
-                    nullptr) != ERROR_SUCCESS)
-            {
-                return std::nullopt;
-            }
-            paths.resize(pathCount);
-            for (const DISPLAYCONFIG_PATH_INFO& path : paths)
-            {
-                DISPLAYCONFIG_SOURCE_DEVICE_NAME source{};
-                source.header.type =
-                    DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
-                source.header.size = sizeof(source);
-                source.header.adapterId = path.sourceInfo.adapterId;
-                source.header.id = path.sourceInfo.id;
-                if (DisplayConfigGetDeviceInfo(&source.header) != ERROR_SUCCESS ||
-                    std::wcscmp(source.viewGdiDeviceName, gdiDeviceName) != 0)
-                {
-                    continue;
-                }
-                const DISPLAYCONFIG_RATIONAL rate =
-                    path.targetInfo.refreshRate;
-                if (rate.Numerator == 0 || rate.Denominator == 0)
-                {
-                    return std::nullopt;
-                }
-                return static_cast<double>(rate.Numerator) /
-                    static_cast<double>(rate.Denominator);
-            }
+            return std::nullopt;
         }
-        catch (...) // style-allow(catch): no memory for the display paths only leaves the rate unknown, as Windows can.
+        std::vector<DISPLAYCONFIG_PATH_INFO> paths(pathCount);
+        std::vector<DISPLAYCONFIG_MODE_INFO> modes(modeCount);
+        if (QueryDisplayConfig(
+                QDC_ONLY_ACTIVE_PATHS,
+                &pathCount,
+                paths.data(),
+                &modeCount,
+                modes.data(),
+                nullptr) != ERROR_SUCCESS)
         {
+            return std::nullopt;
+        }
+        paths.resize(pathCount);
+        for (const DISPLAYCONFIG_PATH_INFO& path : paths)
+        {
+            DISPLAYCONFIG_SOURCE_DEVICE_NAME source{};
+            source.header.type =
+                DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+            source.header.size = sizeof(source);
+            source.header.adapterId = path.sourceInfo.adapterId;
+            source.header.id = path.sourceInfo.id;
+            if (DisplayConfigGetDeviceInfo(&source.header) != ERROR_SUCCESS ||
+                std::wcscmp(source.viewGdiDeviceName, gdiDeviceName) != 0)
+            {
+                continue;
+            }
+            const DISPLAYCONFIG_RATIONAL rate =
+                path.targetInfo.refreshRate;
+            if (rate.Numerator == 0 || rate.Denominator == 0)
+            {
+                return std::nullopt;
+            }
+            return static_cast<double>(rate.Numerator) /
+                static_cast<double>(rate.Denominator);
         }
         return std::nullopt;
     }
@@ -424,13 +418,12 @@ WindowResolution Win32Window::ClientSize() const noexcept
     return {clientWidth_, clientHeight_};
 }
 
-std::vector<WindowResolution> Win32Window::DisplayResolutions() const
+std::variant<std::vector<WindowResolution>, std::string> Win32Window::DisplayResolutions() const
 {
     MONITORINFOEXW monitor{};
     monitor.cbSize = sizeof(monitor);
     if (!GetMonitorInfoW(MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST), &monitor))
-        // style-allow(throw): a monitor Windows cannot describe is a real error; Run reports it.
-        throw MakeWin32Error("GetMonitorInfoW");
+        return Win32ErrorText("GetMonitorInfoW");
     std::vector<WindowResolution> result;
     DEVMODEW mode{};
     mode.dmSize = sizeof(mode);

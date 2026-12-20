@@ -175,13 +175,8 @@ void AudioSystem::DiscardClip(std::shared_ptr<AudioClip> clip) noexcept
         return;
     if (clip.use_count() == 1)
         static_cast<void>(clip->CancelLoading());
-    try
-    {
-        retiredClips_.push_back(std::move(clip));
-    }
-    catch (...) // style-allow(catch): out of memory only; the clip is released here and its native work may be waited for
-    {
-    }
+    // No memory to keep the clip ends the process (noexcept: std::terminate, then the crash dump).
+    retiredClips_.push_back(std::move(clip));
 }
 
 void AudioSystem::ReleaseRetiredClips()
