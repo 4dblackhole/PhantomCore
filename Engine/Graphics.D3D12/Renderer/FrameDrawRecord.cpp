@@ -85,25 +85,19 @@ void FrameDrawRecorder::Add(const RecordedDraw& draw) noexcept
     Frame& frame = frames_[current_];
     if (!frame.header)
         return;
-    try
+    // No memory for the record ends the process (noexcept: std::terminate, then the crash dump).
+    StoredDraw stored{draw, frame.data.size(), 0};
+    stored.draw.instanceData = {};
+    const std::size_t wanted = draw.instanceData.size();
+    const std::size_t room = MaximumBytesPerFrame - std::min(MaximumBytesPerFrame, frame.data.size());
+    const std::size_t bytes = std::min({wanted, MaximumBytesPerDraw, room});
+    if (bytes != 0)
     {
-        StoredDraw stored{draw, frame.data.size(), 0};
-        stored.draw.instanceData = {};
-        const std::size_t wanted = draw.instanceData.size();
-        const std::size_t room = MaximumBytesPerFrame - std::min(MaximumBytesPerFrame, frame.data.size());
-        const std::size_t bytes = std::min({wanted, MaximumBytesPerDraw, room});
-        if (bytes != 0)
-        {
-            frame.data.resize(frame.data.size() + bytes);
-            std::memcpy(frame.data.data() + stored.dataOffset, draw.instanceData.data(), bytes);
-            stored.dataBytes = bytes;
-        }
-        frame.draws.push_back(stored);
+        frame.data.resize(frame.data.size() + bytes);
+        std::memcpy(frame.data.data() + stored.dataOffset, draw.instanceData.data(), bytes);
+        stored.dataBytes = bytes;
     }
-    catch (...) // style-allow(catch): Record is noexcept; a failed allocation only shortens the diagnostic record.
-    {
-        // The record is a diagnostic: a failed allocation drops this draw from it and nothing else.
-    }
+    frame.draws.push_back(stored);
 }
 
 void FrameDrawRecorder::Note(const std::string_view what, const std::uint64_t first, const std::uint64_t second) noexcept
@@ -111,14 +105,7 @@ void FrameDrawRecorder::Note(const std::string_view what, const std::uint64_t fi
     Frame& frame = frames_[current_];
     if (!frame.header || frame.notes.size() >= MaximumNotesPerFrame)
         return;
-    try
-    {
-        frame.notes.push_back({what, first, second, frame.draws.size()});
-    }
-    catch (...) // style-allow(catch): as for a draw, the noexcept record loses this note and nothing else.
-    {
-        // As for a draw: the record loses this note and nothing else.
-    }
+    frame.notes.push_back({what, first, second, frame.draws.size()});
 }
 
 void FrameDrawRecorder::Describe(std::vector<std::string>& lines, std::vector<std::uint8_t>& data) const

@@ -1,5 +1,6 @@
 #include "ImageLeaseDeviceTests.h"
 #include "PhantomCore.h"
+#include "../TestImageLease.h"
 
 #include <array>
 #include <chrono>
@@ -181,7 +182,7 @@ namespace
                     auto first = screen_.TryLeaseImage(path);
                     if (!std::holds_alternative<ImageLease>(first))
                         break;
-                    auto second = screen_.LeaseImage(path);
+                    auto second = RequireImageLease(screen_, path);
                     ImageLease &held = std::get<ImageLease>(first);
                     if (second.Get().value != held.Get().value || screen_.LeaseCount(held.Get()) != 2)
                         failures_.push_back("Two leases of one file must share one image.");
@@ -219,8 +220,8 @@ namespace
             for (unsigned cycle = 0; cycle < CyclesPerFrame; ++cycle)
             {
                 const auto &path = paths_[(static_cast<std::size_t>(frame_) * CyclesPerFrame + cycle) % paths_.size()];
-                ImageLease first = screen_.LeaseImage(path);
-                ImageLease second = screen_.LeaseImage(path);
+                ImageLease first = RequireImageLease(screen_, path);
+                ImageLease second = RequireImageLease(screen_, path);
                 sprite_->GetComponent<SpriteVisualComponent>()->SetImage(first.Get());
                 if (first.Get().value != second.Get().value)
                     failures_.push_back("Every cycle must share one image.");
@@ -230,8 +231,8 @@ namespace
             // Drawn into the next frame: one lease of a pair, the other ended now. The lease drawn last frame ends after
             // the sprite moved to this one.
             const auto &path = paths_[frame_ % paths_.size()];
-            ImageLease drawn = screen_.LeaseImage(path);
-            ImageLease other = screen_.LeaseImage(path);
+            ImageLease drawn = RequireImageLease(screen_, path);
+            ImageLease other = RequireImageLease(screen_, path);
             sprite_->GetComponent<SpriteVisualComponent>()->SetImage(drawn.Get());
             other.Reset();
             drawn_ = std::move(drawn);
@@ -240,8 +241,8 @@ namespace
         void LeaseSharedSlot()
         {
             unknownBeforeShared_ = rendering_->UnknownImageDraws();
-            large_ = screen_.LeaseImage(paths_[SharedPath]);
-            small_ = screen_.LeaseImage(paths_[SharedPath], {Extent, Extent});
+            large_ = RequireImageLease(screen_, paths_[SharedPath]);
+            small_ = RequireImageLease(screen_, paths_[SharedPath], {Extent, Extent});
             if (!small_ || small_.Get().value == large_.Get().value)
                 failures_.push_back("Another step of a file must be an image of its own.");
             sprite_->GetComponent<SpriteVisualComponent>()->SetImage(small_.Get());
@@ -253,7 +254,7 @@ namespace
             // be this one, and the step sharing it would report the new file's size (read from its slot). This relies
             // on the renderer handing out the slot freed last first (its free list is LIFO); with another order an early
             // release would go unseen here, though the draw count below still catches a slot that stopped drawing.
-            ImageLease probe = screen_.LeaseImage(paths_[ProbePath]);
+            ImageLease probe = RequireImageLease(screen_, paths_[ProbePath]);
             const auto probeSize = rendering_->GetImageSize(probe.Get());
             const auto smallSize = rendering_->GetImageSize(small_.Get());
             if (!probeSize || probeSize->width != static_cast<float>(WidthOf(ProbePath)))
@@ -284,7 +285,7 @@ namespace
         void LeaveStaleSprite()
         {
             unknownBeforeStale_ = rendering_->UnknownImageDraws();
-            ImageLease lease = screen_.LeaseImage(paths_.front());
+            ImageLease lease = RequireImageLease(screen_, paths_.front());
             sprite_->GetComponent<SpriteVisualComponent>()->SetImage(lease.Get());
             // The lease ends here while the sprite still names its image: a lifetime bug the counter shows.
         }

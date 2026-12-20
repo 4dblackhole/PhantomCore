@@ -358,26 +358,20 @@ namespace
     // so name order is age order.
     void RemoveOldDumps() noexcept
     {
-        try
+        std::vector<std::filesystem::path> dumps;
+        std::error_code error;
+        for (std::filesystem::directory_iterator entry(state.directory, error), end; !error && entry != end;
+             entry.increment(error))
         {
-            std::vector<std::filesystem::path> dumps;
-            std::error_code error;
-            for (std::filesystem::directory_iterator entry(state.directory, error), end; !error && entry != end;
-                 entry.increment(error))
-            {
-                const std::wstring name = entry->path().filename().wstring();
-                const bool ours = name.starts_with(state.prefix + L"-") && entry->path().extension() == L".dmp";
-                if (ours)
-                    dumps.push_back(entry->path());
-            }
-            std::sort(dumps.begin(), dumps.end());
-            const std::size_t keep = state.keepNewest;
-            for (std::size_t index = 0; index + keep < dumps.size(); ++index)
-                std::filesystem::remove(dumps[index], error);
+            const std::wstring name = entry->path().filename().wstring();
+            const bool ours = name.starts_with(state.prefix + L"-") && entry->path().extension() == L".dmp";
+            if (ours)
+                dumps.push_back(entry->path());
         }
-        catch (...) // style-allow(catch): no memory to list old dumps only leaves them; the service still starts.
-        {
-        }
+        std::sort(dumps.begin(), dumps.end());
+        const std::size_t keep = state.keepNewest;
+        for (std::size_t index = 0; index + keep < dumps.size(); ++index)
+            std::filesystem::remove(dumps[index], error);
     }
 
     [[nodiscard]] bool ValidSuffix(const std::string_view suffix) noexcept

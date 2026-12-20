@@ -45,30 +45,24 @@ namespace
     GraphicsDiagnostics ReadGraphicsDiagnostics(ID3D12InfoQueue& queue) noexcept
     {
         using Status = GraphicsDiagnostics::Status;
-        try
+        // No memory for the messages ends the process (noexcept: std::terminate, then the crash dump).
+        GraphicsDiagnostics result{Status::Collected, {}};
+        std::vector<std::byte> storage;
+        const auto count = queue.GetNumStoredMessages();
+        for (UINT64 index = 0; index < count; ++index)
         {
-            GraphicsDiagnostics result{Status::Collected, {}};
-            std::vector<std::byte> storage;
-            const auto count = queue.GetNumStoredMessages();
-            for (UINT64 index = 0; index < count; ++index)
-            {
-                SIZE_T bytes{};
-                if (FAILED(queue.GetMessage(index, nullptr, &bytes)))
-                    return {Status::ReadFailed, {}};
-                storage.resize(bytes);
-                auto* message = reinterpret_cast<D3D12_MESSAGE*>(storage.data());
-                if (FAILED(queue.GetMessage(index, message, &bytes)))
-                    return {Status::ReadFailed, {}};
-                const auto kept = std::ranges::find(ReportedSeverities, message->Severity, &ReportedSeverity::d3d12);
-                if (kept != ReportedSeverities.end())
-                    result.messages.push_back({kept->severity, message->pDescription});
-            }
-            return result;
+            SIZE_T bytes{};
+            if (FAILED(queue.GetMessage(index, nullptr, &bytes)))
+                return {Status::ReadFailed, {}};
+            storage.resize(bytes);
+            auto* message = reinterpret_cast<D3D12_MESSAGE*>(storage.data());
+            if (FAILED(queue.GetMessage(index, message, &bytes)))
+                return {Status::ReadFailed, {}};
+            const auto kept = std::ranges::find(ReportedSeverities, message->Severity, &ReportedSeverity::d3d12);
+            if (kept != ReportedSeverities.end())
+                result.messages.push_back({kept->severity, message->pDescription});
         }
-        catch (...) // style-allow(catch): a message that cannot be read (no memory) leaves the report without it.
-        {
-            return {Status::ReadFailed, {}};
-        }
+        return result;
     }
 
     double ValidRate(const double rate, const double fallback) noexcept

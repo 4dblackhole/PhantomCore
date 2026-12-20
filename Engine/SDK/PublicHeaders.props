@@ -36,6 +36,7 @@
     <CorePublicHeader Include="Engine\Geometry\Primitive\CubeShape.h" />
     <CorePublicHeader Include="Engine\Geometry\Primitive\SphereShape.h" />
     <CorePublicHeader Include="Engine\Core\System\LazyValue.h" />
+    <CorePublicHeader Include="Engine\Core\System\ScopeGuard.h" />
     <CorePublicHeader Include="Engine\Core\System\TransformNode.h" />
     <CorePublicHeader Include="Engine\Core\Text\CaretGeometry.h" />
     <CorePublicHeader Include="Engine\Core\Text\TextBoundaries.h" />

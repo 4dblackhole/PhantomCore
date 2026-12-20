@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <cassert>
 #include <cwctype>
-#include <stdexcept>
 #include <utility>
 
 
@@ -317,15 +316,6 @@ std::variant<ImageLease, std::string> ScreenVisual2DManager::TryLeaseImage(const
     if (std::string* const failure = std::get_if<std::string>(&found))
         return std::move(*failure);
     return AddLease(std::get<ImageHandle>(found));
-}
-
-ImageLease ScreenVisual2DManager::LeaseImage(const std::filesystem::path& path, const ImageFit fit)
-{
-    std::variant<ImageLease, std::string> leased = TryLeaseImage(path, fit);
-    if (std::string* const failure = std::get_if<std::string>(&leased))
-        // style-allow(throw): a built-in file that must exist; TryLeaseImage is the value form
-        throw std::runtime_error(std::move(*failure));
-    return std::get<ImageLease>(std::move(leased));
 }
 
 std::variant<ImageLease, std::string> ScreenVisual2DManager::LeasePixelImage(

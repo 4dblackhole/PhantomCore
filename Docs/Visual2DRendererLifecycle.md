@@ -28,7 +28,12 @@ scenes.RegisterScene<MyScene>(
 
 void MyScene::Initialize(const PhantomCore::EngineServices&)
 {
-    player_ = visuals_.LeaseImage("assets/images/player.png"); // ImageLease, declared before canvasHandle_
+    // ImageLease, declared before canvasHandle_. A built-in file the installation must have; the game decides
+    // what a failure means (here a bug).
+    auto leased = visuals_.TryLeaseImage("assets/images/player.png");
+    if (std::holds_alternative<std::string>(leased))
+        FailContract("The player image is part of the installation.");
+    player_ = std::get<PhantomCore::ImageLease>(std::move(leased));
     canvasHandle_ = visuals_.CreateOwnedCanvas();
     PhantomCore::CreateSprite(canvasHandle_.Get()->Root(), {-64.0F, -64.0F, 128.0F, 128.0F}, player_.Get());
 }
@@ -71,7 +76,7 @@ context.visual2DRendering->RenderToTexture(curvedCanvas_, panelTarget_, context)
 - 경로는 정규화하고 대소문자를 무시해 키로 쓴다. 같은 경로는 놓기 전까지 같은 handle이다.
 - 없거나 디코드할 수 없는 파일은 예상할 수 있는 실패다. `Visual2DRenderSystem::LoadImageFile`과
   `ScreenVisual2DManager::TryLeaseImage`는 이유를 `std::variant`의 문자열로 돌려주고 아무것도 쓰지 않는다.
-  `ScreenVisual2DManager::LeaseImage`는 같은 이유를 `std::runtime_error`로 던진다(반드시 있어야 하는 파일용).
+  반드시 있어야 하는 파일도 같은 값을 받고, 그 실패가 무엇인지(설치 손상, 버그)는 부르는 쪽이 정한다.
   장치나 WIC 자체의 실패는 모두 던진다.
 - 비동기 디코드는 [이미지 준비](Visual2DPerformanceAndOwnership.md#이미지-준비)에 있다.
 - 파일 디코드는 장치 없이 `Texture/ImageFileDecoding`(`DecodeImageFile(path, step)`)이 한다. 준비 worker와 CPU 테스트가 같은 함수를 쓴다.

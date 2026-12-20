@@ -28,6 +28,7 @@
   <ItemGroup>
     <ClCompile Include="CpuTestsMain.cpp"></ClCompile>
     <ClInclude Include="TestFailureReporting.h"></ClInclude>
+    <ClInclude Include="TestImageLease.h"></ClInclude>
     <ClCompile Include="Collision\CollisionTests.cpp"><Filter>Collision</Filter></ClCompile>
     <ClCompile Include="App\InputStateTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\RenderScheduleTests.cpp"><Filter>App</Filter></ClCompile>
@@ -36,6 +37,7 @@
     <ClCompile Include="App\ReleasedImageCacheTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\FrameFenceTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\BorrowedTests.cpp"><Filter>App</Filter></ClCompile>
+    <ClCompile Include="App\ScopeGuardTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\Win32ResourceTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\ImageLeaseTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\ImageFileDecodingTests.cpp"><Filter>App</Filter></ClCompile>
@@ -55,6 +57,7 @@
     <ClInclude Include="App\ReleasedImageCacheTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\FrameFenceTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\BorrowedTests.h"><Filter>App</Filter></ClInclude>
+    <ClInclude Include="App\ScopeGuardTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\Win32ResourceTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\ImageLeaseTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\ImageFileDecodingTests.h"><Filter>App</Filter></ClInclude>

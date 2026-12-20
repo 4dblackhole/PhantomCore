@@ -179,6 +179,7 @@
     <ClInclude Include="..\Core\System\HighResolutionClock.h" />
     <ClInclude Include="..\Core\System\MeshInstance.h" />
     <ClInclude Include="..\Core\System\LazyValue.h" />
+    <ClInclude Include="..\Core\System\ScopeGuard.h" />
     <ClInclude Include="..\Core\System\TransformNode.h" />
     <ClInclude Include="..\Core\Scene\GameScene.h" />
     <ClInclude Include="..\Core\Scene\SceneManager.h" />

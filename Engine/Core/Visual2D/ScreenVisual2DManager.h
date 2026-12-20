@@ -176,11 +176,10 @@ public:
     // just large enough to cover its screen pixels, and a live image of the path that covers the step may lend its
     // picture (Visual2DRenderSystem::LoadImageFile). The backend owns the GPU texture; this manager owns the
     // game-facing registry. A file that is missing or does not decode is expected for user content: TryLeaseImage
-    // returns the decoder's reason and leases nothing, so the caller can show a fallback (LeaseAlias). LeaseImage
-    // throws it, for built-in files that must exist.
+    // returns the decoder's reason and leases nothing, so the caller can show a fallback (LeaseAlias). For a
+    // built-in file that must exist, the caller decides what its failure means (a damaged installation, a bug).
     [[nodiscard]] std::variant<ImageLease, std::string> TryLeaseImage(const std::filesystem::path& path,
                                                                       ImageFit fit = {});
-    [[nodiscard]] ImageLease LeaseImage(const std::filesystem::path& path, ImageFit fit = {});
     // A pixel image (see Visual2DRenderSystem::CreatePixelImage) owned by the returned lease. A backend without
     // textures returns an empty lease.
     [[nodiscard]] std::variant<ImageLease, std::string> LeasePixelImage(std::uint32_t width, std::uint32_t height,
