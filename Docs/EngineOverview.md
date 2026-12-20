@@ -1,20 +1,20 @@
 # PhantomCore 전체 안내서
 
-엔진의 기능·소유·소스 위치·Client 경계와 기능 문서의 색인. 상세 계약은 각 기능 문서가 소유한다.
+엔진의 기능·소유·소스 위치·Client 경계와 기능 문서의 색인. 상세 계약은 각 기능 문서가, 확정된 결정은 [Decisions](Decisions.md)가 소유한다.
 
 ## 1. 가장 먼저 알아야 할 것
 
 - 환경: Windows, Visual Studio 2022, C++20, DirectX 12.
 - Client에 주는 것은 정적 라이브러리 `PhantomCore.lib` 하나와 공개 헤더 `PhantomCore.h` 하나다.
-  Client는 `Engine/SDK/PhantomCore.vcxproj`만 참조하고 `PhantomCore.h`만 include한다([연결](EngineIntegration.md)).
+  Client는 `Engine/SDK/PhantomCore.vcxproj`만 참조하고 `PhantomCore.h`만 include한다([연결](EngineIntegration.md), [ENG-01.2](Decisions.md#eng-01-경계와-공개-면)).
 - 공개 이름은 `PhantomCore` 네임스페이스에 둔다. 전역 별칭은 없다. 내부 링크는 익명 네임스페이스.
 - `Engine/SDK/PhantomCore.h`는 생성 파일이다. 원본 기능 헤더를 고치면 빌드가 `Engine/SDK/GenerateCoreHeader.ps1`로 다시 만든다.
   생성 결과도 커밋한다. CPU CI가 커밋본이 생성 결과와 같은지 보고([생성 헤더 검사](Testing.md#생성-헤더-검사)),
   GitHub PR diff에서는 생성 파일로 접힌다(`.gitattributes`).
 - 공개 헤더 목록과 선언 순서는 `Engine/SDK/PublicHeaders.props` 한 곳에 둔다(생성기와 MSBuild가 공유).
   경로는 저장소 루트 기준, 조건 없음. 생성기가 내부 include를 지우므로 선언 순서가 곧 의존 순서다.
-- 공개 API에 FMOD·D3D12 타입을 노출하지 않는다. FMOD는 기본 오디오 backend일 뿐이다.
-- 게임 규칙, Scene ID, 게임 asset, 화면 전환 정책은 Client 저장소에 둔다.
+- 공개 API에 FMOD·D3D12 타입을 노출하지 않는다. FMOD는 기본 오디오 backend일 뿐이다([ENG-01.3](Decisions.md#eng-01-경계와-공개-면)).
+- 게임 규칙, Scene ID, 게임 asset, 화면 전환 정책은 Client 저장소에 둔다([ENG-01.1](Decisions.md#eng-01-경계와-공개-면)).
 
 ## 2. 5분 시작 경로
 
@@ -55,7 +55,7 @@
 #### 게으른 갱신(확정 설계)
 
 바뀐 것에서 파생되는 값은 setter에서 바로 다시 계산하지 않는다. setter는 값을 "낡음"(dirty)으로만 표시하고, 값은 읽을 때(`const` get) 한 번
-계산한다. 정리·최적화·리팩터링으로 setter마다 즉시 갱신으로 바꾸지 않는다(바꾸려면 사용자 결정이 먼저다).
+계산한다. 정리·최적화·리팩터링으로 setter마다 즉시 갱신으로 바꾸지 않는다(바꾸려면 사용자 결정이 먼저다, [ENG-03.1](Decisions.md#eng-03-갱신-방식)).
 
 | 값 | 낡음 표시 | 계산하는 때 |
 | --- | --- | --- |
@@ -123,7 +123,7 @@ Client wWinMain → Run(unique_ptr<IGameClient>)
 
 렌더 스케줄(`Engine/Core/App/RenderSchedule.h`):
 
-- `Update`는 `Sleep`·VSync 대기 없이 가능한 한 자주 불린다. `Render`는 마감에 닿을 때만 불린다.
+- `Update`는 `Sleep`·VSync 대기 없이 가능한 한 자주 불린다. `Render`는 마감에 닿을 때만 불린다([ENG-04.1](Decisions.md#eng-04-시간입력렌더)).
 - 기준 속도: 창이 있는 모니터의 주사율. `EngineConfig::renderRateOverrideHz`로 바꾼다(비었거나 1 이하면 주사율).
 - 모니터 주사율은 `QueryDisplayConfig`의 분수 값(예: 59.94 Hz)을 쓴다. 정수 명목 값으로 렌더하면 약 1 Hz 어긋나
   1초쯤마다 한 프레임이 겹치거나 빠진다. 분수 값을 못 얻으면 명목 값을 쓴다.
@@ -138,14 +138,14 @@ Client wWinMain → Run(unique_ptr<IGameClient>)
 
 뒤에 있을 때(보이는 창 앞에 다른 프로그램의 창, `WM_ACTIVATEAPP`):
 
-- Render만 상한 이하로 줄인다(모드 간격이 더 길면 그 간격). Update·입력 시각·오디오는 그대로라 CPU 사용량은 줄지 않는다.
+- Render만 상한 이하로 줄인다([ENG-04.3](Decisions.md#eng-04-시간입력렌더), 모드 간격이 더 길면 그 간격). Update·입력 시각·오디오는 그대로라 CPU 사용량은 줄지 않는다.
 - 같은 프로세스의 창(대화 상자)이 앞이면 앞에 있는 것으로 본다. 숨긴 창은 제한하지 않는다. 최소화된 창은 그리지 않는다.
 - 다시 앞에 오면 그 루프에서 한 장 그리고 원래 속도로 돌아간다.
 - 기록: `render rate: background 30 Hz` / `render rate: foreground`. 한 줄 뒤 10초 동안의 변화는 횟수(`(n focus changes)`)로 묶는다.
 
 입력:
 
-- 기준 입력은 Win32 Raw Input이다. 키는 Virtual-Key 값(`VK_SPACE`, `'W'`)으로 조회한다. 엔진 키 enum은 없다.
+- 기준 입력은 Win32 Raw Input이다. 키는 Virtual-Key 값(`VK_SPACE`, `'W'`)으로 조회한다. 엔진 키 enum은 없다([ENG-04.2](Decisions.md#eng-04-시간입력렌더)).
 - 키는 누른 물리 키다(`NormalizeRawKey`, `Engine/Platform.Win32/Input/Win32RawKeys`). Shift·Ctrl·Alt는 왼쪽·오른쪽으로 나눈다.
   자판 배열이 수정 키와 함께 누른 문자 키를 IME 키로 알리면(한국어 배열의 Alt+= → `VK_JUNJA`) 그 문자 키로 되돌린다.
   IME 키 자체(한/영, 한자, 한국어 배열의 오른쪽 Alt·Ctrl)는 그대로다. 같은 키의 누름과 뗌은 늘 같은 값이다.
@@ -168,7 +168,7 @@ FPS/UPS·draw 수 통계는 [PerformanceStatistics](PerformanceStatistics.md).
 ## 6. Scene 사용 원칙
 
 - 모든 경로는 `SceneManager::RegisterScene`으로 factory와 `SceneRetention::KeepAlive` 또는 `DestroyOnExit`를 등록한다.
-- 전환은 `SceneManager::ChangeScene`으로 요청한다. 활성 Scene의 `Update`가 돌아온 뒤 적용되므로 Scene이 실행 중에 자신을 지우지 않는다.
+- 전환은 `SceneManager::ChangeScene`으로 요청한다. 활성 Scene의 `Update`가 돌아온 뒤 적용되므로 Scene이 실행 중에 자신을 지우지 않는다([ENG-02.2](Decisions.md#eng-02-소유와-수명)).
 - Scene ID와 어느 Scene으로 갈지의 정책은 Client가 소유한다. Scene 생성자에 "다음 Scene ID" 하나를 넣지 않는다.
 - 일회성 리소스는 `Initialize`/`Shutdown`, 활성화마다 바뀌는 상태는 `BeginScene`/`EndScene`에 둔다.
 - 모든 Scene 위에 그리는 게임 전체 오버레이(알림 등)가 포인터를 잡으면(그 위에 있거나, 그 위에서 시작한 누름이 눌려 있음)
@@ -266,6 +266,7 @@ API별 구현은 그 backend 프로젝트에 둔다.
 | --- | --- |
 | [ProjectStructure](ProjectStructure.md) | 폴더·프로젝트 경계 |
 | [EngineIntegration](EngineIntegration.md) | 새 Client나 바이너리 SDK 연결 |
+| [Decisions](Decisions.md) | 엔진의 확정 결정과 하위 ID |
 | [Testing](Testing.md) | CPU 테스트, 장치 옵션, 스트레스, 스타일 검사 |
 | [EngineDiagnostics](EngineDiagnostics.md) | 엔진 기록, 장치 끊김 보고서, 치명적 오류, 멈춤 감시, 크래시 덤프 |
 | [PerformanceStatistics](PerformanceStatistics.md) | FPS/UPS·draw 수·루프 시간·그래픽 메모리 표본 |
