@@ -2,7 +2,7 @@
 param([ValidateSet('Build', 'Rebuild')][string]$Target = 'Rebuild', [switch]$SkipDevice, [switch]$FullCpu)
 # 엔진 병합 전 검증(Docs/Testing.md "병합 전 검증"). 모든 단계를 돌리고 끝에 결과 표를 적습니다. 하나라도 실패하면 exit 1.
 #   1. PhantomCore.sln Debug·Release·QA 빌드 + MSVC Code Analysis(기본 Rebuild)
-#   2. 생성 파일(PhantomCore.h, 내장 셰이더)이 커밋한 것과 같은지
+#   2. 생성 파일이 커밋한 것과 같은지: PhantomCore.h(CheckGeneratedHeader.ps1), 빌드가 다시 만든 내장 셰이더
 #   3. 장치 옵션 목록이 Tests/RuntimeTestsMain.cpp의 옵션과 같은지
 #   4. CPU 테스트 Debug·Release·QA
 #   5. 장치 테스트: Debug·Release는 인자 없이 한 번 + 옵션마다 한 번, QA는 인자 없이와 --crash-dump
@@ -100,9 +100,15 @@ function Invoke-EngineBuild([string]$Configuration) {
 }
 
 function Test-GeneratedFiles {
-    $changed = @(& git -C $engineRoot status --porcelain -- 'Engine/SDK/PhantomCore.h' 'Engine/Graphics.D3D12/Shader/Generated')
+    # PhantomCore.h는 CPU CI와 같은 검사(CheckGeneratedHeader.ps1)로 봅니다.
+    $headerLog = Join-Path $logDir 'engine-generated-header.log'
+    & (Join-Path $PSScriptRoot 'CheckGeneratedHeader.ps1') *> $headerLog
+    $headerPassed = $LASTEXITCODE -eq 0
+    Add-Result 'generated PhantomCore.h' $headerPassed $(if (-not $headerPassed) { "log: $headerLog" } else { '' })
+    # 내장 셰이더는 빌드가 다시 만듭니다. 빌드 뒤 커밋한 것과 달라졌으면 다시 만든 파일을 커밋하지 않은 것입니다.
+    $changed = @(& git -C $engineRoot status --porcelain -- 'Engine/Graphics.D3D12/Shader/Generated')
     $changed | ForEach-Object { Write-Host "  $_" }
-    Add-Result 'generated files match the commit' ($changed.Count -eq 0) $(if ($changed.Count) { 'commit the regenerated files' } else { '' })
+    Add-Result 'generated shaders' ($changed.Count -eq 0) $(if ($changed.Count) { 'commit the regenerated shaders' } else { '' })
 }
 
 function Test-DeviceOptionList {
