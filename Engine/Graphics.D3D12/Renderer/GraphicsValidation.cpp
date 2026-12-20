@@ -136,30 +136,25 @@ void ValidationMessageRelay::Forward() noexcept
 {
     if (queue_ == nullptr)
         return;
-    try
+    // No memory for the lines ends the process (noexcept: std::terminate, then the crash dump).
+    const UINT64 discarded = queue_->GetNumMessagesDiscardedByMessageCountLimit();
+    const UINT64 total = discarded + queue_->GetNumStoredMessages();
+    // Messages dropped by the queue before they were read are only counted.
+    if (next_ < discarded)
     {
-        const UINT64 discarded = queue_->GetNumMessagesDiscardedByMessageCountLimit();
-        const UINT64 total = discarded + queue_->GetNumStoredMessages();
-        // Messages dropped by the queue before they were read are only counted.
-        if (next_ < discarded)
-        {
-            lost_ += discarded - next_;
-            next_ = discarded;
-        }
-        if (next_ > total)
-            next_ = total;
-        std::vector<std::byte> storage;
-        for (; next_ < total; ++next_)
-        {
-            const D3D12_MESSAGE* message = ReadMessage(*queue_.Get(), next_ - discarded, storage);
-            if (message == nullptr)
-                ++lost_;
-            else
-                Record(*message);
-        }
+        lost_ += discarded - next_;
+        next_ = discarded;
     }
-    catch (...) // style-allow(catch): Forward is noexcept; a failed allocation only drops validation lines.
+    if (next_ > total)
+        next_ = total;
+    std::vector<std::byte> storage;
+    for (; next_ < total; ++next_)
     {
+        const D3D12_MESSAGE* message = ReadMessage(*queue_.Get(), next_ - discarded, storage);
+        if (message == nullptr)
+            ++lost_;
+        else
+            Record(*message);
     }
 }
 
@@ -169,69 +164,58 @@ void ValidationMessageRelay::Finish(ID3D12Device& device) noexcept
         return;
     Forward();
     std::uint64_t liveObjects = 0;
-    try
+    // The device reports its live objects as messages of its own; they are
+    // recorded apart from the validation counts.
+    Microsoft::WRL::ComPtr<ID3D12DebugDevice> debugDevice;
+    if (SUCCEEDED(device.QueryInterface(IID_PPV_ARGS(debugDevice.GetAddressOf()))))
     {
-        // The device reports its live objects as messages of its own; they are
-        // recorded apart from the validation counts.
-        Microsoft::WRL::ComPtr<ID3D12DebugDevice> debugDevice;
-        if (SUCCEEDED(device.QueryInterface(IID_PPV_ARGS(debugDevice.GetAddressOf()))))
+        const UINT64 before = HistoryLength(*queue_.Get());
+        debugDevice->ReportLiveDeviceObjects(D3D12_RLDO_DETAIL | D3D12_RLDO_IGNORE_INTERNAL);
+        const UINT64 discarded = queue_->GetNumMessagesDiscardedByMessageCountLimit();
+        const UINT64 total = HistoryLength(*queue_.Get());
+        std::vector<std::byte> storage;
+        for (UINT64 index = std::max(before, discarded); index < total; ++index)
         {
-            const UINT64 before = HistoryLength(*queue_.Get());
-            debugDevice->ReportLiveDeviceObjects(D3D12_RLDO_DETAIL | D3D12_RLDO_IGNORE_INTERNAL);
-            const UINT64 discarded = queue_->GetNumMessagesDiscardedByMessageCountLimit();
-            const UINT64 total = HistoryLength(*queue_.Get());
-            std::vector<std::byte> storage;
-            for (UINT64 index = std::max(before, discarded); index < total; ++index)
-            {
-                const D3D12_MESSAGE* message = ReadMessage(*queue_.Get(), index - discarded, storage);
-                if (message == nullptr)
-                    continue;
-                if (++liveObjects <= LiveObjectLines)
-                    Send("graphics live object: " + OneLine(message->pDescription));
-            }
-            next_ = total;
+            const D3D12_MESSAGE* message = ReadMessage(*queue_.Get(), index - discarded, storage);
+            if (message == nullptr)
+                continue;
+            if (++liveObjects <= LiveObjectLines)
+                Send("graphics live object: " + OneLine(message->pDescription));
         }
-        Send("graphics validation summary: " + std::to_string(corruptions_) + " corruptions, " +
-            std::to_string(errors_) + " errors, " + std::to_string(warnings_) + " warnings, " +
-            std::to_string(recorded_) + " recorded, " + std::to_string(lost_) + " dropped by the queue; " +
-            std::to_string(liveObjects) + " live object lines at shutdown");
+        next_ = total;
     }
-    catch (...) // style-allow(catch): Finish is noexcept; a failed allocation only drops the summary lines.
-    {
-    }
+    Send("graphics validation summary: " + std::to_string(corruptions_) + " corruptions, " +
+        std::to_string(errors_) + " errors, " + std::to_string(warnings_) + " warnings, " +
+        std::to_string(recorded_) + " recorded, " + std::to_string(lost_) + " dropped by the queue; " +
+        std::to_string(liveObjects) + " live object lines at shutdown");
     queue_.Reset();
 }
 
 void ValidationMessageRelay::Record(const D3D12_MESSAGE& message) noexcept
 {
-    try
-    {
-        const std::string_view severity = SeverityName(message.Severity);
-        if (severity.empty())
-            return;
-        if (message.Severity == D3D12_MESSAGE_SEVERITY_CORRUPTION)
-            ++corruptions_;
-        else if (message.Severity == D3D12_MESSAGE_SEVERITY_ERROR)
-            ++errors_;
-        else
-            ++warnings_;
+    // No memory for the line ends the process (noexcept: std::terminate, then the crash dump).
+    const std::string_view severity = SeverityName(message.Severity);
+    if (severity.empty())
+        return;
+    if (message.Severity == D3D12_MESSAGE_SEVERITY_CORRUPTION)
+        ++corruptions_;
+    else if (message.Severity == D3D12_MESSAGE_SEVERITY_ERROR)
+        ++errors_;
+    else
+        ++warnings_;
 
-        if (++perMessage_[static_cast<int>(message.ID)] > RecordsPerMessage)
-            return;
-        if (recorded_ >= limit_)
-        {
-            if (!limitNoted_)
-                Send("graphics validation: " + std::to_string(limit_) + " messages recorded; later ones are only counted");
-            limitNoted_ = true;
-            return;
-        }
-        ++recorded_;
-        Send(std::string("graphics validation ").append(severity) + " #" + std::to_string(static_cast<int>(message.ID)) +
-            ": " + OneLine(message.pDescription));
-    }
-    catch (...) // style-allow(catch): Record is noexcept; a failed allocation only drops this validation line.
+    if (++perMessage_[static_cast<int>(message.ID)] > RecordsPerMessage)
+        return;
+    if (recorded_ >= limit_)
     {
+        if (!limitNoted_)
+            Send("graphics validation: " + std::to_string(limit_) + " messages recorded; later ones are only counted");
+        limitNoted_ = true;
+        return;
     }
+    ++recorded_;
+    Send(std::string("graphics validation ").append(severity) + " #" + std::to_string(static_cast<int>(message.ID)) +
+        ": " + OneLine(message.pDescription));
 }
 
 void ValidationMessageRelay::Send(const std::string& line) noexcept

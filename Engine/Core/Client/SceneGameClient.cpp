@@ -1,5 +1,6 @@
 #include "Client/SceneGameClient.h"
 #include "Contract/ContractFailure.h"
+#include "System/ScopeGuard.h"
 
 
 
@@ -28,23 +29,17 @@ void SceneGameClient::Initialize(const EngineServices& services)
         {static_cast<float>(services.window.ClientSize().width),
             static_cast<float>(services.window.ClientSize().height)});
     scenes_.Initialize(services);
-    try
-    {
-        RegisterScenes(scenes_);
-        // RegisterScenes registers the scene InitialSceneId names; a game that does not has a bug.
-        if (!scenes_.Start(InitialSceneId()))
-            FailContract("The initial game scene is not registered.");
-        OnClientInitialized(services);
-        initialized_ = true;
-    }
-    catch (...) // style-allow(catch): releases what a failed start made, then passes the real error on to Run.
-    {
-        // A derived Client may have created root-level resources in its
-        // initialization hook before a later step throws. Shutdown's resets
-        // of initialized_ and the playback timer find both still unset.
-        Shutdown();
-        throw; // style-allow(throw): as above
-    }
+    // A failed start releases what it made, then the real error goes on to Run. A derived Client may have created
+    // root-level resources in its initialization hook before a later step throws. Shutdown's resets of initialized_
+    // and the playback timer find both still unset.
+    ScopeGuard releaseAfterFailure{[this]() noexcept { Shutdown(); }};
+    RegisterScenes(scenes_);
+    // RegisterScenes registers the scene InitialSceneId names; a game that does not has a bug.
+    if (!scenes_.Start(InitialSceneId()))
+        FailContract("The initial game scene is not registered.");
+    OnClientInitialized(services);
+    initialized_ = true;
+    releaseAfterFailure.Dismiss();
 }
 
 bool SceneGameClient::Update(const UpdateContext& context)

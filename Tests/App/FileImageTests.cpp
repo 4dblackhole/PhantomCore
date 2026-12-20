@@ -1,5 +1,6 @@
 #include "FileImageTests.h"
 #include "PhantomCore.h"
+#include "../TestImageLease.h"
 
 #include <array>
 #include <chrono>
@@ -206,10 +207,10 @@ namespace
                 failures_.push_back("A released path must load again.");
             live_.push_back({again, frame_});
             // The screen registry forgets a path whose last lease ended too.
-            ImageLease leased = screen_.LeaseImage(paths_[1]);
+            ImageLease leased = RequireImageLease(screen_, paths_[1]);
             const ImageHandle registered = leased.Get();
             leased.Reset();
-            const ImageLease releasedAgain = screen_.LeaseImage(paths_[1]);
+            const ImageLease releasedAgain = RequireImageLease(screen_, paths_[1]);
             const float againWidth = screen_.GetImageSize(releasedAgain.Get()).value_or(Size{}).width;
             if (releasedAgain.Get().value == registered.value || againWidth != WidthOf(1))
                 failures_.push_back("A path leased again after its last lease ended must load a new image.");

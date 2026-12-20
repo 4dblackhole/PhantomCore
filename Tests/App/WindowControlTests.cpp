@@ -3,6 +3,7 @@
 #include <iostream>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 #include <Windows.h>
 #include <algorithm>
@@ -59,7 +60,9 @@ namespace
             Check(empty && !empty->empty() && window_->ClientSize() == initial,
                   "Invalid resize preserves dimensions.");
             Check(window_->SetClientSize({16385, 720}).has_value(), "Reject dimensions exceeding the graphics limit.");
-            const auto modes = window_->DisplayResolutions();
+            const auto listed = window_->DisplayResolutions();
+            Check(std::holds_alternative<std::vector<WindowResolution>>(listed), "Describe the window's monitor.");
+            const auto &modes = std::get<std::vector<WindowResolution>>(listed);
             Check(!modes.empty(), "Enumerate native display modes.");
             for (std::size_t i = 0; i < modes.size(); ++i)
                 for (std::size_t j = i + 1; j < modes.size(); ++j)
@@ -412,7 +415,10 @@ namespace
     {
       public:
         [[nodiscard]] WindowResolution ClientSize() const noexcept override { return {1280, 720}; }
-        [[nodiscard]] std::vector<WindowResolution> DisplayResolutions() const override { return {}; }
+        [[nodiscard]] std::variant<std::vector<WindowResolution>, std::string> DisplayResolutions() const override
+        {
+            return std::vector<WindowResolution>{};
+        }
         [[nodiscard]] std::optional<std::string> SetClientSize(WindowResolution) override { return "Fixed."; }
     };
 

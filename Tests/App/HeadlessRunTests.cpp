@@ -7,6 +7,7 @@
 #include <iostream>
 #include <memory>
 #include <stdexcept>
+#include <string_view>
 
 using namespace PhantomCore;
 
@@ -45,6 +46,72 @@ namespace
 
       private:
         bool &shutdown_;
+    };
+
+    // The first Scene's start fails: the Scene manager shuts that Scene down and the Scene Client releases what
+    // its own start made (OnClientShuttingDown), each before the failure goes on to Run.
+    struct FailedStart final
+    {
+        bool sceneShutdown{};
+        bool clientShutdown{};
+    };
+
+    class FailingStartScene final : public GameScene
+    {
+      public:
+        explicit FailingStartScene(FailedStart &record) : record_(record)
+        {
+        }
+        void Initialize(const EngineServices &) override
+        {
+            throw std::runtime_error("Expected Scene start failure.");
+        }
+        void Update(const UpdateContext &, SceneManager &) override
+        {
+        }
+        void Render(const RenderContext &) override
+        {
+        }
+        void Shutdown() noexcept override
+        {
+            record_.sceneShutdown = true;
+        }
+
+      private:
+        FailedStart &record_;
+    };
+
+    class FailingStartClient final : public SceneGameClient
+    {
+      public:
+        explicit FailingStartClient(FailedStart &record) : record_(record)
+        {
+        }
+        EngineConfig GetEngineConfig() const override
+        {
+            EngineConfig config;
+            config.showWindow = false;
+            config.audio.preferredBackend = AudioOutputBackend::NoSound;
+            return config;
+        }
+
+      protected:
+        void RegisterScenes(SceneManager &scenes) override
+        {
+            static_cast<void>(scenes.RegisterScene("Failing", SceneRetention::KeepAlive,
+                                                   [this] { return std::make_unique<FailingStartScene>(record_); }));
+        }
+        [[nodiscard]] std::string_view InitialSceneId() const noexcept override
+        {
+            return "Failing";
+        }
+        void OnClientShuttingDown() noexcept override
+        {
+            record_.clientShutdown = true;
+        }
+
+      private:
+        FailedStart &record_;
     };
 } // namespace
 
@@ -325,6 +392,13 @@ int TestHeadlessRunError()
         std::cerr << "Hidden Run must fail without blocking and clean up the initialized Client.\n";
         return EXIT_FAILURE;
     }
-    std::cout << "Hidden fatal-error cleanup passed without a modal dialog.\n";
+    FailedStart failedStart;
+    if (Run(std::make_unique<FailingStartClient>(failedStart)) != EXIT_FAILURE || !failedStart.sceneShutdown ||
+        !failedStart.clientShutdown)
+    {
+        std::cerr << "A failed Scene start must shut the Scene and the Scene Client down before Run reports it.\n";
+        return EXIT_FAILURE;
+    }
+    std::cout << "Hidden fatal-error cleanup passed without a modal dialog, a failed Scene start included.\n";
     return EXIT_SUCCESS;
 }

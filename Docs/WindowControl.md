@@ -13,7 +13,7 @@
 | 함수 | 계약 |
 | --- | --- |
 | `ClientSize()` | 게임 화면의 픽셀 크기(테두리 제외). 비지 않는다: 최소화되거나 client 영역이 0이 되면(아래 테두리를 제목 표시줄까지 끌어올림) 마지막 크기를 지키고 `OnResize`도 보내지 않는다 |
-| `DisplayResolutions()` | 창이 있는 모니터가 지원하는 크기(주사율만 다른 것은 합침). 장치 조회 오류는 예외 |
+| `DisplayResolutions()` | 창이 있는 모니터가 지원하는 크기(주사율만 다른 것은 합침, 작은 것부터). Windows가 모니터를 설명하지 못하면 그 이유(`std::variant`의 문자열) |
 | `SetClientSize(size)` | 1~16,384px(D3D12 texture 한도). 최대화된 창은 복원, Z 순서 유지, 숨김 실행을 보이게 하지 않음. 바꾸면 빈 값, 거절하면 이유(`std::optional<std::string>`)이고 앞 상태를 지킨다 |
 | `Mode()` / `SetMode(mode)` | `WindowMode`. 바꿔도 client 크기는 그대로. 시작 값 `EngineConfig::windowMode`. 결과는 `SetClientSize`와 같다. 기본 구현(창 없는 실행)은 지금 모드만 받는다 |
 | `MonitorSize()`, `Position()` | 모니터 크기(없으면 빈 값), client 영역 왼쪽 위의 모니터 기준 픽셀 위치 |
