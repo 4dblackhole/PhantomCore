@@ -17,12 +17,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Check code style against its baseline
+      - name: Check code style
         shell: pwsh
         run: |
           python Scripts/Verify/check_style.py --self-test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python Scripts/Verify/check_style.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check the committed PhantomCore.h is the generated header
+        shell: pwsh
+        run: |
+          ./Scripts/Verify/CheckGeneratedHeader.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   cpu:
     runs-on: windows-2022

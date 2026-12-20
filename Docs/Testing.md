@@ -124,9 +124,9 @@ Client 저장소와 같은 스크립트다. 규칙 이름과 뜻은 스크립트
 - 범위(`style-config.json`): `Engine/`. `/ThirdParty/`, `/Shader/Generated/`, 생성 `PhantomCore.h`는 제외.
 - 세는 것: 싱글턴·함수 안 가변 `static`·전역 가변 상태, 이유 주석 없는 `shared_ptr`·raw pointer 멤버, `new`·`.release()`,
   `throw`·`catch`, `mutable` 멤버, `const_cast`, bool+out 오류 인자, `-1` sentinel 기본값, `switch`.
-- 파일·규칙별 기준치(`style-baseline.json`)보다 늘면 실패한다. 새 파일의 기준치는 0이다.
-- 줄면 `--update-baseline`으로 낮춰 같은 PR에 커밋한다(낮추기만 한다).
-- 정말 필요한 자리는 그 줄이나 바로 윗줄에 `// style-allow(규칙): 이유`를 단다.
+- 위반이 하나라도 있으면 실패한다. 기준치는 없다.
+- 위반은 고친다. 고칠 수 없는 자리만 그 줄이나 바로 윗줄에 `// style-allow(규칙): 이유`를 단다.
+  새 규칙을 넣는 PR은 기존 위반을 그 PR에서 고친다(Client `Docs/Contributing/Verification.md`의 "스타일 검사").
 - `style-config.json`의 `strict`에 든 규칙은 이유 주석이 있어도 센다. 엔진은 비워 둔다(raw pointer 멤버는 이유 주석으로 둔다).
   멤버 포인터(`T C::*`)는 raw pointer 멤버로 세지 않는다.
 - 허용 조건(Client `Docs/Contributing/Verification.md`의 "스타일 검사"와 같다): `enum-switch`는 이유가 `small`·`simple`·`closed`로,
@@ -139,6 +139,15 @@ python Scripts/Verify/check_style.py --changed      # PR 전: origin/main과 다
 python Scripts/Verify/check_style.py                # 전체(CPU CI와 Client VerifyAll이 돌림)
 python Scripts/Verify/check_style.py --list [규칙]  # 지금 잡히는 자리
 python Scripts/Verify/check_style.py --self-test    # 규칙마다 일부러 넣은 위반을 잡는지
+```
+
+## 생성 헤더 검사
+
+커밋된 `Engine/SDK/PhantomCore.h`가 지금의 기능 헤더로 만든 결과와 같은지 본다. CPU CI가 돌린다.
+다르면 `Engine/SDK/PhantomCore.vcxproj`를 빌드해 다시 만든 헤더를 커밋한다. 줄 끝은 비교하지 않는다.
+
+```powershell
+powershell -NoProfile -File Scripts/Verify/CheckGeneratedHeader.ps1
 ```
 
 못 잡아 리뷰에서 보는 것: 참조 순환, `new` 밖의 동적 할당, `switch`가 enum으로 가르는지, 괄호로 초기화한 전역(`T g(1);`),
