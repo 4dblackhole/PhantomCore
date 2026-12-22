@@ -1231,6 +1231,11 @@ enum class AudioOutputBackend
     Wasapi,
     Asio,
     NoSound,
+    // Mixes into nothing but AudioConfig::mixObserver, in stereo and only when told: each AudioSystem::Update mixes
+    // one block (dspBufferLength) on the calling thread, as fast as it is called. Its clock snapshots count mixed sound
+    // instead of real time, so whatever schedules by them runs at that pace. For an AudioSystem of its own beside the
+    // one that is heard, such as the sound of a video file.
+    Offline,
 };
 
 struct AudioDeviceInfo
@@ -1243,7 +1248,8 @@ struct AudioDeviceInfo
     int speakerChannels{};
 };
 
-// Hears what the mixer gives out, for tests and measurements. Called on the mixer's thread, so it must return quickly.
+// Hears what the mixer gives out: tests, measurements and the Offline output. Called on the mixer's thread (Offline:
+// inside AudioSystem::Update), so it must return quickly.
 class IAudioMixObserver
 {
 public:
@@ -1498,6 +1504,7 @@ public:
         int bufferCount);
 
     [[nodiscard]] std::uint64_t DspClock() const noexcept;
+    // Both clocks now. On the Offline output the QPC ticks are the mixed sound's length, not the real time.
     [[nodiscard]] AudioClockSnapshot CaptureClockSnapshot() noexcept;
     [[nodiscard]] std::variant<std::unique_ptr<AudioClip>, std::string> LoadSound(
         const std::filesystem::path& path,
@@ -5095,6 +5102,10 @@ public:
     void Initialize(
         Visual2DRenderSystem& rendering,
         Size viewportSize);
+    // Canvases of its own over the image registry of `images`: every lease and alias made here is one of that manager,
+    // so an image two screens share is released when the last of both lets go. For a second set of screens beside the
+    // window's (frames drawn off screen). `images` is initialized and outlives this run.
+    void Initialize(ScreenVisual2DManager& images, Size viewportSize);
     void Shutdown() noexcept;
 
     [[nodiscard]] ScreenCanvasId CreateCanvas(
@@ -5172,6 +5183,8 @@ private:
     // The renderer's Visual2D system, borrowed from Run's EngineServices. Run keeps the renderer alive until
     // after the Client's Shutdown, and Shutdown clears this.
     Borrowed<Visual2DRenderSystem> rendering_;
+    // The manager whose registry this one uses (Initialize); null for one with its own.
+    Borrowed<ScreenVisual2DManager> sharedImages_;
     Size viewportSize_{};
     // One id scope for every canvas of this manager, lent to each; declared before canvases_, so it outlives
     // their nodes.
@@ -8276,6 +8289,133 @@ private:
 } // namespace PhantomCore
 // ===== END Engine\Core\Rendering\RenderContext.h =====
 
+// ===== BEGIN Engine\Core\Rendering\OffscreenRendering.h =====
+
+
+#include <functional>
+#include <future>
+
+namespace PhantomCore
+{
+// Draws frames into a picture of their own instead of the window: the same passes, so the pixels are those a window of
+// that size would show. EngineServices::offscreen lends it. For pictures nobody watches being made, such as the frames
+// of a video file; it goes on while the window is minimized. Calls belong to the game-loop thread.
+class IOffscreenRenderer
+{
+public:
+    virtual ~IOffscreenRenderer() = default;
+
+    // Runs draw once with the RenderContext of a new frame of this size (as IGameClient::Render gets the window's) and
+    // submits it. Call it outside Render, where no frame is open. An empty size, or one past the largest texture, is a
+    // broken contract. The image completes like RenderContext::ReadImage's: at a later frame, the window's or one drawn
+    // here, or at Finish. Consecutive frames of one size share a target, which stays until Finish.
+    [[nodiscard]] virtual std::shared_future<RgbaImage> RenderImage(
+        WindowResolution size, const ClearColor& clearColor, const std::function<void(const RenderContext&)>& draw) = 0;
+    // Waits for the GPU, completes every image asked for and lets the target go: the end of a series of frames.
+    virtual void Finish() = 0;
+
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept { return borrows_; }
+
+private:
+    // In the interface, so every implementation lends itself; checked after the implementation's members are gone.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
+};
+
+} // namespace PhantomCore
+// ===== END Engine\Core\Rendering\OffscreenRendering.h =====
+
+// ===== BEGIN Engine\Core\Video\VideoFile.h =====
+
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <future>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string_view>
+
+// Video files the engine writes: MP4 with H.264 pictures and AAC stereo sound, made by the encoders in Windows.
+// A file is written under a temporary name in the same folder and then renamed, so the final path never holds a
+// half-written file and an existing file is never replaced.
+namespace PhantomCore
+{
+struct VideoFileSettings final
+{
+    std::filesystem::path path;
+    // The size of every frame. H.264 stores even sizes, so an odd side loses its last row or column.
+    WindowResolution size;
+    std::uint32_t framesPerSecond{60};
+    std::uint32_t videoBitsPerSecond{16'000'000};
+    // 44100 or 48000.
+    std::uint32_t soundSampleRate{48'000};
+};
+
+enum class VideoFileOutcome : std::uint8_t
+{
+    Saved,
+    // The file was not written; errorCode and step say why.
+    Failed,
+    // Cancel, or the writer went before End.
+    Cancelled,
+};
+
+struct VideoFileResult final
+{
+    VideoFileOutcome outcome{VideoFileOutcome::Failed};
+    // The HRESULT of the step that failed; 0 unless outcome is Failed.
+    std::int32_t errorCode{};
+    // What failed, in English, for logs; empty unless outcome is Failed. It views static text.
+    std::string_view step;
+};
+
+// A picture for one video frame, already completed (RenderContext::ReadImage, IOffscreenRenderer::RenderImage).
+// Shared because one picture may stand in several frames and the writer's thread reads it after the caller let go.
+using VideoPicture = std::shared_future<RgbaImage>;
+
+// Writes one video file on a thread of its own: it takes frames and sound in the order they play, and the caller polls
+// how far it is. Every call belongs to the thread that made it.
+class VideoFileWriter final
+{
+public:
+    // Frames that may wait at once. Each keeps its picture in memory, so the caller stops drawing while TakesFrame is
+    // false.
+    static constexpr std::size_t MaxWaitingFrames = 8;
+
+    // Settings that cannot describe a video (no size, no rate) are a broken contract.
+    explicit VideoFileWriter(VideoFileSettings settings);
+    // Cancels a file that has not ended and waits for the thread, at most for the frame it is writing.
+    ~VideoFileWriter();
+    VideoFileWriter(const VideoFileWriter&) = delete;
+    VideoFileWriter& operator=(const VideoFileWriter&) = delete;
+
+    [[nodiscard]] bool TakesFrame() const noexcept;
+    // The next frame. A picture that is not completed or not of the file's size is a broken contract.
+    void AddFrame(VideoPicture picture);
+    // The next frame as a mix of two pictures: `share` (0..1) of `to` over `from`.
+    void AddMixedFrame(VideoPicture from, VideoPicture to, float share);
+    // The next sound: interleaved stereo samples. Give a frame's sound before the frame, so the two stay together.
+    void AddSound(std::span<const float> samples);
+    // Nothing more comes: the file is completed and gets its name.
+    void End();
+    // Stops and removes what was written. Result tells when.
+    void Cancel() noexcept;
+
+    // Empty until the file has ended.
+    [[nodiscard]] std::optional<VideoFileResult> Result() const noexcept;
+    [[nodiscard]] std::uint64_t WrittenFrames() const noexcept;
+
+private:
+    class Worker;
+    std::unique_ptr<Worker> worker_;
+};
+
+} // namespace PhantomCore
+// ===== END Engine\Core\Video\VideoFile.h =====
+
 // ===== BEGIN Engine\Graphics.D3D12\Visual2D\Visual2DRendering.h =====
 
 // Client-facing Visual2D rendering service. The engine owns one concrete
@@ -8988,6 +9128,7 @@ struct EngineServices
     IWindowControl *windowControl{}; // Nullable in offscreen/test contexts.
     IRenderRateControl *renderRateControl{}; // Nullable in offscreen/test contexts.
     ITextInputHost *textInput{}; // Nullable in offscreen/test contexts.
+    IOffscreenRenderer *offscreen{}; // Nullable in test contexts.
     // Lends this object to Borrowed (see BorrowAnchor): a SceneManager borrows it from Initialize to Shutdown.
     [[nodiscard]] const BorrowAnchor &Borrows() const noexcept
     {

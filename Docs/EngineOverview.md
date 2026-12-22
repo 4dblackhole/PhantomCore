@@ -276,6 +276,7 @@ API별 구현은 그 backend 프로젝트에 둔다.
 | [Collision](Collision.md) | 충돌 타입과 질의 계약 |
 | [TextRendering](TextRendering.md) | 글꼴·글자·glyph atlas 수명 |
 | [ImageReadback](ImageReadback.md) | 완료된 화면 프레임을 CPU 이미지로 읽기, PNG 파일로 저장 |
+| [VideoExport](VideoExport.md) | 창 밖에 그리기, 소리를 파일용으로 섞기, MP4 쓰기 |
 | [Visual2DArchitecture](Visual2DArchitecture.md) | Sprite·위젯·Canvas·입력 구조 |
 | [Visual2DRendererLifecycle](Visual2DRendererLifecycle.md) | Visual2D renderer 소유와 Scene 경계 |
 | [Visual2DPerformanceAndOwnership](Visual2DPerformanceAndOwnership.md) | BVH, 최소 Canvas, Z-Order, GPU 소유 |

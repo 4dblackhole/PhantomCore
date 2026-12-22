@@ -5,6 +5,7 @@
 #include "Input/Input.h"
 #include "Input/TextInputHost.h"
 #include "Mesh/MeshRendering.h"
+#include "Rendering/OffscreenRendering.h"
 #include "Rendering/ReleasedImageCache.h"
 #include "Rendering/RenderContext.h"
 #include "System/AudioSystem.h"
@@ -117,6 +118,7 @@ struct EngineServices
     IWindowControl *windowControl{}; // Nullable in offscreen/test contexts.
     IRenderRateControl *renderRateControl{}; // Nullable in offscreen/test contexts.
     ITextInputHost *textInput{}; // Nullable in offscreen/test contexts.
+    IOffscreenRenderer *offscreen{}; // Nullable in test contexts.
     // Lends this object to Borrowed (see BorrowAnchor): a SceneManager borrows it from Initialize to Shutdown.
     [[nodiscard]] const BorrowAnchor &Borrows() const noexcept
     {

@@ -157,6 +157,7 @@
     <ClCompile Include="..\Engine\Graphics.D3D12\Texture\ImageFileDecoding.cpp" />
     <ClCompile Include="..\Engine\Graphics.D3D12\Renderer\FrameFence.cpp" />
     <ClCompile Include="..\Engine\Graphics.D3D12\Texture\ImageFileEncoding.cpp" />
+    <ClCompile Include="..\Engine\Platform.Win32\System\PendingFile.cpp" />
     <ClCompile Include="..\Engine\Core\Text\SearchText.cpp" />
     <ClCompile Include="..\Engine\Core\Text\TextEditCommands.cpp" />
     <ClCompile Include="..\Engine\Core\Visual2D\Visual2DKeyboardRouter.cpp" />

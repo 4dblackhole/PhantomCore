@@ -2,11 +2,16 @@
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
     <Filter Include="Rendering" />
+    <Filter Include="Video" />
     <ClInclude Include="Rendering\ImageMipChain.h"><Filter>Rendering</Filter></ClInclude>
     <ClInclude Include="Rendering\ImageFit.h"><Filter>Rendering</Filter></ClInclude>
     <ClInclude Include="Rendering\ImageFileStamp.h"><Filter>Rendering</Filter></ClInclude>
     <ClInclude Include="Rendering\ReleasedImageCache.h"><Filter>Rendering</Filter></ClInclude>
     <ClInclude Include="Rendering\ImageReadback.h"><Filter>Rendering</Filter></ClInclude>
+    <ClInclude Include="Rendering\OffscreenRendering.h"><Filter>Rendering</Filter></ClInclude>
+    <ClInclude Include="Video\Nv12Conversion.h"><Filter>Video</Filter></ClInclude>
+    <ClInclude Include="Video\Mp4Encoder.h"><Filter>Video</Filter></ClInclude>
+    <ClInclude Include="Video\VideoFile.h"><Filter>Video</Filter></ClInclude>
     <ClInclude Include="Rendering\ImageFile.h"><Filter>Rendering</Filter></ClInclude>
     <ClInclude Include="Rendering\RenderContext.h"><Filter>Rendering</Filter></ClInclude>
     <ClInclude Include="Visual2D\ScreenVisual2DManager.h"><Filter>Visual2D</Filter></ClInclude>
@@ -108,6 +113,9 @@
     <ClCompile Include="App\Engine.cpp">
       <Filter>App</Filter>
     </ClCompile>
+    <ClCompile Include="Video\Nv12Conversion.cpp"><Filter>Video</Filter></ClCompile>
+    <ClCompile Include="Video\Mp4Encoder.cpp"><Filter>Video</Filter></ClCompile>
+    <ClCompile Include="Video\VideoFile.cpp"><Filter>Video</Filter></ClCompile>
     <ClCompile Include="App\MainLoopWatch.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="Client\IGameClient.cpp">
       <Filter>Client</Filter>

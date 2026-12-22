@@ -197,6 +197,14 @@ void ScreenVisual2DManager::Initialize(
     viewportSize_ = viewportSize;
 }
 
+void ScreenVisual2DManager::Initialize(ScreenVisual2DManager& images, const Size viewportSize)
+{
+    if (images.rendering_ == nullptr || &images == this)
+        FailContract("A shared image registry must belong to another initialized ScreenVisual2DManager.");
+    Initialize(*images.rendering_, viewportSize);
+    sharedImages_ = Borrowed<ScreenVisual2DManager>(images);
+}
+
 void ScreenVisual2DManager::Shutdown() noexcept
 {
     // A second Shutdown (the destructor's) keeps the last run's report.
@@ -210,6 +218,7 @@ void ScreenVisual2DManager::Shutdown() noexcept
     // values again.
     leases_.clear();
     ++generation_;
+    sharedImages_.Reset();
     rendering_.Reset();
     viewportSize_ = {};
 }
@@ -312,6 +321,8 @@ std::variant<ImageHandle, std::string> ScreenVisual2DManager::FindOrLoad(const s
 std::variant<ImageLease, std::string> ScreenVisual2DManager::TryLeaseImage(const std::filesystem::path& path,
                                                                            const ImageFit fit)
 {
+    if (sharedImages_)
+        return sharedImages_->TryLeaseImage(path, fit);
     std::variant<ImageHandle, std::string> found = FindOrLoad(path, fit);
     if (std::string* const failure = std::get_if<std::string>(&found))
         return std::move(*failure);
@@ -321,6 +332,8 @@ std::variant<ImageLease, std::string> ScreenVisual2DManager::TryLeaseImage(const
 std::variant<ImageLease, std::string> ScreenVisual2DManager::LeasePixelImage(
     const std::uint32_t width, const std::uint32_t height, const std::span<const std::uint8_t> rgba8)
 {
+    if (sharedImages_)
+        return sharedImages_->LeasePixelImage(width, height, rgba8);
     if (rendering_ == nullptr)
         FailContract("Pixel images require an initialized Visual2D manager.");
     std::variant<ImageHandle, std::string> made = rendering_->CreatePixelImage(width, height, rgba8);
@@ -331,6 +344,8 @@ std::variant<ImageLease, std::string> ScreenVisual2DManager::LeasePixelImage(
 
 ImageAliasLease ScreenVisual2DManager::LeaseAlias(const std::filesystem::path& path, const ImageLease& target)
 {
+    if (sharedImages_)
+        return sharedImages_->LeaseAlias(path, target);
     if (rendering_ == nullptr || !Owns(target))
         return {};
     const auto use = leases_.find(target.Get().value);

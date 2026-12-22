@@ -4,6 +4,7 @@
     <Filter Include="Shared" />
     <Filter Include="Shared\Contract" />
     <Filter Include="Core\Rendering" />
+    <Filter Include="Core\Video" />
     <Filter Include="Core\Diagnostics" />
     <Filter Include="Platform.Win32">
       <UniqueIdentifier>{70888888-8888-4888-8888-888888888801}</UniqueIdentifier>
@@ -98,6 +99,8 @@
     <ClInclude Include="PhantomCore.h" />
     <ClInclude Include="..\Platform.Win32\Input\Input.h"><Filter>Platform.Win32\Input</Filter></ClInclude>
     <ClInclude Include="..\Platform.Win32\System\ComApartment.h"><Filter>Platform.Win32\System</Filter></ClInclude>
+    <ClInclude Include="..\Platform.Win32\System\PendingFile.h"><Filter>Platform.Win32\System</Filter></ClInclude>
+    <ClInclude Include="..\Platform.Win32\System\MediaRuntime.h"><Filter>Platform.Win32\System</Filter></ClInclude>
     <ClInclude Include="..\Platform.Win32\System\UniqueHandle.h"><Filter>Platform.Win32\System</Filter></ClInclude>
     <ClInclude Include="..\Platform.Win32\System\RuntimePaths.h"><Filter>Platform.Win32\System</Filter></ClInclude>
     <ClInclude Include="..\Platform.Win32\System\CrashDump.h"><Filter>Platform.Win32\System</Filter></ClInclude>
@@ -158,8 +161,13 @@
     <ClInclude Include="..\Core\Rendering\ImageFileStamp.h"><Filter>Core\Rendering</Filter></ClInclude>
     <ClInclude Include="..\Core\Rendering\ReleasedImageCache.h"><Filter>Core\Rendering</Filter></ClInclude>
     <ClInclude Include="..\Core\Rendering\ImageReadback.h"><Filter>Core\Rendering</Filter></ClInclude>
+    <ClInclude Include="..\Core\Rendering\OffscreenRendering.h"><Filter>Core\Rendering</Filter></ClInclude>
+    <ClInclude Include="..\Core\Video\Nv12Conversion.h"><Filter>Core\Video</Filter></ClInclude>
+    <ClInclude Include="..\Core\Video\Mp4Encoder.h"><Filter>Core\Video</Filter></ClInclude>
+    <ClInclude Include="..\Core\Video\VideoFile.h"><Filter>Core\Video</Filter></ClInclude>
     <ClInclude Include="..\Core\Rendering\ImageFile.h"><Filter>Core\Rendering</Filter></ClInclude>
     <ClInclude Include="..\Graphics.D3D12\Renderer\FrameImageReadbackQueue.h"><Filter>Graphics.D3D12\Renderer</Filter></ClInclude>
+    <ClInclude Include="..\Graphics.D3D12\Renderer\FrameTarget.h"><Filter>Graphics.D3D12\Renderer</Filter></ClInclude>
     <ClInclude Include="..\Graphics.D3D12\Renderer\FrameImageFileWriter.h"><Filter>Graphics.D3D12\Renderer</Filter></ClInclude>
     <ClInclude Include="..\Graphics.D3D12\Renderer\GpuCrashDumps.h"><Filter>Graphics.D3D12\Renderer</Filter></ClInclude>
     <ClInclude Include="..\Graphics.D3D12\Renderer\FrameDrawRecord.h"><Filter>Graphics.D3D12\Renderer</Filter></ClInclude>
@@ -206,6 +214,8 @@
     <ClCompile Include="Pch.cpp" />
     <ClCompile Include="..\Platform.Win32\Input\Input.cpp"><Filter>Platform.Win32\Input</Filter></ClCompile>
     <ClCompile Include="..\Platform.Win32\System\ComApartment.cpp"><Filter>Platform.Win32\System</Filter></ClCompile>
+    <ClCompile Include="..\Platform.Win32\System\PendingFile.cpp"><Filter>Platform.Win32\System</Filter></ClCompile>
+    <ClCompile Include="..\Platform.Win32\System\MediaRuntime.cpp"><Filter>Platform.Win32\System</Filter></ClCompile>
     <ClCompile Include="..\Platform.Win32\System\UniqueHandle.cpp"><Filter>Platform.Win32\System</Filter></ClCompile>
     <ClCompile Include="..\Platform.Win32\System\RuntimePaths.cpp"><Filter>Platform.Win32\System</Filter></ClCompile>
     <ClCompile Include="..\Platform.Win32\System\CrashDump.cpp"><Filter>Platform.Win32\System</Filter></ClCompile>
@@ -257,6 +267,7 @@
     <ClCompile Include="..\Core\Visual2D\Visual2DWidgets.cpp"><Filter>Core\Visual2D</Filter></ClCompile>
     <ClCompile Include="..\Graphics.D3D12\Renderer\D3D12Renderer.cpp"><Filter>Graphics.D3D12\Renderer</Filter></ClCompile>
     <ClCompile Include="..\Graphics.D3D12\Renderer\FrameImageReadbackQueue.cpp"><Filter>Graphics.D3D12\Renderer</Filter></ClCompile>
+    <ClCompile Include="..\Graphics.D3D12\Renderer\FrameTarget.cpp"><Filter>Graphics.D3D12\Renderer</Filter></ClCompile>
     <ClCompile Include="..\Graphics.D3D12\Renderer\FrameImageFileWriter.cpp"><Filter>Graphics.D3D12\Renderer</Filter></ClCompile>
     <ClCompile Include="..\Core\Rendering\ImageMipChain.cpp"><Filter>Core\Rendering</Filter></ClCompile>
     <ClCompile Include="..\Core\Rendering\ImageFit.cpp"><Filter>Core\Rendering</Filter></ClCompile>
@@ -279,6 +290,9 @@
     <ClCompile Include="..\Core\Client\IGameClient.cpp"><Filter>Core\Client</Filter></ClCompile>
     <ClCompile Include="..\Core\Client\SceneGameClient.cpp"><Filter>Core\Client</Filter></ClCompile>
     <ClCompile Include="..\Core\App\Engine.cpp"><Filter>Core\App</Filter></ClCompile>
+    <ClCompile Include="..\Core\Video\Nv12Conversion.cpp"><Filter>Core\Video</Filter></ClCompile>
+    <ClCompile Include="..\Core\Video\Mp4Encoder.cpp"><Filter>Core\Video</Filter></ClCompile>
+    <ClCompile Include="..\Core\Video\VideoFile.cpp"><Filter>Core\Video</Filter></ClCompile>
     <ClCompile Include="..\Core\App\MainLoopWatch.cpp"><Filter>Core\App</Filter></ClCompile>
     <ClCompile Include="..\Core\System\Camera.cpp"><Filter>Core\System</Filter></ClCompile>
     <ClCompile Include="..\Platform.Win32\System\Borrowed.cpp"><Filter>Platform.Win32\System</Filter></ClCompile>

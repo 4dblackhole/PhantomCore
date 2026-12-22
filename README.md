@@ -19,6 +19,7 @@ Visual Studio 2022, C++20, DirectX 12 기반 Windows 게임 엔진. 게임 전�
 | 빌린 포인터 검사(`Borrowed<T>`, `BorrowAnchor`): Debug에서 빌림이 남은 채 소멸한 객체를 멈춰 알림 | [BorrowedPointers](Docs/BorrowedPointers.md) |
 | Win32 자원 RAII: `UniqueHandle`(HANDLE), `ComApartment`(COM apartment, 던지지 않는 `TryEnter`) | [EngineOverview](Docs/EngineOverview.md) |
 | 완료된 화면 프레임 읽기(`RenderContext::ReadImage`), 프레임·이미지를 PNG 파일로 저장(`RenderContext::SaveImageFile`, `SaveImageFile`) | [ImageReadback](Docs/ImageReadback.md) |
+| 창 밖에 그리기, 소리를 파일용으로 섞기, MP4 쓰기 | [VideoExport](Docs/VideoExport.md) |
 | FPS/UPS·draw 수·루프 시간·그래픽 메모리 표본(`UpdateContext::performance`) | [PerformanceStatistics](Docs/PerformanceStatistics.md) |
 | 진단: 시작 기록, 장치 끊김 보고서, 멈춤 감시, 크래시 덤프(`CrashDumpService`), `BackgroundWork`, `ThrownExceptionWatch`. 엔진은 파일을 만들지 않는다 | [EngineDiagnostics](Docs/EngineDiagnostics.md) |
 
