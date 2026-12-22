@@ -1,14 +1,20 @@
 #include "PixelImageTests.h"
 #include "PhantomCore.h"
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <format>
 #include <future>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
+#include <variant>
 #include <vector>
 
 using namespace PhantomCore;
@@ -135,10 +141,165 @@ namespace
         unsigned frame_{};
     };
 
+    // Replaces a grid of images on every frame, so each frame draws images whose uploads went out just before it while
+    // the GPU still reads the buffers of earlier frames. Every image has its own colour over its opposite: an upload
+    // that read another image's rows, or came after the draw, shows in the capture.
+    class ImageGridClient final : public IGameClient
+    {
+    public:
+        static constexpr std::uint32_t Columns = 3, Cells = Columns * Columns;
+        static constexpr unsigned Rounds = 16;
+        // The rounds captured: the first, the one whose images are the largest, the one after it, and the last.
+        static constexpr unsigned LargeRound = 5;
+        static constexpr std::array CapturedRounds{0U, LargeRound, LargeRound + 1, Rounds - 1};
+        using Captures = std::array<std::shared_future<RgbaImage>, CapturedRounds.size()>;
+
+        explicit ImageGridClient(Captures &captures) : captures_(captures) {}
+        [[nodiscard]] static std::array<std::uint8_t, 3> TopColor(const unsigned round, const std::uint32_t cell)
+        {
+            constexpr unsigned Shades = 5, ShadeStep = 60;
+            const unsigned number = round * Cells + cell;
+            return {static_cast<std::uint8_t>(number % Shades * ShadeStep),
+                    static_cast<std::uint8_t>(number / Shades % Shades * ShadeStep),
+                    static_cast<std::uint8_t>(number / (Shades * Shades) % Shades * ShadeStep)};
+        }
+        [[nodiscard]] static std::array<std::uint8_t, 3> Opposite(const std::array<std::uint8_t, 3> &color)
+        {
+            constexpr int Most = 255;
+            return {static_cast<std::uint8_t>(Most - color[0]), static_cast<std::uint8_t>(Most - color[1]),
+                    static_cast<std::uint8_t>(Most - color[2])};
+        }
+        EngineConfig GetEngineConfig() const override
+        {
+            EngineConfig config;
+            config.showWindow = false;
+            config.windowWidth = Extent;
+            config.windowHeight = Extent;
+            config.autoExitAfterRenderedFrames = Rounds;
+            config.audio.preferredBackend = AudioOutputBackend::NoSound;
+            config.clearColor = {0, 0, 0, 1};
+            return config;
+        }
+        void Initialize(const EngineServices &services) override
+        {
+            rendering_ = &services.visual2DRendering;
+            constexpr float Half = static_cast<float>(Extent) / 2, Side = static_cast<float>(Extent) / Columns;
+            for (std::uint32_t cell = 0; cell < Cells; ++cell)
+            {
+                const float left = static_cast<float>(cell % Columns) * Side - Half;
+                // The first row of cells is the top of the screen; a Canvas's Y points up.
+                const float bottom = Half - static_cast<float>(cell / Columns + 1) * Side;
+                auto &sprite = CreateSprite(canvas_.Root(), {left, bottom, Side, Side});
+                sprite.GetComponent<SpriteVisualComponent>()->SetTint({1, 1, 1, 1});
+                sprites_[cell] = &sprite;
+            }
+        }
+        // The images are made here, outside a frame, as a game's screens make theirs.
+        bool Update(const UpdateContext &) override
+        {
+            if (made_ != drawn_)
+                return true;
+            for (std::uint32_t cell = 0; cell < Cells; ++cell)
+            {
+                const auto image = std::get<ImageHandle>(MakeImage(made_, cell));
+                sprites_[cell]->GetComponent<SpriteVisualComponent>()->SetImage(image);
+                rendering_->ReleaseImage(std::exchange(images_[cell], image));
+            }
+            ++made_;
+            return true;
+        }
+        void Render(const RenderContext &context) override
+        {
+            canvas_.SetViewportSize({static_cast<float>(context.width), static_cast<float>(context.height)});
+            context.visual2DRendering->SubmitScreen(canvas_, context, {}, 0);
+            for (std::size_t capture = 0; capture < CapturedRounds.size(); ++capture)
+                if (CapturedRounds[capture] == drawn_)
+                    captures_[capture] = context.ReadImage();
+            ++drawn_;
+        }
+        void OnResize(std::uint32_t, std::uint32_t) override {}
+        void Shutdown() noexcept override {}
+
+    private:
+        // Eight small images need several shared buffers and the ninth is larger than one. The large round's images
+        // together pass the size at which a batch is submitted without waiting for its frame.
+        [[nodiscard]] std::variant<ImageHandle, std::string> MakeImage(const unsigned round, const std::uint32_t cell)
+        {
+            const bool large = round == LargeRound || cell + 1 == Cells;
+            const std::uint32_t width = large ? 2048 : 512, height = large ? 1024 : 510;
+            const auto top = TopColor(round, cell), bottom = Opposite(top);
+            const std::size_t half = static_cast<std::size_t>(width) * height / 2;
+            std::vector<std::array<std::uint8_t, 4>> pixels(half, {top[0], top[1], top[2], 255});
+            pixels.resize(half * 2, {bottom[0], bottom[1], bottom[2], 255});
+            return rendering_->CreatePixelImage(width, height, {pixels.front().data(), pixels.size() * 4});
+        }
+        Captures &captures_;
+        Visual2DRenderSystem *rendering_{};
+        Visual2DCanvas canvas_{{Extent, Extent}};
+        std::array<Visual2DNode *, Cells> sprites_{};
+        std::array<ImageHandle, Cells> images_{};
+        unsigned made_{}, drawn_{};
+    };
+
     std::array<int, 3> Sample(const RgbaImage &image, std::uint32_t x, std::uint32_t y)
     {
         const std::size_t pixel = (static_cast<std::size_t>(y) * image.width + x) * 4;
         return {image.pixels.at(pixel), image.pixels.at(pixel + 1), image.pixels.at(pixel + 2)};
+    }
+
+    // Runs a client on a thread of its own and adds what went wrong, GPU messages included.
+    void RunClient(std::unique_ptr<IGameClient> client, std::vector<std::string> &failures)
+    {
+        std::packaged_task<int()> run([&] {
+            GraphicsDiagnostics diagnostics;
+            const int result = RunWithGraphicsDiagnostics(std::move(client), diagnostics);
+            for (const auto &message : diagnostics.messages)
+                failures.push_back("GPU: " + message.description);
+            return result != 0 || diagnostics.status == GraphicsDiagnostics::Status::ReadFailed ? 1 : 0;
+        });
+        auto exitCode = run.get_future();
+        std::jthread(std::move(run)).join();
+        if (exitCode.get() != 0)
+            failures.push_back("The engine run failed.");
+    }
+
+    void CheckImageGrid(std::vector<std::string> &failures)
+    {
+        using Grid = ImageGridClient;
+        Grid::Captures captures;
+        RunClient(std::make_unique<Grid>(captures), failures);
+        constexpr std::uint32_t Side = Extent / Grid::Columns;
+        for (std::size_t capture = 0; capture < captures.size(); ++capture)
+        {
+            const unsigned round = Grid::CapturedRounds[capture];
+            if (!captures[capture].valid())
+            {
+                failures.push_back("image grid: no capture of round " + std::to_string(round));
+                continue;
+            }
+            const RgbaImage &image = captures[capture].get();
+            for (std::uint32_t cell = 0; cell < Grid::Cells; ++cell)
+            {
+                const std::uint32_t x = cell % Grid::Columns * Side + Side / 2, y = cell / Grid::Columns * Side;
+                const auto top = Grid::TopColor(round, cell), bottom = Grid::Opposite(top);
+                const auto differs = [](const std::array<int, 3> &shown, const std::array<std::uint8_t, 3> &expected)
+                {
+                    constexpr int Tolerance = 3;
+                    return !std::ranges::equal(shown, expected,
+                                               [](const int a, const int b) { return std::abs(a - b) <= Tolerance; });
+                };
+                const auto check = [&](const std::array<int, 3> &shown, const std::array<std::uint8_t, 3> &expected,
+                                       const char *const half)
+                {
+                    if (differs(shown, expected))
+                        failures.push_back(std::format("image grid: round {}, cell {}, {} half: {},{},{} instead of "
+                                                       "{},{},{}", round, cell, half, shown[0], shown[1], shown[2],
+                                                       expected[0], expected[1], expected[2]));
+                };
+                check(Sample(image, x, y + Side / 4), top, "top");
+                check(Sample(image, x, y + Side * 3 / 4), bottom, "bottom");
+            }
+        }
     }
 } // namespace
 
@@ -148,18 +309,8 @@ int TestPixelImages()
     {
         std::vector<std::string> failures;
         std::shared_future<RgbaImage> first, reused;
-        std::packaged_task<int()> run([&] {
-            GraphicsDiagnostics diagnostics;
-            const int result =
-                RunWithGraphicsDiagnostics(std::make_unique<PixelImageClient>(failures, first, reused), diagnostics);
-            for (const auto &message : diagnostics.messages)
-                failures.push_back("GPU: " + message.description);
-            return result != 0 || diagnostics.status == GraphicsDiagnostics::Status::ReadFailed ? 1 : 0;
-        });
-        auto exitCode = run.get_future();
-        std::jthread(std::move(run)).join();
-        if (exitCode.get() != 0)
-            failures.push_back("The engine run failed.");
+        RunClient(std::make_unique<PixelImageClient>(failures, first, reused), failures);
+        CheckImageGrid(failures);
         const auto check = [&failures](const RgbaImage &image, std::uint32_t x, std::array<int, 3> expected, const char *name) {
             const auto actual = Sample(image, x, Extent / 2);
             for (std::size_t channel = 0; channel < 3; ++channel)
