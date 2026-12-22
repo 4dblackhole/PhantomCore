@@ -13,7 +13,9 @@
 #include "Renderer/GpuCrashDumps.h"
 #include "Renderer/GpuHangTest.h"
 #include "Renderer/GraphicsValidation.h"
+#include "Rendering/OffscreenRendering.h"
 #include "Rendering/ReleasedImageCache.h"
+#include "Renderer/FrameTarget.h"
 #include "Texture/TextureManager.h"
 
 #include <Windows.h>
@@ -39,14 +41,16 @@ class Visual2DRenderSystem;
 class FrameImageReadbackQueue;
 
 // Internal D3D12 frame lifecycle, device, and presentation service.
+// Off-screen frames (IOffscreenRenderer) share the frame ring, the passes and the
+// image readback; they only draw into a target of their own and present nothing.
 // Initialize creates the persistent device/swap-chain objects.  Each
 // BeginFrame/EndFrame pair records and submits one back-buffer frame;
 // Frame-ring allocators and fences prevent reuse while the GPU owns them.
-class D3D12Renderer final
+class D3D12Renderer final : public IOffscreenRenderer
 {
 public:
     D3D12Renderer();
-    ~D3D12Renderer();
+    ~D3D12Renderer() override;
 
     D3D12Renderer(const D3D12Renderer&) = delete;
     D3D12Renderer& operator=(const D3D12Renderer&) = delete;
@@ -69,6 +73,10 @@ public:
     // Closes/submits that list, presents without VSync, and marks the
     // current frame resource with the fence value that protects it.
     void EndFrame();
+    [[nodiscard]] std::shared_future<RgbaImage> RenderImage(
+        WindowResolution size, const ClearColor& clearColor,
+        const std::function<void(const RenderContext&)>& draw) override;
+    void Finish() override;
     void WaitForGpu();
     // Draw calls recorded by the most recently completed BeginFrame/EndFrame.
     [[nodiscard]] std::uint32_t LastFrameDrawCalls() const noexcept { return lastFrameDrawCalls_; }
@@ -117,7 +125,15 @@ private:
     void CreateDescriptorHeaps();
     void CreateRenderTargets();
     void CreateDepthStencil();
-    void UpdateViewport() noexcept;
+    // The steps of a frame. The window's frame transitions and presents its back buffer in between; an off-screen
+    // one goes through them as they are.
+    void OpenFrame();
+    [[nodiscard]] RenderContext BeginDrawing(const D3D12Detail::FrameTarget& target, const ClearColor& clearColor);
+    void RecordSubmissions(const D3D12Detail::FrameTarget& target);
+    void SubmitCommands();
+    void CloseFrame();
+    void TransitionTarget(
+        const D3D12Detail::FrameTarget& target, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after);
     void WaitForFrame(std::uint32_t frameIndex);
     void WaitForSwapChain() const noexcept;
     [[nodiscard]] UINT SwapChainFlags() const noexcept;
@@ -128,10 +144,9 @@ private:
 
     std::uint32_t width_{};
     std::uint32_t height_{};
-    // Slot of the frame ring (allocators, arenas, fences) and the swap chain's
-    // current back buffer. They advance together but are separate numbers.
+    // Slot of the frame ring (allocators, arenas, fences). Off-screen frames use the ring too, so it is not the
+    // swap chain's back buffer index.
     std::uint32_t frameIndex_{};
-    std::uint32_t backBufferIndex_{};
     std::uint64_t nextRenderIndex_{1};
     std::uint32_t rtvDescriptorSize_{};
     bool tearingSupported_{};
@@ -139,7 +154,8 @@ private:
     bool deviceRemovedDataRequested_{};
     bool gpuCrashDumpsRequested_{};
     bool hangRequested_{};
-    bool frameOpen_{};
+    // The target of the frame being recorded; empty while no frame is open.
+    std::optional<D3D12Detail::FrameTarget> openFrame_;
     std::uint32_t lastFrameDrawCalls_{};
     std::uint32_t lastFrameDescriptorHeapBinds_{};
     GraphicsDeviceDiagnosticsConfig graphics_;
@@ -159,8 +175,6 @@ private:
 
     DXGI_FORMAT renderTargetFormat_{DXGI_FORMAT_R8G8B8A8_UNORM};
     DXGI_FORMAT depthStencilFormat_{DXGI_FORMAT_D32_FLOAT};
-    D3D12_VIEWPORT viewport_{};
-    D3D12_RECT scissorRectangle_{};
 
     Microsoft::WRL::ComPtr<IDXGIFactory6> factory_;
     // Kept for the diagnostics: its description and the memory queries.
@@ -173,6 +187,8 @@ private:
     std::array<Microsoft::WRL::ComPtr<ID3D12Resource>, MaximumSwapChainBuffers>
         renderTargets_{};
     Microsoft::WRL::ComPtr<ID3D12Resource> depthStencil_;
+    // Made by the first off-screen frame of a size and kept until Finish.
+    std::optional<D3D12Detail::OffscreenTarget> offscreen_;
     std::array<Microsoft::WRL::ComPtr<ID3D12CommandAllocator>, D3D12Detail::FrameCount>
         commandAllocators_{};
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> commandList_;

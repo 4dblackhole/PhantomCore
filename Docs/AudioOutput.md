@@ -11,7 +11,7 @@ FMOD 타입은 `Engine/Audio/Backend/Fmod` 안에만 있다. 재생·버스·효
 
 ## Output API와 driver 선택
 
-- `RequestedOutput()`은 요청(`Automatic`, `Wasapi`, `Asio`, `NoSound`), `ActiveOutput()`은 FMOD가 고른 실제 output이다.
+- `RequestedOutput()`은 요청(`Automatic`, `Wasapi`, `Asio`, `NoSound`, `Offline`), `ActiveOutput()`은 FMOD가 고른 실제 output이다.
 - `OutputDrivers()`는 정보를 읽은 driver와 그 index다. 읽지 못한 driver는 Debug Output에 `[PhantomCore.Audio]`를 남기고 뺀다.
 - `ActiveDriverIndex()`는 쓰는 장치가 없으면 비어 있다. `AudioConfig::driverIndex`가 비면 기본 장치를 쓴다.
 - `SetOutputBackend()`는 같은 FMOD system에서 output을 바꾼다. 요청이 지금과 같으면 아무것도 하지 않는다.
@@ -19,6 +19,7 @@ FMOD 타입은 `Engine/Audio/Backend/Fmod` 안에만 있다. 재생·버스·효
 - `SetOutputDriver()`는 캐시한 목록으로 index를 검증한다. 목록을 다시 읽지 않는다.
 - fallback은 `AudioSystem::Initialize`의 정책이다. backend는 받은 요청만 실행한다.
   ASIO 실패 → WASAPI 기본 장치(`fallBackToWasapi`) → NoSound(`allowNoSoundFallback`). 둘 다 기본 true다.
+- `Offline`은 장치 없이 `Update`마다 한 블록만 섞는 output이다([VideoExport](VideoExport.md#소리를-파일용으로-섞기)). fallback으로 고르지 않는다.
 - 장치 목록이 바뀌면 다음 `Update`가 목록을 다시 읽는다. 쓰던 장치(이름으로 찾음)가 있으면 유지하고(index는 바뀔 수 있음),
   없으면 driver 0(시스템 기본 장치)으로 바꾼다. 어느 경우든 엔진 기록에 `audio: …` 한 줄을 남긴다
   (`AudioSystem::TakeRecords` → `IEngineDiagnosticSink::OnEngineRecord`).

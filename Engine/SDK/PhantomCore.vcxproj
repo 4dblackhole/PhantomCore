@@ -81,6 +81,8 @@
     <ClInclude Include="PhantomCore.h" />
     <ClInclude Include="..\Platform.Win32\Input\Input.h" />
     <ClInclude Include="..\Platform.Win32\System\ComApartment.h" />
+    <ClInclude Include="..\Platform.Win32\System\PendingFile.h" />
+    <ClInclude Include="..\Platform.Win32\System\MediaRuntime.h" />
     <ClInclude Include="..\Platform.Win32\System\UniqueHandle.h" />
     <ClInclude Include="..\Platform.Win32\System\RuntimePaths.h" />
     <ClInclude Include="..\Platform.Win32\System\CrashDump.h" />
@@ -141,8 +143,13 @@
     <ClInclude Include="..\Core\Rendering\ImageFileStamp.h" />
     <ClInclude Include="..\Core\Rendering\ReleasedImageCache.h" />
     <ClInclude Include="..\Core\Rendering\ImageReadback.h" />
+    <ClInclude Include="..\Core\Rendering\OffscreenRendering.h" />
+    <ClInclude Include="..\Core\Video\Nv12Conversion.h" />
+    <ClInclude Include="..\Core\Video\Mp4Encoder.h" />
+    <ClInclude Include="..\Core\Video\VideoFile.h" />
     <ClInclude Include="..\Core\Rendering\ImageFile.h" />
     <ClInclude Include="..\Graphics.D3D12\Renderer\FrameImageReadbackQueue.h" />
+    <ClInclude Include="..\Graphics.D3D12\Renderer\FrameTarget.h" />
     <ClInclude Include="..\Graphics.D3D12\Renderer\FrameImageFileWriter.h" />
     <ClInclude Include="..\Graphics.D3D12\Renderer\GpuCrashDumps.h" />
     <ClInclude Include="..\Graphics.D3D12\Renderer\FrameDrawRecord.h" />
@@ -198,6 +205,8 @@
     <ClCompile Include="..\Platform.Win32\Input\Win32TextInputHost.cpp" />
     <ClInclude Include="..\Platform.Win32\Input\Win32TextInputHost.h" />
     <ClCompile Include="..\Platform.Win32\System\ComApartment.cpp" />
+    <ClCompile Include="..\Platform.Win32\System\PendingFile.cpp" />
+    <ClCompile Include="..\Platform.Win32\System\MediaRuntime.cpp" />
     <ClCompile Include="..\Platform.Win32\System\UniqueHandle.cpp" />
     <ClCompile Include="..\Platform.Win32\System\RuntimePaths.cpp" />
     <ClCompile Include="..\Platform.Win32\System\CrashDump.cpp" />
@@ -253,6 +262,7 @@
     <ClCompile Include="..\Core\Visual2D\Visual2DWidgets.cpp" />
     <ClCompile Include="..\Graphics.D3D12\Renderer\D3D12Renderer.cpp" />
     <ClCompile Include="..\Graphics.D3D12\Renderer\FrameImageReadbackQueue.cpp" />
+    <ClCompile Include="..\Graphics.D3D12\Renderer\FrameTarget.cpp" />
     <ClCompile Include="..\Graphics.D3D12\Renderer\FrameImageFileWriter.cpp" />
     <ClCompile Include="..\Graphics.D3D12\Renderer\GpuCrashDumps.cpp" />
     <ClCompile Include="..\Graphics.D3D12\Renderer\FrameDrawRecord.cpp" />
@@ -271,6 +281,9 @@
     <ClCompile Include="..\Core\Client\IGameClient.cpp" />
     <ClCompile Include="..\Core\Client\SceneGameClient.cpp" />
     <ClCompile Include="..\Core\App\Engine.cpp" />
+    <ClCompile Include="..\Core\Video\Nv12Conversion.cpp" />
+    <ClCompile Include="..\Core\Video\Mp4Encoder.cpp" />
+    <ClCompile Include="..\Core\Video\VideoFile.cpp" />
     <ClCompile Include="..\Core\App\MainLoopWatch.cpp" />
     <ClCompile Include="..\Core\System\Camera.cpp" />
     <ClCompile Include="..\Platform.Win32\System\Borrowed.cpp" />

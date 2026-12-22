@@ -127,6 +127,7 @@
     <ClInclude Include="App\ContractCases.h" />
     <ClCompile Include="App\GraphicsContractTests.cpp" />
     <ClCompile Include="App\ImageReadbackTests.cpp" />
+    <ClCompile Include="App\VideoExportTests.cpp" />
     <ClCompile Include="App\ImageFileSaveTests.cpp" />
     <ClCompile Include="App\PointerClaimTests.cpp" />
     <ClCompile Include="App\SceneManagerTests.cpp" />
@@ -148,6 +149,7 @@
     <ClInclude Include="App\FileImageTests.h" />
     <ClInclude Include="App\GraphicsContractTests.h" />
     <ClInclude Include="App\ImageReadbackTests.h" />
+    <ClInclude Include="App\VideoExportTests.h" />
     <ClInclude Include="App\ImageFileSaveTests.h" />
     <ClInclude Include="App\PointerClaimTests.h" />
     <ClInclude Include="App\HeadlessRunTests.h" />

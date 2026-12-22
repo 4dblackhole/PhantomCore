@@ -60,7 +60,7 @@ void FrameDrawRecorder::BeginFrame(const std::uint32_t frameIndex, const std::ui
     frame.notes.clear();
 }
 
-void FrameDrawRecorder::DescribeTarget(const std::uint32_t backBuffer, const std::uint32_t width,
+void FrameDrawRecorder::DescribeTarget(const std::optional<std::uint32_t> backBuffer, const std::uint32_t width,
     const std::uint32_t height, const std::uint64_t finishedFence) noexcept
 {
     // Unrecorded frames (the record is off) keep nothing.
@@ -125,7 +125,8 @@ void FrameDrawRecorder::Describe(std::vector<std::string>& lines, std::vector<st
             continue;
         const FrameHeader& header = *frame->header;
         lines.push_back("frame " + std::to_string(header.renderIndex) + " (ring slot " + std::to_string(header.slot) +
-            ", back buffer " + std::to_string(header.backBuffer) + " " + std::to_string(header.width) + "x" +
+            (header.backBuffer ? ", back buffer " + std::to_string(*header.backBuffer) : std::string(", off-screen")) + " " +
+            std::to_string(header.width) + "x" +
             std::to_string(header.height) + ", fence " +
             (header.fence ? std::to_string(*header.fence) : std::string("not submitted")) +
             ", the GPU had finished fence " + std::to_string(header.finishedFence) + " when it began): " +

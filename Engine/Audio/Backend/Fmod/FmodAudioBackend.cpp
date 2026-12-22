@@ -28,12 +28,22 @@ namespace
         FMOD_OUTPUTTYPE fmod;
         std::string_view name;
     };
-    constexpr std::array<OutputEntry, 4> Outputs{{
+    constexpr std::array<OutputEntry, 5> Outputs{{
         {AudioOutputBackend::Automatic, FMOD_OUTPUTTYPE_AUTODETECT, "Automatic"},
         {AudioOutputBackend::Wasapi, FMOD_OUTPUTTYPE_WASAPI, "WASAPI"},
         {AudioOutputBackend::Asio, FMOD_OUTPUTTYPE_ASIO, "ASIO"},
         {AudioOutputBackend::NoSound, FMOD_OUTPUTTYPE_NOSOUND, "NoSound"},
+        {AudioOutputBackend::Offline, FMOD_OUTPUTTYPE_NOSOUND_NRT, "Offline"},
     }};
+
+    // The Offline mixer's rate when none is asked for: it has no device whose rate it could take.
+    constexpr int OfflineSampleRate = 48000;
+
+    // Whether the output plays on a device that a driver list describes.
+    [[nodiscard]] bool HasDevices(const AudioOutputBackend backend) noexcept
+    {
+        return backend != AudioOutputBackend::NoSound && backend != AudioOutputBackend::Offline;
+    }
 
     const OutputEntry& OutputOf(const AudioOutputBackend backend) noexcept
     {
@@ -588,11 +598,12 @@ std::optional<std::string> FmodAudioBackend::InitializeMixer(
         return FmodDetail::MakeFmodError("FMOD::System::setOutput", result);
     }
 
-    if (sampleRate)
+    const bool offline = output == AudioOutputBackend::Offline;
+    if (sampleRate || offline)
     {
         result = system_->setSoftwareFormat(
-            *sampleRate,
-            FMOD_SPEAKERMODE_DEFAULT,
+            sampleRate.value_or(OfflineSampleRate),
+            offline ? FMOD_SPEAKERMODE_STEREO : FMOD_SPEAKERMODE_DEFAULT,
             0);
         if (result != FMOD_OK)
         {
@@ -610,7 +621,7 @@ std::optional<std::string> FmodAudioBackend::InitializeMixer(
             result);
     }
 
-    if (driverIndex.has_value() && output != AudioOutputBackend::NoSound)
+    if (driverIndex.has_value() && HasDevices(output))
     {
         result = system_->setDriver(*driverIndex);
         if (result != FMOD_OK)
@@ -623,7 +634,8 @@ std::optional<std::string> FmodAudioBackend::InitializeMixer(
     // later live switch to ASIO has the application handle FMOD expects.
     result = system_->init(
         maxVirtualChannels_,
-        FMOD_INIT_NORMAL,
+        // Offline mixes faster than FMOD's stream thread follows, so its streams are read by update too.
+        offline ? FMOD_INIT_STREAM_FROM_UPDATE : FMOD_INIT_NORMAL,
         nativeWindowHandle_);
     if (result != FMOD_OK)
     {
@@ -733,7 +745,7 @@ std::optional<std::string> FmodAudioBackend::EnumerateCurrentDrivers()
 {
     currentDrivers_.clear();
     driverCount_ = 0;
-    if (activeOutput_ == AudioOutputBackend::NoSound)
+    if (!HasDevices(activeOutput_))
     {
         return std::nullopt;
     }
@@ -889,6 +901,9 @@ void FmodAudioBackend::AttachMixerClockProbe() noexcept
         DebugLog(FmodDetail::MakeFmodError("FMOD::System::createDSP", result));
         return;
     }
+    // A silent mix would reach the probe in one channel; what Offline gives out is always stereo.
+    if (activeOutput_ == AudioOutputBackend::Offline)
+        static_cast<void>(probe->setChannelFormat(FMOD_CHANNELMASK_STEREO, 2, FMOD_SPEAKERMODE_STEREO));
     result = masterChannelGroup_->addDSP(FMOD_CHANNELCONTROL_DSP_HEAD, probe);
     if (result != FMOD_OK)
     {

@@ -153,6 +153,10 @@ public:
     void Initialize(
         Visual2DRenderSystem& rendering,
         Size viewportSize);
+    // Canvases of its own over the image registry of `images`: every lease and alias made here is one of that manager,
+    // so an image two screens share is released when the last of both lets go. For a second set of screens beside the
+    // window's (frames drawn off screen). `images` is initialized and outlives this run.
+    void Initialize(ScreenVisual2DManager& images, Size viewportSize);
     void Shutdown() noexcept;
 
     [[nodiscard]] ScreenCanvasId CreateCanvas(
@@ -230,6 +234,8 @@ private:
     // The renderer's Visual2D system, borrowed from Run's EngineServices. Run keeps the renderer alive until
     // after the Client's Shutdown, and Shutdown clears this.
     Borrowed<Visual2DRenderSystem> rendering_;
+    // The manager whose registry this one uses (Initialize); null for one with its own.
+    Borrowed<ScreenVisual2DManager> sharedImages_;
     Size viewportSize_{};
     // One id scope for every canvas of this manager, lent to each; declared before canvases_, so it outlives
     // their nodes.

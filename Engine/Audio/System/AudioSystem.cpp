@@ -4,6 +4,7 @@
 
 #include <Windows.h>
 
+#include <algorithm>
 #include <utility>
 
 
@@ -325,8 +326,15 @@ AudioClockSnapshot AudioSystem::CaptureClockSnapshot() noexcept
 {
     LARGE_INTEGER counter{};
     LARGE_INTEGER frequency{};
-    QueryPerformanceCounter(&counter);
     QueryPerformanceFrequency(&frequency);
+    if (ActiveOutput() == AudioOutputBackend::Offline)
+    {
+        const std::uint64_t mixed = DspClock();
+        const int rate = std::max(SampleRate(), 1);
+        const auto ticks = static_cast<std::int64_t>(mixed) * frequency.QuadPart / rate;
+        return AudioClockSnapshot{mixed, rate, ticks, frequency.QuadPart, true};
+    }
+    QueryPerformanceCounter(&counter);
     const AudioMixerClockEstimate clock = backend_ != nullptr
         ? backend_->EstimateDspClock(counter.QuadPart)
         : AudioMixerClockEstimate{};
