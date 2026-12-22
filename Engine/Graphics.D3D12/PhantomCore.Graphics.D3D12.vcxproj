@@ -84,6 +84,7 @@
     <ClInclude Include="Texture\ImageFileDecoding.h" />
     <ClInclude Include="Texture\ImageFileEncoding.h" />
     <ClInclude Include="Texture\TextureManager.h" />
+    <ClInclude Include="Texture\TextureUploadQueue.h" />
     <ClInclude Include="Text\TextRendering.h" />
     <ClInclude Include="Shader\ShaderCompiler.h" />
     <ClInclude Include="Shader\Generated\BuiltInShaders.inl" />
@@ -103,6 +104,7 @@
     <ClCompile Include="Texture\ImageFileDecoding.cpp" />
     <ClCompile Include="Texture\ImageFileEncoding.cpp" />
     <ClCompile Include="Texture\TextureManager.cpp" />
+    <ClCompile Include="Texture\TextureUploadQueue.cpp" />
     <ClCompile Include="Text\TextRendering.cpp" />
     <ClCompile Include="Shader\ShaderCompiler.cpp" />
     <ClCompile Include="Visual2D\Visual2DRendering.cpp" />
