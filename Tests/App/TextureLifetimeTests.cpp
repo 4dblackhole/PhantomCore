@@ -113,11 +113,29 @@ namespace
             firstUpload_ = upload;
             upload.reset();
             Require(!firstUpload_.expired(), "A submitted upload must retain its descriptor lease until its fence.");
+            RequireBlocksReturnWithoutFrames(paths);
             report_.retained = RequireTextures(textures_->TryLoadTextureSet(paths));
             const auto originalSize = report_.retained->Size();
             const auto missing = textures_->TryAppendTexture(report_.retained, imagePath_.parent_path() / L"missing.png");
             Require(std::holds_alternative<std::string>(missing) && report_.retained->Size() == originalSize,
                 "A missing image file must be returned as a reason and leave the set unchanged.");
+        }
+        // No frame is drawn here, as behind a minimized window. More sets than the heap has blocks are made and released,
+        // so each one's upload has to reach the GPU without a frame for its block to come back.
+        void RequireBlocksReturnWithoutFrames(const std::array<std::filesystem::path, 1> &paths)
+        {
+            constexpr int MoreThanEveryBlock = 200;
+            constexpr std::chrono::seconds Patience{5};
+            for (int made = 0; made < MoreThanEveryBlock; ++made)
+            {
+                const auto deadline = std::chrono::steady_clock::now() + Patience;
+                while (std::holds_alternative<std::string>(textures_->TryLoadTextureSet(paths)))
+                {
+                    Require(std::chrono::steady_clock::now() < deadline,
+                            "The blocks of released sets must come back while no frame is drawn.");
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+            }
         }
         bool Update(const UpdateContext &context) override
         {

@@ -1,6 +1,7 @@
 #include "Renderer/D3D12Renderer.h"
 #include "Mesh/D3D12MeshRendering.h"
 #include "Text/D3D12TextRendering.h"
+#include "Texture/D3D12TextureRendering.h"
 #include "Renderer/FrameImageReadbackQueue.h"
 #include "Renderer/D3D12Error.h"
 #include "Contract/ContractFailure.h"
@@ -453,6 +454,8 @@ void D3D12Renderer::EndFrame()
     RequireSucceeded(
         commandList_->Close(),
         "ID3D12GraphicsCommandList::Close");
+    // Images loaded since the last frame, before the draws that read them.
+    TextureRenderingBackend::SubmitUploads(meshRenderSystem_->Textures());
     ID3D12CommandList* commandLists[]{commandList_.Get()};
     commandQueue_->ExecuteCommandLists(1, commandLists);
     imageReadbacks_->MarkSubmitted();

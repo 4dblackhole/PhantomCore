@@ -26,6 +26,9 @@ struct TextureRenderingBackend final
                            ID3D12CommandQueue& commandQueue, D3D12Detail::FrameDrawRecorder* frameDraws);
     static void Shutdown(TextureManager& textures) noexcept;
     static void CollectCompletedUploads(TextureManager& textures);
+    // Sends the image copies recorded so far to the queue. The renderer calls it before it submits a frame, whose
+    // draws may read those images.
+    static void SubmitUploads(TextureManager& textures);
     [[nodiscard]] static ID3D12DescriptorHeap* DescriptorHeap(
         const TextureManager& textures) noexcept;
     [[nodiscard]] static D3D12_GPU_DESCRIPTOR_HANDLE GpuDescriptorStart(

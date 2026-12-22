@@ -5,11 +5,8 @@
 #include <unordered_map>
 #include "Texture/D3D12TextureRendering.h"
 #include "Texture/ImageFileDecoding.h"
+#include "Texture/TextureUploadQueue.h"
 #include "Renderer/D3D12Error.h"
-#include "Renderer/CommandAllocator.h"
-#include "Renderer/FenceWait.h"
-#include "System/UniqueHandle.h"
-#include "Renderer/MappedBuffer.h"
 #include "Renderer/FrameDrawRecord.h"
 #include "Renderer/D3D12ResourceDescriptions.h"
 #include "Rendering/ImageFit.h"
@@ -19,7 +16,6 @@
 #include <Windows.h>
 #include <wrl/client.h>
 
-#include <deque>
 #include <future>
 #include <map>
 
@@ -80,8 +76,6 @@ namespace
         nullView.Texture2D.MipLevels = 1;
         device.CreateShaderResourceView(nullptr, &nullView, descriptor);
     }
-
-    using D3D12Detail::BufferDescription;
 
     [[nodiscard]] D3D12_RESOURCE_DESC TextureDescription(
         const std::uint32_t width,
@@ -242,11 +236,12 @@ struct TextureManager::Impl final
     {
         return {image.width, image.height, image.pixels, image.levels, image.reduced, image.stamp};
     }
-    // An upload buffer that holds each level's rows at the texture's copy footprint for that level.
+    // Room in the open upload batch that holds each level's rows at the texture's copy footprint for that level.
     struct FilledUpload final
     {
-        Microsoft::WRL::ComPtr<ID3D12Resource> buffer;
-        std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> footprints;
+        ID3D12Resource* buffer{}; // Borrowed from the batch (TextureUploadQueue::Space).
+        std::array<D3D12_PLACED_SUBRESOURCE_FOOTPRINT, D3D12_REQ_MIP_LEVELS> footprints{};
+        UINT levelCount{};
     };
 
     Impl() = default;
@@ -259,6 +254,7 @@ struct TextureManager::Impl final
     void Shutdown() noexcept;
     [[nodiscard]] ImagePreparationStatus PrepareImages(std::span<const ImageRequest> requests);
     void CollectCompletedUploads();
+    void SubmitUploads();
 
     // A file read at a size step (ImageFitStep; 0 keeps its size). Prepared pixels are found by the normalized
     // path and the step, so a load takes only pixels prepared for the same fit.
@@ -333,18 +329,6 @@ struct TextureManager::Impl final
     void ReleasePreparedImages(std::span<const ImageRequest> requests);
     // Drops the prepared pixels of every step of the paths.
     void ReleasePreparedPaths(std::span<const std::filesystem::path> paths);
-    void BeginUploadCommands();
-    // Opens the upload list, records into it and closes it (closeOperation names a failed Close). A failure while
-    // recording closes the list too: it was never submitted, so the next Reset is legal without a fence.
-    template <typename Record>
-    void RecordUploadCommands(const char* const closeOperation, Record&& record)
-    {
-        BeginUploadCommands();
-        ScopeGuard closeAfterFailure{[this]() noexcept { uploadCommandList_->Close(); }};
-        record();
-        closeAfterFailure.Dismiss();
-        RequireSucceeded(uploadCommandList_->Close(), closeOperation);
-    }
     // The first descriptor of a new block for textureSet, or none while every block is taken.
     [[nodiscard]] std::optional<D3D12_CPU_DESCRIPTOR_HANDLE>
         InitializeDescriptorBlock(TextureSet& textureSet);
@@ -352,40 +336,22 @@ struct TextureManager::Impl final
     [[nodiscard]] D3D12_CPU_DESCRIPTOR_HANDLE
         InitializeRenderTargetDescriptor(TextureSet& textureSet);
     void AssignDescriptors(D3D12TextureSet& textureSet, std::shared_ptr<const void> lease, std::uint32_t offset);
-    void RecordTextureUpload(
-        const PixelView& image,
-        std::size_t descriptorIndex,
-        D3D12_CPU_DESCRIPTOR_HANDLE descriptorBlockStart,
-        TextureSet& textureSet,
-        std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>>&
-            uploadBuffers);
+    // Copies image into the slot of textureSet with the open upload batch; the renderer submits it before the next
+    // frame's draws. A failure leaves the set and the batch as they were.
+    void RecordTextureUpload(const PixelView& image, std::size_t descriptorIndex,
+        const std::shared_ptr<D3D12TextureSet>& textureSet);
     // The steps of RecordTextureUpload, in its order.
     [[nodiscard]] Microsoft::WRL::ComPtr<ID3D12Resource> CreateImageTexture(
         const D3D12_RESOURCE_DESC& description) const;
-    [[nodiscard]] FilledUpload CreateFilledUpload(
-        const PixelView& image, const D3D12_RESOURCE_DESC& textureDescription) const;
+    [[nodiscard]] FilledUpload FillUpload(const PixelView& image, const D3D12_RESOURCE_DESC& textureDescription);
     void RecordCopyToTexture(const FilledUpload& upload, ID3D12Resource& texture);
     void WriteShaderView(ID3D12Resource& texture, D3D12_CPU_DESCRIPTOR_HANDLE descriptor) const;
-    void ExecuteUpload(std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> buffers, TextureSetHandle target);
     // Uploads pixels into a new set (null), the next slot of a set, or the replaced slot. Only a new set can fail,
     // with NoFreeBlockReason.
     [[nodiscard]] std::variant<TextureSetHandle, std::string> UploadImage(
         const TextureSetHandle& textureSet,
         std::optional<std::size_t> replacedIndex,
         const PixelView& image);
-    // An upload the queue may still run. Until its fence completes it keeps the allocator and list that recorded
-    // it, the upload buffers (and a texture its slot replaced) and the destination set alive on the CPU. Later
-    // draws use the same queue, which orders them after the copy.
-    struct PendingUpload
-    {
-        // Empty when the signal failed; Shutdown signals once more before it waits.
-        std::optional<std::uint64_t> fence;
-        Microsoft::WRL::ComPtr<ID3D12CommandAllocator> allocator;
-        Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> commands;
-        std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> buffers;
-        TextureSetHandle target;
-    };
-    std::deque<PendingUpload> pendingUploads_;
     // A prepared image holds its pixels or the reason it did not decode. Each request reads only the images it
     // asked for, so a failure reaches the caller that asked for that image and no other one.
     using PreparedImage = DecodeResult;
@@ -402,11 +368,7 @@ struct TextureManager::Impl final
     // Lent by the renderer, which outlives this manager.
     D3D12Detail::FrameDrawRecorder* frameDraws_{};
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> descriptorHeap_;
-    Microsoft::WRL::ComPtr<ID3D12CommandAllocator> uploadAllocator_;
-    Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> uploadCommandList_;
-    Microsoft::WRL::ComPtr<ID3D12Fence> uploadFence_;
-    UniqueHandle uploadFenceEvent_;
-    std::uint64_t nextUploadFenceValue_{1};
+    D3D12Detail::TextureUploadQueue uploads_;
     std::uint32_t descriptorSize_{};
     // Shared with every descriptor lease (DescriptorBlockPool::Lease), which may outlive this manager or be released on
     // another thread, and must still return its block to the heap generation it came from.
@@ -772,32 +734,7 @@ void TextureManager::Impl::Initialize(
     for (std::uint32_t index = SingleDescriptorStart; index < DescriptorHeapCapacity; ++index)
         WriteNullShaderView(device, descriptorBlocks_->CpuDescriptor(index));
 
-    uploadAllocator_ = D3D12Detail::CreateCommandAllocator(device, "Create texture upload command allocator");
-    D3D12Detail::SetDebugName(*uploadAllocator_.Get(), L"Texture upload allocator");
-    D3D12Detail::ThrowIfFailed(
-        device.CreateCommandList(
-            0,
-            D3D12_COMMAND_LIST_TYPE_DIRECT,
-            uploadAllocator_.Get(),
-            nullptr,
-            IID_PPV_ARGS(
-                uploadCommandList_.ReleaseAndGetAddressOf())),
-        "Create texture upload command list");
-    RequireSucceeded(
-        uploadCommandList_->Close(),
-        "Close initial texture upload command list");
-
-    D3D12Detail::ThrowIfFailed(
-        device.CreateFence(
-            0,
-            D3D12_FENCE_FLAG_NONE,
-            IID_PPV_ARGS(uploadFence_.ReleaseAndGetAddressOf())),
-        "Create texture upload fence");
-    D3D12Detail::SetDebugName(*uploadFence_.Get(), L"Texture upload fence");
-    uploadFenceEvent_.Reset(CreateEventW(nullptr, FALSE, FALSE, nullptr));
-    if (!uploadFenceEvent_)
-        // style-allow(throw): a real error (2-A): Windows has no event left at start; Engine::Run reports it.
-        throw std::runtime_error("CreateEventW failed for texture uploads.");
+    uploads_.Initialize(device, commandQueue, frameDraws);
 
     initialized_ = true;
     ownerThreadId_.store(GetCurrentThreadId(), std::memory_order_release);
@@ -818,37 +755,14 @@ void TextureManager::Impl::Shutdown() noexcept
         {
         }
     }
-    const bool canSignal = commandQueue_ && uploadFence_;
-    if (!pendingUploads_.empty() && !pendingUploads_.back().fence && canSignal)
-    {
-        // A failed submission signal must not leave an unreachable fence
-        // that Shutdown waits on forever. Retry once while resources live.
-        const auto fence = nextUploadFenceValue_++;
-        if (SUCCEEDED(commandQueue_->Signal(uploadFence_.Get(), fence)))
-            pendingUploads_.back().fence = fence;
-    }
-    const bool canWait = uploadFence_ && uploadFenceEvent_;
-    const bool lastUploadSignaled = !pendingUploads_.empty() && pendingUploads_.back().fence.has_value();
-    if (canWait && lastUploadSignaled && uploadFence_->GetCompletedValue() < *pendingUploads_.back().fence)
-    {
-        // A lost or hung-and-removed device ends the wait as well; its uploads are released either way.
-        static_cast<void>(D3D12Detail::WaitForFenceValue(
-            *device_, *uploadFence_.Get(), uploadFenceEvent_.Get(), *pendingUploads_.back().fence));
-    }
-    pendingUploads_.clear();
+    uploads_.Shutdown();
     preparedImages_.clear();
     preparingImages_.clear();
     releasedWhilePreparing_.clear();
-    uploadFenceEvent_.Reset();
-
-    uploadFence_.Reset();
-    uploadCommandList_.Reset();
-    uploadAllocator_.Reset();
     descriptorHeap_.Reset();
     device_ = nullptr;
     commandQueue_ = nullptr;
     frameDraws_ = nullptr;
-    nextUploadFenceValue_ = 1;
     descriptorSize_ = 0;
     descriptorBlocks_.reset();
     ownedTextureSets_.clear();
@@ -862,7 +776,7 @@ std::variant<TextureSetHandle, std::string> TextureManager::Impl::LoadTextureSet
     RequireOwnerThread();
     ValidateTextureSetRequest(requests.size());
 
-    // Decode first so a bad file cannot leave an open D3D12 upload list. The first file that does not decode
+    // Decode first, so a bad file leaves the open upload batch untouched. The first file that does not decode
     // ends the request; the images after it are not taken.
     std::vector<DecodedImage> decodedImages;
     decodedImages.reserve(requests.size());
@@ -876,28 +790,11 @@ std::variant<TextureSetHandle, std::string> TextureManager::Impl::LoadTextureSet
 
     auto textureSet = std::make_shared<D3D12TextureSet>();
     textureSet->resources.reserve(decodedImages.size());
-    std::vector<ComPtr<ID3D12Resource>> uploadBuffers;
-    uploadBuffers.reserve(decodedImages.size());
-    const std::optional<D3D12_CPU_DESCRIPTOR_HANDLE> block = InitializeDescriptorBlock(*textureSet);
-    if (!block)
+    if (!InitializeDescriptorBlock(*textureSet))
         return std::string(NoFreeBlockReason);
-    const D3D12_CPU_DESCRIPTOR_HANDLE cpuBlockStart = *block;
-    RecordUploadCommands("Close texture upload command list", [&]
-    {
-        for (std::size_t index = 0;
-             index < decodedImages.size();
-             ++index)
-        {
-            RecordTextureUpload(
-                View(decodedImages[index]),
-                index,
-                cpuBlockStart,
-                *textureSet,
-                uploadBuffers);
-        }
-    });
+    for (std::size_t index = 0; index < decodedImages.size(); ++index)
+        RecordTextureUpload(View(decodedImages[index]), index, textureSet);
 
-    ExecuteUpload(std::move(uploadBuffers), textureSet);
     RegisterTextureSet(textureSet);
     return TextureSetHandle{textureSet};
 }
@@ -924,25 +821,11 @@ std::variant<TextureSetHandle, std::string> TextureManager::Impl::AppendTexture(
             "A texture descriptor table cannot contain more than 64 images.");
     }
 
-    // Decode before opening the upload list so invalid user assets cannot
-    // leave the reusable allocator in a recording state.
+    // Decode first, so a bad user file leaves the set and the open upload batch untouched.
     DecodeResult decoded = TakePreparedImage(KeyOf(request));
     if (std::string* const failure = std::get_if<std::string>(&decoded))
         return std::move(*failure);
-    const DecodedImage& decodedImage = std::get<DecodedImage>(decoded);
-    std::vector<ComPtr<ID3D12Resource>> uploadBuffers;
-    uploadBuffers.reserve(1);
-    RecordUploadCommands("Close appended texture upload command list", [&]
-    {
-        RecordTextureUpload(
-            View(decodedImage),
-            mutableSet->Size(),
-            mutableSet->cpuDescriptorStart,
-            *mutableSet,
-            uploadBuffers);
-    });
-
-    ExecuteUpload(std::move(uploadBuffers), textureSet);
+    RecordTextureUpload(View(std::get<DecodedImage>(decoded)), mutableSet->Size(), mutableSet);
     return textureSet;
 }
 
@@ -985,7 +868,7 @@ std::optional<std::string> TextureManager::Impl::ReplaceTexture(
         FailContract(
             "Replacing a texture requires an existing set and path.");
     }
-    // Decode first, as for appended files, so a bad file leaves the slot and the upload list untouched.
+    // Decode first, as for appended files, so a bad file leaves the slot and the open upload batch untouched.
     DecodeResult decoded = TakePreparedImage(KeyOf(request));
     if (std::string* const failure = std::get_if<std::string>(&decoded))
         return std::move(*failure);
@@ -1001,20 +884,16 @@ std::variant<TextureSetHandle, std::string> TextureManager::Impl::UploadImage(
 {
     // A null set starts a new descriptor block; otherwise the slot is the next one or the replaced one.
     std::shared_ptr<D3D12TextureSet> target;
-    D3D12_CPU_DESCRIPTOR_HANDLE blockStart{};
     std::size_t index = 0;
     if (textureSet == nullptr)
     {
         target = std::make_shared<D3D12TextureSet>();
-        const std::optional<D3D12_CPU_DESCRIPTOR_HANDLE> block = InitializeDescriptorBlock(*target);
-        if (!block)
+        if (!InitializeDescriptorBlock(*target))
             return std::string(NoFreeBlockReason);
-        blockStart = *block;
     }
     else
     {
         target = RequireOwnedTextureSet(textureSet);
-        blockStart = target->cpuDescriptorStart;
         index = replacedIndex.value_or(target->Size());
         if (replacedIndex && *replacedIndex >= target->Size())
             FailContract("The replaced texture slot does not exist.");
@@ -1022,16 +901,10 @@ std::variant<TextureSetHandle, std::string> TextureManager::Impl::UploadImage(
             FailContract("A texture descriptor table cannot contain more than 64 images.");
     }
 
-    std::vector<ComPtr<ID3D12Resource>> uploadBuffers;
-    uploadBuffers.reserve(1);
-    RecordUploadCommands("Close pixel texture upload command list",
-                         [&] { RecordTextureUpload(image, index, blockStart, *target, uploadBuffers); });
-
-    TextureSetHandle handle = target;
-    ExecuteUpload(std::move(uploadBuffers), handle);
+    RecordTextureUpload(image, index, target);
     if (textureSet == nullptr)
         RegisterTextureSet(target);
-    return handle;
+    return TextureSetHandle{target};
 }
 
 RenderTargetTextureHandle TextureManager::Impl::CreateRenderTargetTexture(
@@ -1117,26 +990,6 @@ void TextureManager::Impl::ValidateTextureSetRequest(const std::size_t imageCoun
     }
 }
 
-void TextureManager::Impl::BeginUploadCommands()
-{
-    CollectCompletedUploads();
-    if (!uploadAllocator_)
-    {
-        uploadAllocator_ = D3D12Detail::CreateCommandAllocator(*device_, "Create texture upload allocator");
-        D3D12Detail::SetDebugName(*uploadAllocator_.Get(), L"Texture upload allocator");
-        D3D12Detail::ThrowIfFailed(device_->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, uploadAllocator_.Get(), nullptr,
-                                                 IID_PPV_ARGS(uploadCommandList_.ReleaseAndGetAddressOf())),
-                      "Create texture upload list");
-        // Named for the device-removed data, which lists command lists by name.
-        static_cast<void>(uploadCommandList_->SetName(L"Texture upload"));
-    }
-    else
-    {
-        D3D12Detail::ThrowIfFailed(uploadAllocator_->Reset(), "Reset texture upload allocator");
-        D3D12Detail::ThrowIfFailed(uploadCommandList_->Reset(uploadAllocator_.Get(), nullptr), "Reset texture upload list");
-    }
-}
-
 void TextureManager::Impl::AssignDescriptors(
     D3D12TextureSet& textureSet, std::shared_ptr<const void> lease, const std::uint32_t offset)
 {
@@ -1192,41 +1045,39 @@ TextureDescriptorUsage TextureManager::Impl::DescriptorUsage() const noexcept
     return descriptorBlocks_ ? descriptorBlocks_->Usage() : TextureDescriptorUsage{};
 }
 
-void TextureManager::Impl::RecordTextureUpload(
-    const PixelView& image,
-    const std::size_t descriptorIndex,
-    const D3D12_CPU_DESCRIPTOR_HANDLE descriptorBlockStart,
-    TextureSet& textureSet,
-    std::vector<ComPtr<ID3D12Resource>>& uploadBuffers)
+void TextureManager::Impl::RecordTextureUpload(const PixelView& image, const std::size_t descriptorIndex,
+    const std::shared_ptr<D3D12TextureSet>& textureSet)
 {
     const D3D12_RESOURCE_DESC textureDescription =
         TextureDescription(image.width, image.height, image.MipCount());
+    // What can fail comes first: the batch must never hold a copy into a texture nothing keeps.
     ComPtr<ID3D12Resource> texture = CreateImageTexture(textureDescription);
-    FilledUpload upload = CreateFilledUpload(image, textureDescription);
+    const FilledUpload upload = FillUpload(image, textureDescription);
+    uploads_.Keep(textureSet);
     RecordCopyToTexture(upload, *texture.Get());
     // The descriptor overwrites one null entry in this TextureSet's fixed
     // 64-slot SRV block; differently sized Texture2D resources stay
     // independent.
     WriteShaderView(*texture.Get(), OffsetCpuDescriptor(
-        descriptorBlockStart,
+        textureSet->cpuDescriptorStart,
         static_cast<std::uint32_t>(descriptorIndex),
         descriptorSize_));
 
     // A slot below the set's size is a replacement; the slot at its end is an append.
-    auto& target = RequireTextureSet(textureSet);
-    D3D12Detail::RecordFrameNote(frameDraws_, descriptorIndex < target.Size()
+    const bool replaces = descriptorIndex < textureSet->Size();
+    D3D12Detail::RecordFrameNote(frameDraws_, replaces
             ? "image texture replaced (slot in its block, width and height)"
             : "image texture added (slot in its block, width and height)",
         descriptorIndex, (static_cast<std::uint64_t>(image.width) << 32) | image.height);
-    // The replaced texture leaves with this upload: its fence is signalled on the render queue after every
+    // The replaced texture leaves with this batch: its fence is signalled on the render queue after every
     // frame submitted so far, so no queued draw can still read it. Counting frames is the caller's first
     // guard (Visual2D retires the slot through the frame ring); this one does not depend on that count.
     const TextureInfo info{image.width, image.height, image.MipCount(), image.reduced, image.stamp};
-    if (descriptorIndex < target.Size())
-        uploadBuffers.push_back(target.Replace(descriptorIndex, info, std::move(texture)));
+    if (replaces)
+        uploads_.Keep(textureSet->Replace(descriptorIndex, info, std::move(texture)));
     else
-        target.Append(info, std::move(texture));
-    uploadBuffers.push_back(std::move(upload.buffer));
+        textureSet->Append(info, std::move(texture));
+    uploads_.SubmitIfLarge();
 }
 
 // The default-heap destination, in the copy-destination state.
@@ -1250,78 +1101,62 @@ ComPtr<ID3D12Resource> TextureManager::Impl::CreateImageTexture(const D3D12_RESO
 
 // Queries the exact upload footprint each level's row alignment needs, then copies each level's tightly packed RGBA
 // rows into it without changing their dimensions.
-TextureManager::Impl::FilledUpload TextureManager::Impl::CreateFilledUpload(
-    const PixelView& image, const D3D12_RESOURCE_DESC& textureDescription) const
+TextureManager::Impl::FilledUpload TextureManager::Impl::FillUpload(
+    const PixelView& image, const D3D12_RESOURCE_DESC& textureDescription)
 {
     FilledUpload upload;
-    const UINT levelCount = image.MipCount();
-    upload.footprints.resize(levelCount);
-    std::vector<UINT> rowCounts(levelCount);
+    upload.levelCount = image.MipCount();
+    std::array<UINT, D3D12_REQ_MIP_LEVELS> rowCounts{};
     UINT64 uploadByteCount = 0;
     device_->GetCopyableFootprints(
         &textureDescription,
         0,
-        levelCount,
+        upload.levelCount,
         0,
         upload.footprints.data(),
         rowCounts.data(),
         nullptr,
         &uploadByteCount);
 
-    D3D12_HEAP_PROPERTIES uploadHeap{};
-    uploadHeap.Type = D3D12_HEAP_TYPE_UPLOAD;
-    const D3D12_RESOURCE_DESC uploadDescription =
-        BufferDescription(uploadByteCount);
-    D3D12Detail::ThrowIfFailed(
-        device_->CreateCommittedResource(
-            &uploadHeap,
-            D3D12_HEAP_FLAG_NONE,
-            &uploadDescription,
-            D3D12_RESOURCE_STATE_GENERIC_READ,
-            nullptr,
-            IID_PPV_ARGS(upload.buffer.ReleaseAndGetAddressOf())),
-        "Create texture upload buffer");
-    D3D12Detail::SetDebugName(*upload.buffer.Get(), L"Image upload buffer");
-
+    const D3D12Detail::TextureUploadQueue::Space space = uploads_.Allocate(uploadByteCount);
+    upload.buffer = space.buffer;
+    for (UINT level = 0; level < upload.levelCount; ++level)
     {
-        const D3D12_RANGE noReadRange{0, 0};
-        const D3D12Detail::ScopedMap mappedPixels(*upload.buffer.Get(), &noReadRange, true);
-        D3D12Detail::ThrowIfFailed(mappedPixels.Result(), "Map texture upload buffer");
-        for (UINT level = 0; level < levelCount; ++level)
+        // A pixel image is its one level at the front of its pixels.
+        const std::uint32_t width = image.levels.empty() ? image.width : image.levels[level].width;
+        const std::size_t start = image.levels.empty() ? 0 : image.levels[level].offset;
+        const std::size_t sourceStride = static_cast<std::size_t>(width) * 4;
+        D3D12_PLACED_SUBRESOURCE_FOOTPRINT& footprint = upload.footprints[level];
+        for (UINT row = 0; row < rowCounts[level]; ++row)
         {
-            // A pixel image is its one level at the front of its pixels.
-            const std::uint32_t width = image.levels.empty() ? image.width : image.levels[level].width;
-            const std::size_t start = image.levels.empty() ? 0 : image.levels[level].offset;
-            const std::size_t sourceStride = static_cast<std::size_t>(width) * 4;
-            const D3D12_PLACED_SUBRESOURCE_FOOTPRINT& footprint = upload.footprints[level];
-            for (UINT row = 0; row < rowCounts[level]; ++row)
-            {
-                const std::size_t rowStart =
-                    footprint.Offset + static_cast<std::size_t>(row) * footprint.Footprint.RowPitch;
-                const std::span<std::byte> line = mappedPixels.Data().subspan(rowStart, sourceStride);
-                std::memcpy(line.data(), image.pixels.data() + start + static_cast<std::size_t>(row) * sourceStride,
-                            line.size());
-            }
+            const std::size_t rowStart =
+                static_cast<std::size_t>(footprint.Offset) + static_cast<std::size_t>(row) * footprint.Footprint.RowPitch;
+            const std::span<std::byte> line = space.bytes.subspan(rowStart, sourceStride);
+            std::memcpy(line.data(), image.pixels.data() + start + static_cast<std::size_t>(row) * sourceStride,
+                        line.size());
         }
+        // The rows were placed from the start of the image's room; the copy reads from the start of the buffer.
+        footprint.Offset += space.offset;
     }
     return upload;
 }
 
-// Records a copy per level and one transition of them all, so the texture is shader-readable when the upload fence
-// completes.
+// Records a copy per level and one transition of them all, so the texture is shader-readable for every command list
+// submitted after the batch.
 void TextureManager::Impl::RecordCopyToTexture(const FilledUpload& upload, ID3D12Resource& texture)
 {
-    for (std::size_t level = 0; level < upload.footprints.size(); ++level)
+    ID3D12GraphicsCommandList& commands = uploads_.Commands();
+    for (UINT level = 0; level < upload.levelCount; ++level)
     {
         D3D12_TEXTURE_COPY_LOCATION source{};
-        source.pResource = upload.buffer.Get();
+        source.pResource = upload.buffer;
         source.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
         source.PlacedFootprint = upload.footprints[level];
         D3D12_TEXTURE_COPY_LOCATION destination{};
         destination.pResource = &texture;
         destination.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-        destination.SubresourceIndex = static_cast<UINT>(level);
-        uploadCommandList_->CopyTextureRegion(&destination, 0, 0, 0, &source, nullptr);
+        destination.SubresourceIndex = level;
+        commands.CopyTextureRegion(&destination, 0, 0, 0, &source, nullptr);
     }
 
     D3D12_RESOURCE_BARRIER barrier{};
@@ -1332,7 +1167,7 @@ void TextureManager::Impl::RecordCopyToTexture(const FilledUpload& upload, ID3D1
     barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST;
     barrier.Transition.StateAfter =
         D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
-    uploadCommandList_->ResourceBarrier(1, &barrier);
+    commands.ResourceBarrier(1, &barrier);
 }
 
 void TextureManager::Impl::WriteShaderView(ID3D12Resource& texture, const D3D12_CPU_DESCRIPTOR_HANDLE descriptor) const
@@ -1353,33 +1188,13 @@ void TextureManager::Impl::WriteShaderView(ID3D12Resource& texture, const D3D12_
 void TextureManager::Impl::CollectCompletedUploads()
 {
     RequireOwnerThread();
-    if (!uploadFence_)
-        return;
-    std::uint64_t released = 0;
-    while (!pendingUploads_.empty() && pendingUploads_.front().fence &&
-           uploadFence_->GetCompletedValue() >= *pendingUploads_.front().fence)
-    {
-        pendingUploads_.pop_front();
-        ++released;
-    }
-    if (released != 0)
-        D3D12Detail::RecordFrameNote(frameDraws_, "finished texture uploads released (count, 0)", released);
+    uploads_.CollectCompleted();
 }
 
-void TextureManager::Impl::ExecuteUpload(std::vector<ComPtr<ID3D12Resource>> buffers, TextureSetHandle target)
+void TextureManager::Impl::SubmitUploads()
 {
-    const auto fenceValue = nextUploadFenceValue_++;
-    pendingUploads_.push_back(
-        {fenceValue, uploadAllocator_, uploadCommandList_, std::move(buffers), std::move(target)});
-    ID3D12CommandList *commands[]{uploadCommandList_.Get()};
-    commandQueue_->ExecuteCommandLists(1, commands);
-    const auto signalResult = commandQueue_->Signal(uploadFence_.Get(), fenceValue);
-    // The pending upload keeps the allocator and list until its fence (PendingUpload).
-    uploadAllocator_.Reset();
-    uploadCommandList_.Reset();
-    if (FAILED(signalResult))
-        pendingUploads_.back().fence.reset();
-    D3D12Detail::ThrowIfFailed(signalResult, "Signal texture upload fence");
+    RequireOwnerThread();
+    uploads_.Submit();
 }
 
 ID3D12DescriptorHeap* TextureManager::Impl::DescriptorHeap() const noexcept
@@ -1599,6 +1414,11 @@ void TextureRenderingBackend::Shutdown(TextureManager& textures) noexcept
 void TextureRenderingBackend::CollectCompletedUploads(TextureManager& textures)
 {
     textures.implementation_->CollectCompletedUploads();
+}
+
+void TextureRenderingBackend::SubmitUploads(TextureManager& textures)
+{
+    textures.implementation_->SubmitUploads();
 }
 
 ID3D12DescriptorHeap* TextureRenderingBackend::DescriptorHeap(
