@@ -424,5 +424,14 @@ renderContext.visual2DRendering->SubmitScreen(canvas, renderContext);
 - 내부 타깃의 픽셀 수는 Canvas 논리 폭·높이를 올림한 값이다. 해상도를 따로 정하는 API는 없다.
 - `surfaceWorldSize`가 양의 유한값이 아니거나 Canvas가 최대 텍스처 크기를 넘으면 계약 위반(`FailContract`)이다.
 - 제출마다 snapshot이 따로다. 제출 뒤 Canvas를 고쳐 다시 제출하거나 해제해도 앞선 패널은 바뀌지 않는다.
+- 내부 타깃을 만들 descriptor가 없으면([용량](Visual2DRendererLifecycle.md#이미지-캐시)) 그 패널만 그리지 않는다.
+  타깃이 있는 다른 패널은 그대로 그린다. 프레임마다 다시 시도해 descriptor가 나면 그 프레임부터 그린다.
+  엔진 기록(`IEngineDiagnosticSink::OnEngineRecord`)에 그 상태가 이어지는 동안 한 줄이 남는다.
+- Canvas 크기가 바뀐 패널은 새 타깃이 필요하다. descriptor가 없으면 옛 타깃을 놓고 그리지 않으며, 옛 타깃을 그린
+  프레임이 끝나 그 descriptor가 돌아오면 다시 그린다.
+- 개발용 화면 표시([구성](EngineIntegration.md))가 있는 Debug·QA는 그 패널 자리에 `NO SLOT` 텍스처(자홍·검정 줄무늬,
+  64×64)를 그린다. 이 텍스처는 렌더러를 만들 때 블록 하나를 잡아 둔다. Release는 아무것도 그리지 않는다.
 
-검증: `PhantomCore.Collision.Tests.exe --visual2d-pixels`.
+![타깃이 없는 가운데 패널의 NO SLOT 표시](Images/PlaneNoSlot.png)
+
+검증: `PhantomCore.Collision.Tests.exe --visual2d-pixels`, `--texture-lifetime`(`PlaneTargetTests`).

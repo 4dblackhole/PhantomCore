@@ -51,6 +51,10 @@ namespace
     // The reason a new texture set is not made while every block is taken (an expected failure: the run holds that
     // many sets). Releasing a set gives its block back once no recorded frame reads it.
     constexpr std::string_view NoFreeBlockReason = "The texture descriptor heap has no free block.";
+    // The reason a render target is not made while its own descriptors and every block are taken (expected in the
+    // same way: the run holds that many targets and sets).
+    constexpr std::string_view NoRenderTargetDescriptorReason =
+        "The texture descriptor heap has no free render-target descriptor.";
 
     // The requests of the path forms of the API: each file at its own size.
     [[nodiscard]] std::vector<ImageRequest> RequestsAtFileSize(const std::span<const std::filesystem::path> paths)
@@ -266,7 +270,7 @@ struct TextureManager::Impl final
     [[nodiscard]] std::variant<TextureSetHandle, std::string> AppendTexture(
         const TextureSetHandle& textureSet,
         const ImageRequest& request);
-    [[nodiscard]] RenderTargetTextureHandle CreateRenderTargetTexture(
+    [[nodiscard]] std::variant<RenderTargetTextureHandle, std::string> CreateRenderTargetTexture(
         std::uint32_t width,
         std::uint32_t height);
     // Uploads RGBA8 pixels into a new set, the next slot of a set, or an existing slot.
@@ -319,8 +323,8 @@ struct TextureManager::Impl final
     // The first descriptor of a new block for textureSet, or none while every block is taken.
     [[nodiscard]] std::optional<D3D12_CPU_DESCRIPTOR_HANDLE>
         InitializeDescriptorBlock(TextureSet& textureSet);
-    // One descriptor of the render-target region, or a whole block when that region is full.
-    [[nodiscard]] D3D12_CPU_DESCRIPTOR_HANDLE
+    // One descriptor of the render-target region, or a whole block when that region is full; none while both are.
+    [[nodiscard]] std::optional<D3D12_CPU_DESCRIPTOR_HANDLE>
         InitializeRenderTargetDescriptor(TextureSet& textureSet);
     void AssignDescriptors(D3D12TextureSet& textureSet, std::shared_ptr<const void> lease, std::uint32_t offset);
     // Copies image into the slot of textureSet with the open upload batch; the renderer submits it before the next
@@ -786,7 +790,7 @@ std::variant<TextureSetHandle, std::string> TextureManager::Impl::UploadImage(
     return TextureSetHandle{target};
 }
 
-RenderTargetTextureHandle TextureManager::Impl::CreateRenderTargetTexture(
+std::variant<RenderTargetTextureHandle, std::string> TextureManager::Impl::CreateRenderTargetTexture(
     const std::uint32_t width,
     const std::uint32_t height)
 {
@@ -800,8 +804,11 @@ RenderTargetTextureHandle TextureManager::Impl::CreateRenderTargetTexture(
     }
     auto target = std::make_shared<D3D12RenderTargetTexture>();
     auto textureSet = std::make_shared<D3D12TextureSet>();
-    const D3D12_CPU_DESCRIPTOR_HANDLE descriptorBlock =
-        InitializeRenderTargetDescriptor(*textureSet);
+    // The descriptor comes first: without one nothing else is made, and the heap is as it was.
+    const std::optional<D3D12_CPU_DESCRIPTOR_HANDLE> descriptor = InitializeRenderTargetDescriptor(*textureSet);
+    if (!descriptor)
+        return std::string(NoRenderTargetDescriptorReason);
+    const D3D12_CPU_DESCRIPTOR_HANDLE descriptorBlock = *descriptor;
 
     D3D12_RESOURCE_DESC description = TextureDescription(width, height);
     description.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
@@ -852,7 +859,7 @@ RenderTargetTextureHandle TextureManager::Impl::CreateRenderTargetTexture(
     target->width = width;
     target->height = height;
     RegisterTextureSet(textureSet);
-    return target;
+    return RenderTargetTextureHandle{std::move(target)};
 }
 
 void TextureManager::Impl::ValidateTextureSetRequest(const std::size_t imageCount) const
@@ -898,20 +905,15 @@ std::optional<D3D12_CPU_DESCRIPTOR_HANDLE> TextureManager::Impl::InitializeDescr
     return cpuBlockStart;
 }
 
-D3D12_CPU_DESCRIPTOR_HANDLE TextureManager::Impl::InitializeRenderTargetDescriptor(
+std::optional<D3D12_CPU_DESCRIPTOR_HANDLE> TextureManager::Impl::InitializeRenderTargetDescriptor(
     TextureSet& textureSet)
 {
     CollectCompletedUploads();
     auto single = descriptorBlocks_->AcquireSingle(descriptorBlocks_);
+    // With its own region full a target takes a block, and none while the run holds more targets and sets than both
+    // regions have room for.
     if (single == nullptr)
-    {
-        const std::optional<D3D12_CPU_DESCRIPTOR_HANDLE> block = InitializeDescriptorBlock(textureSet);
-        if (!block)
-            // The run holds more render targets than both regions have room for.
-            // style-allow(throw): a real error (2-A); Engine::Run reports it.
-            throw std::runtime_error(std::string(NoFreeBlockReason));
-        return *block;
-    }
+        return InitializeDescriptorBlock(textureSet);
     D3D12TextureSet& concreteSet = RequireTextureSet(textureSet);
     const std::uint32_t offset = single->offset;
     // The slot already holds a null view (initialization or the previous lease release).
@@ -1273,7 +1275,7 @@ std::optional<std::string> TextureManager::TryReplaceTexture(const TextureSetHan
     return implementation_->ReplaceTexture(textureSet, index, ImageRequest{path, fit});
 }
 
-RenderTargetTextureHandle TextureManager::CreateRenderTargetTexture(
+std::variant<RenderTargetTextureHandle, std::string> TextureManager::CreateRenderTargetTexture(
     const std::uint32_t width, const std::uint32_t height)
 {
     return implementation_->CreateRenderTargetTexture(width, height);

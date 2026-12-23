@@ -44,7 +44,7 @@ msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=Debug
 | 옵션 | 검사 |
 | --- | --- |
 | `--input-state` | Raw Input 이벤트 순서·키 전이·버퍼 재사용, 키·휠을 뺀 복사본과 포인터를 뺀 복사본 |
-| `--texture-lifetime` | 텍스처 변경 권한(다른 스레드는 계약 위반), descriptor 상한·재사용, 프레임 없이 세트 200개를 만들고 놓아도 블록이 돌아옴, 가득 찬 heap(새 세트·Visual2D 그림이 이유를 받고 계속, 놓은 블록 재사용), 세대 격리(이전 세대 세트는 계약 위반), fence 수명 |
+| `--texture-lifetime` | 텍스처 변경 권한(다른 스레드는 계약 위반), descriptor 상한·재사용, 프레임 없이 세트 200개를 만들고 놓아도 블록이 돌아옴, 가득 찬 heap(새 세트·Visual2D 그림·렌더 타깃이 이유를 받고 계속, 놓은 블록 재사용), 세대 격리(이전 세대 세트는 계약 위반), fence 수명. `PlaneTargetTests`: 가득 찬 heap에서 새 평면 Canvas는 그려지지 않고(Debug·QA는 `NO SLOT` 표시) 타깃이 있는 평면은 그대로, 기록은 상태마다 한 줄, 하나 놓으면 다음 프레임에 그려짐, 크기가 바뀐 평면은 옛 타깃의 descriptor가 돌아오면 복귀, 시작할 때 표시가 쓰는 블록(Debug·QA 1, Release 0) |
 | `--texture-assets <자산 루트>` | 그 폴더의 WIC 이미지 전체 등록·handle 재사용·Canvas 렌더링 |
 | `--text-rendering` | 글꼴·배치 캐시·아틀라스 회수, GPU 진단 |
 | `--text-boundaries` | 글자 경계값: 거절하는 값 17가지(각각 계약 위반), 읽지 못하는 글꼴(진단 한 줄, 그리지 않고 계속), 깨진 문자열, 10만 자, 극단 크기, 빈 clip·NaN, 배치 캐시 2,048/2,049개 |

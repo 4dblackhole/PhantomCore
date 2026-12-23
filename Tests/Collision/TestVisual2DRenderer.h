@@ -56,7 +56,7 @@ public:
     {
     }
 
-    [[nodiscard]] RenderTargetTextureHandle
+    [[nodiscard]] std::variant<RenderTargetTextureHandle, std::string>
         CreateCanvasRenderTarget(std::uint32_t, std::uint32_t) override
     {
         return {};

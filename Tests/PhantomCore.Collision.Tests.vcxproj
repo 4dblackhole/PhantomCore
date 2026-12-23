@@ -79,6 +79,7 @@
     <ClCompile Include="RuntimeTestsMain.cpp" />
     <ClInclude Include="TestFailureReporting.h" />
     <ClInclude Include="TestImageLease.h" />
+    <ClInclude Include="TestRenderTarget.h" />
     <ClCompile Include="Collision\CollisionTests.cpp" />
     <ClCompile Include="Collision\CoreContractTests.cpp" />
     <ClCompile Include="Collision\Visual2DUpdateTests.cpp" />
@@ -100,6 +101,7 @@
     <ClCompile Include="App\ImageMipmapTests.cpp" />
     <ClCompile Include="App\TestPng.cpp" />
     <ClCompile Include="App\TextureLifetimeTests.cpp" />
+    <ClCompile Include="App\PlaneTargetTests.cpp" />
     <ClCompile Include="App\TextureAssetTests.cpp" />
     <ClInclude Include="App\InputStateTests.h" />
     <ClInclude Include="App\InputStateTestAccess.h" />
@@ -110,6 +112,7 @@
     <ClInclude Include="App\ImageMipmapTests.h" />
     <ClInclude Include="App\TestPng.h" />
     <ClInclude Include="App\TextureLifetimeTests.h" />
+    <ClInclude Include="App\PlaneTargetTests.h" />
     <ClInclude Include="App\TextureAssetTests.h" />
     <ClCompile Include="App\HeadlessRunTests.cpp" />
     <ClCompile Include="App\DeviceLossTests.cpp" />
