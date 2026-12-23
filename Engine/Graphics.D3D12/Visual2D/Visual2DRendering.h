@@ -53,7 +53,8 @@ public:
     // (ImageFitStep, ImageFitExtent; {} keeps the file's size); its mip levels draw it smaller. The same path and
     // step returns the same handle until ReleaseImage releases it. A live image of the path that covers the step
     // lends its texture instead of reading again (ImageStepCovers); the step still gets its own handle, released on
-    // its own.
+    // its own. A texture that is there (a live or a kept image) is taken before a read still on its way, and an
+    // image whose read failed lends nothing: the step reads the file itself.
     // A file that is missing or whose header does not read, or an empty path, is expected (user content): the reason
     // is returned and nothing is loaded or used up. A file that fails only while it is decoded keeps its handle and
     // fails later (ImageStatus). A failing device or WIC itself still throws.
@@ -68,8 +69,9 @@ public:
     // opened, fallback is loaded in its place and its handle returned; when path fails only while it is decoded, the
     // handle shows fallback's picture (its size is then fallback's, once read) and is not kept after release. The
     // reason is path's own when neither loads.
-    // An empty fallback is none. A backend that reads at once (a test fake) needs only the form above: this tries
-    // one file after the other.
+    // An empty fallback is none. The fallback belongs to the read: a request that finds the path's image already
+    // there or on its way shares it as it is, whatever fallback it names. A backend that reads at once (a test fake)
+    // needs only the form above: this tries one file after the other.
     [[nodiscard]] virtual std::variant<ImageHandle, std::string> LoadImageFile(
         const std::filesystem::path& path, const ImageFit fit, const std::filesystem::path& fallback)
     {

@@ -21,30 +21,40 @@ namespace
         return decoded == nullptr ? 0 : decoded->pixels.size();
     }
 
-    // The pixels of the read's file, or of its fallback when the file does not decode; the file's own reason when
-    // neither does. An exception (no WIC, no memory) is the read's failure, never the end of the thread.
+    // One file's pixels, or why it has none. An exception (no WIC, no memory for the pixels) is that file's failure,
+    // never the end of the thread.
+    [[nodiscard]] DecodeResult DecodeFile(const std::filesystem::path& file, const std::uint32_t step) noexcept
+    {
+        try
+        {
+            return DecodeImageFile(file, step);
+        }
+        catch (const std::exception& error) // style-allow(catch): an exception must not end the worker thread (std::terminate); the file fails instead.
+        {
+            return std::string(error.what());
+        }
+    }
+
+    // The pixels of the read's file, or of its fallback when the file gives none (it does not decode, or there was no
+    // memory for it); the file's own reason when neither does.
     [[nodiscard]] DecodeResult Decode(const ImageRead& read, const HRESULT apartment) noexcept
     {
         BackgroundWork work("read image");
-        DecodeResult image{std::in_place_type<std::string>, FailureMessage(apartment, "Enter COM to read an image")};
-        try
+        if (FAILED(apartment))
         {
-            if (SUCCEEDED(apartment))
-                image = DecodeImageFile(read.path, read.step);
-            if (SUCCEEDED(apartment) && std::holds_alternative<std::string>(image) && !read.fallback.empty())
-            {
-                DecodeResult replaced = DecodeImageFile(read.fallback, read.step);
-                if (DecodedImage* const pixels = std::get_if<DecodedImage>(&replaced))
-                {
-                    // Another file's pixels under this path: its stamp would tell nothing about the path's own file.
-                    pixels->stamp.reset();
-                    image = std::move(replaced);
-                }
-            }
+            work.Failed();
+            return FailureMessage(apartment, "Enter COM to read an image");
         }
-        catch (const std::exception& error) // style-allow(catch): an exception must not end the worker thread (std::terminate); the read fails instead.
+        DecodeResult image = DecodeFile(read.path, read.step);
+        if (std::holds_alternative<std::string>(image) && !read.fallback.empty())
         {
-            image = std::string(error.what());
+            DecodeResult replaced = DecodeFile(read.fallback, read.step);
+            if (DecodedImage* const pixels = std::get_if<DecodedImage>(&replaced))
+            {
+                // Another file's pixels under this path: its stamp would tell nothing about the path's own file.
+                pixels->stamp.reset();
+                image = std::move(replaced);
+            }
         }
         if (std::holds_alternative<std::string>(image))
             work.Failed();
@@ -54,14 +64,15 @@ namespace
 
 std::uint64_t ImageReadQueue::Start(ImageRead read)
 {
+    // The worker comes first: a read is never left queued for a thread that could not be made.
+    if (!thread_.joinable())
+        thread_ = std::jthread([this](const std::stop_token stop) { Run(stop); });
     std::uint64_t id = 0;
     {
         const std::scoped_lock lock(mutex_);
         id = nextId_++;
         waiting_.push_back({id, std::move(read)});
     }
-    if (!thread_.joinable())
-        thread_ = std::jthread([this](const std::stop_token stop) { Run(stop); });
     work_.notify_one();
     return id;
 }
