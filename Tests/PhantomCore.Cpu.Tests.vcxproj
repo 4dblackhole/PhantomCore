@@ -93,6 +93,7 @@
     <ClCompile Include="App\Win32ResourceTests.cpp" />
     <ClCompile Include="App\ImageLeaseTests.cpp" />
     <ClCompile Include="App\ImageFileDecodingTests.cpp" />
+    <ClCompile Include="App\ImageReadQueueTests.cpp" />
     <ClCompile Include="App\ImageFileEncodingTests.cpp" />
     <ClCompile Include="App\TestPng.cpp" />
     <ClCompile Include="App\ImageMipChainTests.cpp" />
@@ -113,6 +114,7 @@
     <ClInclude Include="App\Win32ResourceTests.h" />
     <ClInclude Include="App\ImageLeaseTests.h" />
     <ClInclude Include="App\ImageFileDecodingTests.h" />
+    <ClInclude Include="App\ImageReadQueueTests.h" />
     <ClInclude Include="App\ImageFileEncodingTests.h" />
     <ClInclude Include="App\TestPng.h" />
     <ClInclude Include="App\ImageMipChainTests.h" />
@@ -155,6 +157,8 @@
     <ClCompile Include="..\Engine\Core\Rendering\ImageFileStamp.cpp" />
     <ClCompile Include="..\Engine\Core\Rendering\ReleasedImageCache.cpp" />
     <ClCompile Include="..\Engine\Graphics.D3D12\Texture\ImageFileDecoding.cpp" />
+    <ClCompile Include="..\Engine\Graphics.D3D12\Texture\ImageReadQueue.cpp" />
+    <ClCompile Include="..\Engine\Platform.Win32\System\BackgroundWork.cpp" />
     <ClCompile Include="..\Engine\Graphics.D3D12\Renderer\FrameFence.cpp" />
     <ClCompile Include="..\Engine\Graphics.D3D12\Texture\ImageFileEncoding.cpp" />
     <ClCompile Include="..\Engine\Platform.Win32\System\PendingFile.cpp" />

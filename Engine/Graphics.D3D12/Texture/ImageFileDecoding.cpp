@@ -127,46 +127,86 @@ namespace
                                  GUID_WICPixelFormat32bppRGBA, "Convert texture to RGBA8");
         return step;
     }
+
+    [[nodiscard]] ComPtr<IWICImagingFactory> CreateFactory()
+    {
+        // Creating WIC objects does not depend on the file, so it still throws.
+        ComPtr<IWICImagingFactory> factory;
+        D3D12Detail::ThrowIfFailed(
+            CoCreateInstance(
+                CLSID_WICImagingFactory2,
+                nullptr,
+                CLSCTX_INPROC_SERVER,
+                IID_PPV_ARGS(factory.ReleaseAndGetAddressOf())),
+            "Create WIC imaging factory");
+        return factory;
+    }
+
+    // An image file's first frame and its size. The decoder stays with its frame: the frame reads the file through
+    // it, and a codec need not keep it alive on its own.
+    struct OpenedFrame final
+    {
+        ComPtr<IWICBitmapDecoder> decoder;
+        ComPtr<IWICBitmapFrameDecode> frame;
+        UINT width{};
+        UINT height{};
+    };
+
+    // Every step that reads the file returns its failure, with the text ThrowIfFailed would report.
+    [[nodiscard]] std::variant<OpenedFrame, std::string> OpenFrame(
+        IWICImagingFactory& factory, const std::filesystem::path& path, const WICDecodeOptions metadata)
+    {
+        OpenedFrame opened;
+        if (const HRESULT found = factory.CreateDecoderFromFilename(
+                path.c_str(),
+                nullptr,
+                GENERIC_READ,
+                metadata,
+                opened.decoder.ReleaseAndGetAddressOf());
+            FAILED(found))
+        {
+            return D3D12Detail::FailureMessage(found, "Open texture image");
+        }
+
+        if (const HRESULT read = opened.decoder->GetFrame(0, opened.frame.ReleaseAndGetAddressOf()); FAILED(read))
+            return D3D12Detail::FailureMessage(read, "Read texture frame");
+        if (const HRESULT measured = opened.frame->GetSize(&opened.width, &opened.height); FAILED(measured))
+            return D3D12Detail::FailureMessage(measured, "Read texture dimensions");
+        if (opened.width == 0 || opened.height == 0)
+            return std::string("The texture dimensions are empty.");
+        return opened;
+    }
 } // namespace
+
+std::variant<ImageFileHeader, std::string> ReadImageFileHeader(const std::filesystem::path& path)
+{
+    const ComPtr<IWICImagingFactory> factory = CreateFactory();
+    const std::optional<ImageFileStamp> stamp = ReadImageFileStamp(path);
+    std::variant<OpenedFrame, std::string> opened = OpenFrame(*factory.Get(), path, WICDecodeMetadataCacheOnDemand);
+    if (std::string* const failure = std::get_if<std::string>(&opened))
+        return std::move(*failure);
+    const OpenedFrame& frame = std::get<OpenedFrame>(opened);
+    return ImageFileHeader{frame.width, frame.height, stamp};
+}
+
+DecodedExtent DecodedExtentOf(const std::uint32_t fileWidth, const std::uint32_t fileHeight,
+                              const std::uint32_t step) noexcept
+{
+    const DecodedImageSize size = FitDecodedImage(fileWidth, fileHeight, step);
+    const DecodedImageSize fileSize = FitDecodedImage(fileWidth, fileHeight, 0);
+    return {size.width, size.height, size.width != fileSize.width || size.height != fileSize.height};
+}
 
 DecodeResult DecodeImageFile(const std::filesystem::path& path, const std::uint32_t step)
 {
-    // Creating WIC objects does not depend on the file, so it still throws. Every step that reads the file returns
-    // its failure, with the text ThrowIfFailed would report.
-    ComPtr<IWICImagingFactory> factory;
-    D3D12Detail::ThrowIfFailed(
-        CoCreateInstance(
-            CLSID_WICImagingFactory2,
-            nullptr,
-            CLSCTX_INPROC_SERVER,
-            IID_PPV_ARGS(factory.ReleaseAndGetAddressOf())),
-        "Create WIC imaging factory");
-
+    const ComPtr<IWICImagingFactory> factory = CreateFactory();
     const std::optional<ImageFileStamp> stamp = ReadImageFileStamp(path);
-    ComPtr<IWICBitmapDecoder> decoder;
-    if (const HRESULT opened = factory->CreateDecoderFromFilename(
-            path.c_str(),
-            nullptr,
-            GENERIC_READ,
-            WICDecodeMetadataCacheOnLoad,
-            decoder.ReleaseAndGetAddressOf());
-        FAILED(opened))
-    {
-        return D3D12Detail::FailureMessage(opened, "Open texture image");
-    }
-
-    ComPtr<IWICBitmapFrameDecode> frame;
-    if (const HRESULT read = decoder->GetFrame(0, frame.ReleaseAndGetAddressOf()); FAILED(read))
-        return D3D12Detail::FailureMessage(read, "Read texture frame");
-
-    UINT sourceWidth = 0;
-    UINT sourceHeight = 0;
-    if (const HRESULT measured = frame->GetSize(&sourceWidth, &sourceHeight); FAILED(measured))
-        return D3D12Detail::FailureMessage(measured, "Read texture dimensions");
-    if (sourceWidth == 0 || sourceHeight == 0)
-    {
-        return std::string("The texture dimensions are empty.");
-    }
+    std::variant<OpenedFrame, std::string> opened = OpenFrame(*factory.Get(), path, WICDecodeMetadataCacheOnLoad);
+    if (std::string* const failure = std::get_if<std::string>(&opened))
+        return std::move(*failure);
+    const ComPtr<IWICBitmapFrameDecode> frame = std::get<OpenedFrame>(opened).frame;
+    const UINT sourceWidth = std::get<OpenedFrame>(opened).width;
+    const UINT sourceHeight = std::get<OpenedFrame>(opened).height;
 
     // The size is known before any pixel is decoded. An image larger than a D3D12 texture side or the pixel
     // budget, or than the size step it was asked for, is scaled down, keeping its aspect ratio, while WIC decodes
@@ -194,8 +234,7 @@ DecodeResult DecodeImageFile(const std::filesystem::path& path, const std::uint3
     image.width = width;
     image.height = height;
     image.stamp = stamp;
-    const DecodedImageSize fileSize = FitDecodedImage(sourceWidth, sourceHeight, 0);
-    image.reduced = width != fileSize.width || height != fileSize.height;
+    image.reduced = DecodedExtentOf(sourceWidth, sourceHeight, step).reduced;
     image.levels = MipLevelsOf(width, height);
     image.pixels.resize(MipChainBytes(image.levels));
     if (const HRESULT copied = source->CopyPixels(

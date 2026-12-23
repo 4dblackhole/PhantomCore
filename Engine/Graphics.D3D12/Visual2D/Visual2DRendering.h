@@ -45,14 +45,19 @@ public:
         return borrows_;
     }
 
-    // Loads a PNG/WIC-supported image once and returns an opaque handle that can be assigned to a
-    // SpriteVisualComponent or widget style, read just large enough to cover fit's screen pixels (ImageFitStep,
-    // ImageFitExtent; {} keeps the file's size); its mip levels draw it smaller. The same path and step returns the
-    // same handle until ReleaseImage releases it. A live image of the path that covers the step lends its texture
-    // instead of reading again (ImageStepCovers); the step still gets its own handle, released on its own.
-    // A file that is missing or does not decode, or an empty path, is expected (user content): the reason is
-    // returned and nothing is loaded or used up. A failing device or WIC itself still throws.
-    // One virtual per operation: the path forms below are wrappers, so a backend overrides only these.
+    // Registers a PNG/WIC-supported image file and returns an opaque handle that can be assigned to a
+    // SpriteVisualComponent or widget style. Only the file's header is read here: the handle and its size
+    // (GetImageSize) are there at once, the pixels are decoded on a worker thread and uploaded a few images a frame,
+    // and until then the image draws nothing (ImageStatus says how far it is). An image that is live or kept
+    // (ReleaseImage) draws from the first frame. The file is read just large enough to cover fit's screen pixels
+    // (ImageFitStep, ImageFitExtent; {} keeps the file's size); its mip levels draw it smaller. The same path and
+    // step returns the same handle until ReleaseImage releases it. A live image of the path that covers the step
+    // lends its texture instead of reading again (ImageStepCovers); the step still gets its own handle, released on
+    // its own. A texture that is there (a live or a kept image) is taken before a read still on its way, and an
+    // image whose read failed lends nothing: the step reads the file itself.
+    // A file that is missing or whose header does not read, or an empty path, is expected (user content): the reason
+    // is returned and nothing is loaded or used up. A file that fails only while it is decoded keeps its handle and
+    // fails later (ImageStatus). A failing device or WIC itself still throws.
     [[nodiscard]] virtual std::variant<ImageHandle, std::string> LoadImageFile(
         const std::filesystem::path& path, ImageFit fit) = 0;
     // The file at its own size.
@@ -60,31 +65,34 @@ public:
     {
         return LoadImageFile(path, ImageFit{});
     }
-    // Start/poll CPU decoding without waiting: pending, ready (the images can then be registered on the render
-    // thread) or why one of them failed. A request is prepared at its fit's step and taken by LoadImageFile of
-    // the same path and fit. A backend without a worker (a test fake) is always ready.
-    [[nodiscard]] virtual ImagePreparationStatus PrepareImages(std::span<const ImageRequest>)
+    // The same for a file that has a stand-in (a skin's image and the built-in one of its name). When path cannot be
+    // opened, fallback is loaded in its place and its handle returned; when path fails only while it is decoded, the
+    // handle shows fallback's picture (its size is then fallback's, once read) and is not kept after release. The
+    // reason is path's own when neither loads.
+    // An empty fallback is none. The fallback belongs to the read: a request that finds the path's image already
+    // there or on its way shares it as it is, whatever fallback it names. A backend that reads at once (a test fake)
+    // needs only the form above: this tries one file after the other.
+    [[nodiscard]] virtual std::variant<ImageHandle, std::string> LoadImageFile(
+        const std::filesystem::path& path, const ImageFit fit, const std::filesystem::path& fallback)
+    {
+        std::variant<ImageHandle, std::string> loaded = LoadImageFile(path, fit);
+        if (std::holds_alternative<ImageHandle>(loaded) || fallback.empty())
+            return loaded;
+        std::variant<ImageHandle, std::string> replaced = LoadImageFile(fallback, fit);
+        return std::holds_alternative<ImageHandle>(replaced) ? replaced : loaded;
+    }
+    // How far an image is. A caller that must not show a screen before its images are there (a loading screen), or
+    // that swaps a picture only when the next one can be drawn, polls this; everything else just draws. A pixel
+    // image is ready when it is made. A handle this renderer does not have gives a reason. A backend that reads at
+    // once is always ready.
+    [[nodiscard]] virtual ImagePreparationStatus ImageStatus(ImageHandle) const
     {
         return ImagePreparation::Ready;
     }
-    // Each file at its own size, as requests. Copying the paths costs what the requests' own path copies would;
-    // the interface keeps no state for it (its fakes live on test stacks).
-    [[nodiscard]] ImagePreparationStatus PrepareImages(const std::span<const std::filesystem::path> paths)
-    {
-        std::vector<ImageRequest> requests;
-        requests.reserve(paths.size());
-        for (const auto& path : paths)
-            requests.push_back({path, {}});
-        return PrepareImages(std::span<const ImageRequest>(requests));
-    }
-    // Drops prepared images nobody registered, for example when the Scene that asked for them ends. Each request
-    // gets its own failures, so a broken image of one Scene never reaches the next one. Drops only each request's
-    // own step.
-    virtual void ReleasePreparedImages(std::span<const ImageRequest>)
-    {
-    }
-    // The same for every step of each file, whatever fit it was prepared at.
-    virtual void ReleasePreparedFiles(std::span<const std::filesystem::path>)
+    // Waits until every image still being read is decoded and uploads them all, whatever a frame's share is. For
+    // tools and tests that need a complete frame now (a video frame, a pixel check); a game polls ImageStatus behind
+    // a loading screen instead. Call on the engine thread.
+    virtual void FinishImageLoads()
     {
     }
 
@@ -107,12 +115,14 @@ public:
     {
         return ImageHandle{};
     }
-    // Releases an image made by CreatePixelImage or LoadImageFile; unknown handles are ignored.
+    // Releases an image made by CreatePixelImage or LoadImageFile; unknown handles are ignored. An image still being
+    // read is not read any further.
     // Frames already submitted keep sampling it, so its slot is reused only after the GPU has finished
     // them and the frame being recorded (a pixel slot by a pixel image, a file slot by the next file load). Packets
     // that still name it after release draw nothing. A released file path loads again as a new handle.
     // Within the limits of EngineConfig::releasedImages the texture of a released file image is kept: loading the
-    // path again takes it without reading the file, unless the file changed or is gone (ImageFileStamp).
+    // path again takes it without reading the file, unless the file changed or is gone (ImageFileStamp). Only a
+    // texture that shows its own file is kept: not one released before it was read, nor a fallback's picture.
     virtual void ReleaseImage(ImageHandle) noexcept
     {
     }
@@ -122,8 +132,8 @@ public:
         return {};
     }
     // Image packets drawn so far that named a handle this renderer does not have: released, or never made. Each is a
-    // lifetime bug in the caller (a sprite outlived the lease of its image), so tests expect 0. A backend without
-    // textures counts nothing.
+    // lifetime bug in the caller (a sprite outlived the lease of its image), so tests expect 0. An image that is
+    // still being read, or was not read, is known and not counted. A backend without textures counts nothing.
     [[nodiscard]] virtual std::uint64_t UnknownImageDraws() const noexcept
     {
         return 0;

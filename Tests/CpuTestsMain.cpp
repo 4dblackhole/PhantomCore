@@ -4,6 +4,7 @@
 #include "Collision/CoreContractTests.h"
 #include "App/FrameFenceTests.h"
 #include "App/ImageFileDecodingTests.h"
+#include "App/ImageReadQueueTests.h"
 #include "App/ImageFileEncodingTests.h"
 #include "App/ImageFitTests.h"
 #include "App/ImageLeaseTests.h"
@@ -57,7 +58,7 @@ int main(int argc, char** argv)
         return RunContractCase(argv[2]);
     const int cpuResult = TestCollisionAndVisual2D();
     const int audioResult = TestAudioMixerClockEstimator() + TestSampleChannelRing();
-    const int renderingResult = TestRenderSchedule() + TestWindowFrontWatch() + TestImageMipChain() + TestImageFit() + TestImageFileDecoding() +
+    const int renderingResult = TestRenderSchedule() + TestWindowFrontWatch() + TestImageMipChain() + TestImageFit() + TestImageFileDecoding() + TestImageReadQueue() +
                                 TestImageFileEncoding() +
                                 TestReleasedImageCache() + TestFrameFence() + TestImageLeases() + TestBorrowed() + TestScopeGuard() + TestContractFailure() + TestWin32Resources() + TestRawKeys();
     const int textResult = TestCaretGeometry() + TestTextEditBoundaries() + TestTextEditBuffer() + TestTextMessages() +

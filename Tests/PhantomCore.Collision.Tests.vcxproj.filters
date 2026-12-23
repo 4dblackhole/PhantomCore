@@ -55,6 +55,7 @@
     <ClCompile Include="App\PixelImageTests.cpp"><Filter>App</Filter></ClCompile>
     <ClInclude Include="App\PixelImageTests.h"><Filter>App</Filter></ClInclude>
     <ClCompile Include="App\FileImageTests.cpp"><Filter>App</Filter></ClCompile>
+    <ClCompile Include="App\ImageLoadingTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\ImageLeaseDeviceTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\ReleasedImageDeviceTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\ImageSlotReuseTests.cpp"><Filter>App</Filter></ClCompile>
@@ -62,6 +63,7 @@
     <ClInclude Include="App\ReleasedImageDeviceTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\ImageSlotReuseTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\FileImageTests.h"><Filter>App</Filter></ClInclude>
+    <ClInclude Include="App\ImageLoadingTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\GraphicsContractTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\ImageReadbackTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\VideoExportTests.h"><Filter>App</Filter></ClInclude>

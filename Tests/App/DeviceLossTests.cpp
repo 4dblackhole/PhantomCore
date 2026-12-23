@@ -191,6 +191,8 @@ namespace
             try
             {
                 Keep(file.empty() ? rendering_->CreatePixelImage(1, 1, Pixel) : rendering_->LoadImageFile(file));
+                // A file's upload follows its read on the worker: here, so the loss comes out of this call.
+                rendering_->FinishImageLoads();
             }
             catch (const GraphicsDeviceLostError &)
             {

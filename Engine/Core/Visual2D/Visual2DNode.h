@@ -74,6 +74,11 @@ struct ImageHandle
     }
 };
 
+// How far a file image is: its file is still being read (it draws nothing yet), or its texture is there.
+enum class ImagePreparation : std::uint8_t { Pending, Ready };
+// That, or why the image was not read: it draws nothing and never will.
+using ImagePreparationStatus = std::variant<ImagePreparation, std::string>;
+
 struct Point
 {
     float x{};

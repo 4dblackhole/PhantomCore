@@ -3,6 +3,9 @@
 #include "../../Math/DirectXMathBridge.h"
 #include "Visual2D/ImageCacheKey.h"
 #include "Texture/D3D12TextureRendering.h"
+#include "Texture/ImageFileDecoding.h"
+#include "Texture/ImageReadQueue.h"
+#include "Rendering/ImageMipChain.h"
 #include "Renderer/D3D12Error.h"
 #include "Renderer/D3D12ResourceDescriptions.h"
 #include "Renderer/RenderFrameContext.h"
@@ -23,6 +26,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
 #include <map>
 #include <cstdint>
 #include <cstring>
@@ -57,8 +61,24 @@ namespace
     // Descriptor blocks (TextureManager::DescriptorUsage) left for what cannot be given back: while no more are free,
     // a new file image takes a kept image's slot instead of a new page.
     constexpr std::uint32_t ReservedDescriptorBlocks = 4;
+    // The time one frame spends on uploading images the worker has read. An upload is not cut short, so a frame
+    // that starts a large image inside this time goes over it by that image.
+    constexpr std::chrono::microseconds FrameImageUploadTime{2000};
+    // The status of an image whose read ended and whose upload did not come back (it threw: a lost device). The
+    // image is neither ready nor waiting for anything.
+    constexpr std::string_view UploadCutShortReason = "The image's upload was cut short.";
     // UTF-16 units of one label that are drawn.
     constexpr std::size_t MaximumLabelUnits = MaximumDrawnTextUnits;
+
+    // A cache key's path as the plain ASCII a diagnostic record holds; any other character becomes '?'.
+    [[nodiscard]] std::string AsciiText(const std::wstring_view text)
+    {
+        std::string ascii;
+        ascii.reserve(text.size());
+        for (const wchar_t character : text)
+            ascii.push_back(character < 0x80 ? static_cast<char>(character) : '?');
+        return ascii;
+    }
 
     // Target pixels a logical unit of a screen Canvas's text is made at. Resizing the window changes only the
     // transform, so the same glyph images serve every size. A Canvas without a window scale keeps one to one.
@@ -382,7 +402,23 @@ struct D3D12Visual2DRenderer::Impl
     {
         ImageResource slot;
         std::optional<FileImageKey> fileKey;
+        // False while the slot's texture is not there (UnreadSlot): the image then draws nothing.
+        bool drawable{true};
     };
+
+    // A file slot in use whose texture is not there: its file is being read on the worker, or was not read. Its
+    // texture info is what the file's header promised, so its handles have a size meanwhile.
+    struct UnreadSlot
+    {
+        // The read that fills the slot; none once it is over.
+        std::optional<std::uint64_t> read;
+        // Why the slot got no texture; empty while the read runs.
+        std::string failure;
+        // The live handles that use the slot: they draw once it is filled.
+        std::vector<std::uint64_t> handles;
+    };
+    // Whether a file slot has its texture, still waits for its read, or will get none (its read failed).
+    enum class SlotFill { Filled, BeingRead, Failed };
 
     // One Canvas pass. The renderer keeps these as slots and refills commands each frame, so the packet
     // vectors keep their capacity; a slot's packets are cleared once recorded, which drops their shared
@@ -679,6 +715,7 @@ struct D3D12Visual2DRenderer::Impl
         }
 
         releasedImages = ReleasedImageCache(limits);
+        imageReads.emplace();
         frameFence = Borrowed<const D3D12Detail::FrameFence>(fence);
         meshRendering = meshes;
         screenTextRendering = text;
@@ -731,6 +768,10 @@ struct D3D12Visual2DRenderer::Impl
         TextRenderingBackend::Shutdown(textureTextRendering);
         screenText.fonts.clear();
         screenText.defaultFont.reset();
+        // Joins the worker, here and never in a frame; what it still read is dropped with it.
+        imageReads.reset();
+        unreadSlots.clear();
+        slotsByRead.clear();
         imagesByHandle.clear();
         imageHandlesByPath.clear();
         fileSlotUses.clear();
@@ -792,9 +833,10 @@ struct D3D12Visual2DRenderer::Impl
         return {minimumX, minimumY, maximumX - minimumX, maximumY - minimumY};
     }
 
-    // A file that does not decode returns its reason before any slot, page or handle is taken.
+    // A file that cannot be opened returns its reason before any slot, page or handle is taken. One that opens gets
+    // its slot and handle here and its texture from the worker (AdvanceImageLoads).
     [[nodiscard]] std::variant<ImageHandle, std::string> LoadImageFile(
-        const std::filesystem::path& path, const ImageFit fit)
+        const std::filesystem::path& path, const ImageFit fit, const std::filesystem::path& fallback)
     {
         if (!initialized || meshRendering == nullptr)
             FailContract("Loading a Visual2D image requires an initialized renderer.");
@@ -808,15 +850,54 @@ struct D3D12Visual2DRenderer::Impl
             return ImageHandle{*held};
         DropOutdatedImages(cacheKey.path, normalized);
         // Another step's live image that covers this one lends its slot. The request still gets a handle of its own,
-        // so each holder releases only its own (the slot stays while any handle uses it).
-        if (const std::optional<ImageResource> covering = CoveringSlot(cacheKey))
+        // so each holder releases only its own (the slot stays while any handle uses it). A texture that is there
+        // comes before one still on its way, so what can be drawn now is.
+        if (const std::optional<ImageResource> covering = CoveringSlot(cacheKey, SlotFill::Filled))
             return RememberFileImage(cacheKey, *covering, cacheKey.step);
         // So does a released image that was kept: its slot still holds the texture, whatever frames sample it.
         if (const std::optional<ReleasedImageCache::Entry> kept = TakeKeptImage(cacheKey))
             return RememberFileImage(cacheKey, ResourceOf(kept->slot), kept->step);
+        // A covering read on its way is borrowed rather than read twice.
+        if (const std::optional<ImageResource> covering = CoveringSlot(cacheKey, SlotFill::BeingRead))
+            return RememberFileImage(cacheKey, *covering, cacheKey.step);
 
-        // File images fill their own pages; pixel pages may sit between them. A released file slot whose
-        // frames have completed is filled first, so loading and releasing keeps the descriptor blocks bounded.
+        std::variant<D3D12Detail::ImageFileHeader, std::string> header = D3D12Detail::ReadImageFileHeader(normalized);
+        if (std::string* const failure = std::get_if<std::string>(&header))
+        {
+            // A file that cannot be opened has no image of its own: its stand-in's is given, read like any other.
+            if (fallback.empty())
+                return std::move(*failure);
+            std::variant<ImageHandle, std::string> replaced = LoadImageFile(fallback, fit, {});
+            if (std::holds_alternative<ImageHandle>(replaced))
+                return replaced;
+            return std::move(*failure);
+        }
+
+        // The texture the worker will decode, known from the header: the handle has its size from now on.
+        const D3D12Detail::ImageFileHeader& file = std::get<D3D12Detail::ImageFileHeader>(header);
+        const D3D12Detail::DecodedExtent extent = D3D12Detail::DecodedExtentOf(file.width, file.height, cacheKey.step);
+        TextureInfo expected{};
+        expected.width = extent.width;
+        expected.height = extent.height;
+        expected.mipLevels = static_cast<std::uint16_t>(MipLevelsOf(extent.width, extent.height).size());
+        expected.reduced = extent.reduced;
+        std::variant<ImageResource, std::string> reserved = ReserveFileSlot(expected);
+        if (std::string* const failure = std::get_if<std::string>(&reserved))
+            return std::move(*failure);
+        const ImageResource resource = std::get<ImageResource>(reserved);
+
+        const std::uint64_t read = imageReads->Start({normalized, cacheKey.step, fallback.lexically_normal()});
+        unreadSlots[SlotKey(resource)].read = read;
+        slotsByRead.emplace(read, SlotKey(resource));
+        return RememberFileImage(cacheKey, resource, cacheKey.step);
+    }
+
+    // A file slot for a texture that comes later, with the info that texture will have. File images fill their own
+    // pages; pixel pages may sit between them. A released file slot whose frames have completed is taken first, so
+    // loading and releasing keeps the descriptor blocks bounded. Only a new page can fail: while every descriptor
+    // block is taken its reason is returned and nothing is used up.
+    [[nodiscard]] std::variant<ImageResource, std::string> ReserveFileSlot(const TextureInfo& expected)
+    {
         ReclaimRetiredSlots(fileSlots);
         TextureManager& textures = meshRendering->Textures();
         const bool requiresNewPage = !fileImagePage ||
@@ -826,40 +907,126 @@ struct D3D12Visual2DRenderer::Impl
         if (!fileSlots.free.empty())
         {
             const ImageResource resource = fileSlots.free.back();
-            if (std::optional<std::string> failure = textures.TryReplaceTexture(
-                    imagePages[resource.pageIndex].textures, resource.textureIndex, normalized, fit))
-            {
-                return std::move(*failure);
-            }
+            // A slot of an existing set takes no block, so this cannot return a reason.
+            static_cast<void>(TextureRenderingBackend::ReserveTexture(
+                textures, imagePages[resource.pageIndex].textures, resource.textureIndex, expected));
             fileSlots.free.pop_back();
-            return RememberFileImage(cacheKey, resource, cacheKey.step);
+            return resource;
         }
         if (requiresNewPage)
         {
-            const std::array requests{ImageRequest{normalized, fit}};
-            std::variant<TextureSetHandle, std::string> loaded = textures.TryLoadTextureSet(requests);
-            if (std::string* const failure = std::get_if<std::string>(&loaded))
+            std::variant<TextureSetHandle, std::string> reserved =
+                TextureRenderingBackend::ReserveTexture(textures, nullptr, std::nullopt, expected);
+            if (std::string* const failure = std::get_if<std::string>(&reserved))
                 return std::move(*failure);
             ImagePage page{};
-            page.textures = std::get<TextureSetHandle>(std::move(loaded));
+            page.textures = std::get<TextureSetHandle>(std::move(reserved));
             imagePages.push_back(std::move(page));
             fileImagePage = imagePages.size() - 1;
         }
         else
         {
-            ImagePage& page = imagePages[*fileImagePage];
-            std::variant<TextureSetHandle, std::string> appended = textures.TryAppendTexture(page.textures, normalized, fit);
-            if (std::string* const failure = std::get_if<std::string>(&appended))
-                return std::move(*failure);
-            page.textures = std::get<TextureSetHandle>(std::move(appended));
+            // The next slot of the open page takes no block either.
+            static_cast<void>(TextureRenderingBackend::ReserveTexture(
+                textures, imagePages[*fileImagePage].textures, std::nullopt, expected));
         }
         fileSlots.AddSlot();
 
         const auto pageIndex = static_cast<std::uint32_t>(*fileImagePage);
-        return RememberFileImage(
-            cacheKey,
-            ImageResource{pageIndex, static_cast<std::uint32_t>(imagePages[pageIndex].textures->Size() - 1)},
-            cacheKey.step);
+        return ImageResource{pageIndex, static_cast<std::uint32_t>(imagePages[pageIndex].textures->Size() - 1)};
+    }
+
+    // Uploads the images the worker has read, oldest first, until share is used up (always at least one, so reading
+    // moves on whatever an upload costs); without a share, all of them. The upload joins the open batch, which
+    // the renderer submits before the next frame's draws, so an image is drawable from the frame that calls this.
+    void AdvanceImageLoads(const std::optional<std::chrono::nanoseconds> share)
+    {
+        // Nothing is being read in almost every frame: no lock is taken then.
+        if (slotsByRead.empty())
+            return;
+        const auto start = std::chrono::steady_clock::now();
+        while (std::optional<D3D12Detail::FinishedImageRead> finished = imageReads->TakeFinished())
+        {
+            FinishRead(*finished);
+            if (share && std::chrono::steady_clock::now() - start >= *share)
+                break;
+        }
+    }
+
+    // Every image that is still being read, now: waits for the worker and uploads without a share.
+    void FinishImageLoads()
+    {
+        while (!slotsByRead.empty())
+        {
+            if (imageReads->Outstanding() == 0)
+                FailContract("A Visual2D image waits for a read that the worker does not have.");
+            imageReads->WaitForFinished();
+            AdvanceImageLoads(std::nullopt);
+        }
+    }
+
+    // Puts a finished read's pixels into its slot, whose handles draw from then on, or keeps why it has none.
+    void FinishRead(D3D12Detail::FinishedImageRead& finished)
+    {
+        const auto pending = slotsByRead.find(finished.id);
+        if (pending == slotsByRead.end())
+            return;
+        const std::uint64_t slotKey = pending->second;
+        slotsByRead.erase(pending);
+        const auto unread = unreadSlots.find(slotKey);
+        if (unread == unreadSlots.end())
+            FailContract("A Visual2D image read finished for a slot that does not wait for one.");
+        // The read is over whatever the upload does: a lost device throws out of it, and the slot must not be left
+        // waiting for a read nobody has (ImageStatus then gives UploadCutShortReason).
+        unread->second.read.reset();
+
+        const ImageResource resource = ResourceOf(slotKey);
+        std::optional<std::string> failure;
+        if (std::string* const reason = std::get_if<std::string>(&finished.image))
+            failure = std::move(*reason);
+        else
+            failure = TextureRenderingBackend::FillTexture(meshRendering->Textures(),
+                imagePages[resource.pageIndex].textures, resource.textureIndex,
+                std::get<D3D12Detail::DecodedImage>(finished.image));
+        if (failure)
+        {
+            unread->second.failure = std::move(*failure);
+            ReportUnreadImage(unread->second);
+            return;
+        }
+        for (const std::uint64_t handle : unread->second.handles)
+            if (const auto live = imagesByHandle.find(handle); live != imagesByHandle.end())
+                live->second.drawable = true;
+        unreadSlots.erase(unread);
+    }
+
+    // One line for an image that failed after its handle was given: nothing else tells its holder, who just draws.
+    void ReportUnreadImage(const UnreadSlot& unread) const
+    {
+        std::string line = "Visual2D image not read, it is not drawn: ";
+        if (!unread.handles.empty())
+            if (const auto live = imagesByHandle.find(unread.handles.front());
+                live != imagesByHandle.end() && live->second.fileKey)
+            {
+                line += AsciiText(live->second.fileKey->path) + ": ";
+            }
+        diagnostics.OnEngineRecord(line + unread.failure);
+    }
+
+    // How far the image is (Visual2DRenderSystem::ImageStatus).
+    [[nodiscard]] ImagePreparationStatus ImageStatus(const ImageHandle image) const
+    {
+        const auto found = imagesByHandle.find(image.value);
+        if (!image || found == imagesByHandle.end())
+            return std::string("The image is not registered.");
+        if (found->second.drawable)
+            return ImagePreparation::Ready;
+        const auto unread = unreadSlots.find(SlotKey(found->second.slot));
+        if (unread == unreadSlots.end() || unread->second.read)
+            return ImagePreparation::Pending;
+        if (unread->second.failure.empty())
+            return std::string(UploadCutShortReason);
+        return unread->second.failure;
     }
 
     // Gives up the kept images of a path (its cache key) whose file changed or is gone. Only a kept path asks the
@@ -903,7 +1070,11 @@ struct D3D12Visual2DRenderer::Impl
     {
         const std::uint64_t handleValue = nextImageHandle++;
         imageHandlesByPath[cacheKey.path].emplace(cacheKey.step, handleValue);
-        imagesByHandle.emplace(handleValue, LiveImage{resource, cacheKey});
+        // A slot that still waits for its texture (this request's, or a covering one's) lends it when it comes.
+        const auto unread = unreadSlots.find(SlotKey(resource));
+        imagesByHandle.emplace(handleValue, LiveImage{resource, cacheKey, unread == unreadSlots.end()});
+        if (unread != unreadSlots.end())
+            unread->second.handles.push_back(handleValue);
         FileSlotUse& use = fileSlotUses[SlotKey(resource)];
         if (use.users == 0)
             use.readStep = readStep;
@@ -933,11 +1104,20 @@ struct D3D12Visual2DRenderer::Impl
         return exact->second;
     }
 
+    [[nodiscard]] SlotFill FillOf(const ImageResource slot) const
+    {
+        const auto unread = unreadSlots.find(SlotKey(slot));
+        if (unread == unreadSlots.end())
+            return SlotFill::Filled;
+        return unread->second.read ? SlotFill::BeingRead : SlotFill::Failed;
+    }
+
     // The slot of a live image of the path that serves the step (ImageStepCovers), judged by the step the slot was
-    // read at, whichever handle (its reader's or a borrower's) still holds it. Prefers the smallest read step and the
-    // file-size read (step 0) last, so the slot kept alive for the request is no larger than it needs. Empty when
-    // the file has to be read.
-    [[nodiscard]] std::optional<ImageResource> CoveringSlot(const FileImageKey& key) const
+    // read at, whichever handle (its reader's or a borrower's) still holds it. Only slots in the asked state count:
+    // a slot whose read failed lends nothing, so the step reads the file itself. Prefers the smallest read step and
+    // the file-size read (step 0) last, so the slot kept alive for the request is no larger than it needs. Empty
+    // when no such slot serves the step.
+    [[nodiscard]] std::optional<ImageResource> CoveringSlot(const FileImageKey& key, const SlotFill fill) const
     {
         const auto path = imageHandlesByPath.find(key.path);
         if (path == imageHandlesByPath.end())
@@ -956,7 +1136,7 @@ struct D3D12Visual2DRenderer::Impl
                 continue;
             const std::uint32_t readStep = use->second.readStep;
             const bool reduced = imagePages[slot.pageIndex].textures->Info(slot.textureIndex).reduced;
-            if (!ImageStepCovers(readStep, reduced, key.step))
+            if (FillOf(slot) != fill || !ImageStepCovers(readStep, reduced, key.step))
                 continue;
             if (readStep == 0)
                 fileSize = slot;
@@ -1069,9 +1249,26 @@ struct D3D12Visual2DRenderer::Impl
         }
         // The path gets a new handle at this step after this.
         ForgetFileImage(*fileKey);
+        const auto unread = unreadSlots.find(SlotKey(resource));
+        if (unread != unreadSlots.end())
+            std::erase(unread->second.handles, image.value);
         // A file slot that another step's handle still uses stays (it lent the slot, CoveringSlot).
         const std::optional<std::uint32_t> readStep = DropFileSlotUser(resource);
-        if (readStep && !KeepImage(resource, std::move(fileKey->path), *readStep, reusableAt))
+        if (!readStep)
+            return;
+        // A slot without its texture has nothing to keep: its read, if it still runs, is not needed any more.
+        if (unread != unreadSlots.end())
+        {
+            if (unread->second.read)
+            {
+                imageReads->Cancel(*unread->second.read);
+                slotsByRead.erase(*unread->second.read);
+            }
+            unreadSlots.erase(unread);
+            RetireSlot(resource, fileSlots, reusableAt);
+            return;
+        }
+        if (!KeepImage(resource, std::move(fileKey->path), *readStep, reusableAt))
             RetireSlot(resource, fileSlots, reusableAt);
     }
 
@@ -1573,7 +1770,8 @@ struct D3D12Visual2DRenderer::Impl
                 NativeMath::StoreFloat4x4(turn * NativeMath::LoadFloat4x4(PlacedTransform(placed)))};
     }
 
-    // An image whose handle is unknown or released draws nothing; such a draw is counted (UnknownImageDraws).
+    // An image whose handle is unknown or released draws nothing; such a draw is counted (UnknownImageDraws). So
+    // does one whose texture is not there yet or was not read, which is no bug and not counted.
     void AddImage(const CanvasTarget& target, const DrawPacket& packet, const ImagePacket& image,
                   const PrimitivePlacement& placed)
     {
@@ -1584,6 +1782,8 @@ struct D3D12Visual2DRenderer::Impl
                 ++unknownImageDraws;
             return;
         }
+        if (!found->second.drawable)
+            return;
         const auto [bounds, transform] = TurnedImage(packet.bounds, image.quarterTurns, placed);
         StartImageBatch(target, found->second.slot.pageIndex);
         pendingBatch.images.push_back({{bounds.x, bounds.y, bounds.width, bounds.height}, ToFloat4(packet.color),
@@ -1739,10 +1939,13 @@ struct D3D12Visual2DRenderer::Impl
     // File slots without a user whose textures are kept for the next load of their path. A slot is in use
     // (fileSlotUses), kept here, or in fileSlots.
     ReleasedImageCache releasedImages;
+    // The file slots in use that have no texture yet or got none (SlotKey), and the slot each running read fills.
+    std::unordered_map<std::uint64_t, UnreadSlot> unreadSlots;
+    std::unordered_map<std::uint64_t, std::uint64_t> slotsByRead;
+    // The worker that decodes file images; there between Initialize and Shutdown, which joins it.
+    std::optional<D3D12Detail::ImageReadQueue> imageReads;
     std::uint64_t nextImageHandle{1};
     std::uint64_t unknownImageDraws{};
-    // Reused by D3D12Visual2DRenderer::PrepareImages: the requests not yet loaded.
-    std::vector<ImageRequest> missingImagesScratch;
     // Drawn with screenTextRendering.
     TextPath screenText;
     TextRenderSystem textureTextRendering;
@@ -1807,7 +2010,30 @@ void D3D12Visual2DRenderer::Shutdown() noexcept
 std::variant<ImageHandle, std::string> D3D12Visual2DRenderer::LoadImageFile(
     const std::filesystem::path& path, const ImageFit fit)
 {
-    return implementation_->LoadImageFile(path, fit);
+    return implementation_->LoadImageFile(path, fit, {});
+}
+
+std::variant<ImageHandle, std::string> D3D12Visual2DRenderer::LoadImageFile(
+    const std::filesystem::path& path, const ImageFit fit, const std::filesystem::path& fallback)
+{
+    return implementation_->LoadImageFile(path, fit, fallback);
+}
+
+ImagePreparationStatus D3D12Visual2DRenderer::ImageStatus(const ImageHandle image) const
+{
+    return implementation_->ImageStatus(image);
+}
+
+void D3D12Visual2DRenderer::FinishImageLoads()
+{
+    if (IsInitialized())
+        implementation_->FinishImageLoads();
+}
+
+void D3D12Visual2DRenderer::AdvanceImageLoads()
+{
+    if (IsInitialized())
+        implementation_->AdvanceImageLoads(FrameImageUploadTime);
 }
 
 std::variant<ImageHandle, std::string> D3D12Visual2DRenderer::CreatePixelImage(
@@ -1838,43 +2064,6 @@ std::optional<Size> D3D12Visual2DRenderer::GetImageSize(
     return implementation_->GetImageSize(image);
 }
 
-ImagePreparationStatus D3D12Visual2DRenderer::PrepareImages(const std::span<const ImageRequest> requests)
-{
-    if (!IsInitialized())
-        FailContract("Image preparation requires an initialized Visual2D renderer.");
-    // The Client polls this until its images are ready, so the scratch keeps its elements (and their buffers)
-    // between calls and only its first missingCount are this call's. An image a live or kept one covers is not read;
-    // a kept one whose file changed covers nothing.
-    std::vector<ImageRequest> &missing = implementation_->missingImagesScratch;
-    std::size_t missingCount = 0;
-    for (const auto &request : requests)
-    {
-        const Impl::FileImageKey key{Visual2DDetail::ImageCacheKey(request.path), ImageFitStep(request.fit)};
-        implementation_->DropOutdatedImages(key.path, request.path);
-        if (implementation_->CoveringSlot(key) || implementation_->releasedImages.Covers(key.path, key.step))
-            continue;
-        if (missingCount < missing.size())
-            missing[missingCount] = request;
-        else
-            missing.push_back(request);
-        ++missingCount;
-    }
-    return implementation_->meshRendering->Textures().PrepareImages(
-        std::span<const ImageRequest>(missing).first(missingCount));
-}
-
-void D3D12Visual2DRenderer::ReleasePreparedImages(const std::span<const ImageRequest> requests)
-{
-    if (IsInitialized())
-        implementation_->meshRendering->Textures().ReleasePreparedImages(requests);
-}
-
-void D3D12Visual2DRenderer::ReleasePreparedFiles(const std::span<const std::filesystem::path> paths)
-{
-    if (IsInitialized())
-        implementation_->meshRendering->Textures().ReleasePreparedFiles(paths);
-}
-
 void D3D12Visual2DRenderer::BeginScreenFrame(
     const std::uint64_t renderIndex, const std::uint32_t frameIndex)
 {
@@ -1888,6 +2077,7 @@ void D3D12Visual2DRenderer::BeginScreenFrame(
     implementation_->ReleaseScreenCanvases();
     implementation_->planeDrawingCount = 0;
     implementation_->screenRenderIndex = renderIndex;
+    implementation_->AdvanceImageLoads(FrameImageUploadTime);
 }
 
 void D3D12Visual2DRenderer::SubmitScreen(
