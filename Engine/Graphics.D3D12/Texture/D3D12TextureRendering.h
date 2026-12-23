@@ -1,9 +1,14 @@
 #pragma once
 
 #include "Renderer/FrameDrawRecord.h"
+#include "Texture/ImageFileDecoding.h"
 #include "Texture/TextureManager.h"
 #include <d3d12.h>
+#include <cstddef>
 #include <memory>
+#include <optional>
+#include <string>
+#include <variant>
 
 // Native operations used by the engine's rendering implementation.
 namespace PhantomCore
@@ -29,6 +34,17 @@ struct TextureRenderingBackend final
     // Sends the image copies recorded so far to the queue. The renderer calls it before it submits a frame, whose
     // draws may read those images.
     static void SubmitUploads(TextureManager& textures);
+    // A slot for a texture whose pixels come later (FillTexture), with the info that texture will have: the first
+    // slot of a new set (a null set), the next slot of a set, or a slot of it that is free again (index; the texture
+    // it holds stays until the new one replaces it). Nothing may draw the slot before it is filled. Only a new set
+    // can fail, with the reason TryLoadTextureSet gives while every block is taken.
+    [[nodiscard]] static std::variant<TextureSetHandle, std::string> ReserveTexture(TextureManager& textures,
+        const TextureSetHandle& textureSet, std::optional<std::size_t> index, const TextureInfo& info);
+    // Uploads decoded pixels into a slot: a reserved one, or one no submitted frame samples any more. A texture the
+    // device cannot make (no video memory for a large image) returns its reason and leaves the slot as it was; a
+    // lost device throws.
+    [[nodiscard]] static std::optional<std::string> FillTexture(TextureManager& textures,
+        const TextureSetHandle& textureSet, std::size_t index, const D3D12Detail::DecodedImage& image);
     [[nodiscard]] static ID3D12DescriptorHeap* DescriptorHeap(
         const TextureManager& textures) noexcept;
     [[nodiscard]] static D3D12_GPU_DESCRIPTOR_HANDLE GpuDescriptorStart(

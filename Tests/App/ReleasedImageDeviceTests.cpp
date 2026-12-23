@@ -199,16 +199,15 @@ namespace
                 Expect(Kept() == 1 && rendering_->ReleasedImages().bytes == ChainBytes(Extent),
                        "A released file image is kept with its whole chain's bytes.");
                 Expect(!rendering_->GetImageSize(first), "Its old handle names nothing.");
-                lease_ = Lease(file);
+                lease_ = Take(file);
                 Expect(Hits() == 1 && Kept() == 0, "The same file takes the kept image.");
+                Expect(IsReady(lease_), "A kept image is there at once, without a read.");
                 Expect(lease_.Get().value != first.value, "Under a new handle.");
                 Show(lease_, "taken again", Red);
             });
-            Do([this, file] {
+            Do([this] {
                 Hide();
-                const std::array requests{ImageRequest{file, {}}};
-                Expect(Ready(rendering_->PrepareImages(requests)), "A kept image needs no preparation.");
-                Expect(Kept() == 1 && Hits() == 1, "Preparing takes nothing.");
+                Expect(Kept() == 1 && Hits() == 1, "Let go again, it is kept again.");
             });
         }
 
@@ -218,22 +217,19 @@ namespace
             const auto file = directory_ / "reuse.png";
             Do([this, file] {
                 Rewrite(file, [&file] { WriteSolid(file, Extent, Green); });
-                const std::array requests{ImageRequest{file, {}}};
-                Expect(!Ready(rendering_->PrepareImages(requests)), "A changed file must be prepared again.");
-                Expect(Kept() == 0, "Its older image is given up.");
+                lease_ = Take(file);
+                Expect(!IsReady(lease_), "A changed file must be read again.");
+                Expect(Kept() == 0 && Hits() == 1, "Its older image is given up, and is no hit.");
             });
-            WaitUntilPrepared(file);
-            Do([this, file] {
-                lease_ = Lease(file);
-                Expect(Hits() == 1, "A changed file is no hit.");
-                Show(lease_, "changed on disk", Green);
-            });
+            // The frames read it, as a game's do.
+            WaitUntilReady();
+            Do([this] { Show(lease_, "changed on disk", Green); });
             Do([this, file] {
                 Hide();
                 Rewrite(file, [&file] { WriteSolid(file, Extent, Blue); });
                 lease_ = Lease(file);
-                Expect(Hits() == 1, "A changed file read without preparation is no hit either.");
-                Show(lease_, "changed on disk, not prepared", Blue);
+                Expect(Hits() == 1, "A changed file read at once is no hit either.");
+                Show(lease_, "changed on disk, read at once", Blue);
             });
             Do([this, file] {
                 Hide();
@@ -244,11 +240,7 @@ namespace
                 Expect(static_cast<bool>(lease_), "Mended, it loads.");
                 Hide();
                 std::filesystem::remove(file);
-                const std::array requests{ImageRequest{file, {}}};
-                Expect(!Ready(rendering_->PrepareImages(requests)) && Kept() == 0,
-                       "A deleted file gives up its image, and is not ready.");
-                Expect(!Lease(file), "It does not load.");
-                rendering_->ReleasePreparedImages(requests);
+                Expect(!Lease(file) && Kept() == 0, "A deleted file gives up its image and does not load.");
             });
         }
 
@@ -410,16 +402,14 @@ namespace
             Wait(RingMargin);
         }
 
-        // Polls the preparation of a file until it is done.
-        void WaitUntilPrepared(const std::filesystem::path &file)
+        // Polls lease_ every frame until its image is read and uploaded.
+        void WaitUntilReady()
         {
-            steps_.push_back([this, file] {
-                const std::array requests{ImageRequest{file, {}}};
-                return Ready(rendering_->PrepareImages(requests));
-            });
+            steps_.push_back([this] { return IsReady(lease_); });
         }
-        [[nodiscard]] static bool Ready(const ImagePreparationStatus &status)
+        [[nodiscard]] bool IsReady(const ImageLease &lease) const
         {
+            const ImagePreparationStatus status = screen_.GetImageStatus(lease.Get());
             const auto *const state = std::get_if<ImagePreparation>(&status);
             return state != nullptr && *state == ImagePreparation::Ready;
         }
@@ -436,11 +426,20 @@ namespace
             write();
             std::filesystem::last_write_time(file, before + std::chrono::seconds(1));
         }
-        [[nodiscard]] ImageLease Lease(const std::filesystem::path &path, const ImageFit fit = {})
+        // A lease as a game takes it: its image is read on the worker and arrives with a later frame.
+        [[nodiscard]] ImageLease Take(const std::filesystem::path &path, const ImageFit fit = {})
         {
             auto leased = screen_.TryLeaseImage(path, fit);
             auto *const lease = std::get_if<ImageLease>(&leased);
             return lease != nullptr ? std::move(*lease) : ImageLease{};
+        }
+        // The same, read and uploaded when this returns: an image let go before it was read is not kept, and the steps
+        // here are about the kept ones.
+        [[nodiscard]] ImageLease Lease(const std::filesystem::path &path, const ImageFit fit = {})
+        {
+            ImageLease lease = Take(path, fit);
+            rendering_->FinishImageLoads();
+            return lease;
         }
         void Show(const ImageLease &lease, const std::string_view what, const Rgba colour)
         {

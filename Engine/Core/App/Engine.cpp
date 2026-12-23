@@ -430,9 +430,15 @@ namespace
         const EngineConfig& config,
         MainLoopState& state)
     {
-        if (window.IsMinimized() ||
-            !state.schedule.IsDue(state.totalSeconds))
+        if (!state.schedule.IsDue(state.totalSeconds))
         {
+            return true;
+        }
+        // A minimized window draws no frame. The images being read still move on, so a loading screen that waits
+        // for them ends behind it.
+        if (window.IsMinimized())
+        {
+            renderer.AdvanceImageLoads();
             return true;
         }
 

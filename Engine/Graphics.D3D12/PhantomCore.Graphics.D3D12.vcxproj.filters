@@ -50,6 +50,9 @@
     <ClInclude Include="Texture\ImageFileDecoding.h">
       <Filter>Texture</Filter>
     </ClInclude>
+    <ClInclude Include="Texture\ImageReadQueue.h">
+      <Filter>Texture</Filter>
+    </ClInclude>
     <ClInclude Include="Texture\ImageFileEncoding.h">
       <Filter>Texture</Filter>
     </ClInclude>
@@ -78,6 +81,9 @@
       <Filter>Mesh</Filter>
     </ClCompile>
     <ClCompile Include="Texture\ImageFileDecoding.cpp">
+      <Filter>Texture</Filter>
+    </ClCompile>
+    <ClCompile Include="Texture\ImageReadQueue.cpp">
       <Filter>Texture</Filter>
     </ClCompile>
     <ClCompile Include="Texture\ImageFileEncoding.cpp">

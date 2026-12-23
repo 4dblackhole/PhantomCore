@@ -113,13 +113,10 @@ struct TextureDescriptorUsage final
     std::uint32_t renderTargetDescriptorCapacity{};
 };
 
-enum class ImagePreparation : std::uint8_t { Pending, Ready };
-// How far every asked path is, or why the first of them that failed did.
-using ImagePreparationStatus = std::variant<ImagePreparation, std::string>;
-
 // Decodes common image formats through WIC and owns the shader-visible
 // descriptor heap used by textured materials. Upload lifetimes are retained
-// until their fence completes; decoding can be prepared on a worker.
+// until their fence completes. These calls decode on the calling thread; the images of Visual2D are read on a
+// worker instead (Visual2DRenderSystem::LoadImageFile).
 class TextureManager final
 {
 public:
@@ -129,15 +126,6 @@ public:
     TextureManager(const TextureManager&) = delete;
     TextureManager& operator=(const TextureManager&) = delete;
 
-    // Starts or polls decoding on a worker. A failure reaches only a request that names that image, once. A
-    // request's fit picks its size step (ImageFitStep): the pixels are taken by a load of the same path and step.
-    // The path forms read each file at its own size.
-    [[nodiscard]] ImagePreparationStatus PrepareImages(std::span<const ImageRequest> requests);
-    [[nodiscard]] ImagePreparationStatus PrepareImages(std::span<const std::filesystem::path> paths);
-    // Drops prepared pixels nobody took, also of a decoding still running (its result is dropped on arrival).
-    // A request drops its own step; ReleasePreparedFiles drops every step of each file.
-    void ReleasePreparedImages(std::span<const ImageRequest> requests);
-    void ReleasePreparedFiles(std::span<const std::filesystem::path> paths);
     // An image file that is missing or does not decode is expected (user content): the Try calls return the
     // reason, the text of the first such file, and change nothing. A failing device or WIC itself still throws.
     // A fit reads the file just large enough to cover it (ImageFitExtent of its step); the default keeps its size.
@@ -160,7 +148,7 @@ public:
     // samples that slot (Visual2D retires released image slots through its frame ring first).
     void ReplaceTexture(const TextureSetHandle& textureSet, std::size_t index,
         std::uint32_t width, std::uint32_t height, std::span<const std::uint8_t> rgba8);
-    // The same for an image file, decoded like TryLoadTextureSet (prepared pixels are used when present).
+    // The same for an image file, decoded like TryLoadTextureSet.
     // A file that cannot be decoded leaves the slot as it was and its reason is returned.
     [[nodiscard]] std::optional<std::string> TryReplaceTexture(const TextureSetHandle& textureSet,
         std::size_t index, const std::filesystem::path& path, ImageFit fit = {});

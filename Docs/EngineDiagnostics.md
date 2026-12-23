@@ -39,7 +39,9 @@ window: 1920x1080 Windowed, display 360 Hz, render rate Display
 
 실행 중에는 값이 바뀔 때만 온다: `window size:`, `window mode:`, `display:`(주사율), `render rate:`(모드, 그리고
 `background 30 Hz`/`foreground`: [렌더 스케줄](EngineOverview.md#5-시간입력렌더-스케줄)), `audio:`,
-`text: every glyph atlas page ...`(아틀라스가 다 차 글자를 못 그림, 실행에 한 번), `graphics validation ...`.
+`text: every glyph atlas page ...`(아틀라스가 다 차 글자를 못 그림, 실행에 한 번), `graphics validation ...`,
+`Visual2D image not read, it is not drawn: <경로>: <이유>`(handle을 준 뒤 디코드·업로드에서 실패한 파일 이미지마다 한 번.
+경로의 ASCII가 아닌 글자는 `?`).
 
 1초마다 달라지는 값은 줄로 보내지 않는다. `UpdateContext::performance`에 있다([성능 통계](PerformanceStatistics.md)).
 

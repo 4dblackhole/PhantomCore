@@ -294,8 +294,18 @@ bool ScreenVisual2DManager::SetCanvasPlacement(
     return true;
 }
 
+ImageHandle ScreenVisual2DManager::FindRegistered(const std::filesystem::path& normalized, const ImageFit fit) const
+{
+    // An aliased path answers every fit with its alias and is never opened.
+    if (const auto alias = aliases_.find(Visual2DDetail::ImageCacheKey(normalized)); alias != aliases_.end())
+        return alias->second;
+    const auto cached = images_.find(Visual2DDetail::ImageCacheKey(normalized, ImageFitStep(fit)));
+    return cached == images_.end() ? ImageHandle{} : cached->second;
+}
+
 std::variant<ImageHandle, std::string> ScreenVisual2DManager::FindOrLoad(const std::filesystem::path& path,
-                                                                         const ImageFit fit)
+                                                                         const ImageFit fit,
+                                                                         const std::filesystem::path& fallback)
 {
     if (rendering_ == nullptr)
     {
@@ -303,30 +313,35 @@ std::variant<ImageHandle, std::string> ScreenVisual2DManager::FindOrLoad(const s
             "ScreenVisual2DManager must be initialized before use.");
     }
     const std::filesystem::path normalized = path.lexically_normal();
-    // An aliased path answers every fit with its alias and is never opened.
-    if (const auto alias = aliases_.find(Visual2DDetail::ImageCacheKey(normalized)); alias != aliases_.end())
-        return alias->second;
-    const std::wstring key = Visual2DDetail::ImageCacheKey(normalized, ImageFitStep(fit));
-    const auto cached = images_.find(key);
-    if (cached != images_.end())
-    {
-        return cached->second;
-    }
-    std::variant<ImageHandle, std::string> loaded = rendering_->LoadImageFile(normalized, fit);
+    if (const ImageHandle registered = FindRegistered(normalized, fit))
+        return registered;
+    // The image registers under path also when it is the fallback's: the next lease of path finds it without
+    // trying the file again, and the last lease to end forgets it.
+    std::variant<ImageHandle, std::string> loaded = rendering_->LoadImageFile(normalized, fit, fallback);
     if (const ImageHandle* const image = std::get_if<ImageHandle>(&loaded))
-        images_.emplace(key, *image);
+        images_.emplace(Visual2DDetail::ImageCacheKey(normalized, ImageFitStep(fit)), *image);
     return loaded;
 }
 
 std::variant<ImageLease, std::string> ScreenVisual2DManager::TryLeaseImage(const std::filesystem::path& path,
-                                                                           const ImageFit fit)
+                                                                           const ImageFit fit,
+                                                                           const std::filesystem::path& fallback)
 {
     if (sharedImages_)
-        return sharedImages_->TryLeaseImage(path, fit);
-    std::variant<ImageHandle, std::string> found = FindOrLoad(path, fit);
+        return sharedImages_->TryLeaseImage(path, fit, fallback);
+    std::variant<ImageHandle, std::string> found = FindOrLoad(path, fit, fallback);
     if (std::string* const failure = std::get_if<std::string>(&found))
         return std::move(*failure);
     return AddLease(std::get<ImageHandle>(found));
+}
+
+ImageLease ScreenVisual2DManager::LeaseRegistered(const std::filesystem::path& path, const ImageFit fit)
+{
+    if (sharedImages_)
+        return sharedImages_->LeaseRegistered(path, fit);
+    if (rendering_ == nullptr)
+        FailContract("ScreenVisual2DManager must be initialized before use.");
+    return AddLease(FindRegistered(path.lexically_normal(), fit));
 }
 
 std::variant<ImageLease, std::string> ScreenVisual2DManager::LeasePixelImage(
@@ -442,6 +457,13 @@ std::optional<Size> ScreenVisual2DManager::GetImageSize(
     const ImageHandle image) const noexcept
 {
     return rendering_ == nullptr ? std::nullopt : rendering_->GetImageSize(image);
+}
+
+ImagePreparationStatus ScreenVisual2DManager::GetImageStatus(const ImageHandle image) const
+{
+    if (rendering_ == nullptr)
+        return std::string("The image has no renderer.");
+    return rendering_->ImageStatus(image);
 }
 
 void ScreenVisual2DManager::Update(const double elapsedSeconds)

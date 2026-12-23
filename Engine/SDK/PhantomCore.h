@@ -3698,6 +3698,11 @@ struct ImageHandle
     }
 };
 
+// How far a file image is: its file is still being read (it draws nothing yet), or its texture is there.
+enum class ImagePreparation : std::uint8_t { Pending, Ready };
+// That, or why the image was not read: it draws nothing and never will.
+using ImagePreparationStatus = std::variant<ImagePreparation, std::string>;
+
 struct Point
 {
     float x{};
@@ -4792,7 +4797,7 @@ struct ImageFit final
     friend bool operator==(const ImageFit &, const ImageFit &) = default;
 };
 
-// A file and the box it is read to cover (PrepareImages, ReleasePreparedImages).
+// A file and the box it is read to cover (TextureManager::TryLoadTextureSet).
 struct ImageRequest final
 {
     std::filesystem::path path;
@@ -5128,11 +5133,19 @@ public:
     // counts once, and the last lease to end releases it (its path then reads the file again). A fit reads the file
     // just large enough to cover its screen pixels, and a live image of the path that covers the step may lend its
     // picture (Visual2DRenderSystem::LoadImageFile). The backend owns the GPU texture; this manager owns the
-    // game-facing registry. A file that is missing or does not decode is expected for user content: TryLeaseImage
-    // returns the decoder's reason and leases nothing, so the caller can show a fallback (LeaseAlias). For a
-    // built-in file that must exist, the caller decides what its failure means (a damaged installation, a bug).
+    // game-facing registry. The lease and the image's size are there at once; the renderer reads the pixels on its
+    // worker, and the image draws nothing until they are uploaded (GetImageStatus). A file that is missing or cannot
+    // be opened is expected for user content: TryLeaseImage returns the decoder's reason and leases nothing, so the
+    // caller can show something else. For a built-in file that must exist, the caller decides what its failure means
+    // (a damaged installation, a bug).
+    // fallback is a file shown in path's place when path cannot be read (a skin's image and the built-in one of
+    // its name; empty for none): the lease is then of fallback's picture, also when path fails only on the worker.
     [[nodiscard]] std::variant<ImageLease, std::string> TryLeaseImage(const std::filesystem::path& path,
-                                                                      ImageFit fit = {});
+                                                                      ImageFit fit = {},
+                                                                      const std::filesystem::path& fallback = {});
+    // One more lease of the image path and fit are registered as (or aliased to); empty when nothing is. It reads
+    // no file, so a caller whose fallback costs something to find asks this first.
+    [[nodiscard]] ImageLease LeaseRegistered(const std::filesystem::path& path, ImageFit fit = {});
     // A pixel image (see Visual2DRenderSystem::CreatePixelImage) owned by the returned lease. A backend without
     // textures returns an empty lease.
     [[nodiscard]] std::variant<ImageLease, std::string> LeasePixelImage(std::uint32_t width, std::uint32_t height,
@@ -5149,6 +5162,8 @@ public:
     [[nodiscard]] std::size_t LeasesLeftAtShutdown() const noexcept { return leasesLeftAtShutdown_; }
     // Empty for an image this manager's renderer does not have.
     [[nodiscard]] std::optional<Size> GetImageSize(ImageHandle image) const noexcept;
+    // How far the image is, or why it was not read (Visual2DRenderSystem::ImageStatus).
+    [[nodiscard]] ImagePreparationStatus GetImageStatus(ImageHandle image) const;
 
     void Update(double elapsedSeconds);
     void Render(const RenderContext& context);
@@ -5166,8 +5181,11 @@ private:
     void EndAlias(std::wstring_view pathKey, ImageHandle target, std::uint64_t generation) noexcept;
     // Forgets every key of the image and releases it in the renderer.
     void Forget(ImageHandle image) noexcept;
+    // The image path and fit are registered as or aliased to; empty when nothing is.
+    [[nodiscard]] ImageHandle FindRegistered(const std::filesystem::path& normalized, ImageFit fit) const;
     // The image a lease of path and fit finds or loads, before it is counted.
-    [[nodiscard]] std::variant<ImageHandle, std::string> FindOrLoad(const std::filesystem::path& path, ImageFit fit);
+    [[nodiscard]] std::variant<ImageHandle, std::string> FindOrLoad(const std::filesystem::path& path, ImageFit fit,
+                                                                    const std::filesystem::path& fallback);
 
     // Built in place in canvases_, whose map node keeps the Canvas address stable for FindCanvas.
     struct ScreenCanvas
@@ -7787,13 +7805,10 @@ struct TextureDescriptorUsage final
     std::uint32_t renderTargetDescriptorCapacity{};
 };
 
-enum class ImagePreparation : std::uint8_t { Pending, Ready };
-// How far every asked path is, or why the first of them that failed did.
-using ImagePreparationStatus = std::variant<ImagePreparation, std::string>;
-
 // Decodes common image formats through WIC and owns the shader-visible
 // descriptor heap used by textured materials. Upload lifetimes are retained
-// until their fence completes; decoding can be prepared on a worker.
+// until their fence completes. These calls decode on the calling thread; the images of Visual2D are read on a
+// worker instead (Visual2DRenderSystem::LoadImageFile).
 class TextureManager final
 {
 public:
@@ -7803,15 +7818,6 @@ public:
     TextureManager(const TextureManager&) = delete;
     TextureManager& operator=(const TextureManager&) = delete;
 
-    // Starts or polls decoding on a worker. A failure reaches only a request that names that image, once. A
-    // request's fit picks its size step (ImageFitStep): the pixels are taken by a load of the same path and step.
-    // The path forms read each file at its own size.
-    [[nodiscard]] ImagePreparationStatus PrepareImages(std::span<const ImageRequest> requests);
-    [[nodiscard]] ImagePreparationStatus PrepareImages(std::span<const std::filesystem::path> paths);
-    // Drops prepared pixels nobody took, also of a decoding still running (its result is dropped on arrival).
-    // A request drops its own step; ReleasePreparedFiles drops every step of each file.
-    void ReleasePreparedImages(std::span<const ImageRequest> requests);
-    void ReleasePreparedFiles(std::span<const std::filesystem::path> paths);
     // An image file that is missing or does not decode is expected (user content): the Try calls return the
     // reason, the text of the first such file, and change nothing. A failing device or WIC itself still throws.
     // A fit reads the file just large enough to cover it (ImageFitExtent of its step); the default keeps its size.
@@ -7834,7 +7840,7 @@ public:
     // samples that slot (Visual2D retires released image slots through its frame ring first).
     void ReplaceTexture(const TextureSetHandle& textureSet, std::size_t index,
         std::uint32_t width, std::uint32_t height, std::span<const std::uint8_t> rgba8);
-    // The same for an image file, decoded like TryLoadTextureSet (prepared pixels are used when present).
+    // The same for an image file, decoded like TryLoadTextureSet.
     // A file that cannot be decoded leaves the slot as it was and its reason is returned.
     [[nodiscard]] std::optional<std::string> TryReplaceTexture(const TextureSetHandle& textureSet,
         std::size_t index, const std::filesystem::path& path, ImageFit fit = {});
@@ -8459,14 +8465,18 @@ public:
         return borrows_;
     }
 
-    // Loads a PNG/WIC-supported image once and returns an opaque handle that can be assigned to a
-    // SpriteVisualComponent or widget style, read just large enough to cover fit's screen pixels (ImageFitStep,
-    // ImageFitExtent; {} keeps the file's size); its mip levels draw it smaller. The same path and step returns the
-    // same handle until ReleaseImage releases it. A live image of the path that covers the step lends its texture
-    // instead of reading again (ImageStepCovers); the step still gets its own handle, released on its own.
-    // A file that is missing or does not decode, or an empty path, is expected (user content): the reason is
-    // returned and nothing is loaded or used up. A failing device or WIC itself still throws.
-    // One virtual per operation: the path forms below are wrappers, so a backend overrides only these.
+    // Registers a PNG/WIC-supported image file and returns an opaque handle that can be assigned to a
+    // SpriteVisualComponent or widget style. Only the file's header is read here: the handle and its size
+    // (GetImageSize) are there at once, the pixels are decoded on a worker thread and uploaded a few images a frame,
+    // and until then the image draws nothing (ImageStatus says how far it is). An image that is live or kept
+    // (ReleaseImage) draws from the first frame. The file is read just large enough to cover fit's screen pixels
+    // (ImageFitStep, ImageFitExtent; {} keeps the file's size); its mip levels draw it smaller. The same path and
+    // step returns the same handle until ReleaseImage releases it. A live image of the path that covers the step
+    // lends its texture instead of reading again (ImageStepCovers); the step still gets its own handle, released on
+    // its own.
+    // A file that is missing or whose header does not read, or an empty path, is expected (user content): the reason
+    // is returned and nothing is loaded or used up. A file that fails only while it is decoded keeps its handle and
+    // fails later (ImageStatus). A failing device or WIC itself still throws.
     [[nodiscard]] virtual std::variant<ImageHandle, std::string> LoadImageFile(
         const std::filesystem::path& path, ImageFit fit) = 0;
     // The file at its own size.
@@ -8474,31 +8484,33 @@ public:
     {
         return LoadImageFile(path, ImageFit{});
     }
-    // Start/poll CPU decoding without waiting: pending, ready (the images can then be registered on the render
-    // thread) or why one of them failed. A request is prepared at its fit's step and taken by LoadImageFile of
-    // the same path and fit. A backend without a worker (a test fake) is always ready.
-    [[nodiscard]] virtual ImagePreparationStatus PrepareImages(std::span<const ImageRequest>)
+    // The same for a file that has a stand-in (a skin's image and the built-in one of its name). When path cannot be
+    // opened, fallback is loaded in its place and its handle returned; when path fails only while it is decoded, the
+    // handle shows fallback's picture (its size is then fallback's, once read) and is not kept after release. The
+    // reason is path's own when neither loads.
+    // An empty fallback is none. A backend that reads at once (a test fake) needs only the form above: this tries
+    // one file after the other.
+    [[nodiscard]] virtual std::variant<ImageHandle, std::string> LoadImageFile(
+        const std::filesystem::path& path, const ImageFit fit, const std::filesystem::path& fallback)
+    {
+        std::variant<ImageHandle, std::string> loaded = LoadImageFile(path, fit);
+        if (std::holds_alternative<ImageHandle>(loaded) || fallback.empty())
+            return loaded;
+        std::variant<ImageHandle, std::string> replaced = LoadImageFile(fallback, fit);
+        return std::holds_alternative<ImageHandle>(replaced) ? replaced : loaded;
+    }
+    // How far an image is. A caller that must not show a screen before its images are there (a loading screen), or
+    // that swaps a picture only when the next one can be drawn, polls this; everything else just draws. A pixel
+    // image is ready when it is made. A handle this renderer does not have gives a reason. A backend that reads at
+    // once is always ready.
+    [[nodiscard]] virtual ImagePreparationStatus ImageStatus(ImageHandle) const
     {
         return ImagePreparation::Ready;
     }
-    // Each file at its own size, as requests. Copying the paths costs what the requests' own path copies would;
-    // the interface keeps no state for it (its fakes live on test stacks).
-    [[nodiscard]] ImagePreparationStatus PrepareImages(const std::span<const std::filesystem::path> paths)
-    {
-        std::vector<ImageRequest> requests;
-        requests.reserve(paths.size());
-        for (const auto& path : paths)
-            requests.push_back({path, {}});
-        return PrepareImages(std::span<const ImageRequest>(requests));
-    }
-    // Drops prepared images nobody registered, for example when the Scene that asked for them ends. Each request
-    // gets its own failures, so a broken image of one Scene never reaches the next one. Drops only each request's
-    // own step.
-    virtual void ReleasePreparedImages(std::span<const ImageRequest>)
-    {
-    }
-    // The same for every step of each file, whatever fit it was prepared at.
-    virtual void ReleasePreparedFiles(std::span<const std::filesystem::path>)
+    // Waits until every image still being read is decoded and uploads them all, whatever a frame's share is. For
+    // tools and tests that need a complete frame now (a video frame, a pixel check); a game polls ImageStatus behind
+    // a loading screen instead. Call on the engine thread.
+    virtual void FinishImageLoads()
     {
     }
 
@@ -8521,12 +8533,14 @@ public:
     {
         return ImageHandle{};
     }
-    // Releases an image made by CreatePixelImage or LoadImageFile; unknown handles are ignored.
+    // Releases an image made by CreatePixelImage or LoadImageFile; unknown handles are ignored. An image still being
+    // read is not read any further.
     // Frames already submitted keep sampling it, so its slot is reused only after the GPU has finished
     // them and the frame being recorded (a pixel slot by a pixel image, a file slot by the next file load). Packets
     // that still name it after release draw nothing. A released file path loads again as a new handle.
     // Within the limits of EngineConfig::releasedImages the texture of a released file image is kept: loading the
-    // path again takes it without reading the file, unless the file changed or is gone (ImageFileStamp).
+    // path again takes it without reading the file, unless the file changed or is gone (ImageFileStamp). Only a
+    // texture that shows its own file is kept: not one released before it was read, nor a fallback's picture.
     virtual void ReleaseImage(ImageHandle) noexcept
     {
     }
@@ -8536,8 +8550,8 @@ public:
         return {};
     }
     // Image packets drawn so far that named a handle this renderer does not have: released, or never made. Each is a
-    // lifetime bug in the caller (a sprite outlived the lease of its image), so tests expect 0. A backend without
-    // textures counts nothing.
+    // lifetime bug in the caller (a sprite outlived the lease of its image), so tests expect 0. An image that is
+    // still being read, or was not read, is known and not counted. A backend without textures counts nothing.
     [[nodiscard]] virtual std::uint64_t UnknownImageDraws() const noexcept
     {
         return 0;

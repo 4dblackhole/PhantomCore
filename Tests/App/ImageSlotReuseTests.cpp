@@ -255,6 +255,8 @@ namespace
                         held.push_back(*image);
                 }
                 Expect(held.size() == files_.size(), "Every file must load again after all were released.");
+                // Read and uploaded while nothing is rendered; the loads around this churn are released unread.
+                rendering_->FinishImageLoads();
                 for (const ImageHandle image : held)
                     rendering_->ReleaseImage(image);
                 const std::uint32_t now = textures_->DescriptorUsage().blocksInUse;

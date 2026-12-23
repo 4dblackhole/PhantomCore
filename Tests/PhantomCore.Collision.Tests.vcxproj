@@ -140,6 +140,7 @@
     <ClCompile Include="App\PixelImageTests.cpp" />
     <ClInclude Include="App\PixelImageTests.h" />
     <ClCompile Include="App\FileImageTests.cpp" />
+    <ClCompile Include="App\ImageLoadingTests.cpp" />
     <ClCompile Include="App\ImageLeaseDeviceTests.cpp" />
     <ClCompile Include="App\ReleasedImageDeviceTests.cpp" />
     <ClCompile Include="App\ImageSlotReuseTests.cpp" />
@@ -147,6 +148,7 @@
     <ClInclude Include="App\ReleasedImageDeviceTests.h" />
     <ClInclude Include="App\ImageSlotReuseTests.h" />
     <ClInclude Include="App\FileImageTests.h" />
+    <ClInclude Include="App\ImageLoadingTests.h" />
     <ClInclude Include="App\GraphicsContractTests.h" />
     <ClInclude Include="App\ImageReadbackTests.h" />
     <ClInclude Include="App\VideoExportTests.h" />

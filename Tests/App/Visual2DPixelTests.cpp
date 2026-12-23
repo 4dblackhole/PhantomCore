@@ -102,6 +102,8 @@ namespace
         {
             const TextFont font{TextFontSource::System, L"Segoe UI"};
             const auto image = RequireImage(services.visual2DRendering.LoadImageFile(imagePath_));
+            // The first frame is compared: the image is read and uploaded before it.
+            services.visual2DRendering.FinishImageLoads();
             if (test_.directText)
                 directFont_ = std::get<FontHandle>(services.textRendering.TryLoadSystemFont(L"Segoe UI"));
             for (const auto& layer : test_.layers)
@@ -227,6 +229,7 @@ namespace
             overlay.Transform().SetPosition(position.x, position.y, 100000.0F);
             CreateSprite(root, {8, 8, 12, 12}, RequireImage(services.visual2DRendering.LoadImageFile(imagePath_)))
                 .GetComponent<SpriteVisualComponent>()->SetTint(Green);
+            services.visual2DRendering.FinishImageLoads();
             auto& label = CreateLabel(root, {-10, -10, 20, 20}, L"M");
             auto& text = *label.GetComponent<TextVisualComponent>();
             text.SetFont({TextFontSource::System, L"Segoe UI"});
