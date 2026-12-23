@@ -1,13 +1,13 @@
 #include "Texture/ImageFileEncoding.h"
 
+#include "System/PendingFile.h"
+
 #include <Windows.h>
 #include <wincodec.h>
 #include <wrl/client.h>
 
 #include <algorithm>
 #include <span>
-#include <system_error>
-#include <utility>
 #include <vector>
 
 #pragma comment(lib, "windowscodecs.lib")
@@ -27,32 +27,6 @@ namespace
     {
         return {ImageFileOutcome::Failed, static_cast<std::int32_t>(result), step};
     }
-
-    [[nodiscard]] std::filesystem::path TemporaryPath(const std::filesystem::path& path)
-    {
-        return path.parent_path() / (L"." + path.filename().wstring() + L".tmp");
-    }
-
-    // The temporary file is removed unless it was renamed into place.
-    class TemporaryFile final
-    {
-    public:
-        explicit TemporaryFile(std::filesystem::path path) noexcept : path_(std::move(path)) {}
-        ~TemporaryFile()
-        {
-            if (!kept_)
-                static_cast<void>(DeleteFileW(path_.c_str()));
-        }
-        TemporaryFile(const TemporaryFile&) = delete;
-        TemporaryFile& operator=(const TemporaryFile&) = delete;
-
-        [[nodiscard]] const std::filesystem::path& Path() const noexcept { return path_; }
-        void Keep() noexcept { kept_ = true; }
-
-    private:
-        const std::filesystem::path path_;
-        bool kept_{};
-    };
 
     // RGBA rows to the encoder's BGR order, RowsPerWrite at a time.
     [[nodiscard]] HRESULT WriteRows(IWICBitmapFrameEncode& frame, const RgbaRows& rows)
@@ -135,19 +109,13 @@ ImageFileResult WritePngFile(const RgbaRows& rows, const std::filesystem::path& 
         (static_cast<std::size_t>(rows.height) - 1) * rows.rowPitch + static_cast<std::size_t>(rows.width) * RgbaBytes;
     if (rows.data.size() < lastRowEnd)
         return Failure(E_INVALIDARG, "Check the image size");
-    std::error_code folderError;
-    if (const auto folder = path.parent_path(); !folder.empty())
-        std::filesystem::create_directories(folder, folderError);
-    if (folderError)
-        return Failure(HRESULT_FROM_WIN32(static_cast<DWORD>(folderError.value())), "Create the image folder");
-
-    TemporaryFile temporary(TemporaryPath(path));
-    if (auto encoded = Encode(rows, temporary.Path()); encoded.outcome != ImageFileOutcome::Saved)
+    PendingFile file(path);
+    if (const HRESULT made = file.CreateFolder(); FAILED(made))
+        return Failure(made, "Create the image folder");
+    if (auto encoded = Encode(rows, file.TemporaryPath()); encoded.outcome != ImageFileOutcome::Saved)
         return encoded;
-    // Without MOVEFILE_REPLACE_EXISTING an existing file at path stays and the rename fails.
-    if (!MoveFileExW(temporary.Path().c_str(), path.c_str(), MOVEFILE_WRITE_THROUGH))
-        return Failure(HRESULT_FROM_WIN32(GetLastError()), "Rename the image file into place");
-    temporary.Keep();
+    if (const HRESULT renamed = file.Commit(); FAILED(renamed))
+        return Failure(renamed, "Rename the image file into place");
     return {ImageFileOutcome::Saved, 0, {}};
 }
 } // namespace PhantomCore::D3D12Detail

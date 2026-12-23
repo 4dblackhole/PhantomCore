@@ -27,6 +27,11 @@ enum class AudioOutputBackend
     Wasapi,
     Asio,
     NoSound,
+    // Mixes into nothing but AudioConfig::mixObserver, in stereo and only when told: each AudioSystem::Update mixes
+    // one block (dspBufferLength) on the calling thread, as fast as it is called. Its clock snapshots count mixed sound
+    // instead of real time, so whatever schedules by them runs at that pace. For an AudioSystem of its own beside the
+    // one that is heard, such as the sound of a video file.
+    Offline,
 };
 
 struct AudioDeviceInfo
@@ -39,7 +44,8 @@ struct AudioDeviceInfo
     int speakerChannels{};
 };
 
-// Hears what the mixer gives out, for tests and measurements. Called on the mixer's thread, so it must return quickly.
+// Hears what the mixer gives out: tests, measurements and the Offline output. Called on the mixer's thread (Offline:
+// inside AudioSystem::Update), so it must return quickly.
 class IAudioMixObserver
 {
 public:
@@ -294,6 +300,7 @@ public:
         int bufferCount);
 
     [[nodiscard]] std::uint64_t DspClock() const noexcept;
+    // Both clocks now. On the Offline output the QPC ticks are the mixed sound's length, not the real time.
     [[nodiscard]] AudioClockSnapshot CaptureClockSnapshot() noexcept;
     [[nodiscard]] std::variant<std::unique_ptr<AudioClip>, std::string> LoadSound(
         const std::filesystem::path& path,

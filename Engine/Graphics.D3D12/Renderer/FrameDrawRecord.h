@@ -87,7 +87,7 @@ namespace D3D12Detail
         void BeginFrame(std::uint32_t frameIndex, std::uint64_t renderIndex) noexcept;
         // What the frame draws into, and how far the GPU had come when the frame began: the last frame
         // fence value it had finished. A frame whose own fence is above that was not finished then.
-        void DescribeTarget(std::uint32_t backBuffer, std::uint32_t width, std::uint32_t height,
+        void DescribeTarget(std::optional<std::uint32_t> backBuffer, std::uint32_t width, std::uint32_t height,
             std::uint64_t finishedFence) noexcept;
         // The fence value signalled after this frame.
         void EndFrame(std::uint64_t fenceValue) noexcept;
@@ -129,7 +129,7 @@ namespace D3D12Detail
         {
             std::uint64_t renderIndex{};
             std::uint32_t slot{};
-            std::uint32_t backBuffer{};
+            std::optional<std::uint32_t> backBuffer; // Empty for an off-screen frame.
             std::uint32_t width{};
             std::uint32_t height{};
             std::uint64_t finishedFence{};

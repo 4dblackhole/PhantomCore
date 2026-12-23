@@ -24,6 +24,7 @@
     <Filter Include="Engine\Geometry\Shape" />
     <Filter Include="Engine\Platform.Win32" />
     <Filter Include="Engine\Platform.Win32\Input" />
+    <Filter Include="Engine\Platform.Win32\System" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="CpuTestsMain.cpp"></ClCompile>
@@ -100,6 +101,7 @@
     <ClCompile Include="..\Engine\Graphics.D3D12\Texture\ImageFileDecoding.cpp"><Filter>Engine\Graphics.D3D12\Texture</Filter></ClCompile>
     <ClCompile Include="..\Engine\Graphics.D3D12\Renderer\FrameFence.cpp"><Filter>Engine\Graphics.D3D12\Renderer</Filter></ClCompile>
     <ClCompile Include="..\Engine\Graphics.D3D12\Texture\ImageFileEncoding.cpp"><Filter>Engine\Graphics.D3D12\Texture</Filter></ClCompile>
+    <ClCompile Include="..\Engine\Platform.Win32\System\PendingFile.cpp"><Filter>Engine\Platform.Win32\System</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Text\SearchText.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Text\TextEditCommands.cpp"><Filter>Engine\Core\Text</Filter></ClCompile>
     <ClCompile Include="..\Engine\Core\Visual2D\Visual2DKeyboardRouter.cpp"><Filter>Engine\Core\Visual2D</Filter></ClCompile>

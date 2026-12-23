@@ -279,6 +279,41 @@ namespace
     }
 } // namespace
 
+namespace
+{
+    // Two managers over one registry: an image both show is read once and released with its last lease of either.
+    void TestSharedRegistry()
+    {
+        CountingRenderer renderer;
+        ScreenVisual2DManager window;
+        window.Initialize(renderer, {1280, 720});
+        const auto lease = [](ScreenVisual2DManager& manager, const wchar_t* const path) {
+            auto found = manager.TryLeaseImage(path);
+            Check(std::holds_alternative<ImageLease>(found), "A shared registry leases a readable file.");
+            return std::move(std::get<ImageLease>(found));
+        };
+        ImageLease shown = lease(window, L"a.png");
+        {
+            ScreenVisual2DManager offscreen;
+            offscreen.Initialize(window, {640, 360});
+            const ScreenCanvasHandle canvas = offscreen.CreateOwnedCanvas();
+            Check(window.CanvasCount() == 0 && offscreen.CanvasCount() == 1, "Each manager has its own Canvases.");
+            const ImageLease same = lease(offscreen, L"a.png"), own = lease(offscreen, L"b.png");
+            Check(same.Get().value == shown.Get().value && renderer.reads[L"a.png"] == 1, "A shared image is read once.");
+            Check(window.LeaseCount(shown.Get()) == 2, "Both managers count in one registry.");
+            const ImageAliasLease alias = offscreen.LeaseAlias(L"c.png", own);
+            Check(static_cast<bool>(alias) && lease(window, L"c.png").Get().value == own.Get().value,
+                  "An alias made through one answers in both.");
+        }
+        Check(renderer.released.size() == 1, "The second set of screens releases only what it alone showed.");
+        Check(window.LeaseCount(shown.Get()) == 1, "The window's image stays when the other screens end.");
+        shown.Reset();
+        Check(renderer.released.size() == 2, "The last lease releases the shared image.");
+        window.Shutdown();
+        Check(window.LeasesLeftAtShutdown() == 0, "No lease is left behind.");
+    }
+}
+
 int TestImageLeases()
 {
     failureCount = 0;
@@ -289,6 +324,7 @@ int TestImageLeases()
     TestShutdownReportKept();
     TestShutdownWithLiveLeases();
     TestManyCycles();
+    TestSharedRegistry();
     if (failureCount == 0)
         std::cout << "Image lease tests passed.\n";
     return failureCount == 0 ? 0 : 1;

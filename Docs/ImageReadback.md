@@ -5,7 +5,7 @@
 ## 결과와 호출 시점
 
 - `IGameClient::Render`가 받은 context에서 렌더 스레드로 부른다.
-- 요청 뒤에 제출한 그리기도 포함한 프레임 끝의 결과다. 오프스크린 대상 읽기는 없다.
+- 요청 뒤에 제출한 그리기도 포함한 프레임 끝의 결과다. 창 밖의 프레임은 [VideoExport](VideoExport.md#창-밖에-그리기)다.
 - 같은 프레임에서 여러 번 부르면 같은 결과를 공유한다.
 - `RgbaImage`는 `width`, `height`, `pixels`를 소유한다. 픽셀은 왼쪽 위부터 행 순서의 RGBA 8비트이고 행 padding이 없다
   (`pixels[(y * width + x) * 4 + channel]`). 색 공간 변환을 하지 않는다.
