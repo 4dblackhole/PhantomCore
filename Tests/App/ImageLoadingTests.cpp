@@ -30,6 +30,8 @@ namespace
     // The side of the file whose steps share a read, large enough to be read smaller.
     constexpr std::uint32_t LargeSide = 512;
     constexpr ImageFit SmallFit{Extent, Extent};
+    // A step between SmallFit's and the file's own size.
+    constexpr ImageFit MiddleFit{LargeSide / 2, LargeSide / 2};
     // A file whose read keeps the worker busy while the steps that must come before the next read run.
     constexpr std::uint32_t BlockerSide = 2048;
     // Files read at once: more than one frame's share of uploads.
@@ -130,6 +132,7 @@ namespace
             fallback_ = File("fallback.png", Extent, Blue);
             PlanLateImage();
             PlanSharedRead();
+            PlanDrawableFirst();
             PlanLeaseEndedBeforeRead();
             PlanFallback();
             PlanLostFile();
@@ -240,6 +243,60 @@ namespace
                 Expect(IsReady(lease_) && IsReady(small_), "A step that borrows a read is ready with it.");
                 lease_.Reset();
                 Show(small_, "borrowed from a read on its way", Grey);
+            });
+            Do([this] {
+                sprite_->GetComponent<SpriteVisualComponent>()->SetImage({});
+                small_.Reset();
+            });
+        }
+
+        // 2b. What can be drawn now comes before a read on its way: a kept image of the step is taken while a larger
+        //     step of the file is still being read, and it is not swapped for that read. A read that failed lends
+        //     nothing: another step of the file reads it again.
+        void PlanDrawableFirst()
+        {
+            const auto file = File("drawable-first.png", LargeSide, Green);
+            Do([this, file] { small_ = Take(file, SmallFit); });
+            Until([this] { return !IsPending(small_); });
+            Do([this, file] {
+                const std::size_t kept = Kept();
+                small_.Reset();
+                Expect(Kept() == kept + 1, "A read image that is let go is kept.");
+                busy_ = Take(blocker_);
+                lease_ = Take(file, MiddleFit);
+                Expect(IsPending(lease_), "A larger step than the kept one is read.");
+                small_ = Take(file, SmallFit);
+                Expect(IsReady(small_) && small_.Get().value != lease_.Get().value && Kept() == kept,
+                       "A kept image is taken before a read that is still on its way.");
+                Show(small_, "kept, while a larger step of its file is being read", Green);
+            });
+            Until([this] { return !IsPending(lease_) && !IsPending(busy_); });
+            Do([this] {
+                busy_.Reset();
+                Expect(IsReady(lease_) && IsReady(small_), "Both steps are there.");
+                sprite_->GetComponent<SpriteVisualComponent>()->SetImage({});
+                small_.Reset();
+                lease_.Reset();
+            });
+            Do([this] {
+                busy_ = Take(blocker_);
+                const auto lost = File("failed-lends-nothing.png", LargeSide, Red);
+                lease_ = Take(lost);
+                std::filesystem::remove(lost);
+            });
+            Until([this] { return !IsPending(lease_) && !IsPending(busy_); });
+            Do([this] {
+                busy_.Reset();
+                Expect(Failed(lease_), "The file that went away was not read.");
+                const auto again = File("failed-lends-nothing.png", LargeSide, Blue);
+                small_ = Take(again, SmallFit);
+                Expect(small_ && IsPending(small_), "A read that failed lends nothing: another step reads the file again.");
+            });
+            Until([this] { return !IsPending(small_); });
+            Do([this] {
+                Expect(IsReady(small_) && Failed(lease_), "The step read after the failure is there; the failed one stays failed.");
+                lease_.Reset();
+                Show(small_, "read again after another step of its file failed", Blue);
             });
             Do([this] {
                 sprite_->GetComponent<SpriteVisualComponent>()->SetImage({});

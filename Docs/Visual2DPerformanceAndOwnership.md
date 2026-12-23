@@ -61,7 +61,8 @@ handle을 바로 돌려준다. 픽셀은 worker 스레드가 디코드하고 렌
   (`IEngineDiagnosticSink::OnEngineRecord`) 한 줄을 남긴다.
 - 대체 파일: `LoadImageFile(path, fit, fallback)`·`TryLeaseImage(path, fit, fallback)`. path를 열 수 없으면 fallback을 대신
   읽어 그 handle을 준다. path가 디코드에서만 실패하면 path의 handle이 fallback의 그림을 보인다(읽힌 뒤 크기는 fallback의 것).
-  둘 다 안 되면 path의 이유다. `ScreenVisual2DManager`는 그 그림을 path로 등록해 다음 `TryLeaseImage(path)`가 파일을 다시
+  둘 다 안 되면 path의 이유다. 대체 파일은 읽기를 시작한 요청의 것이다. 이미 있거나 읽는 중인 그림을 함께 쓰는 요청은
+  자기 fallback과 무관하게 그 그림을 쓴다. `ScreenVisual2DManager`는 그 그림을 path로 등록해 다음 `TryLeaseImage(path)`가 파일을 다시
   시도하지 않는다. `LeaseRegistered(path, fit)`는 이미 등록된 경로에만 `ImageLease`를 주고 파일을 읽지 않는다.
 - `FinishImageLoads()`는 읽는 중인 그림을 모두 기다려 한 번에 업로드한다. 지금 완전한 프레임이 필요한 도구와 시험이 쓴다.
   게임은 로딩 화면 뒤에서 `ImageStatus`를 묻는다.
@@ -69,6 +70,8 @@ handle을 바로 돌려준다. 픽셀은 worker 스레드가 디코드하고 렌
   대체 파일은 차례로 시도, 상태는 늘 `Ready`, `FinishImageLoads`는 아무것도 하지 않음.
 - 같은 경로와 단계의 요청은 읽는 중에도 같은 handle이다. 그 단계를 맡는 읽기가 진행 중이면 작은 단계 요청은 그 칸을 빌려
   함께 준비된다.
+- 요청을 맡을 그림을 고르는 순서: 텍스처가 있는 살아 있는 그림 → 보관한 그림 → 읽는 중인 그림 → 새로 읽기.
+  지금 그릴 수 있는 것을 먼저 쓴다. 읽기에 실패한 그림은 빌려주지 않고, 다른 단계 요청은 파일을 다시 읽는다.
 - D3D12 텍스처 한 변(16384)이나 8192×8192 화소(RGBA8 256 MiB)를 넘는 그림은 비율을 지켜 디코드하면서 줄인다.
   요청 단계가 더 작으면 그 크기로 줄인다. `GetImageSize`는 줄인 크기다.
 - 줄일 때 알파가 있을 수 있는 그림은 16비트 프리멀티플라이 RGBA로 바꾼 뒤 줄이고(Fant, WIC가 부동소수로 섞음) 직선 알파

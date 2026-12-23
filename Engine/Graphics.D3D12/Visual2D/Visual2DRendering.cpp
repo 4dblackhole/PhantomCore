@@ -64,6 +64,9 @@ namespace
     // The time one frame spends on uploading images the worker has read. An upload is not cut short, so a frame
     // that starts a large image inside this time goes over it by that image.
     constexpr std::chrono::microseconds FrameImageUploadTime{2000};
+    // The status of an image whose read ended and whose upload did not come back (it threw: a lost device). The
+    // image is neither ready nor waiting for anything.
+    constexpr std::string_view UploadCutShortReason = "The image's upload was cut short.";
     // UTF-16 units of one label that are drawn.
     constexpr std::size_t MaximumLabelUnits = MaximumDrawnTextUnits;
 
@@ -407,13 +410,15 @@ struct D3D12Visual2DRenderer::Impl
     // texture info is what the file's header promised, so its handles have a size meanwhile.
     struct UnreadSlot
     {
-        // The read that fills the slot; none once it failed.
+        // The read that fills the slot; none once it is over.
         std::optional<std::uint64_t> read;
-        // Why the read failed; empty while it runs.
+        // Why the slot got no texture; empty while the read runs.
         std::string failure;
         // The live handles that use the slot: they draw once it is filled.
         std::vector<std::uint64_t> handles;
     };
+    // Whether a file slot has its texture, still waits for its read, or will get none (its read failed).
+    enum class SlotFill { Filled, BeingRead, Failed };
 
     // One Canvas pass. The renderer keeps these as slots and refills commands each frame, so the packet
     // vectors keep their capacity; a slot's packets are cleared once recorded, which drops their shared
@@ -845,12 +850,16 @@ struct D3D12Visual2DRenderer::Impl
             return ImageHandle{*held};
         DropOutdatedImages(cacheKey.path, normalized);
         // Another step's live image that covers this one lends its slot. The request still gets a handle of its own,
-        // so each holder releases only its own (the slot stays while any handle uses it).
-        if (const std::optional<ImageResource> covering = CoveringSlot(cacheKey))
+        // so each holder releases only its own (the slot stays while any handle uses it). A texture that is there
+        // comes before one still on its way, so what can be drawn now is.
+        if (const std::optional<ImageResource> covering = CoveringSlot(cacheKey, SlotFill::Filled))
             return RememberFileImage(cacheKey, *covering, cacheKey.step);
         // So does a released image that was kept: its slot still holds the texture, whatever frames sample it.
         if (const std::optional<ReleasedImageCache::Entry> kept = TakeKeptImage(cacheKey))
             return RememberFileImage(cacheKey, ResourceOf(kept->slot), kept->step);
+        // A covering read on its way is borrowed rather than read twice.
+        if (const std::optional<ImageResource> covering = CoveringSlot(cacheKey, SlotFill::BeingRead))
+            return RememberFileImage(cacheKey, *covering, cacheKey.step);
 
         std::variant<D3D12Detail::ImageFileHeader, std::string> header = D3D12Detail::ReadImageFileHeader(normalized);
         if (std::string* const failure = std::get_if<std::string>(&header))
@@ -967,6 +976,9 @@ struct D3D12Visual2DRenderer::Impl
         const auto unread = unreadSlots.find(slotKey);
         if (unread == unreadSlots.end())
             FailContract("A Visual2D image read finished for a slot that does not wait for one.");
+        // The read is over whatever the upload does: a lost device throws out of it, and the slot must not be left
+        // waiting for a read nobody has (ImageStatus then gives UploadCutShortReason).
+        unread->second.read.reset();
 
         const ImageResource resource = ResourceOf(slotKey);
         std::optional<std::string> failure;
@@ -978,7 +990,6 @@ struct D3D12Visual2DRenderer::Impl
                 std::get<D3D12Detail::DecodedImage>(finished.image));
         if (failure)
         {
-            unread->second.read.reset();
             unread->second.failure = std::move(*failure);
             ReportUnreadImage(unread->second);
             return;
@@ -1013,6 +1024,8 @@ struct D3D12Visual2DRenderer::Impl
         const auto unread = unreadSlots.find(SlotKey(found->second.slot));
         if (unread == unreadSlots.end() || unread->second.read)
             return ImagePreparation::Pending;
+        if (unread->second.failure.empty())
+            return std::string(UploadCutShortReason);
         return unread->second.failure;
     }
 
@@ -1091,11 +1104,20 @@ struct D3D12Visual2DRenderer::Impl
         return exact->second;
     }
 
+    [[nodiscard]] SlotFill FillOf(const ImageResource slot) const
+    {
+        const auto unread = unreadSlots.find(SlotKey(slot));
+        if (unread == unreadSlots.end())
+            return SlotFill::Filled;
+        return unread->second.read ? SlotFill::BeingRead : SlotFill::Failed;
+    }
+
     // The slot of a live image of the path that serves the step (ImageStepCovers), judged by the step the slot was
-    // read at, whichever handle (its reader's or a borrower's) still holds it. Prefers the smallest read step and the
-    // file-size read (step 0) last, so the slot kept alive for the request is no larger than it needs. Empty when
-    // the file has to be read.
-    [[nodiscard]] std::optional<ImageResource> CoveringSlot(const FileImageKey& key) const
+    // read at, whichever handle (its reader's or a borrower's) still holds it. Only slots in the asked state count:
+    // a slot whose read failed lends nothing, so the step reads the file itself. Prefers the smallest read step and
+    // the file-size read (step 0) last, so the slot kept alive for the request is no larger than it needs. Empty
+    // when no such slot serves the step.
+    [[nodiscard]] std::optional<ImageResource> CoveringSlot(const FileImageKey& key, const SlotFill fill) const
     {
         const auto path = imageHandlesByPath.find(key.path);
         if (path == imageHandlesByPath.end())
@@ -1114,7 +1136,7 @@ struct D3D12Visual2DRenderer::Impl
                 continue;
             const std::uint32_t readStep = use->second.readStep;
             const bool reduced = imagePages[slot.pageIndex].textures->Info(slot.textureIndex).reduced;
-            if (!ImageStepCovers(readStep, reduced, key.step))
+            if (FillOf(slot) != fill || !ImageStepCovers(readStep, reduced, key.step))
                 continue;
             if (readStep == 0)
                 fileSize = slot;

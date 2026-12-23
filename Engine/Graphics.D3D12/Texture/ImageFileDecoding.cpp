@@ -142,9 +142,11 @@ namespace
         return factory;
     }
 
-    // An image file's first frame and its size.
+    // An image file's first frame and its size. The decoder stays with its frame: the frame reads the file through
+    // it, and a codec need not keep it alive on its own.
     struct OpenedFrame final
     {
+        ComPtr<IWICBitmapDecoder> decoder;
         ComPtr<IWICBitmapFrameDecode> frame;
         UINT width{};
         UINT height{};
@@ -154,20 +156,19 @@ namespace
     [[nodiscard]] std::variant<OpenedFrame, std::string> OpenFrame(
         IWICImagingFactory& factory, const std::filesystem::path& path, const WICDecodeOptions metadata)
     {
-        ComPtr<IWICBitmapDecoder> decoder;
-        if (const HRESULT opened = factory.CreateDecoderFromFilename(
+        OpenedFrame opened;
+        if (const HRESULT found = factory.CreateDecoderFromFilename(
                 path.c_str(),
                 nullptr,
                 GENERIC_READ,
                 metadata,
-                decoder.ReleaseAndGetAddressOf());
-            FAILED(opened))
+                opened.decoder.ReleaseAndGetAddressOf());
+            FAILED(found))
         {
-            return D3D12Detail::FailureMessage(opened, "Open texture image");
+            return D3D12Detail::FailureMessage(found, "Open texture image");
         }
 
-        OpenedFrame opened;
-        if (const HRESULT read = decoder->GetFrame(0, opened.frame.ReleaseAndGetAddressOf()); FAILED(read))
+        if (const HRESULT read = opened.decoder->GetFrame(0, opened.frame.ReleaseAndGetAddressOf()); FAILED(read))
             return D3D12Detail::FailureMessage(read, "Read texture frame");
         if (const HRESULT measured = opened.frame->GetSize(&opened.width, &opened.height); FAILED(measured))
             return D3D12Detail::FailureMessage(measured, "Read texture dimensions");
