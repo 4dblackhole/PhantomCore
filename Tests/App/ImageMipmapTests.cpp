@@ -1,5 +1,6 @@
 #include "ImageMipmapTests.h"
 #include "PhantomCore.h"
+#include "../TestRenderTarget.h"
 #include "TestPng.h"
 
 #include <algorithm>
@@ -310,7 +311,7 @@ namespace
                 failures_.push_back("A pixel texture has one level.");
             if (!info.fileStamp || info.fileStamp != ReadImageFileStamp(paths.front()) || pixelSet->Info(0).fileStamp)
                 failures_.push_back("A file texture, and only one, carries its file's stamp.");
-            const auto target = textures_->CreateRenderTargetTexture(16, 16);
+            const auto target = RequireRenderTarget(textures_->CreateRenderTargetTexture(16, 16));
             if (target->Textures()->Info(0).mipLevels != 1)
                 failures_.push_back("A render target has one level.");
         }

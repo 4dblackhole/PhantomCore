@@ -1,5 +1,6 @@
 #include "Visual2DPixelTests.h"
 #include "PhantomCore.h"
+#include "../TestRenderTarget.h"
 
 #include <array>
 #include <algorithm>
@@ -250,7 +251,7 @@ namespace
                     // must be reusable after a full ring with no Canvas pass.
                     std::vector<RenderTargetTextureHandle> targets;
                     for (int index = 0; index < 15; ++index)
-                        targets.push_back(context.visual2DRendering->CreateCanvasRenderTarget(1, 1));
+                        targets.push_back(RequireRenderTarget(context.visual2DRendering->CreateCanvasRenderTarget(1, 1)));
                 }
                 ++frame_;
                 return;

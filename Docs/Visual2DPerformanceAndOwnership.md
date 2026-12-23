@@ -103,7 +103,8 @@ handle을 바로 돌려준다. 픽셀은 worker 스레드가 디코드하고 렌
 - 블록은 64개다(`TextureManager::DescriptorUsage`). 모두 빌려 있으면 새 `TextureSet`은 예상할 수 있는 실패다:
   `TryCreateTextureSet`·`TryLoadTextureSet(s)`와 Visual2D `CreatePixelImage`·`LoadImageFile`이 이유를 돌려주고 실행은
   계속된다. 기존 세트에 추가·교체하는 것은 블록을 새로 빌리지 않는다. 렌더 타깃은 단일 descriptor 256개를 먼저 쓰고,
-  그것도 블록도 없으면 실제 오류로 던진다.
+  그것도 블록도 없으면 `CreateRenderTargetTexture`·`CreateCanvasRenderTarget`이 이유를 돌려준다(`SubmitPlane`의 패널은
+  [그리지 않고 다시 시도](Visual2DArchitecture.md#월드-평면-canvas)).
 - 다른 `TextureManager`나 이전 세대의 `TextureSet`에 추가하면 계약 위반(`FailContract`)이다.
 - 파일에서 디코드한 텍스처는 1×1까지 작은 단계(밉맵)를 함께 갖는다(`TextureInfo::mipLevels`, `Rendering/ImageMipChain.h`).
   디코드한 스레드가 디코드 직후 CPU에서 만든다(파일 이미지는 worker). 각 단계는 앞 단계를 덮는 면적의 평균이고, 색은 알파로 가중해

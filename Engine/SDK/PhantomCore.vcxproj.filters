@@ -190,6 +190,7 @@
     <ClInclude Include="..\Graphics.D3D12\Shader\Generated\BuiltInShaders.inl"><Filter>Graphics.D3D12\Shader\Generated</Filter></ClInclude>
     <ClInclude Include="..\Graphics.D3D12\Visual2D\Visual2DRendering.h"><Filter>Graphics.D3D12\Visual2D</Filter></ClInclude>
     <ClInclude Include="..\Graphics.D3D12\Visual2D\D3D12Visual2DRenderer.h"><Filter>Graphics.D3D12\Visual2D</Filter></ClInclude>
+    <ClInclude Include="..\Graphics.D3D12\Visual2D\DevelopmentDisplay.h"><Filter>Graphics.D3D12\Visual2D</Filter></ClInclude>
     <ClInclude Include="..\Core\Client\IGameClient.h"><Filter>Core\Client</Filter></ClInclude>
     <ClInclude Include="..\Core\Client\SceneGameClient.h"><Filter>Core\Client</Filter></ClInclude>
     <ClInclude Include="..\Core\App\Engine.h"><Filter>Core\App</Filter></ClInclude>
@@ -289,6 +290,7 @@
     <ClCompile Include="..\Graphics.D3D12\Text\TextRendering.cpp"><Filter>Graphics.D3D12\Text</Filter></ClCompile>
     <ClCompile Include="..\Graphics.D3D12\Shader\ShaderCompiler.cpp"><Filter>Graphics.D3D12\Shader</Filter></ClCompile>
     <ClCompile Include="..\Graphics.D3D12\Visual2D\Visual2DRendering.cpp"><Filter>Graphics.D3D12\Visual2D</Filter></ClCompile>
+    <ClCompile Include="..\Graphics.D3D12\Visual2D\DevelopmentDisplay.cpp"><Filter>Graphics.D3D12\Visual2D</Filter></ClCompile>
     <ClCompile Include="..\Core\Client\IGameClient.cpp"><Filter>Core\Client</Filter></ClCompile>
     <ClCompile Include="..\Core\Client\SceneGameClient.cpp"><Filter>Core\Client</Filter></ClCompile>
     <ClCompile Include="..\Core\App\Engine.cpp"><Filter>Core\App</Filter></ClCompile>

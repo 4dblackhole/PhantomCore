@@ -23,6 +23,7 @@
 #include "App/PixelImageTests.h"
 #include "App/FileImageTests.h"
 #include "App/ImageLoadingTests.h"
+#include "App/PlaneTargetTests.h"
 #include "App/ImageLeaseDeviceTests.h"
 #include "App/ReleasedImageDeviceTests.h"
 #include "App/ImageSlotReuseTests.h"
@@ -76,7 +77,7 @@ int main(int argc, char** argv)
     if (argc == 3 && std::string_view(argv[1]) == "--texture-assets")
         return TestTextureAssets(argv[2]);
     if (argc == 2 && std::string_view(argv[1]) == "--texture-lifetime")
-        return TestTextureLifetime();
+        return TestTextureLifetime() != 0 || TestPlaneTargets() != 0 ? 1 : 0;
     if (argc == 2 && std::string_view(argv[1]) == "--input-state")
         return TestInputState();
     if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--audio-pcm")

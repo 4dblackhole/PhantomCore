@@ -155,6 +155,10 @@ public:
     // Renders rectangles directly onto a finite local XY plane. Use
     // RenderToTexture plus a textured mesh when text or curvature is
     // required. Input mapping remains independent of either path.
+    // The Canvas is drawn into a render target the renderer keeps for the plane. While the texture heap has no
+    // descriptor for that target (TextureManager::CreateRenderTargetTexture) this plane is not drawn and the others
+    // are: every frame tries again, and the run's record gets one line while that lasts. A development build
+    // (Debug, QA) draws a "NO SLOT" texture on the plane meanwhile.
     virtual void SubmitPlane(
         const Visual2DCanvas& canvas,
         const RenderContext& context,
@@ -162,7 +166,9 @@ public:
         Size surfaceWorldSize,
         const Float4x4& viewProjection) = 0;
 
-    [[nodiscard]] virtual RenderTargetTextureHandle CreateCanvasRenderTarget(
+    // A render target for RenderToTexture, or the reason there is none while the texture heap has no descriptor for
+    // it (TextureManager::CreateRenderTargetTexture). Nothing is made then, and a later call can succeed.
+    [[nodiscard]] virtual std::variant<RenderTargetTextureHandle, std::string> CreateCanvasRenderTarget(
         std::uint32_t width,
         std::uint32_t height) = 0;
 

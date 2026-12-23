@@ -152,7 +152,10 @@ public:
     // A file that cannot be decoded leaves the slot as it was and its reason is returned.
     [[nodiscard]] std::optional<std::string> TryReplaceTexture(const TextureSetHandle& textureSet,
         std::size_t index, const std::filesystem::path& path, ImageFit fit = {});
-    [[nodiscard]] RenderTargetTextureHandle CreateRenderTargetTexture(
+    // A render target needs one descriptor of its own region, or a free block once that region is full. While both are
+    // taken (DescriptorUsage) the reason is returned and nothing is made: the run holds that many targets and sets.
+    // Releasing one frees its descriptor once no recorded frame reads it, so a later call can succeed.
+    [[nodiscard]] std::variant<RenderTargetTextureHandle, std::string> CreateRenderTargetTexture(
         std::uint32_t width, std::uint32_t height);
     // Zero before initialization.
     [[nodiscard]] TextureDescriptorUsage DescriptorUsage() const noexcept;
