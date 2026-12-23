@@ -1,5 +1,6 @@
 #include "ReleasedImageDeviceTests.h"
 #include "PhantomCore.h"
+#include "../TestRenderTarget.h"
 #include "TestPng.h"
 
 #include <algorithm>
@@ -105,7 +106,7 @@ namespace
             sprite_->GetComponent<SpriteVisualComponent>()->SetTint({1.0F, 1.0F, 1.0F, 1.0F});
             for (int layer = 0; layer < BusyLayers; ++layer)
                 static_cast<void>(CreatePanel(busy_.Root(), {-1024, -1024, 2048, 2048}, "Layer"));
-            busyTarget_ = rendering_->CreateCanvasRenderTarget(BusySide, BusySide);
+            busyTarget_ = RequireRenderTarget(rendering_->CreateCanvasRenderTarget(BusySide, BusySide));
             Expect(Kept() == 0, "A new renderer keeps nothing.");
             if (limits_.images == 0)
                 PlanWithoutLimits();

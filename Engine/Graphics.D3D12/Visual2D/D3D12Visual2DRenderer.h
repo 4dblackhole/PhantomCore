@@ -75,7 +75,7 @@ public:
         const Float4x4& surfaceWorld,
         Size surfaceWorldSize,
         const Float4x4& viewProjection) override;
-    [[nodiscard]] RenderTargetTextureHandle CreateCanvasRenderTarget(
+    [[nodiscard]] std::variant<RenderTargetTextureHandle, std::string> CreateCanvasRenderTarget(
         std::uint32_t width,
         std::uint32_t height) override;
     void RenderToTexture(

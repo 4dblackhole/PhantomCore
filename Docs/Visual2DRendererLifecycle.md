@@ -54,7 +54,8 @@ void MyScene::EndScene() noexcept { canvasHandle_.SetVisible(false); }
 직접 `IGameClient`를 구현하거나 월드·곡면 UI를 만들 때만 쓴다.
 
 ```cpp
-panelTarget_ = services.visual2DRendering.CreateCanvasRenderTarget(960, 630); // Initialize
+auto made = services.visual2DRendering.CreateCanvasRenderTarget(960, 630);    // Initialize
+if (auto* target = std::get_if<RenderTargetTextureHandle>(&made)) panelTarget_ = std::move(*target);
 
 context.visual2DRendering->SubmitScreen(canvas_, context);                    // Render
 context.visual2DRendering->RenderToTexture(curvedCanvas_, panelTarget_, context);
@@ -62,6 +63,8 @@ context.visual2DRendering->RenderToTexture(curvedCanvas_, panelTarget_, context)
 
 - `RenderContext`와 그 `visual2DRendering` 포인터는 엔진이 연 그 프레임 안에서만 유효하다.
 - 평면 패널은 `SubmitPlane`을 쓴다([월드 평면 Canvas](Visual2DArchitecture.md#월드-평면-canvas)).
+- `CreateCanvasRenderTarget`은 타깃 또는 만들지 못한 이유를 돌려준다. descriptor가 없을 때([용량](#이미지-캐시)) 이유가
+  오고 아무것도 만들어지지 않는다. 타깃이나 텍스처 세트를 놓은 뒤 다시 부르면 된다.
 
 ## 여러 Canvas와 오프스크린 패스
 
@@ -109,7 +112,7 @@ context.visual2DRendering->RenderToTexture(curvedCanvas_, panelTarget_, context)
 
 - 페이지(descriptor 블록) 하나에 이미지 64개다. 넘으면 새 페이지를 만든다.
 - 텍스처 descriptor 힙의 블록 영역은 4,096칸(64칸 블록 64개)이다. 파일 이미지, 픽셀 이미지, 메시 재질, 글자 아틀라스가 함께 쓴다.
-- 렌더 타깃은 따로 둔 256칸에서 한 칸씩 쓴다(다 차면 블록 하나).
+- 렌더 타깃은 따로 둔 256칸에서 한 칸씩 쓴다(다 차면 블록 하나). 둘 다 없으면 만들지 않고 이유를 돌려준다.
 - 렌더러에서 놓지 않은 이미지는 엔진 종료까지 남는다. `ScreenVisual2DManager`의 그림은 마지막 `ImageLease`(참조 수를 세는 RAII image handle)가 끝날 때 놓인다. 쓰는 양은 [PerformanceStatistics.md](PerformanceStatistics.md)의 블록·렌더 타깃 칸에 나온다.
 
 `ImageLease`(`ScreenVisual2DManager`가 참조 카운트를 세는 RAII 이미지 핸들):

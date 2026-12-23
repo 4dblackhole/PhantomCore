@@ -1,5 +1,6 @@
 #include "ImageSlotReuseTests.h"
 #include "PhantomCore.h"
+#include "../TestRenderTarget.h"
 #include "TestPng.h"
 
 #include <Windows.h>
@@ -90,7 +91,7 @@ namespace
             textures_ = &services.meshRendering.Textures();
             for (int layer = 0; layer < BusyLayers; ++layer)
                 static_cast<void>(CreatePanel(busy_.Root(), {-1024, -1024, 2048, 2048}, "Layer"));
-            busyTarget_ = rendering_->CreateCanvasRenderTarget(BusySide, BusySide);
+            busyTarget_ = RequireRenderTarget(rendering_->CreateCanvasRenderTarget(BusySide, BusySide));
             sprite_ = &CreateSprite(canvas_.Root(), {-32, -32, 64, 64}, {});
             sprite_->GetComponent<SpriteVisualComponent>()->SetTint({1, 1, 1, 1});
             while (others_.size() + 1 < MaxPixelImages)

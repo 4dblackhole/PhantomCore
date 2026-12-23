@@ -1,5 +1,6 @@
 #include "HeadlessRunTests.h"
 #include "PhantomCore.h"
+#include "../TestRenderTarget.h"
 #include <cstddef>
 #include <array>
 #include <cstdint>
@@ -237,7 +238,7 @@ namespace
         {
             constexpr std::array<std::uint8_t, 4> red{255, 0, 0, 255};
             const ImageHandle image = std::get<ImageHandle>(services.visual2DRendering.CreatePixelImage(1, 1, red));
-            target_ = services.visual2DRendering.CreateCanvasRenderTarget(64, 64);
+            target_ = RequireRenderTarget(services.visual2DRendering.CreateCanvasRenderTarget(64, 64));
             for (auto *canvas : {&screen_, &texture_})
             {
                 for (int index = 0; index < 3; ++index)

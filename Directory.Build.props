@@ -40,6 +40,17 @@
     <Error Condition="!Exists('$(AftermathRoot)\include\GFSDK_Aftermath.h')" Text="PhantomCoreAftermath is true but the Nsight Aftermath SDK was not found. Set NSIGHT_AFTERMATH_SDK or pass /p:AftermathRoot=&quot;path to the SDK folder&quot;." />
   </Target>
 
+  <!-- Development display: what the engine draws for developers and testers in place of something it could not
+       draw (Engine/Graphics.D3D12/Visual2D/DevelopmentDisplay.h). Debug and QA have it; Release has neither the
+       marks nor their textures and descriptors. This is the only place that defines the switch, and code asks
+       with #if defined(PHANTOMCORE_DEVELOPMENT_DISPLAY). It changes no type, so what links the engine need not
+       define it. -->
+  <ItemDefinitionGroup Condition="'$(Configuration)' == 'Debug' or '$(Configuration)' == 'QA'">
+    <ClCompile>
+      <PreprocessorDefinitions>PHANTOMCORE_DEVELOPMENT_DISPLAY;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+
   <!-- Release links the C/C++ runtime statically (/MT) so the binaries run without the Visual C++
        redistributable. Every project must agree, or the linker reports LNK2038. Debug keeps /MDd. -->
   <ItemDefinitionGroup Condition="'$(Configuration)' == 'Release'">
