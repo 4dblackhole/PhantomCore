@@ -1,6 +1,7 @@
 #include "TextureLifetimeTests.h"
 #include "ContractCases.h"
 #include "PhantomCore.h"
+#include "../TestRenderTarget.h"
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -48,14 +49,11 @@ namespace
         refused = false;
         while (!refused && live.size() < MostBlocks)
         {
-            try
-            {
-                live.push_back(textures.CreateRenderTargetTexture(1, 1));
-            }
-            catch (const std::runtime_error &)
-            {
+            auto made = textures.CreateRenderTargetTexture(1, 1);
+            if (auto *const target = std::get_if<RenderTargetTextureHandle>(&made))
+                live.push_back(std::move(*target));
+            else
                 refused = true;
-            }
         }
         return live;
     }
@@ -101,12 +99,12 @@ namespace
             CreateSprite(blueCanvas_.Root(), {-8, -8, 16, 16})
                 .GetComponent<SpriteVisualComponent>()->SetTint({0, 0, 1, 1});
             for (int i = 0; i < 200; ++i)
-                static_cast<void>(textures_->CreateRenderTargetTexture(1, 1));
+                static_cast<void>(RequireRenderTarget(textures_->CreateRenderTargetTexture(1, 1)));
             bool refused = false;
             auto live = FillDescriptorHeap(*textures_, refused);
             Require(refused && !live.empty(), "Live texture sets must never share a descriptor block.");
             live.clear();
-            static_cast<void>(textures_->CreateRenderTargetTexture(1, 1));
+            static_cast<void>(RequireRenderTarget(textures_->CreateRenderTargetTexture(1, 1)));
             imagePath_ = WriteWhiteBitmap("phantomcore-texture-lifetime-");
             const std::array paths{imagePath_};
             auto upload = RequireTextures(textures_->TryLoadTextureSet(paths));
@@ -147,7 +145,7 @@ namespace
             if (context.frameIndex >= targets_.size())
                 throw std::runtime_error("Unexpected frame-ring size.");
             const auto previous = targets_[context.frameIndex];
-            auto target = textures_->CreateRenderTargetTexture(16, 16);
+            auto target = RequireRenderTarget(textures_->CreateRenderTargetTexture(16, 16));
             rendering_->RenderToTexture(redCanvas_, target, context);
             const auto originalHandle = target->Textures();
             const std::pair original{originalHandle->Info(0).width, originalHandle->Info(0).height};
@@ -160,7 +158,7 @@ namespace
             SubmitTarget(context, target->Textures(), -1);
             target.reset();
             Require(!targets_[context.frameIndex].expired(), "Recorded GPU work must retain its target.");
-            auto another = textures_->CreateRenderTargetTexture(16, 16);
+            auto another = RequireRenderTarget(textures_->CreateRenderTargetTexture(16, 16));
             rendering_->RenderToTexture(blueCanvas_, another, context);
             SubmitTarget(context, another->Textures(), 1);
             another.reset();
@@ -225,12 +223,10 @@ namespace
             auto live = FillDescriptorHeap(textures, filled);
             Require(filled && !live.empty(), "The new heap must fill with live targets.");
             old_.reset();
-            bool refused = false;
-            try { static_cast<void>(textures.CreateRenderTargetTexture(1, 1)); }
-            catch (const std::runtime_error&) { refused = true; }
+            const bool refused = std::holds_alternative<std::string>(textures.CreateRenderTargetTexture(1, 1));
             Require(refused, "Releasing an old generation must not free a live slot in the new heap.");
             live.pop_back();
-            static_cast<void>(textures.CreateRenderTargetTexture(1, 1));
+            static_cast<void>(RequireRenderTarget(textures.CreateRenderTargetTexture(1, 1)));
         }
         bool Update(const UpdateContext&) override { return false; }
         void Render(const RenderContext&) override {}

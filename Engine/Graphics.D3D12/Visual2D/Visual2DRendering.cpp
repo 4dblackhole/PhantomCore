@@ -1,4 +1,5 @@
 #include "Visual2D/D3D12Visual2DRenderer.h"
+#include "Visual2D/DevelopmentDisplay.h"
 #include "Contract/ContractFailure.h"
 #include "../../Math/DirectXMathBridge.h"
 #include "Visual2D/ImageCacheKey.h"
@@ -727,6 +728,8 @@ struct D3D12Visual2DRenderer::Impl
         const RectangleShape rectangle(1.0F, 1.0F);
         imageMesh = meshes.CreateMesh<
             VertexPositionUvColor>(rectangle);
+        // Before anything else takes descriptors: the mark is for the time the heap has none left.
+        planeWithoutTargetMark.Create(meshes);
         screenText.defaultFont = RequireDefaultFont(text);
 
         TextRenderingBackend::Initialize(
@@ -782,6 +785,9 @@ struct D3D12Visual2DRenderer::Impl
         fileSlots.Clear();
         renderTargetsInFlight = {};
         nextImageHandle = 1;
+        planeWithoutTargetMark.Release();
+        planeWithoutTarget = false;
+        planeWithoutTargetReported = false;
         imageMesh.reset();
         screenTextRendering.Reset();
         meshRendering.Reset();
@@ -998,6 +1004,27 @@ struct D3D12Visual2DRenderer::Impl
             if (const auto live = imagesByHandle.find(handle); live != imagesByHandle.end())
                 live->second.drawable = true;
         unreadSlots.erase(unread);
+    }
+
+    // One line while planes go without a render target; the next one comes after a frame that had a target for
+    // every plane. Nothing else tells the plane's owner, who just submits it.
+    void ReportPlaneWithoutTarget(const std::string& reason)
+    {
+        planeWithoutTarget = true;
+        if (planeWithoutTargetReported)
+            return;
+        planeWithoutTargetReported = true;
+        diagnostics.OnEngineRecord("Visual2D plane has no render target, its Canvas is not drawn: " + reason);
+    }
+
+    // A new frame: the planes are counted again, and the state the record line stands for is over when the last
+    // frame went by without it.
+    void BeginPlanes() noexcept
+    {
+        planeDrawingCount = 0;
+        if (!planeWithoutTarget)
+            planeWithoutTargetReported = false;
+        planeWithoutTarget = false;
     }
 
     // One line for an image that failed after its handle was given: nothing else tells its holder, who just draws.
@@ -1957,8 +1984,14 @@ struct D3D12Visual2DRenderer::Impl
     std::size_t screenCanvasCount{};
     // The packets of the plane or texture pass being recorded; empty between passes.
     CanvasDrawing textureDrawing;
+    // The plane of each submission of the frame, in order. A plane whose target could not be made keeps its place
+    // with an empty drawing, so the planes after it keep theirs.
     std::vector<PlaneDrawing> planeDrawings;
     std::size_t planeDrawingCount{};
+    // A plane of this frame had no render target, and the record has its line for that (ReportPlaneWithoutTarget).
+    bool planeWithoutTarget{};
+    bool planeWithoutTargetReported{};
+    D3D12Detail::PlaneWithoutTargetMark planeWithoutTargetMark;
     std::uint64_t screenRenderIndex{};
     ComPtr<ID3D12PipelineState> screenRectanglePipeline;
     ComPtr<ID3D12PipelineState> screenImagePipeline;
@@ -2075,7 +2108,7 @@ void D3D12Visual2DRenderer::BeginScreenFrame(
     targets.targets.clear();
     targets.renderIndex = renderIndex;
     implementation_->ReleaseScreenCanvases();
-    implementation_->planeDrawingCount = 0;
+    implementation_->BeginPlanes();
     implementation_->screenRenderIndex = renderIndex;
     implementation_->AdvanceImageLoads(FrameImageUploadTime);
 }
@@ -2169,27 +2202,37 @@ void D3D12Visual2DRenderer::SubmitPlane(
     // Each submission owns a snapshot, even if one Canvas changes twice in a frame.
     // Across frames, queue order serializes target writes and panel draws. Replaced
     // targets/materials stay alive through the existing frame fence retention.
-    const auto slot = state.planeDrawingCount;
+    const auto slot = state.planeDrawingCount++;
     if (slot == state.planeDrawings.size()) state.planeDrawings.emplace_back();
     auto& drawing = state.planeDrawings[slot];
+    const Float4x4 world = NativeMath::StoreFloat4x4(
+        DirectX::XMMatrixScaling(surfaceWorldSize.width, surfaceWorldSize.height, 1.0F) *
+        NativeMath::LoadFloat4x4(surfaceWorld));
     if (!drawing.target || drawing.target->Width() != width || drawing.target->Height() != height)
     {
-        auto target = state.meshRendering->Textures().CreateRenderTargetTexture(width, height);
+        // The target this one replaces goes first: its descriptor is free for a later try once its frames are done.
+        drawing = {};
+        std::variant<RenderTargetTextureHandle, std::string> made =
+            state.meshRendering->Textures().CreateRenderTargetTexture(width, height);
+        if (const std::string* const reason = std::get_if<std::string>(&made))
+        {
+            // No descriptor for the target: this plane is not drawn, and the next frame tries again.
+            state.ReportPlaneWithoutTarget(*reason);
+            state.planeWithoutTargetMark.Submit(*state.meshRendering, state.imageMesh, world, viewProjection);
+            return;
+        }
+        auto target = std::get<RenderTargetTextureHandle>(std::move(made));
         auto material = MeshRenderingBackend::CreatePremultipliedTextureMaterial(*state.meshRendering);
         material->SetTextureSet(target->Textures());
         drawing = {std::move(target), std::move(material)};
     }
     RecordCanvasTexture(canvasSize, drawing.target, context, true);
-    const Float4x4 world = NativeMath::StoreFloat4x4(
-        DirectX::XMMatrixScaling(surfaceWorldSize.width, surfaceWorldSize.height, 1.0F) *
-        NativeMath::LoadFloat4x4(surfaceWorld));
     MeshSubmission submission{state.imageMesh, drawing.material, world, viewProjection};
     submission.textureIndex = 0;
     state.meshRendering->Submit(std::move(submission));
-    ++state.planeDrawingCount;
 }
 
-RenderTargetTextureHandle D3D12Visual2DRenderer::CreateCanvasRenderTarget(
+std::variant<RenderTargetTextureHandle, std::string> D3D12Visual2DRenderer::CreateCanvasRenderTarget(
     const std::uint32_t width,
     const std::uint32_t height)
 {

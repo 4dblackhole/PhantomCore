@@ -15,6 +15,7 @@
     <ClCompile Include="App\ImageMipmapTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\TestPng.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\TextureLifetimeTests.cpp"><Filter>App</Filter></ClCompile>
+    <ClCompile Include="App\PlaneTargetTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\TextureAssetTests.cpp"><Filter>App</Filter></ClCompile>
     <ClInclude Include="App\InputStateTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\InputStateTestAccess.h"><Filter>App</Filter></ClInclude>
@@ -25,6 +26,7 @@
     <ClInclude Include="App\ImageMipmapTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\TestPng.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\TextureLifetimeTests.h"><Filter>App</Filter></ClInclude>
+    <ClInclude Include="App\PlaneTargetTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\TextureAssetTests.h"><Filter>App</Filter></ClInclude>
     <ClCompile Include="App\HeadlessRunTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\DeviceLossTests.cpp"><Filter>App</Filter></ClCompile>
@@ -91,6 +93,7 @@
     <ClCompile Include="RuntimeTestsMain.cpp" />
     <ClInclude Include="TestFailureReporting.h" />
     <ClInclude Include="TestImageLease.h" />
+    <ClInclude Include="TestRenderTarget.h" />
     <ClCompile Include="Audio\ManagedPlaybackTests.cpp"><Filter>Audio</Filter></ClCompile>
     <ClCompile Include="Audio\AudioMixerClockTests.cpp"><Filter>Audio</Filter></ClCompile>
     <ClCompile Include="Audio\AudioClockSnapshotTests.cpp"><Filter>Audio</Filter></ClCompile>
