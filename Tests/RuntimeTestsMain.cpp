@@ -22,6 +22,7 @@
 #include "App/Visual2DPixelTests.h"
 #include "App/PixelImageTests.h"
 #include "App/FileImageTests.h"
+#include "App/ImageLoadingTests.h"
 #include "App/ImageLeaseDeviceTests.h"
 #include "App/ReleasedImageDeviceTests.h"
 #include "App/ImageSlotReuseTests.h"
@@ -141,7 +142,7 @@ int main(int argc, char** argv)
     if (argc == 2 && std::string_view(argv[1]) == "--pixel-images")
         return TestPixelImages() != 0 || TestImageSlotReuse() != 0 ? 1 : 0;
     if (argc == 2 && std::string_view(argv[1]) == "--file-images")
-        return TestFileImages();
+        return TestFileImages() != 0 || TestImageLoading() != 0 ? 1 : 0;
     if (argc == 2 && std::string_view(argv[1]) == "--image-leases")
         return TestImageLeaseDevice() != 0 || TestReleasedImageDevice() != 0 ? 1 : 0;
     if (argc == 2 && std::string_view(argv[1]) == "--image-mipmaps")

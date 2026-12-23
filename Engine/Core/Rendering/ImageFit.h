@@ -16,7 +16,7 @@ struct ImageFit final
     friend bool operator==(const ImageFit &, const ImageFit &) = default;
 };
 
-// A file and the box it is read to cover (PrepareImages, ReleasePreparedImages).
+// A file and the box it is read to cover (TextureManager::TryLoadTextureSet).
 struct ImageRequest final
 {
     std::filesystem::path path;

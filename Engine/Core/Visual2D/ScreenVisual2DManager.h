@@ -179,11 +179,19 @@ public:
     // counts once, and the last lease to end releases it (its path then reads the file again). A fit reads the file
     // just large enough to cover its screen pixels, and a live image of the path that covers the step may lend its
     // picture (Visual2DRenderSystem::LoadImageFile). The backend owns the GPU texture; this manager owns the
-    // game-facing registry. A file that is missing or does not decode is expected for user content: TryLeaseImage
-    // returns the decoder's reason and leases nothing, so the caller can show a fallback (LeaseAlias). For a
-    // built-in file that must exist, the caller decides what its failure means (a damaged installation, a bug).
+    // game-facing registry. The lease and the image's size are there at once; the renderer reads the pixels on its
+    // worker, and the image draws nothing until they are uploaded (GetImageStatus). A file that is missing or cannot
+    // be opened is expected for user content: TryLeaseImage returns the decoder's reason and leases nothing, so the
+    // caller can show something else. For a built-in file that must exist, the caller decides what its failure means
+    // (a damaged installation, a bug).
+    // fallback is a file shown in path's place when path cannot be read (a skin's image and the built-in one of
+    // its name; empty for none): the lease is then of fallback's picture, also when path fails only on the worker.
     [[nodiscard]] std::variant<ImageLease, std::string> TryLeaseImage(const std::filesystem::path& path,
-                                                                      ImageFit fit = {});
+                                                                      ImageFit fit = {},
+                                                                      const std::filesystem::path& fallback = {});
+    // One more lease of the image path and fit are registered as (or aliased to); empty when nothing is. It reads
+    // no file, so a caller whose fallback costs something to find asks this first.
+    [[nodiscard]] ImageLease LeaseRegistered(const std::filesystem::path& path, ImageFit fit = {});
     // A pixel image (see Visual2DRenderSystem::CreatePixelImage) owned by the returned lease. A backend without
     // textures returns an empty lease.
     [[nodiscard]] std::variant<ImageLease, std::string> LeasePixelImage(std::uint32_t width, std::uint32_t height,
@@ -200,6 +208,8 @@ public:
     [[nodiscard]] std::size_t LeasesLeftAtShutdown() const noexcept { return leasesLeftAtShutdown_; }
     // Empty for an image this manager's renderer does not have.
     [[nodiscard]] std::optional<Size> GetImageSize(ImageHandle image) const noexcept;
+    // How far the image is, or why it was not read (Visual2DRenderSystem::ImageStatus).
+    [[nodiscard]] ImagePreparationStatus GetImageStatus(ImageHandle image) const;
 
     void Update(double elapsedSeconds);
     void Render(const RenderContext& context);
@@ -217,8 +227,11 @@ private:
     void EndAlias(std::wstring_view pathKey, ImageHandle target, std::uint64_t generation) noexcept;
     // Forgets every key of the image and releases it in the renderer.
     void Forget(ImageHandle image) noexcept;
+    // The image path and fit are registered as or aliased to; empty when nothing is.
+    [[nodiscard]] ImageHandle FindRegistered(const std::filesystem::path& normalized, ImageFit fit) const;
     // The image a lease of path and fit finds or loads, before it is counted.
-    [[nodiscard]] std::variant<ImageHandle, std::string> FindOrLoad(const std::filesystem::path& path, ImageFit fit);
+    [[nodiscard]] std::variant<ImageHandle, std::string> FindOrLoad(const std::filesystem::path& path, ImageFit fit,
+                                                                    const std::filesystem::path& fallback);
 
     // Built in place in canvases_, whose map node keeps the Canvas address stable for FindCanvas.
     struct ScreenCanvas

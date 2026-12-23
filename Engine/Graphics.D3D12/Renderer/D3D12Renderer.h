@@ -78,6 +78,9 @@ public:
         const std::function<void(const RenderContext&)>& draw) override;
     void Finish() override;
     void WaitForGpu();
+    // What a frame does for the images still being read (their uploads), while no frame is drawn: a minimized window
+    // records none, and a loading screen behind it must still end.
+    void AdvanceImageLoads();
     // Draw calls recorded by the most recently completed BeginFrame/EndFrame.
     [[nodiscard]] std::uint32_t LastFrameDrawCalls() const noexcept { return lastFrameDrawCalls_; }
     // SetDescriptorHeaps calls of that frame. Every pass shares one shader-visible heap, so this is one

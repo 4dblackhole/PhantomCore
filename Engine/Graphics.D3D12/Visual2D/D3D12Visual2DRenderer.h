@@ -25,7 +25,7 @@ class D3D12Visual2DRenderer final : public Visual2DRenderSystem
 {
 public:
     // diagnostics (the run's sink, or the owning renderer's null sink; both outlive this renderer) gets one line for
-    // each font that does not load.
+    // each font that does not load and each image that fails after its handle was given.
     explicit D3D12Visual2DRenderer(IEngineDiagnosticSink& diagnostics);
     ~D3D12Visual2DRenderer() override;
 
@@ -42,18 +42,21 @@ public:
         const D3D12Detail::FrameFence& frameFence,
         ReleasedImageLimits releasedImages);
     void Shutdown() noexcept;
+    // Also uploads a frame's share of the images the worker has read, so this frame draws them.
     void BeginScreenFrame(std::uint64_t renderIndex, std::uint32_t frameIndex);
+    // The same share while no frame is drawn (a minimized window), so a loading screen behind it still ends.
+    void AdvanceImageLoads();
     void DrawScreen(D3D12Detail::GraphicsBindings& bindings, std::uint32_t frameIndex,
                     std::uint32_t width, std::uint32_t height);
 
     // The path forms stay visible beside the overrides.
     using Visual2DRenderSystem::LoadImageFile;
-    using Visual2DRenderSystem::PrepareImages;
     [[nodiscard]] std::variant<ImageHandle, std::string> LoadImageFile(
         const std::filesystem::path& path, ImageFit fit) override;
-    [[nodiscard]] ImagePreparationStatus PrepareImages(std::span<const ImageRequest> requests) override;
-    void ReleasePreparedImages(std::span<const ImageRequest> requests) override;
-    void ReleasePreparedFiles(std::span<const std::filesystem::path> paths) override;
+    [[nodiscard]] std::variant<ImageHandle, std::string> LoadImageFile(
+        const std::filesystem::path& path, ImageFit fit, const std::filesystem::path& fallback) override;
+    [[nodiscard]] ImagePreparationStatus ImageStatus(ImageHandle image) const override;
+    void FinishImageLoads() override;
     [[nodiscard]] std::optional<Size> GetImageSize(
         ImageHandle image) const noexcept override;
     [[nodiscard]] std::variant<ImageHandle, std::string> CreatePixelImage(
