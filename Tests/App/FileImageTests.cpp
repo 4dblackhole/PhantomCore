@@ -153,7 +153,7 @@ namespace
             }
         }
 
-        // A file that does not decode returns its reason; a full descriptor heap throws. Either refuses the load.
+        // A file that cannot be opened returns its reason, and so does a full descriptor heap. Either refuses the load.
         [[nodiscard]] bool Refused(const std::filesystem::path &path)
         {
             try
@@ -256,6 +256,8 @@ namespace
                 failures_.push_back("A missing file must be refused after the frame ring as well.");
             // The full heap leaves exactly the released slot: this load takes it.
             const auto image = Load(finalPath_);
+            // The fill left thousands of reads waiting before this one; the capture needs it drawn.
+            rendering_->FinishImageLoads();
             left_->GetComponent<SpriteVisualComponent>()->SetImage(image);
             if (!image || rendering_->GetImageSize(image).value_or(Size{}).width != 3)
                 failures_.push_back("After the frame ring a released file slot takes the next file at its own size.");

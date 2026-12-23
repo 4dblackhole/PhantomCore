@@ -27,7 +27,7 @@ using namespace PhantomCore;
 namespace
 {
     constexpr std::uint32_t Extent = 64;
-    // Columns: stripes and edge drawn 32x32; the large edge read at 1/8 directly and through preparation, each drawn
+    // Columns: stripes and edge drawn 32x32; the large edge read at 1/8 directly and after cancelled reads, each drawn
     // 64x64 (one screen pixel per texel); stripes and an alpha-bled edge drawn 40x40 on half pixels; then the 6x6
     // squares of odd and swapped files.
     constexpr std::uint32_t CanvasWidth = 344;
@@ -46,7 +46,7 @@ namespace
     constexpr ImageFit EighthFit{Extent, Extent};
     // A 1024x512 file read at each size step from 64 to 2048.
     constexpr std::array<std::uint32_t, 6> FitSteps{64, 128, 256, 512, 1024, 2048};
-    constexpr unsigned PreparationCancels = 10;
+    constexpr unsigned ReadCancels = 10;
     // A jacket smaller than the step its larger windows ask for (512 and 1024 read it at its size), and an editor
     // background; no other file of the test has their sizes or colours, so a slot another file refilled shows.
     constexpr std::uint32_t JacketSide = 300;
@@ -133,7 +133,7 @@ namespace
     // 4. 300 small files and one file at six size steps registered and released, 20 times, frames apart: the blocks in
     //    use do not grow past the first round.
     // 5. Reading at a fit: the size read, which requests share an image, and the large edge read at 1/8 directly and
-    //    through preparation (after cancelled preparations), drawn beside each other.
+    //    after reads of its copy that were cancelled (released before the worker read them), drawn beside each other.
     class MipmapClient final : public IGameClient
     {
     public:
@@ -183,17 +183,16 @@ namespace
             CheckSharedSlots();
             CheckOneTexturePerFile();
             CheckBorrowedStep();
-            CheckPathRelease();
             Time();
             const auto stripes = Load(directory_ / "stripes.png");
             const auto edge = Load(directory_ / "edge.png");
             const auto direct = Load(directory_ / "edge-large.png", EighthFit);
-            const auto prepared = LoadPrepared(directory_ / "edge-large-copy.png");
+            const auto afterCancels = LoadAfterCancels(directory_ / "edge-large-copy.png");
             const auto bled = Load(directory_ / "bled-edge.png");
             Place(stripes, 0, Aligned);
             Place(edge, Aligned, Aligned);
             Place(direct, Extent, Extent);
-            Place(prepared, 2 * Extent, Extent);
+            Place(afterCancels, 2 * Extent, Extent);
             Place(stripes, UnalignedStripesX, Unaligned);
             Place(bled, UnalignedEdgeX, Unaligned);
             for (std::size_t index = 0; index < OddFiles.size(); ++index)
@@ -237,9 +236,11 @@ namespace
         void Shutdown() noexcept override {}
 
     private:
+        // Read and uploaded when this returns: the checks here are about what a read gives, not when it arrives.
         ImageHandle Load(const std::filesystem::path &path, const ImageFit fit = {})
         {
             auto loaded = rendering_->LoadImageFile(path, fit);
+            rendering_->FinishImageLoads();
             if (const auto *const image = std::get_if<ImageHandle>(&loaded))
                 return *image;
             failures_.push_back("load " + path.filename().string() + ": " + std::get<std::string>(loaded));
@@ -425,51 +426,17 @@ namespace
             rendering_->ReleaseImage(borrower);
         }
 
-        // Releasing prepared images by path drops every step of that file: a fit prepared and released by its path
-        // leaves no pixels behind, so a load after the file is gone fails instead of taking them.
-        void CheckPathRelease()
+        // Reads of the copy released before the worker got to them leave nothing behind; the last one is waited for.
+        ImageHandle LoadAfterCancels(const std::filesystem::path &path)
         {
-            const auto path = directory_ / "prepared-by-path.png";
-            TestPng::Write(path, 256, 256, [](std::uint32_t, std::uint32_t) { return Rgba{40, 80, 120, 255}; });
-            const std::array requests{ImageRequest{path, {100, 100}}, ImageRequest{path, {120, 90}}};
-            if (!WaitPrepared(requests))
-                return;
-            const std::array paths{path};
-            rendering_->ReleasePreparedFiles(paths);
-            std::filesystem::remove(path);
-            const auto loaded = rendering_->LoadImageFile(path, {100, 100});
-            Expect(std::holds_alternative<std::string>(loaded), "A fit released by its path keeps prepared pixels.");
-            if (const auto *const image = std::get_if<ImageHandle>(&loaded))
-                rendering_->ReleaseImage(*image);
-        }
-
-        // Polls the requests until they are prepared (true) or ten seconds pass.
-        bool WaitPrepared(const std::span<const ImageRequest> requests)
-        {
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-            ImagePreparationStatus status = rendering_->PrepareImages(requests);
-            while (status == ImagePreparationStatus{ImagePreparation::Pending} && std::chrono::steady_clock::now() < deadline)
+            for (unsigned cancel = 0; cancel < ReadCancels; ++cancel)
             {
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
-                status = rendering_->PrepareImages(requests);
+                const auto cancelled = rendering_->LoadImageFile(path, EighthFit);
+                if (const auto *const image = std::get_if<ImageHandle>(&cancelled))
+                    rendering_->ReleaseImage(*image);
             }
-            const bool ready = status == ImagePreparationStatus{ImagePreparation::Ready};
-            Expect(ready, "The fit requests do not become ready.");
-            return ready;
-        }
-
-        // Cancelled preparations of the copy leave nothing behind; the last one is waited for and loaded.
-        ImageHandle LoadPrepared(const std::filesystem::path &path)
-        {
-            const std::array requests{ImageRequest{path, EighthFit}};
-            for (unsigned cancel = 0; cancel < PreparationCancels; ++cancel)
-            {
-                static_cast<void>(rendering_->PrepareImages(requests));
-                rendering_->ReleasePreparedImages(requests);
-            }
-            static_cast<void>(WaitPrepared(requests));
             const auto image = Load(path, EighthFit);
-            Expect(HasSize(image, 64, 64), "A prepared fit request loads at its step's size.");
+            Expect(HasSize(image, 64, 64), "A fit read after cancelled reads loads at its step's size.");
             return image;
         }
 
@@ -643,7 +610,7 @@ int TestImageMipmaps()
             if (const auto outside = RedOutside(image, 64, 128, 245, 255))
                 failures.push_back("A transparent edge read smaller has a dark rim: " + *outside);
             if (const auto mismatch = ColumnsDiffer(image, 64, 128))
-                failures.push_back("The prepared read differs from the direct one: " + *mismatch);
+                failures.push_back("The read after cancelled reads differs from the direct one: " + *mismatch);
             // Drawn 40x40 on half pixels, between two levels: the stripes stay grey in every channel, and the bled edge
             // stays red fading to white (red full, green and blue equal) with no darker texel at any level.
             const auto grey = [](const Rgba &pixel) {

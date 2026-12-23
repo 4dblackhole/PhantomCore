@@ -532,6 +532,13 @@ std::shared_future<RgbaImage> D3D12Renderer::RenderImage(const WindowResolution 
     return image;
 }
 
+void D3D12Renderer::AdvanceImageLoads()
+{
+    if (openFrame_)
+        FailContract("Image loads advance on their own while a frame is open.");
+    static_cast<D3D12Visual2DRenderer&>(*visual2DRenderSystem_).AdvanceImageLoads();
+}
+
 void D3D12Renderer::Finish()
 {
     if (openFrame_)

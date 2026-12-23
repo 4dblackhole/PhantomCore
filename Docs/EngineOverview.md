@@ -202,6 +202,8 @@ FPS/UPS·draw 수 통계는 [PerformanceStatistics](PerformanceStatistics.md).
 - 크기가 다른 이미지는 각각 독립 `Texture2D`다. `TextureSet`은 그 SRV descriptor 묶음이며 `Texture2DArray`가 아니다.
   인스턴스마다 texture index와 UV transform을 바꾼다. `MakeCoverUvTransform`은 비율이 다른 표면을 빈 곳 없이 중앙 crop한다.
 - 이미지는 `LoadImageFile`(파일, `ImageFit`이면 그릴 크기만큼 읽음)이나 `CreatePixelImage`(CPU RGBA8)로 만들고 `ReleaseImage`로 놓는다.
+  파일 이미지는 handle과 크기를 바로 받고, 픽셀은 worker 스레드가 읽어 프레임마다 나눠 올린다. 그때까지 그리지 않는다
+  (`ImageStatus`, [파일 이미지 읽기](Visual2DPerformanceAndOwnership.md#파일-이미지-읽기)).
   화면 Canvas의 그림은 `ScreenVisual2DManager`의 이동 전용 `ImageLease`(참조 카운트를 세는 RAII 이미지 핸들)로 소유한다
   (마지막 `ImageLease`가 끝나면 놓음). `EngineConfig::releasedImages`를 주면 렌더러가 놓인 파일 그림을 그 한도 안에서 보관해
   같은 파일을 다시 읽지 않는다

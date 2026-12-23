@@ -85,6 +85,8 @@ namespace
                 node.GetComponent<SpriteVisualComponent>()->SetImage(image);
                 ++report_.loaded;
             }
+            // Every asset is drawn in the few frames of this run.
+            services.visual2DRendering.FinishImageLoads();
         }
         bool Update(const UpdateContext& context) override
         {
