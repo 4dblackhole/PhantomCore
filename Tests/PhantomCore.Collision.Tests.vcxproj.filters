@@ -42,6 +42,7 @@
     <ClInclude Include="App\ContractCases.h"><Filter>App</Filter></ClInclude>
     <ClCompile Include="App\GraphicsContractTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\ImageReadbackTests.cpp"><Filter>App</Filter></ClCompile>
+    <ClCompile Include="App\VideoExportTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\ImageFileSaveTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\PointerClaimTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\SceneManagerTests.cpp"><Filter>App</Filter></ClCompile>
@@ -63,6 +64,7 @@
     <ClInclude Include="App\FileImageTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\GraphicsContractTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\ImageReadbackTests.h"><Filter>App</Filter></ClInclude>
+    <ClInclude Include="App\VideoExportTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\ImageFileSaveTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\PointerClaimTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\HeadlessRunTests.h"><Filter>App</Filter></ClInclude>

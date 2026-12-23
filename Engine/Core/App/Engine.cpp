@@ -669,7 +669,8 @@ namespace
                               window,
                               &window,
                               &renderRate,
-                              &window.TextInputHost()};
+                              &window.TextInputHost(),
+                              &renderer};
     }
 
     // Called from the handler of a failed run while the services still exist;

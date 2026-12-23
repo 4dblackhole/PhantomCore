@@ -74,6 +74,7 @@
   <ItemGroup>
     <ClInclude Include="Renderer\D3D12Renderer.h" />
     <ClInclude Include="Renderer\FrameImageReadbackQueue.h" />
+    <ClInclude Include="Renderer\FrameTarget.h" />
     <ClInclude Include="Renderer\FrameImageFileWriter.h" />
     <ClInclude Include="Renderer\GpuCrashDumps.h" />
     <ClInclude Include="Renderer\FrameDrawRecord.h" />
@@ -93,6 +94,7 @@
   <ItemGroup>
     <ClCompile Include="Renderer\D3D12Renderer.cpp" />
     <ClCompile Include="Renderer\FrameImageReadbackQueue.cpp" />
+    <ClCompile Include="Renderer\FrameTarget.cpp" />
     <ClCompile Include="Renderer\FrameImageFileWriter.cpp" />
     <ClCompile Include="Renderer\GpuCrashDumps.cpp" />
     <ClCompile Include="Renderer\FrameDrawRecord.cpp" />

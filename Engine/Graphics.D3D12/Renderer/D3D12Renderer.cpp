@@ -239,7 +239,6 @@ void D3D12Renderer::Initialize(
     CreateDescriptorHeaps();
     CreateRenderTargets();
     CreateDepthStencil();
-    UpdateViewport();
 
     meshRenderSystem_ = std::make_unique<MeshRenderSystem>();
     MeshRenderingBackend::Initialize(
@@ -311,20 +310,18 @@ void D3D12Renderer::Resize(
     D3D12Detail::RecordFrameNote(&frameDraws_, "back buffers resized (width, height)", width, height);
     CreateRenderTargets();
     CreateDepthStencil();
-    UpdateViewport();
 }
 
-RenderContext D3D12Renderer::BeginFrame(const ClearColor& clearColor)
+// Waits until this ring slot's last frame is done and opens the frame's command list.
+void D3D12Renderer::OpenFrame()
 {
-    if (frameOpen_)
+    if (openFrame_)
         FailContract("A D3D12 frame is already open.");
 
     // This is the normal per-frame synchronization point.  It waits only
-    // when the allocator/back buffer selected for reuse is still in use;
-    // it never waits for the entire GPU after every render.
-    WaitForSwapChain();
+    // when the allocator selected for reuse is still in use; it never
+    // waits for the entire GPU after every render.
     WaitForFrame(frameIndex_);
-    backBufferIndex_ = swapChain_->GetCurrentBackBufferIndex();
     imageReadbacks_->CompleteFrame(frameIndex_);
     ThrowIfFailed(
         commandAllocators_[frameIndex_]->Reset(),
@@ -337,33 +334,51 @@ RenderContext D3D12Renderer::BeginFrame(const ClearColor& clearColor)
     frameFence_.FrameBegun();
     frameBindings_.emplace(*commandList_.Get());
     gpuCrashDumps_.Mark(D3D12Detail::GpuCrashMarker::FrameClear);
+}
 
-    D3D12_RESOURCE_BARRIER toRenderTarget{};
-    toRenderTarget.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    toRenderTarget.Transition.pResource = renderTargets_[backBufferIndex_].Get();
-    toRenderTarget.Transition.Subresource =
-        D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-    toRenderTarget.Transition.StateBefore = D3D12_RESOURCE_STATE_PRESENT;
-    toRenderTarget.Transition.StateAfter =
-        D3D12_RESOURCE_STATE_RENDER_TARGET;
-    commandList_->ResourceBarrier(1, &toRenderTarget);
+RenderContext D3D12Renderer::BeginFrame(const ClearColor& clearColor)
+{
+    WaitForSwapChain();
+    OpenFrame();
+    const std::uint32_t backBuffer = swapChain_->GetCurrentBackBufferIndex();
+    const D3D12Detail::FrameTarget target{
+        renderTargets_[backBuffer].Get(),
+        OffsetDescriptor(rtvHeap_->GetCPUDescriptorHandleForHeapStart(), backBuffer, rtvDescriptorSize_),
+        dsvHeap_->GetCPUDescriptorHandleForHeapStart(),
+        width_,
+        height_,
+        backBuffer};
+    TransitionTarget(target, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    return BeginDrawing(target, clearColor);
+}
+
+void D3D12Renderer::TransitionTarget(
+    const D3D12Detail::FrameTarget& target, const D3D12_RESOURCE_STATES before, const D3D12_RESOURCE_STATES after)
+{
+    D3D12_RESOURCE_BARRIER barrier{};
+    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    barrier.Transition.pResource = target.color;
+    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    barrier.Transition.StateBefore = before;
+    barrier.Transition.StateAfter = after;
+    commandList_->ResourceBarrier(1, &barrier);
+}
+
+// Clears the target and lends the frame to the render features and the Client.
+RenderContext D3D12Renderer::BeginDrawing(const D3D12Detail::FrameTarget& target, const ClearColor& clearColor)
+{
     // The frame start has three steps; a dump says which one the GPU had reached.
     gpuCrashDumps_.Mark(D3D12Detail::GpuCrashMarker::ClearColor);
-
-    const D3D12_CPU_DESCRIPTOR_HANDLE renderTargetView = OffsetDescriptor(
-        rtvHeap_->GetCPUDescriptorHandleForHeapStart(),
-        backBufferIndex_,
-        rtvDescriptorSize_);
-    const D3D12_CPU_DESCRIPTOR_HANDLE depthStencilView =
-        dsvHeap_->GetCPUDescriptorHandleForHeapStart();
-
-    commandList_->RSSetViewports(1, &viewport_);
-    commandList_->RSSetScissorRects(1, &scissorRectangle_);
+    const D3D12_VIEWPORT viewport{
+        0.0F, 0.0F, static_cast<float>(target.width), static_cast<float>(target.height), 0.0F, 1.0F};
+    const D3D12_RECT scissorRectangle{0, 0, static_cast<LONG>(target.width), static_cast<LONG>(target.height)};
+    commandList_->RSSetViewports(1, &viewport);
+    commandList_->RSSetScissorRects(1, &scissorRectangle);
     commandList_->OMSetRenderTargets(
         1,
-        &renderTargetView,
+        &target.renderTargetView,
         FALSE,
-        &depthStencilView);
+        &target.depthStencilView);
 
     const float color[]{
         clearColor.red,
@@ -371,13 +386,13 @@ RenderContext D3D12Renderer::BeginFrame(const ClearColor& clearColor)
         clearColor.blue,
         clearColor.alpha};
     commandList_->ClearRenderTargetView(
-        renderTargetView,
+        target.renderTargetView,
         color,
         0,
         nullptr);
     gpuCrashDumps_.Mark(D3D12Detail::GpuCrashMarker::ClearDepth);
     commandList_->ClearDepthStencilView(
-        depthStencilView,
+        target.depthStencilView,
         D3D12_CLEAR_FLAG_DEPTH,
         1.0F,
         0,
@@ -387,23 +402,23 @@ RenderContext D3D12Renderer::BeginFrame(const ClearColor& clearColor)
     gpuCrashDumps_.Mark(D3D12Detail::GpuCrashMarker::ClientDraws);
     const std::uint64_t renderIndex = nextRenderIndex_++;
     frameDraws_.BeginFrame(frameIndex_, renderIndex);
-    frameDraws_.DescribeTarget(backBufferIndex_, width_, height_, frameFence_.CompletedValue());
+    frameDraws_.DescribeTarget(target.backBuffer, target.width, target.height, frameFence_.CompletedValue());
     MeshRenderingBackend::BeginFrame(*meshRenderSystem_, frameIndex_);
     TextRenderingBackend::BeginFrame(*textRenderSystem_, frameIndex_, renderIndex);
     static_cast<D3D12Visual2DRenderer&>(*visual2DRenderSystem_).BeginScreenFrame(renderIndex, frameIndex_);
-    imageReadbacks_->BeginFrame(frameIndex_, renderIndex, *renderTargets_[backBufferIndex_].Get());
-    frameOpen_ = true;
+    imageReadbacks_->BeginFrame(frameIndex_, renderIndex, *target.color);
+    openFrame_ = target;
     RenderContext context;
     frameContext_.commandList = commandList_.Get();
     frameContext_.bindings = *frameBindings_;
-    frameContext_.viewport = viewport_;
-    frameContext_.scissorRectangle = scissorRectangle_;
-    context.width = width_;
-    context.height = height_;
+    frameContext_.viewport = viewport;
+    frameContext_.scissorRectangle = scissorRectangle;
+    context.width = target.width;
+    context.height = target.height;
     context.frameIndex = frameIndex_;
     context.renderIndex = renderIndex;
-    frameContext_.renderTargetView = renderTargetView;
-    frameContext_.depthStencilView = depthStencilView;
+    frameContext_.renderTargetView = target.renderTargetView;
+    frameContext_.depthStencilView = target.depthStencilView;
     context.meshRendering = meshRenderSystem_.get();
     context.textRendering = textRenderSystem_.get();
     context.visual2DRendering = visual2DRenderSystem_.get();
@@ -413,44 +428,28 @@ RenderContext D3D12Renderer::BeginFrame(const ClearColor& clearColor)
     return context;
 }
 
-void D3D12Renderer::EndFrame()
+// Records what the Client submitted and then the copies of the finished picture.
+void D3D12Renderer::RecordSubmissions(const D3D12Detail::FrameTarget& target)
 {
-    if (!frameOpen_)
-        FailContract("No D3D12 frame is open.");
-
     // Client scenes only submit high-level MeshInstances.  The renderer
     // resolves material pipelines, batches instances, and records draws
-    // before the back buffer transitions to PRESENT.
+    // before the frame's target is read or presented.
     gpuCrashDumps_.Mark(D3D12Detail::GpuCrashMarker::Meshes);
     MeshRenderingBackend::Flush(*meshRenderSystem_, *frameBindings_);
     gpuCrashDumps_.Mark(D3D12Detail::GpuCrashMarker::Visual2D);
     static_cast<D3D12Visual2DRenderer&>(*visual2DRenderSystem_).DrawScreen(
-        *frameBindings_, frameIndex_, width_, height_);
+        *frameBindings_, frameIndex_, target.width, target.height);
     gpuCrashDumps_.Mark(D3D12Detail::GpuCrashMarker::Text);
     TextRenderingBackend::Flush(
         *textRenderSystem_,
         *frameBindings_,
-        width_,
-        height_);
+        target.width,
+        target.height);
     imageReadbacks_->RecordCopy(*commandList_.Get());
-    lastFrameDrawCalls_ = frameDraws_.DrawCalls();
-    lastFrameDescriptorHeapBinds_ = frameBindings_->HeapBinds();
-    RecordHangIfRequested();
-    gpuCrashDumps_.Mark(D3D12Detail::GpuCrashMarker::FrameEnd);
+}
 
-    D3D12_RESOURCE_BARRIER toPresent{};
-    toPresent.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-    toPresent.Transition.pResource = renderTargets_[backBufferIndex_].Get();
-    toPresent.Transition.Subresource =
-        D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-    toPresent.Transition.StateBefore =
-        D3D12_RESOURCE_STATE_RENDER_TARGET;
-    toPresent.Transition.StateAfter = D3D12_RESOURCE_STATE_PRESENT;
-    commandList_->ResourceBarrier(1, &toPresent);
-
-    // Present interval zero keeps presentation from becoming the update
-    // limiter.  Tearing is requested only when DXGI reports support and the
-    // diagnostics configuration did not turn it off.
+void D3D12Renderer::SubmitCommands()
+{
     RequireSucceeded(
         commandList_->Close(),
         "ID3D12GraphicsCommandList::Close");
@@ -459,16 +458,13 @@ void D3D12Renderer::EndFrame()
     ID3D12CommandList* commandLists[]{commandList_.Get()};
     commandQueue_->ExecuteCommandLists(1, commandLists);
     imageReadbacks_->MarkSubmitted();
+}
 
-    const UINT presentFlags = (SwapChainFlags() & DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING) != 0
-        ? DXGI_PRESENT_ALLOW_TEARING
-        : 0;
-    ThrowIfFailed(
-        swapChain_->Present(0, presentFlags),
-        "IDXGISwapChain4::Present");
-
+// Signals the frame's fence value and moves to the next ring slot.
+void D3D12Renderer::CloseFrame()
+{
     // Remember which GPU completion value makes this frame resource safe
-    // to reuse on a future BeginFrame.
+    // to reuse on a future frame.
     const std::uint64_t signalValue = frameFence_.FrameValue();
     ThrowIfFailed(
         commandQueue_->Signal(frameFence_.Get(), signalValue),
@@ -477,11 +473,71 @@ void D3D12Renderer::EndFrame()
     frameFenceValues_[frameIndex_] = signalValue;
     frameDraws_.EndFrame(signalValue);
     frameIndex_ = (frameIndex_ + 1) % D3D12Detail::FrameCount;
-    frameOpen_ = false;
+    openFrame_.reset();
     frameContext_.EndBorrows();
     frameBindings_.reset();
     if (validationMessages_.has_value())
         validationMessages_->Forward();
+}
+
+void D3D12Renderer::EndFrame()
+{
+    if (!openFrame_)
+        FailContract("No D3D12 frame is open.");
+
+    RecordSubmissions(*openFrame_);
+    lastFrameDrawCalls_ = frameDraws_.DrawCalls();
+    lastFrameDescriptorHeapBinds_ = frameBindings_->HeapBinds();
+    RecordHangIfRequested();
+    gpuCrashDumps_.Mark(D3D12Detail::GpuCrashMarker::FrameEnd);
+    TransitionTarget(*openFrame_, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
+    SubmitCommands();
+
+    // Present interval zero keeps presentation from becoming the update
+    // limiter.  Tearing is requested only when DXGI reports support and the
+    // diagnostics configuration did not turn it off.
+    const UINT presentFlags = (SwapChainFlags() & DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING) != 0
+        ? DXGI_PRESENT_ALLOW_TEARING
+        : 0;
+    ThrowIfFailed(
+        swapChain_->Present(0, presentFlags),
+        "IDXGISwapChain4::Present");
+    CloseFrame();
+}
+
+std::shared_future<RgbaImage> D3D12Renderer::RenderImage(const WindowResolution size, const ClearColor& clearColor,
+    const std::function<void(const RenderContext&)>& draw)
+{
+    const bool empty = size.width == 0 || size.height == 0;
+    if (empty || std::max(size.width, size.height) > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION)
+        FailContract("An off-screen frame needs a size that a texture can have.");
+    if (openFrame_)
+        FailContract("An off-screen frame cannot be drawn while another frame is open.");
+    if (!offscreen_ || offscreen_->Extent() != size)
+    {
+        // The GPU may still draw into the target that goes.
+        if (offscreen_)
+            WaitForGpu();
+        offscreen_.reset();
+        offscreen_.emplace(*device_.Get(), renderTargetFormat_, depthStencilFormat_, size, clearColor);
+    }
+    OpenFrame();
+    const RenderContext context = BeginDrawing(offscreen_->Target(), clearColor);
+    std::shared_future<RgbaImage> image = context.ReadImage();
+    draw(context);
+    RecordSubmissions(*openFrame_);
+    gpuCrashDumps_.Mark(D3D12Detail::GpuCrashMarker::FrameEnd);
+    SubmitCommands();
+    CloseFrame();
+    return image;
+}
+
+void D3D12Renderer::Finish()
+{
+    if (openFrame_)
+        FailContract("Off-screen frames cannot finish while a frame is open.");
+    WaitForGpu();
+    offscreen_.reset();
 }
 
 // The diagnostics test hook: one draw the GPU never finishes, into the back
@@ -492,8 +548,8 @@ void D3D12Renderer::RecordHangIfRequested()
         return;
     hangRequested_ = false;
     gpuCrashDumps_.Mark(D3D12Detail::GpuCrashMarker::HangTest);
-    commandList_->RSSetViewports(1, &viewport_);
-    commandList_->RSSetScissorRects(1, &scissorRectangle_);
+    commandList_->RSSetViewports(1, &frameContext_.viewport);
+    commandList_->RSSetScissorRects(1, &frameContext_.scissorRectangle);
     commandList_->OMSetRenderTargets(
         1,
         &frameContext_.renderTargetView,
@@ -592,6 +648,7 @@ void D3D12Renderer::ReleaseAllButDevice() noexcept
     commandList_.Reset();
     for (auto& allocator : commandAllocators_)
         allocator.Reset();
+    offscreen_.reset();
     depthStencil_.Reset();
     for (auto& target : renderTargets_)
         target.Reset();
@@ -861,7 +918,6 @@ void D3D12Renderer::CreateSwapChain(const HWND window)
             "IDXGISwapChain4::SetMaximumFrameLatency");
         frameLatencyWait_.Reset(swapChain_->GetFrameLatencyWaitableObject());
     }
-    backBufferIndex_ = swapChain_->GetCurrentBackBufferIndex();
 }
 
 void D3D12Renderer::CreateDescriptorHeaps()
@@ -913,57 +969,9 @@ void D3D12Renderer::CreateRenderTargets()
 
 void D3D12Renderer::CreateDepthStencil()
 {
-    D3D12_HEAP_PROPERTIES heapProperties{};
-    heapProperties.Type = D3D12_HEAP_TYPE_DEFAULT;
-
-    D3D12_RESOURCE_DESC description{};
-    description.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-    description.Width = width_;
-    description.Height = height_;
-    description.DepthOrArraySize = 1;
-    description.MipLevels = 1;
-    description.Format = depthStencilFormat_;
-    description.SampleDesc.Count = 1;
-    description.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
-    description.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
-
-    D3D12_CLEAR_VALUE clearValue{};
-    clearValue.Format = depthStencilFormat_;
-    clearValue.DepthStencil.Depth = 1.0F;
-
-    ThrowIfFailed(
-        device_->CreateCommittedResource(
-            &heapProperties,
-            D3D12_HEAP_FLAG_NONE,
-            &description,
-            D3D12_RESOURCE_STATE_DEPTH_WRITE,
-            &clearValue,
-            IID_PPV_ARGS(depthStencil_.ReleaseAndGetAddressOf())),
-        "Create depth-stencil resource");
-    Name(*depthStencil_.Get(), L"Depth stencil");
-
-    D3D12_DEPTH_STENCIL_VIEW_DESC viewDescription{};
-    viewDescription.Format = depthStencilFormat_;
-    viewDescription.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2D;
-    device_->CreateDepthStencilView(
-        depthStencil_.Get(),
-        &viewDescription,
+    depthStencil_ = D3D12Detail::CreateDepthTexture(*device_.Get(), depthStencilFormat_, {width_, height_},
         dsvHeap_->GetCPUDescriptorHandleForHeapStart());
-}
-
-void D3D12Renderer::UpdateViewport() noexcept
-{
-    viewport_.TopLeftX = 0.0F;
-    viewport_.TopLeftY = 0.0F;
-    viewport_.Width = static_cast<float>(width_);
-    viewport_.Height = static_cast<float>(height_);
-    viewport_.MinDepth = 0.0F;
-    viewport_.MaxDepth = 1.0F;
-
-    scissorRectangle_.left = 0;
-    scissorRectangle_.top = 0;
-    scissorRectangle_.right = static_cast<LONG>(width_);
-    scissorRectangle_.bottom = static_cast<LONG>(height_);
+    Name(*depthStencil_.Get(), L"Depth stencil");
 }
 
 void D3D12Renderer::WaitForFrame(const std::uint32_t frameIndex)

@@ -1,4 +1,5 @@
 #include "PcmDecoders.h"
+#include "System/MediaRuntime.h"
 #include <Windows.h>
 #include <mfapi.h>
 #include <mfidl.h>
@@ -13,7 +14,6 @@
 #pragma comment(lib, "mfplat.lib")
 #pragma comment(lib, "mfreadwrite.lib")
 #pragma comment(lib, "mfuuid.lib")
-#pragma comment(lib, "ole32.lib")
 
 namespace PhantomCore
 {
@@ -26,72 +26,6 @@ namespace
             return "PCM decoding failed (Media Foundation): " + std::to_string(result);
         return std::nullopt;
     }
-    // Media Foundation counts MFStartup calls: the call that starts it from zero creates its work queues, and the
-    // last MFShutdown tears them down, leaving thread pool handles behind each time. One reference taken after the
-    // first decode's own and held until process exit turns every later decode's pair into a count change.
-    class MediaPlatformReference
-    {
-    public:
-        // Best effort: without the held reference decoding still works, starting and stopping per decode.
-        static void Hold() noexcept
-        {
-            static const MediaPlatformReference reference;
-        }
-        // Runs at process exit (static destruction, after the engine's main-thread apartment has ended and its
-        // decode workers have finished). Like each decode's own MFShutdown, it runs inside the multithreaded
-        // apartment.
-        ~MediaPlatformReference()
-        {
-            if (!held_)
-                return;
-            const auto com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-            MFShutdown();
-            if (SUCCEEDED(com))
-                CoUninitialize();
-        }
-        MediaPlatformReference(const MediaPlatformReference&) = delete;
-        MediaPlatformReference& operator=(const MediaPlatformReference&) = delete;
-
-    private:
-        MediaPlatformReference() noexcept : held_(SUCCEEDED(MFStartup(MF_VERSION))) {}
-        bool held_{};
-    };
-    // COM and Media Foundation on this thread for one decode, ended as it goes. Failure says why they did not start.
-    class MediaRuntime
-    {
-    public:
-        MediaRuntime()
-        {
-            const auto com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-            ownsCom_ = SUCCEEDED(com);
-            // A thread already in another apartment model still runs Media Foundation.
-            if (com != RPC_E_CHANGED_MODE)
-                failure_ = Failed(com);
-            if (failure_)
-                return;
-            failure_ = Failed(MFStartup(MF_VERSION));
-            started_ = !failure_;
-            // Each decode keeps its own reference as well, so one still running at process exit outlives the held
-            // reference's MFShutdown.
-            if (started_)
-                MediaPlatformReference::Hold();
-        }
-        ~MediaRuntime()
-        {
-            if (started_)
-                MFShutdown();
-            if (ownsCom_)
-                CoUninitialize();
-        }
-        MediaRuntime(const MediaRuntime&) = delete;
-        MediaRuntime& operator=(const MediaRuntime&) = delete;
-
-        [[nodiscard]] const std::optional<std::string>& Failure() const noexcept { return failure_; }
-
-    private:
-        bool ownsCom_{}, started_{};
-        std::optional<std::string> failure_;
-    };
     // Locks a buffer for one scope.
     class LockedBuffer
     {
@@ -127,8 +61,8 @@ std::optional<std::string> DecodeMediaFoundation(const std::filesystem::path& pa
                                                  const AudioPcmConsumer& consume)
 {
     const MediaRuntime runtime;
-    if (runtime.Failure())
-        return runtime.Failure();
+    if (auto failed = Failed(runtime.Result()))
+        return failed;
     using Microsoft::WRL::ComPtr;
     constexpr DWORD stream = static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM);
     ComPtr<IMFSourceReader> reader;

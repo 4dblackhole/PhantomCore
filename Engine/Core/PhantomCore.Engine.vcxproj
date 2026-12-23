@@ -83,6 +83,10 @@
     <ClInclude Include="Rendering\ImageFileStamp.h" />
     <ClInclude Include="Rendering\ReleasedImageCache.h" />
     <ClInclude Include="Rendering\ImageReadback.h" />
+    <ClInclude Include="Rendering\OffscreenRendering.h" />
+    <ClInclude Include="Video\Nv12Conversion.h" />
+    <ClInclude Include="Video\Mp4Encoder.h" />
+    <ClInclude Include="Video\VideoFile.h" />
     <ClInclude Include="Rendering\ImageFile.h" />
     <ClInclude Include="Client\IGameClient.h" />
     <ClInclude Include="Client\SceneGameClient.h" />
@@ -126,6 +130,9 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="App\Engine.cpp" />
+    <ClCompile Include="Video\Nv12Conversion.cpp" />
+    <ClCompile Include="Video\Mp4Encoder.cpp" />
+    <ClCompile Include="Video\VideoFile.cpp" />
     <ClCompile Include="App\MainLoopWatch.cpp" />
     <ClCompile Include="Client\IGameClient.cpp" />
     <ClCompile Include="Client\SceneGameClient.cpp" />
