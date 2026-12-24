@@ -94,6 +94,7 @@
     <ClInclude Include="..\Audio\System\AudioMixerClock.h" />
     <ClInclude Include="..\Audio\Output\AudioOutput.h" />
     <ClInclude Include="..\Audio\Output\AudioOutputPacer.h" />
+    <ClInclude Include="..\Audio\Output\AudioStreamHandover.h" />
     <ClInclude Include="..\Audio\Mixer\AudioMixer.h" />
     <ClInclude Include="..\Audio\Mixer\FixedStorage.h" />
     <ClInclude Include="..\Audio\Mixer\MixerResampler.h" />
@@ -226,6 +227,12 @@
     <ClCompile Include="..\Audio\Mixer\AudioMixer.cpp" />
     <ClCompile Include="..\Audio\Mixer\MixerResampler.cpp" />
     <ClCompile Include="..\Audio\Output\DevicelessAudioOutput.cpp" />
+    <ClCompile Include="..\Audio\Backend\Mixer\MixerAudioBackend.cpp" />
+    <ClCompile Include="..\Audio\Backend\Mixer\MixerAudioClip.cpp" />
+    <ClCompile Include="..\Audio\Backend\Mixer\MixerCore.cpp" />
+    <ClInclude Include="..\Audio\Backend\Mixer\MixerAudioBackend.h" />
+    <ClInclude Include="..\Audio\Backend\Mixer\MixerCore.h" />
+    <ClInclude Include="..\Audio\Processing\StretchedVoice.h" />
     <ClCompile Include="..\Audio\System\AudioPlaybackManager.cpp" />
     <ClCompile Include="..\Audio\System\AudioSystem.cpp" />
     <ClCompile Include="..\Audio\Backend\Fmod\FmodAudioBackend.cpp" />
@@ -349,6 +356,8 @@
     <ClInclude Include="..\Audio\Backend\Fmod\FmodPcmClip.h" />
     <ClCompile Include="..\Audio\Decode\AudioPcmDecoder.cpp" />
     <ClCompile Include="..\Audio\Decode\PcmBlockStream.cpp" />
+    <ClCompile Include="..\Audio\Decode\PcmSourceLoad.cpp" />
+    <ClInclude Include="..\Audio\Decode\PcmSourceLoad.h" />
     <ClCompile Include="..\Audio\Decode\BackgroundRelease.cpp" />
     <ClCompile Include="..\Audio\Decode\Submodules\Mp3Decode.cpp"><AdditionalOptions>/external:I&quot;$(ProjectDir)..\Audio\ThirdParty\dr_libs&quot; %(AdditionalOptions)</AdditionalOptions><ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel></ClCompile>
     <ClCompile Include="..\Audio\Decode\Submodules\Mp3Seekable.cpp"><AdditionalOptions>/external:I&quot;$(ProjectDir)..\Audio\ThirdParty\dr_libs&quot; %(AdditionalOptions)</AdditionalOptions><ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel></ClCompile>

@@ -5,6 +5,7 @@
 #include <Windows.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -80,6 +81,14 @@ namespace
         const auto started = mixer.StartVoice(start);
         Check(std::holds_alternative<MixerVoiceId>(started), description);
         return std::holds_alternative<MixerVoiceId>(started) ? std::get<MixerVoiceId>(started) : MixerVoiceId{};
+    }
+
+    // Restarts a voice that must restart, and gives its new id.
+    MixerVoiceId MustRestart(AudioMixer& mixer, const MixerVoiceId voice, const MixerVoiceStart& start, const std::string_view description)
+    {
+        const auto restarted = mixer.RestartVoice(voice, start);
+        Check(std::holds_alternative<MixerVoiceId>(restarted), description);
+        return std::holds_alternative<MixerVoiceId>(restarted) ? std::get<MixerVoiceId>(restarted) : voice;
     }
 
     MixerBusId MustCreateBus(AudioMixer& mixer, const MixerBusId parent, const std::string_view description)
@@ -227,7 +236,8 @@ namespace
 
         Check(!rig.mixer.SetVoicePaused(voice, false).has_value(), "a resume is accepted");
         const std::vector<float> resumed = rig.RenderMany(Block, 2);
-        const std::size_t heldFrame = Block + MixerRampFrames;
+        // The place the pause found, not where the fade-out ended.
+        const std::size_t heldFrame = Block;
         bool fadedIn = true;
         for (std::uint32_t frame = 0; frame < MixerRampFrames; ++frame)
         {
@@ -235,7 +245,7 @@ namespace
             const float expected = static_cast<float>(heldFrame + frame + 1) * IndexScale * gain;
             fadedIn = fadedIn && Near(resumed[frame * 2], expected);
         }
-        Check(fadedIn, "a resumed voice fades in from the place it was held at");
+        Check(fadedIn, "a resumed voice fades in from the place the pause found it at");
         Check(IsIndexRun(resumed, MixerRampFrames, Block * 2, heldFrame + MixerRampFrames), "a resumed voice goes on without a gap");
 
         // Started paused: nothing until resumed, then from the start frame at once.
@@ -286,11 +296,86 @@ namespace
         static_cast<void>(rig.Render(Block));
         MixerVoiceStart again = StartOf(source);
         again.startFrame = 5000;
-        Check(!rig.mixer.RestartVoice(voice, again).has_value(), "a restart is accepted");
+        const MixerVoiceId restarted = MustRestart(rig.mixer, voice, again, "a restart is accepted");
         Check(IsIndexRun(rig.Render(Block), 0, Block, 5000), "a restarted voice plays from its new start frame");
-        Check(rig.mixer.IsVoiceLive(voice) && rig.mixer.LiveVoices() == 1, "a restart keeps the voice and its id");
+        Check(rig.mixer.IsVoiceLive(restarted) && rig.mixer.LiveVoices() == 1, "a restart keeps the one voice");
+        Check(restarted.slot == voice.slot && !rig.mixer.IsVoiceLive(voice), "a restart gives the voice a new id in its slot");
+        Check(rig.mixer.SetVoicePaused(voice, true).has_value(), "the id from before a restart controls nothing");
         again.startFrame = 8000;
-        Check(rig.mixer.RestartVoice(voice, again).has_value(), "a restart past the source's end is refused");
+        Check(std::holds_alternative<std::string>(rig.mixer.RestartVoice(restarted, again)), "a restart past the source's end is refused");
+        MemoryMixerSource other(2, Rate, IndexSignal(8000));
+        Check(std::holds_alternative<std::string>(rig.mixer.RestartVoice(restarted, StartOf(other))),
+              "a restart with another source than the voice's is refused");
+        Check(rig.mixer.IsVoiceLive(restarted), "a refused restart leaves the voice as it was");
+    }
+
+    // The mixer's thread ends a voice by itself, and the Client thread goes on taking it for live until Collect: a
+    // restart in between is accepted, so it must sound. Every place of the source's end against the blocks.
+    void TestRestartAroundTheEnd()
+    {
+        std::size_t accepted = 0, sounded = 0, refused = 0;
+        for (std::uint32_t frames = 1; frames <= Block * 3; frames += 5)
+        {
+            for (std::uint32_t blocksBefore = 0; blocksBefore <= 4; ++blocksBefore)
+            {
+                MixerRig rig(Rate);
+                MemoryMixerSource source(2, Rate, IndexSignal(frames));
+                const MixerVoiceId voice = MustStart(rig.mixer, StartOf(source), "a voice starts");
+                // No Collect: after frames / Block blocks the voice has ended in the mixer and is still live here.
+                static_cast<void>(rig.RenderMany(Block, blocksBefore));
+                const auto restarted = rig.mixer.RestartVoice(voice, StartOf(source));
+                refused += std::holds_alternative<std::string>(restarted) ? 1 : 0;
+                if (!std::holds_alternative<MixerVoiceId>(restarted))
+                    continue;
+                ++accepted;
+                const std::span<const float> out = rig.Render(Block);
+                const std::size_t heard = std::min<std::size_t>(frames, Block);
+                sounded += IsIndexRun(out, 0, heard, 0) && IsSilent(out, heard, Block) ? 1 : 0;
+            }
+        }
+        Check(refused == 0, "a restart before Collect saw the voice's end is accepted (" + std::to_string(refused) + " refused)");
+        Check(accepted == sounded, "every accepted restart sounds from the start of the next block (" + std::to_string(sounded) + " of " +
+                                       std::to_string(accepted) + ")");
+
+        // Once Collect saw the end, the restart is refused and a new voice takes over.
+        MixerRig rig(Rate);
+        MemoryMixerSource source(2, Rate, IndexSignal(100));
+        const MixerVoiceId voice = MustStart(rig.mixer, StartOf(source), "a voice starts");
+        static_cast<void>(rig.Render(Block));
+        rig.mixer.Collect();
+        Check(std::holds_alternative<std::string>(rig.mixer.RestartVoice(voice, StartOf(source))), "a restart after Collect saw the end is refused");
+        static_cast<void>(MustStart(rig.mixer, StartOf(source), "a new voice starts in its place"));
+        Check(IsIndexRun(rig.Render(Block), 0, 100, 0), "the new voice sounds");
+
+        // A slot restarted again and again while Collect never runs, each sound ending by itself: nothing fills up,
+        // every restart sounds and the last end is still seen.
+        constexpr std::uint32_t Voices = 4;
+        constexpr int Rounds = 3000;
+        MixerRig crowded(Rate, AudioMixerLimits{.voices = Voices, .buses = 1});
+        std::array<MixerVoiceId, Voices> voices{};
+        for (MixerVoiceId& held : voices)
+            held = MustStart(crowded.mixer, StartOf(source), "a voice starts");
+        bool allSounded = true;
+        for (int round = 0; round < Rounds && allSounded; ++round)
+        {
+            // Four voices of the same 100 frames: four times the signal.
+            allSounded = IsIndexRun(crowded.Render(Block), 0, 100, 0, static_cast<float>(Voices));
+            for (MixerVoiceId& held : voices)
+            {
+                const auto restarted = crowded.mixer.RestartVoice(held, StartOf(source));
+                allSounded = allSounded && std::holds_alternative<MixerVoiceId>(restarted);
+                held = allSounded ? std::get<MixerVoiceId>(restarted) : held;
+            }
+        }
+        Check(allSounded, "voices restarted " + std::to_string(Rounds) + " times without a Collect sound every time");
+        static_cast<void>(crowded.Render(Block));
+        crowded.mixer.Collect();
+        Check(crowded.mixer.LiveVoices() == 0, "their last ends are seen (" + std::to_string(crowded.mixer.LiveVoices()) + " live)");
+        std::size_t startedAgain = 0;
+        for (std::uint32_t slot = 0; slot < Voices; ++slot)
+            startedAgain += std::holds_alternative<MixerVoiceId>(crowded.mixer.StartVoice(StartOf(source))) ? 1 : 0;
+        Check(startedAgain == Voices, "and every slot is free again");
+        Check(crowded.heapUses == 0, "restarting around the end uses no heap (" + std::to_string(crowded.heapUses) + " uses)");
     }
 
     // The largest difference between `out` (stereo, left side) and `expected(frame)` over frames [begin, end).
@@ -338,7 +423,7 @@ namespace
         for (const double frequency : {1000.0, 10000.0, 16000.0})
         {
             MixerRig rig(Rate);
-            MemoryMixerSource source(1, 44100, Sine(44100, 1, frequency, 44100.0));
+            MemoryMixerSource source(2, 44100, Sine(44100, 2, frequency, 44100.0));
             static_cast<void>(MustStart(rig.mixer, StartOf(source), "a 44100 Hz voice starts"));
             const std::vector<float> out = rig.RenderMany(Block, 190);
             const double error = WorstError(out, EdgeFrames, 48000 - EdgeFrames, [frequency](const std::size_t frame) {
@@ -391,7 +476,8 @@ namespace
             MixerRig rig(Rate);
             MemoryMixerSource mono(1, Rate, Constant(1000, 1, 0.25F));
             static_cast<void>(MustStart(rig.mixer, StartOf(mono), "a mono voice starts"));
-            Check(IsLevel(rig.Render(Block), 0, Block, 0.25F), "a mono source plays on both sides at its level");
+            Check(IsLevel(rig.Render(Block), 0, Block, 0.25F * 0.70710678F),
+                  "a mono source plays on both sides at equal power");
         }
         {
             MixerRig rig(Rate);
@@ -617,6 +703,43 @@ namespace
         static_cast<void>(paused.Render(Block * 2));
         Check(IsIndexRun(paused.Render(Block), 0, Block, Block * 2), "a paused voice does not move with skipped frames");
 
+        // The process stood still while a sounding voice was paused, and the resume comes with the block that brings
+        // the skipped frames: without a clock the voice goes on from the place the pause found, and with a start
+        // clock it is where that clock says.
+        for (const bool withClock : {false, true})
+        {
+            MixerRig woken(Rate);
+            MemoryMixerSource song(2, Rate, IndexSignal(20000));
+            const MixerVoiceId voice = MustStart(woken.mixer, StartOf(song), "a voice starts");
+            static_cast<void>(woken.Render(Block));
+            Check(!woken.mixer.SetVoicePaused(voice, true).has_value(), "a pause is accepted");
+            static_cast<void>(woken.RenderMany(Block, 2));
+            // The clock is 3 blocks; the place the pause found is 1 block.
+            constexpr std::uint64_t ClockInGap = Block * 3 + 300;
+            if (withClock)
+                Check(!woken.mixer.SetVoiceDelay(voice, ClockInGap, std::nullopt).has_value(), "a start clock is accepted");
+            Check(!woken.mixer.SetVoicePaused(voice, false).has_value(), "a resume is accepted");
+            const std::span<const float> wokenOut = woken.Render(Block * 2, Gap);
+            const std::size_t expected = Block + (withClock ? Gap - 300 : 0) + MixerSkipFadeFrames;
+            Check(woken.mixer.Clock() == Block * 3 + Gap + Block * 2, "the clock moves on by the skipped frames");
+            Check(IsIndexRun(wokenOut, MixerSkipFadeFrames, Block * 2, expected),
+                  withClock ? "a voice resumed with a start clock in the skipped frames is as far in as the clock says"
+                            : "a voice resumed without a clock in the block of the skipped frames keeps the place the pause found");
+        }
+        // A voice paused by the block that brings the skipped frames stays where the pause found it.
+        {
+            MixerRig stopped(Rate);
+            MemoryMixerSource song(2, Rate, IndexSignal(20000));
+            const MixerVoiceId voice = MustStart(stopped.mixer, StartOf(song), "a voice starts");
+            static_cast<void>(stopped.Render(Block));
+            Check(!stopped.mixer.SetVoicePaused(voice, true).has_value(), "a pause is accepted");
+            static_cast<void>(stopped.Render(Block, Gap));
+            Check(!stopped.mixer.SetVoicePaused(voice, false).has_value(), "a resume is accepted");
+            const std::span<const float> stoppedOut = stopped.Render(Block);
+            Check(IsIndexRun(stoppedOut, MixerRampFrames, Block, Block + MixerRampFrames),
+                  "a voice paused in the block of the skipped frames does not move with them");
+        }
+
         // A gap past a voice's end clock or its source's end ends it.
         MixerRig ending(Rate);
         MemoryMixerSource shortSource(2, Rate, IndexSignal(600));
@@ -779,21 +902,30 @@ namespace
         std::atomic<std::uint64_t> clientCalls{0};
         std::thread client([&] {
             Sequence random(11);
-            std::vector<MixerVoiceId> voices;
+            // A voice and the source it reads, which a restart must name.
+            struct Held
+            {
+                MixerVoiceId voice;
+                IMixerSource* source{};
+            };
+            std::vector<Held> voices;
             std::vector<MixerBusId> buses{MixerBusId{}};
             while (!stop.load(std::memory_order_relaxed))
             {
                 MixerVoiceStart start = StartOf(random.Below(2) == 0 ? static_cast<IMixerSource&>(stereo) : mono);
                 start.bus = buses[random.Below(static_cast<std::uint32_t>(buses.size()))];
                 if (auto started = mixer.StartVoice(start); std::holds_alternative<MixerVoiceId>(started))
-                    voices.push_back(std::get<MixerVoiceId>(started));
+                    voices.push_back({std::get<MixerVoiceId>(started), start.source});
                 if (!voices.empty())
                 {
-                    const MixerVoiceId voice = voices[random.Below(static_cast<std::uint32_t>(voices.size()))];
-                    static_cast<void>(mixer.SetVoiceVolume(voice, 0.5F));
-                    static_cast<void>(mixer.RestartVoice(voice, start));
+                    Held& held = voices[random.Below(static_cast<std::uint32_t>(voices.size()))];
+                    static_cast<void>(mixer.SetVoiceVolume(held.voice, 0.5F));
+                    MixerVoiceStart again = start;
+                    again.source = held.source;
+                    if (auto restarted = mixer.RestartVoice(held.voice, again); std::holds_alternative<MixerVoiceId>(restarted))
+                        held.voice = std::get<MixerVoiceId>(restarted);
                     if (random.Below(2) == 0)
-                        mixer.StopVoice(voice);
+                        mixer.StopVoice(held.voice);
                 }
                 if (random.Below(50) == 0 && buses.size() < 8)
                 {
@@ -806,7 +938,7 @@ namespace
                     buses.pop_back();
                 }
                 mixer.Collect();
-                std::erase_if(voices, [&mixer](const MixerVoiceId voice) { return !mixer.IsVoiceLive(voice); });
+                std::erase_if(voices, [&mixer](const Held& held) { return !mixer.IsVoiceLive(held.voice); });
                 clientCalls.fetch_add(1, std::memory_order_relaxed);
             }
         });
@@ -1007,7 +1139,7 @@ namespace
         Check(mostLive <= 3, "a sound started again every block keeps at most the fading voices alive (" + std::to_string(mostLive) + ")");
 
         MemoryMixerSource music(2, Rate, IndexSignal(60000));
-        const MixerVoiceId voice = MustStart(rig.mixer, StartOf(music), "a voice starts");
+        MixerVoiceId voice = MustStart(rig.mixer, StartOf(music), "a voice starts");
         bool exact = true;
         Sequence random(3);
         if (sounding)
@@ -1017,7 +1149,9 @@ namespace
         {
             MixerVoiceStart again = StartOf(music);
             again.startFrame = random.Below(50000);
-            exact = !rig.mixer.RestartVoice(voice, again).has_value();
+            const auto restarted = rig.mixer.RestartVoice(voice, again);
+            exact = std::holds_alternative<MixerVoiceId>(restarted);
+            voice = exact ? std::get<MixerVoiceId>(restarted) : voice;
             exact = exact && IsIndexRun(rig.Render(SmallBlock), 0, SmallBlock, static_cast<std::size_t>(again.startFrame));
         }
         Check(exact, "a voice restarted every block plays from each new place at once");
@@ -1037,6 +1171,7 @@ int TestAudioMixer()
     TestPauseAndResume();
     TestStopAndReuse();
     TestRestart();
+    TestRestartAroundTheEnd();
     TestPitchAndResampling();
     TestChannelLayouts();
     TestBuses();

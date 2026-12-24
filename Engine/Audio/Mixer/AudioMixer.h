@@ -69,8 +69,8 @@ struct AudioMixerLimits
 
 struct MixerVoiceStart
 {
-    // Borrowed until the voice has ended and Collect has seen it (IsVoiceLive is false): the mixer's thread reads it
-    // until then. Never null.
+    // Borrowed until the voice has ended and Collect has seen it (IsVoiceLive is false for its id, or for the id its
+    // last restart gave): the mixer's thread reads it until then. Never null.
     IMixerSource* source{}; // style-allow(raw-pointer-member): read by the mixer's thread, which takes no borrow lock
     MixerBusId bus;
     float volume{1.0F};
@@ -121,21 +121,33 @@ public:
     // Each change below takes effect at the start of the next block. A change that does not fit in the command queue
     // is refused with that reason and nothing changes; stopping a voice and destroying a bus are never refused for
     // that (Collect sends them later).
+    //
+    // When that block comes with skipped frames (AudioOutputBlock::skippedFrames), a change that names a clock is
+    // still by its clock: a voice whose start clock lies in the skipped frames is as far in as the clock says. A
+    // start or a resume without a clock begins after them, and a paused voice does not move, so skipped frames move
+    // only the voices that were sounding before the block. Whoever must agree with the clock (a chart) gives a start
+    // clock.
 
     // The reason instead when every voice is in use, the bus is gone or a value is out of range.
     [[nodiscard]] std::variant<MixerVoiceId, std::string> StartVoice(const MixerVoiceStart& start);
-    // The same voice from another place of its source, with the start's bus, volume, pitch, pause and clocks.
-    [[nodiscard]] std::optional<std::string> RestartVoice(MixerVoiceId voice, const MixerVoiceStart& start);
+    // The voice from another place of its source, with the start's bus, volume, pitch, pause and clocks: the sound
+    // it gave is cut and the new one takes its slot. Gives the id the voice has from now on; the old id is no longer
+    // live. An accepted restart always sounds, also when the voice was ending by itself at that moment. The reason
+    // instead when the voice has ended and Collect has seen it (start a new one), or `start.source` is not the
+    // source the voice reads.
+    [[nodiscard]] std::variant<MixerVoiceId, std::string> RestartVoice(MixerVoiceId voice, const MixerVoiceStart& start);
     // Ends the voice over MixerRampFrames. A voice that has ended already is not an error.
     void StopVoice(MixerVoiceId voice);
-    // A paused voice keeps its place and waits; its clocks are not moved.
+    // A paused voice waits; its clocks are not moved. It fades out over MixerRampFrames, and a resume fades in from the
+    // place the pause found it at, so the frames given during the fade-out come again and a pause costs no time.
     [[nodiscard]] std::optional<std::string> SetVoicePaused(MixerVoiceId voice, bool paused);
     [[nodiscard]] std::optional<std::string> SetVoiceVolume(MixerVoiceId voice, float volume);
     [[nodiscard]] std::optional<std::string> SetVoicePitch(MixerVoiceId voice, float pitch);
     // The voice is silent and keeps its place until startClock; an empty end plays to the end of the source.
     [[nodiscard]] std::optional<std::string> SetVoiceDelay(
         MixerVoiceId voice, std::uint64_t startClock, std::optional<std::uint64_t> endClock);
-    // Started and not yet seen ended by Collect: sounding, paused, or waiting for its start clock.
+    // Started and not yet seen ended by Collect: sounding, paused, or waiting for its start clock. An id a restart
+    // replaced is not live.
     [[nodiscard]] bool IsVoiceLive(MixerVoiceId voice) const noexcept;
     [[nodiscard]] std::size_t LiveVoices() const noexcept;
 

@@ -16,6 +16,9 @@ public:
         std::uint64_t skippedFrames{};
         // Whole blocks to render now; the skipped frames belong to the first.
         std::uint32_t blocks{};
+        // Frames the buffer holds ahead of the first of those blocks: how long it waits to be played. Each further
+        // block waits a block longer.
+        std::uint32_t queuedFrames{};
     };
 
     // Starts with an empty buffer at `ticks`. bufferFrames is at least blockFrames.
@@ -39,6 +42,7 @@ public:
             wake.skippedFrames = played - handedFrames_;
             handedFrames_ = played;
         }
+        wake.queuedFrames = static_cast<std::uint32_t>(handedFrames_ - played);
         wake.blocks = static_cast<std::uint32_t>((played + bufferFrames_ - handedFrames_) / blockFrames_);
         handedFrames_ += static_cast<std::uint64_t>(wake.blocks) * blockFrames_;
         return wake;

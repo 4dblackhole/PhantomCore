@@ -52,8 +52,10 @@ namespace
         pacer.Reset(48000, 480, 4800, Start, TicksPerSecond);
         AudioOutputPacer::Wake wake = pacer.Advance(Start);
         Check(wake.blocks == 10 && wake.skippedFrames == 0, "a pacer first fills its buffer");
+        Check(wake.queuedFrames == 0, "nothing waits ahead of the first block of an empty buffer");
         wake = pacer.Advance(Start + TicksPerSecond / 100);
         Check(wake.blocks == 1 && wake.skippedFrames == 0, "a pacer asks for the block that was played");
+        Check(wake.queuedFrames == 4800 - 480, "a block waits behind what the buffer still holds");
         wake = pacer.Advance(Start + TicksPerSecond / 100 + TicksPerSecond / 400);
         Check(wake.blocks == 0 && wake.skippedFrames == 0, "a pacer asks for nothing while less than a block was played");
         wake = pacer.Advance(Start + TicksPerSecond * 25 / 1000);
@@ -67,6 +69,68 @@ namespace
         constexpr std::int64_t Hours = 100;
         wake = pacer.Advance(Start + TicksPerSecond * 3600 * Hours);
         Check(wake.skippedFrames == static_cast<std::uint64_t>(48000) * 3600 * Hours - 48000 - 4800, "a pacer counts real time exactly over hours");
+    }
+
+    [[nodiscard]] AudioOutputBlock BlockAt(const std::int64_t ticks, const std::uint32_t frames, const std::uint32_t latencyFrames = 0)
+    {
+        AudioOutputBlock block;
+        block.frames = frames;
+        block.performanceCounterTicks = ticks;
+        block.latencyFrames = latencyFrames;
+        return block;
+    }
+
+    void TestStreamHandover()
+    {
+        constexpr std::int64_t TicksPerSecond = 10'000'000;
+        constexpr std::int64_t Millisecond = TicksPerSecond / 1000;
+        constexpr int Rate = 48000;
+        constexpr std::int64_t Start = 123'456'789;
+        AudioStreamHandover handover;
+        handover.Begin(Rate, TicksPerSecond, true);
+        Check(handover.Take(BlockAt(Start, 480)) == 0, "the first stream of a timeline continues nothing");
+        Check(handover.Take(BlockAt(Start + 500 * Millisecond, 480)) == 0, "what passes between the blocks of one stream is the output's to count");
+
+        // The stream stops, and the next one asks for its first block 200 ms after the last block was asked for.
+        std::int64_t last = Start + 500 * Millisecond;
+        handover.Begin(Rate, TicksPerSecond, true);
+        Check(handover.Take(BlockAt(last + 200 * Millisecond, 480)) == 9600 - 480,
+              "the next stream's first block is told the frames nobody heard: the time that passed less the block handed last");
+        last += 200 * Millisecond;
+        Check(handover.Take(BlockAt(last + 10 * Millisecond, 480)) == 0, "and only its first block");
+        last += 10 * Millisecond;
+
+        // What waited in the device's buffer counts as played; a block that waits itself is heard that much later.
+        static_cast<void>(handover.Take(BlockAt(last + 10 * Millisecond, 480, 960)));
+        last += 10 * Millisecond;
+        handover.Begin(Rate, TicksPerSecond, true);
+        Check(handover.Take(BlockAt(last + 200 * Millisecond, 256, 100)) == 9600 + 100 - (960 + 480),
+              "the frames nobody heard run from the end of what was handed over to when the new block is heard");
+        last += 200 * Millisecond;
+
+        // A stream that starts before the last block would have ended skips nothing.
+        handover.Begin(Rate, TicksPerSecond, true);
+        Check(handover.Take(BlockAt(last + Millisecond, 256)) == 0, "a stream that takes over at once skips nothing");
+        last += Millisecond;
+
+        // A stream that follows no clock neither continues the one before nor is continued.
+        handover.Begin(Rate, TicksPerSecond, false);
+        Check(handover.Take(BlockAt(last + 300 * Millisecond, 256)) == 0, "a stream that follows no clock skips nothing");
+        handover.Begin(Rate, TicksPerSecond, true);
+        Check(handover.Take(BlockAt(last + 900 * Millisecond, 256)) == 0, "nor does the stream after it");
+        last += 900 * Millisecond;
+
+        // A timeline that starts over continues nothing.
+        handover.Forget();
+        handover.Begin(Rate, TicksPerSecond, true);
+        Check(handover.Take(BlockAt(last + 300 * Millisecond, 256)) == 0, "a timeline that started over continues nothing");
+        last += 300 * Millisecond;
+
+        // Hours between the streams neither overflow nor drift.
+        constexpr std::int64_t Hours = 100;
+        handover.Begin(Rate, TicksPerSecond, true);
+        Check(handover.Take(BlockAt(last + TicksPerSecond * 3600 * Hours, 256)) == static_cast<std::uint64_t>(Rate) * 3600 * Hours - 256,
+              "the time between streams is counted exactly over hours");
     }
 
     void TestOffline()
@@ -84,6 +148,7 @@ namespace
         {
             const bool asAsked = stream->sampleRate == 44100 && stream->blockFrames == 128;
             Check(asAsked && stream->bufferFrames == 0 && !stream->deviceIndex, "the offline output opens what was asked for, without a device");
+            Check(!stream->realTime, "the offline output's stream follows no clock");
         }
         static_cast<void>(output->Update());
         Check(probe.blocks == 0, "an output that was not started renders nothing");
@@ -113,6 +178,7 @@ namespace
         if (stream == nullptr)
             return;
         Check(stream->sampleRate == 48000 && stream->blockFrames == 480 && stream->bufferFrames == 4800, "the silent output defaults to 48000 Hz, 10 ms blocks and a 100 ms buffer");
+        Check(stream->realTime, "the silent output's stream follows the system clock");
         const auto begin = std::chrono::steady_clock::now();
         Check(!output->Start(probe).has_value(), "the silent output starts");
         std::this_thread::sleep_for(std::chrono::milliseconds(300));
@@ -166,6 +232,7 @@ int TestAudioOutputs()
 {
     failureCount = 0;
     TestPacer();
+    TestStreamHandover();
     TestOffline();
     TestNoSound();
     TestMixerBehindOutput();
