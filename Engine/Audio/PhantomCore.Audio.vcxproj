@@ -75,6 +75,12 @@
     <ClInclude Include="System\AudioPlayback.h" />
     <ClInclude Include="System\SampleChannelRing.h" />
     <ClInclude Include="System\AudioMixerClock.h" />
+    <ClInclude Include="Output\AudioOutput.h" />
+    <ClInclude Include="Output\AudioOutputPacer.h" />
+    <ClInclude Include="Mixer\AudioMixer.h" />
+    <ClInclude Include="Mixer\FixedStorage.h" />
+    <ClInclude Include="Mixer\MixerResampler.h" />
+    <ClInclude Include="Mixer\SpscQueue.h" />
     <ClInclude Include="System\AudioPlaybackManager.h" />
     <ClInclude Include="System\AudioSystem.h" />
     <ClInclude Include="Backend\Fmod\FmodAudioBackend.h" />
@@ -84,6 +90,9 @@
   <ItemGroup>
     <ClCompile Include="System\AudioPlayback.cpp" />
     <ClCompile Include="System\AudioMixerClock.cpp" />
+    <ClCompile Include="Mixer\AudioMixer.cpp" />
+    <ClCompile Include="Mixer\MixerResampler.cpp" />
+    <ClCompile Include="Output\DevicelessAudioOutput.cpp" />
     <ClCompile Include="System\AudioPlaybackManager.cpp" />
     <ClCompile Include="System\AudioSystem.cpp" />
     <ClCompile Include="Backend\Fmod\FmodAudioBackend.cpp" />

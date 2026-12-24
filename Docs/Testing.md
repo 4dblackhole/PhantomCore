@@ -10,7 +10,11 @@
 
 ## CPU 테스트
 
-- 검사: Camera·충돌·입력·Visual2D 트리/위젯/표면·화면 관리자, 오디오 clock 추정기(모의 mixer), `SampleChannelRing`(가짜 handle: round robin, 끝난 칸, 모든 칸 제어, 거절한 칸, 일시정지된 앞 칸 멈춤, 가장 새 칸을 뺀 일시정지, RAII, 10만 번 시작), `RenderSchedule`,
+- 검사: Camera·충돌·입력·Visual2D 트리/위젯/표면·화면 관리자, 오디오 clock 추정기(모의 mixer), `SampleChannelRing`(가짜 handle: round robin, 끝난 칸, 모든 칸 제어, 거절한 칸, 일시정지된 앞 칸 멈춤, 가장 새 칸을 뺀 일시정지, RAII, 10만 번 시작),
+  자체 믹서(`AudioMixerTests`: 섞인 샘플 값 대조(시작·끝 clock, ramp, 일시정지, 정지, restart, pitch와 리샘플 오차, 채널, bus, fade point, 건너뜀),
+  한도(voice 256, 명령 큐), `Render`의 heap 사용 0(시험 프로그램의 `operator new`가 셈, `TestAllocations`), Client 스레드를 임의 지점에서 멈춘 채 `Render`,
+  짧은 스트레스(voice 256개 가득, 명령 큐 가득, 같은 소리를 블록마다 다시 시작)와 블록 하나에 걸린 시간 출력),
+  장치 없는 출력(`AudioOutputTests`: `AudioOutputPacer`, Offline, NoSound, 출력 스레드가 믹서를 부름), `RenderSchedule`,
   그림 밉 사슬(단계 크기·바이트, 면적 평균, 홀수 변, 알파 가중 색, 투명 가장자리, 알파 0 칸의 색 유지, 반올림, 작은 버퍼 거부), 필요 크기로 읽기(크기 단계,
   디코드 크기, 단계를 맡는 그림), 그림 파일 디코드(`ImageFileDecodingTests`: 단계별 크기와 줄임 표시, 알파 8 색조 유지,
   투명 가장자리 색, 없는 파일, 파일의 크기·수정 시각을 픽셀과 함께 돌려줌, 헤더로 미리 아는 크기·줄임·단계 수가 디코드 결과와 같음,
