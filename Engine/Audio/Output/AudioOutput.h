@@ -50,12 +50,16 @@ struct AudioOutputBlock
     // Frames of device time that passed with nothing of this stream to play since the block before: the device ran
     // out because the process or the output's thread stood still. The source moves its timeline on by them before it
     // fills this block, so what it mixes next is heard where its clock says and not that much later. 0 on an output
-    // that plays to no device clock (Offline).
+    // that plays to no device clock (Offline), and 0 on the first block after Start: an output counts between its
+    // own blocks only. The time between two streams (one stopped or lost, the next started, on this output or
+    // another) is counted by whoever keeps the timeline across them, from the blocks' QPC times and latencies
+    // (AudioStreamHandover).
     std::uint64_t skippedFrames{};
     // QPC time at which the output asked for this block.
     std::int64_t performanceCounterTicks{};
-    // Frames between handing this block's first frame to the device and the speaker playing it, as the device says
-    // now. 0 when there is no device.
+    // Frames between asking for this block and the speaker playing its first frame, as the device says now: what its
+    // buffer holds ahead of the block and its own delay. An output that paces itself without a device (NoSound) gives
+    // what its buffer holds; Offline gives 0.
     std::uint32_t latencyFrames{};
 };
 
@@ -72,7 +76,10 @@ struct AudioOutputRequest
 {
     // Empty asks for the output's default device.
     std::optional<int> deviceIndex;
-    // Empty asks for the device's own rate (an output without a device has its own default).
+    // Empty asks for the device's own rate (an output without a device has its own default). A rate given is the
+    // rate of the stream that opens, or the open fails with the reason: an output whose device runs at another rate
+    // converts by itself (WASAPI shared: the system's converter). A timeline that is playing asks for its own rate
+    // when the device changes, so its voices and its clock go on.
     std::optional<int> sampleRate;
     // Frames of one block; 0 asks for the output's own period. An output may open with another length.
     std::uint32_t blockFrames{};
@@ -88,6 +95,9 @@ struct AudioOutputStream
     std::uint32_t bufferFrames{};
     // Empty when the output has no device in use.
     std::optional<int> deviceIndex;
+    // The stream asks for blocks at the pace of a clock, a device's or the system's. False when it is mixed only as
+    // fast as Update is called (Offline): no time passes between its blocks and another stream's.
+    bool realTime{true};
 };
 
 // What an output noticed since the last Update.

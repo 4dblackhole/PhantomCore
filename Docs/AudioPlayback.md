@@ -20,6 +20,8 @@ Client는 이 값으로 리듬 타임라인을 DSP clock에 고정하고 모든 
   스냅샷의 `dspClock`은 최근 mixer block 기록으로 계단을 없앤 추정값이고, 그때 `smoothed`가 true다.
 - 추정값은 한 mixer 안에서 줄어들지 않는다. 날값보다 최대 반 주기쯤 앞설 수 있으므로
   `SetDelay`/`startDspClock` 예약은 최소 한 mixer 주기 뒤로 잡는다.
+- 스냅샷의 `outputLatencyFrames`는 섞인 프레임이 장치에서 소리 나기까지의 프레임 수다. 자체 믹서 백엔드가 출력이 알린 값을 싣고,
+  FMOD 백엔드와 `Offline`은 0이다(`NoSound`는 자기 버퍼에 쌓인 길이).
 - 기록이 모자라거나(0.2초 또는 깨어남 8번 미만) 낡았거나(0.1초 또는 깨어남 간격의 4배) 날값과 크게 어긋나면
   날값을 돌려주고 `smoothed`가 false다. output·driver 변경과 mixer 재시작은 기록을 새로 시작한다.
 - 날값은 `AudioSystem::DspClock()`이다. 다른 backend는 `IAudioBackend::EstimateDspClock`을 재정의하지 않으면 날값을 쓴다
@@ -162,6 +164,30 @@ if (auto* const clip = std::get_if<std::unique_ptr<PhantomCore::AudioClip>>(&loa
 Clip, Voice, Bus, Effect는 Client 소유 RAII 객체다. mixer sample rate나 DSP buffer를 바꾸기 전에 모두 해제한다
 ([AudioOutput.md](AudioOutput.md#sample-rate와-dsp-buffer)).
 
+## 자체 믹서 백엔드
+
+`CreateMixerAudioBackend`와 `CreateMixerAudioClipBackend`를 `AudioSystem::Initialize`(또는 `EngineConfig`의 두 factory)에 함께 주면
+FMOD 대신 엔진의 믹서와 출력이 백엔드가 된다([AudioOutput](AudioOutput.md#자체-믹서와-출력)). 기본은 FMOD다.
+Client가 쓰는 API(`AudioClip`·`AudioVoice`·`AudioBus`·clock snapshot)는 같다. 다른 점:
+
+| 항목 | 자체 믹서 백엔드 |
+| --- | --- |
+| output | `Offline`, `NoSound`만 있다. 장치 output 요청은 이유와 함께 거절해 fallback이 `NoSound`에서 끝난다 |
+| 장치 목록 | 비어 있다. `SetOutputDriver`는 거절한다 |
+| Clip | 로드 방식과 상관없이 통째로 디코딩해 메모리에 둔다(`StreamAsyncBuffered`도). 디코딩·속도 변환·취소는 FMOD 경로와 같은 worker(`PcmSourceLoad`)다 |
+| Sample voice의 `Restart` | 새 mixer voice를 시작하고 앞의 꼬리는 계속 울린다(`SampleChannelRing`, 두 자리) |
+| Stream voice의 `Restart` | 같은 mixer voice의 위치를 옮긴다. 앞의 위치는 끊긴다. 믹서에서 막 끝난 voice(다음 update 전)의 다시 시작도 소리가 난다 |
+| 한 stream clip의 두 번째 `Play` | 새 voice로 함께 울린다 |
+| Clip 해제 | 그 clip의 소리를 멈춘다(64 프레임으로 줄인 뒤) |
+| effect | `AddEffect`가 이유와 함께 거절한다 |
+| output이 바뀔 때 | voice·bus·clock이 이어진다. 바뀌는 동안 흐른 시간만큼 건너뛰고, 일시정지된 voice는 그대로다([stream이 바뀔 때](AudioOutput.md#stream이-바뀔-때)) |
+| sample rate·buffer 변경 | FMOD와 같이 Client의 Clip·Voice·Bus가 살아 있으면 `AudioSystem`이 거절한다. rate가 바뀌면 clock이 0에서 다시 시작한다 |
+| 건너뜀과 재개 | clock 없이 재개한 voice는 같은 블록의 건너뜀으로 움직이지 않는다. 시작 clock(`SetDelay`)을 주고 재개하면 clock대로 간다. 차트와 맞아야 하는 재생은 시작 clock을 준다 |
+| 한도 | voice는 `maxVirtualChannels`개. 모두 쓰이는 중이면 `Play`·`Restart`가 이유와 함께 실패한다 |
+| 백엔드 종료 뒤 | 남은 Clip·Voice·Bus의 호출은 이유를 돌려주고 아무것도 하지 않는다 |
+
+섞는 규칙(ramp 64 프레임, 일시정지, 끝 clock, 건너뜀, 채널, 리샘플)은 [AudioOutput](AudioOutput.md#믹서)에 있다.
+
 ## 공통 PCM 시간축
 
 `TryDecodeAudioPcm(path, stop, consume)`는 장치·`AudioSystem` 없이 쓰는 공개 함수다.
@@ -203,4 +229,4 @@ FMOD clip도 이 PCM을 쓴다.
 ## 검증
 
 `PhantomCore.Collision.Tests`의 기본 실행(`TestManagedPlayback`, `TestAudioMixerClockEstimator`)과 `--audio-clock`,
-`--audio-pcm`, `--pcm-blocks`, `--block-playback`([Testing.md](Testing.md)). 실제 장치 청취는 자동 검사가 아니다.
+`--audio-pcm`, `--pcm-blocks`, `--block-playback`, `--mixer-backend`([Testing.md](Testing.md)). 실제 장치 청취는 자동 검사가 아니다.

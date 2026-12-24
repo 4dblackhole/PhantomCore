@@ -57,7 +57,7 @@ namespace
                 return "An output needs a sample rate above 0.";
             blockFrames_ = request.blockFrames != 0 ? request.blockFrames : DefaultOfflineBlockFrames;
             samples_.assign(static_cast<std::size_t>(blockFrames_) * AudioOutputChannels, 0.0F);
-            return AudioOutputStream{sampleRate, blockFrames_, 0, std::nullopt};
+            return AudioOutputStream{sampleRate, blockFrames_, 0, std::nullopt, false};
         }
 
         std::optional<std::string> Start(IAudioOutputSource& source) override
@@ -164,10 +164,12 @@ namespace
                 block.performanceCounterTicks = CounterTicks();
                 const AudioOutputPacer::Wake wake = pacer.Advance(block.performanceCounterTicks);
                 block.skippedFrames = wake.skippedFrames;
+                block.latencyFrames = wake.queuedFrames;
                 for (std::uint32_t rendered = 0; rendered < wake.blocks; ++rendered)
                 {
                     source.Render(block);
                     block.skippedFrames = 0;
+                    block.latencyFrames += blockFrames_;
                 }
             }
         }

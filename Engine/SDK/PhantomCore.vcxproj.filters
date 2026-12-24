@@ -26,6 +26,7 @@
     </Filter>
     <Filter Include="Audio\Output" />
     <Filter Include="Audio\Mixer" />
+    <Filter Include="Audio\Backend\Mixer" />
     <Filter Include="Audio\Backend">
       <UniqueIdentifier>{70888888-8888-4888-8888-888888888806}</UniqueIdentifier>
     </Filter>
@@ -114,6 +115,7 @@
     <ClInclude Include="..\Audio\System\AudioMixerClock.h"><Filter>Audio\System</Filter></ClInclude>
     <ClInclude Include="..\Audio\Output\AudioOutput.h"><Filter>Audio\Output</Filter></ClInclude>
     <ClInclude Include="..\Audio\Output\AudioOutputPacer.h"><Filter>Audio\Output</Filter></ClInclude>
+    <ClInclude Include="..\Audio\Output\AudioStreamHandover.h"><Filter>Audio\Output</Filter></ClInclude>
     <ClInclude Include="..\Audio\Mixer\AudioMixer.h"><Filter>Audio\Mixer</Filter></ClInclude>
     <ClInclude Include="..\Audio\Mixer\FixedStorage.h"><Filter>Audio\Mixer</Filter></ClInclude>
     <ClInclude Include="..\Audio\Mixer\MixerResampler.h"><Filter>Audio\Mixer</Filter></ClInclude>
@@ -336,6 +338,14 @@
     <ClInclude Include="..\Audio\Backend\Fmod\FmodPcmClip.h"><Filter>Audio\Backend\Fmod</Filter></ClInclude>
     <ClCompile Include="..\Audio\Decode\AudioPcmDecoder.cpp"><Filter>Audio\Decode</Filter></ClCompile>
     <ClCompile Include="..\Audio\Decode\PcmBlockStream.cpp"><Filter>Audio\Decode</Filter></ClCompile>
+    <ClCompile Include="..\Audio\Decode\PcmSourceLoad.cpp"><Filter>Audio\Decode</Filter></ClCompile>
+    <ClInclude Include="..\Audio\Decode\PcmSourceLoad.h"><Filter>Audio\Decode</Filter></ClInclude>
+    <ClCompile Include="..\Audio\Backend\Mixer\MixerAudioBackend.cpp"><Filter>Audio\Backend\Mixer</Filter></ClCompile>
+    <ClCompile Include="..\Audio\Backend\Mixer\MixerAudioClip.cpp"><Filter>Audio\Backend\Mixer</Filter></ClCompile>
+    <ClCompile Include="..\Audio\Backend\Mixer\MixerCore.cpp"><Filter>Audio\Backend\Mixer</Filter></ClCompile>
+    <ClInclude Include="..\Audio\Backend\Mixer\MixerAudioBackend.h"><Filter>Audio\Backend\Mixer</Filter></ClInclude>
+    <ClInclude Include="..\Audio\Backend\Mixer\MixerCore.h"><Filter>Audio\Backend\Mixer</Filter></ClInclude>
+    <ClInclude Include="..\Audio\Processing\StretchedVoice.h"><Filter>Audio\Processing</Filter></ClInclude>
     <ClCompile Include="..\Audio\Decode\BackgroundRelease.cpp"><Filter>Audio\Decode</Filter></ClCompile>
     <ClCompile Include="..\Audio\Decode\Submodules\Mp3Decode.cpp"><Filter>Audio\Decode\Submodules</Filter></ClCompile>
     <ClCompile Include="..\Audio\Decode\Submodules\Mp3Seekable.cpp"><Filter>Audio\Decode\Submodules</Filter></ClCompile>
