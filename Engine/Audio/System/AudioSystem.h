@@ -193,6 +193,11 @@ public:
         static_cast<void>(performanceCounterTicks);
         return AudioMixerClockEstimate{DspClock(), false};
     }
+    // AudioClockSnapshot::outputLatencyFrames. A backend that cannot observe its device reports 0.
+    [[nodiscard]] virtual std::uint32_t OutputLatencyFrames() const noexcept
+    {
+        return 0;
+    }
     [[nodiscard]] virtual std::variant<std::unique_ptr<IAudioBusBackend>, std::string> CreateBus(
         std::string_view name,
         IAudioBusBackend* parent) = 0;

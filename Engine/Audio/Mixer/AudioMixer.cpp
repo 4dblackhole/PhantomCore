@@ -23,8 +23,8 @@ namespace
     constexpr std::size_t ScratchSamples = 32768;
     // Source frames per output frame, whatever the rates and pitches multiply to.
     constexpr double SlowestStep = 1.0 / 64.0, FastestStep = 16.0;
-    // A mono source goes to both sides at this gain.
-    constexpr float MonoGain = 1.0F;
+    // A mono source goes to both sides at this gain (equal power, as FMOD places a mono sound in a stereo mix).
+    constexpr float MonoGain = 0.70710678F;
     // Front left and right take the centre and their surround at this gain when a 5.1 source is folded to stereo.
     constexpr float FoldGain = 0.70710678F;
     constexpr std::uint32_t SurroundChannels = 6;
@@ -46,7 +46,7 @@ namespace
         IMixerSource* source{}; // style-allow(raw-pointer-member): crosses to the mixer's thread, which takes no lock
         std::uint32_t bus{};
         float volume{}, pitch{};
-        bool paused{}, restart{};
+        bool paused{};
         std::optional<std::uint64_t> startClock, endClock;
         std::uint64_t startFrame{};
     };
@@ -114,16 +114,10 @@ namespace
                                  BusClearFadeCommand>;
     static_assert(std::is_trivially_copyable_v<Command>);
 
-    struct VoiceEnded
-    {
-        std::uint32_t slot{}, generation{};
-    };
     struct BusGone
     {
         std::uint32_t slot{};
     };
-    using Report = std::variant<VoiceEnded, BusGone>;
-    static_assert(std::is_trivially_copyable_v<Report>);
 
     // A gain that reaches its target over MixerRampFrames.
     struct Ramp
@@ -260,6 +254,12 @@ namespace
         bool sounded{};
         std::optional<std::uint64_t> startClock, endClock;
         Ramp gain;
+        // The place a pause found a sounding voice at. A resume goes on from there: the frames given while the pause
+        // faded out come again, so a pause costs the voice no time.
+        std::optional<std::uint64_t> pausedFrame;
+        double pausedFraction{};
+        // The mixer's clock when a resume woke the voice: frames skipped in that very block lie before the resume.
+        std::optional<std::uint64_t> resumedClock;
 
         void Retarget() noexcept
         {
@@ -303,6 +303,8 @@ namespace
     {
         std::uint32_t generation{};
         bool live{};
+        // What the voice reads, to tell a restart with another source apart.
+        const IMixerSource* source{}; // style-allow(raw-pointer-member): compared only; the caller owns the source
     };
     struct ClientBus
     {
@@ -334,14 +336,13 @@ struct AudioMixer::State
     void SendLater(const Command& command);
     void FlushDeferred();
     void Collect();
-    void Take(const VoiceEnded& ended);
-    void Take(const BusGone& gone);
+    void CollectEndedVoices();
     [[nodiscard]] std::optional<std::uint32_t> TakeVoiceSlot();
     [[nodiscard]] std::optional<std::uint32_t> TakeBusSlot();
     [[nodiscard]] bool IsVoiceLive(MixerVoiceId voice) const noexcept;
     [[nodiscard]] bool IsBusLive(MixerBusId bus) const noexcept;
     [[nodiscard]] std::optional<std::string> RefuseStart(const MixerVoiceStart& start) const;
-    [[nodiscard]] StartVoiceCommand MakeStart(const MixerVoiceStart& start, MixerVoiceId voice, bool restart) const noexcept;
+    [[nodiscard]] StartVoiceCommand MakeStart(const MixerVoiceStart& start, MixerVoiceId voice) const noexcept;
     void Reset(int rate);
 
     // ---- Mixer thread ----
@@ -381,8 +382,13 @@ struct AudioMixer::State
 
     // ---- Between the threads ----
     SpscQueue<Command> commands;
-    // At most one report per slot waits: a slot is used again only after its report was taken.
-    SpscQueue<Report> reports;
+    // The buses the mixer's thread let go of. At most one per slot waits: a slot is used again only after its report
+    // was taken.
+    SpscQueue<BusGone> busReports;
+    // By voice slot: the generation of the last voice that ended there, 0 before any did. The mixer's thread writes
+    // it and Collect compares it with the generation the Client thread holds. A slot has one place for it however
+    // often its voice was restarted, so no end is lost and nothing here can fill up.
+    FixedArray<std::atomic<std::uint32_t>> endedGenerations;
     std::atomic<std::uint64_t> publishedClock{};
     std::atomic<std::uint64_t> skips{}, skippedFrames{}, missingSourceFrames{};
 
@@ -416,7 +422,8 @@ struct AudioMixer::State
 AudioMixer::State::State(const AudioMixerLimits& given)
     : limits(given),
       commands(given.commands),
-      reports(static_cast<std::size_t>(given.voices) + given.buses),
+      busReports(given.buses),
+      endedGenerations(given.voices),
       clientVoices(given.voices),
       clientBuses(static_cast<std::size_t>(given.buses) + 1),
       voices(given.voices),
@@ -442,7 +449,7 @@ void AudioMixer::State::Reset(const int rate)
 {
     sampleRate = rate;
     commands.Clear();
-    reports.Clear();
+    busReports.Clear();
     deferred.clear();
     freeVoices.clear();
     for (std::uint32_t slot = limits.voices; slot-- > 0;)
@@ -503,24 +510,27 @@ void AudioMixer::State::FlushDeferred()
 
 void AudioMixer::State::Collect()
 {
-    while (const std::optional<Report> report = reports.TryPop())
-        std::visit([this](const auto& taken) { Take(taken); }, *report);
+    CollectEndedVoices();
+    while (const std::optional<BusGone> gone = busReports.TryPop())
+        freeBuses.push_back(gone->slot);
     FlushDeferred();
 }
 
-void AudioMixer::State::Take(const VoiceEnded& ended)
+// A voice has ended when the mixer's thread wrote the generation the Client thread holds for its slot. An older
+// generation there is the end of a voice a restart replaced since.
+void AudioMixer::State::CollectEndedVoices()
 {
-    ClientVoice& voice = clientVoices[ended.slot];
-    if (!voice.live || voice.generation != ended.generation)
+    if (liveVoices == 0)
         return;
-    voice.live = false;
-    --liveVoices;
-    freeVoices.push_back(ended.slot);
-}
-
-void AudioMixer::State::Take(const BusGone& gone)
-{
-    freeBuses.push_back(gone.slot);
+    for (std::uint32_t slot = 0; slot < limits.voices; ++slot)
+    {
+        ClientVoice& voice = clientVoices[slot];
+        if (!voice.live || endedGenerations[slot].load(std::memory_order_acquire) != voice.generation)
+            continue;
+        voice.live = false;
+        --liveVoices;
+        freeVoices.push_back(slot);
+    }
 }
 
 std::optional<std::uint32_t> AudioMixer::State::TakeVoiceSlot()
@@ -579,10 +589,9 @@ std::optional<std::string> AudioMixer::State::RefuseStart(const MixerVoiceStart&
     return std::nullopt;
 }
 
-StartVoiceCommand AudioMixer::State::MakeStart(
-    const MixerVoiceStart& start, const MixerVoiceId voice, const bool restart) const noexcept
+StartVoiceCommand AudioMixer::State::MakeStart(const MixerVoiceStart& start, const MixerVoiceId voice) const noexcept
 {
-    return {voice.slot, voice.generation, start.source, start.bus.slot, start.volume, start.pitch, start.paused, restart,
+    return {voice.slot, voice.generation, start.source, start.bus.slot, start.volume, start.pitch, start.paused,
             start.startClock, start.endClock, start.startFrame};
 }
 
@@ -610,25 +619,35 @@ std::variant<MixerVoiceId, std::string> AudioMixer::StartVoice(const MixerVoiceS
         return "All " + std::to_string(state.limits.voices) + " mixer voices are in use.";
     ClientVoice& held = state.clientVoices[*slot];
     const MixerVoiceId voice{*slot, held.generation + 1};
-    if (!state.Send(state.MakeStart(start, voice, false)))
+    if (!state.Send(state.MakeStart(start, voice)))
     {
         state.freeVoices.push_back(*slot);
         return QueueFullMessage;
     }
     held.generation = voice.generation;
     held.live = true;
+    held.source = start.source;
     ++state.liveVoices;
     return voice;
 }
 
-std::optional<std::string> AudioMixer::RestartVoice(const MixerVoiceId voice, const MixerVoiceStart& start)
+std::variant<MixerVoiceId, std::string> AudioMixer::RestartVoice(const MixerVoiceId voice, const MixerVoiceStart& start)
 {
     State& state = *state_;
     if (!state.IsVoiceLive(voice))
         return VoiceEndedMessage;
     if (auto refused = state.RefuseStart(start))
-        return refused;
-    return state.Send(state.MakeStart(start, voice, true)) ? std::nullopt : std::optional<std::string>(QueueFullMessage);
+        return std::move(*refused);
+    ClientVoice& held = state.clientVoices[voice.slot];
+    if (start.source != held.source)
+        return "A restart keeps the voice's source.";
+    // A new generation: the mixer's thread may have ended the voice by itself a moment ago, and that end, which
+    // Collect has not seen yet, must not be taken for the end of what starts here.
+    const MixerVoiceId restarted{voice.slot, held.generation + 1};
+    if (!state.Send(state.MakeStart(start, restarted)))
+        return QueueFullMessage;
+    held.generation = restarted.generation;
+    return restarted;
 }
 
 void AudioMixer::StopVoice(const MixerVoiceId voice)
@@ -859,10 +878,10 @@ RenderVoice* AudioMixer::State::Find(const std::uint32_t slot, const std::uint32
 
 void AudioMixer::State::Apply(const StartVoiceCommand& command) noexcept
 {
+    // The slot is the Client thread's to give: free for a new voice, or its live voice's for a restart. A restart
+    // replaces the voice that plays there without an end of its own, and starts just the same when that voice ended
+    // by itself since the Client thread last looked.
     RenderVoice& voice = voices[command.slot];
-    // A restart is for the voice that still plays; one that ended meanwhile stays ended.
-    if (command.restart && Find(command.slot, command.generation) == nullptr)
-        return;
     if (!voice.active)
         ++activeVoices;
     voice = RenderVoice{};
@@ -895,6 +914,19 @@ void AudioMixer::State::Apply(const PauseVoiceCommand& command) noexcept
 {
     if (RenderVoice* const voice = Find(command.slot, command.generation))
     {
+        if (command.paused && !voice->paused && voice->sounded)
+        {
+            voice->pausedFrame = voice->frame;
+            voice->pausedFraction = voice->fraction;
+        }
+        if (!command.paused && voice->paused)
+            voice->resumedClock = clock;
+        if (!command.paused && voice->pausedFrame)
+        {
+            voice->frame = *voice->pausedFrame;
+            voice->fraction = voice->pausedFraction;
+            voice->pausedFrame.reset();
+        }
         voice->paused = command.paused;
         voice->Retarget();
     }
@@ -955,7 +987,7 @@ void AudioMixer::State::Apply(const DestroyBusCommand& command) noexcept
         }
     }
     OrderBuses();
-    static_cast<void>(reports.TryPush(BusGone{command.slot}));
+    static_cast<void>(busReports.TryPush(BusGone{command.slot}));
 }
 
 void AudioMixer::State::Apply(const BusVolumeCommand& command) noexcept
@@ -1002,8 +1034,9 @@ void AudioMixer::State::EndVoice(RenderVoice& voice) noexcept
 {
     voice.active = false;
     --activeVoices;
-    const auto slot = static_cast<std::uint32_t>(&voice - voices.data());
-    static_cast<void>(reports.TryPush(VoiceEnded{slot, voice.generation}));
+    // The last touch of the voice's source: the Client thread may let go of it once it reads this.
+    const auto slot = static_cast<std::size_t>(&voice - voices.data());
+    endedGenerations[slot].store(voice.generation, std::memory_order_release);
 }
 
 float* AudioMixer::State::Buffer(const std::uint32_t bus) noexcept
@@ -1048,8 +1081,11 @@ void AudioMixer::State::SkipVoice(RenderVoice& voice, const std::uint64_t frames
     if (voice.paused)
         return;
     const std::uint64_t gapEnd = clock + frames;
-    // A voice that has not sounded and whose start clock is not ahead starts at once: after the gap.
-    const bool startsAtOnce = !voice.sounded && voice.startClock.value_or(clock) <= clock;
+    // A voice that begins with this block (it has not sounded, or a resume of this block woke it) and whose start
+    // clock is not ahead begins at once: after the gap. With a start clock inside the gap it is as far in as that
+    // clock says.
+    const bool beginsNow = !voice.sounded || voice.resumedClock == clock;
+    const bool startsAtOnce = beginsNow && voice.startClock.value_or(clock) <= clock;
     const std::uint64_t from = startsAtOnce ? gapEnd : std::max(clock, voice.startClock.value_or(clock));
     const std::uint64_t until = std::min(gapEnd, voice.endClock.value_or(gapEnd));
     if (until > from)
@@ -1124,6 +1160,12 @@ void AudioMixer::State::MixVoice(RenderVoice& voice, const std::uint32_t frames)
     bool sourceEnded = false;
     if (end > begin)
         sourceEnded = Produce(voice, Buffer(voice.bus) + static_cast<std::size_t>(begin) * AudioOutputChannels, end - begin);
+    // A source that ends while a pause fades out is not over: the resume returns to the place of the pause.
+    if (sourceEnded && voice.paused && voice.pausedFrame)
+    {
+        voice.gain.Aim(0.0F, true);
+        sourceEnded = false;
+    }
     if (sourceEnded || endsHere || voice.IsStoppedOut())
         EndVoice(voice);
 }

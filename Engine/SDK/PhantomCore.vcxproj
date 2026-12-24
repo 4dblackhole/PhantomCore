@@ -94,6 +94,7 @@
     <ClInclude Include="..\Audio\System\AudioMixerClock.h" />
     <ClInclude Include="..\Audio\Output\AudioOutput.h" />
     <ClInclude Include="..\Audio\Output\AudioOutputPacer.h" />
+    <ClInclude Include="..\Audio\Output\AudioStreamHandover.h" />
     <ClInclude Include="..\Audio\Mixer\AudioMixer.h" />
     <ClInclude Include="..\Audio\Mixer\FixedStorage.h" />
     <ClInclude Include="..\Audio\Mixer\MixerResampler.h" />

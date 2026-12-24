@@ -3,9 +3,11 @@
 
 #include "Backend/Mixer/MixerCore.h"
 #include "Output/AudioOutput.h"
+#include "Output/AudioStreamHandover.h"
 #include "System/AudioMixerClock.h"
 #include "System/AudioSystem.h"
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -17,8 +19,17 @@
 namespace PhantomCore
 {
 // Offline and NoSound outputs only: a request for a device output is refused with a reason, so AudioSystem's fallback
-// ends at NoSound. The mixer's clock, voices and buses go on when the output changes, unless the sample rate does:
-// then the mixer starts over (voices end, the clock returns to 0).
+// ends at NoSound.
+//
+// One timeline across the streams: when the output changes (another kind, another block length, later another device
+// or a lost one opened again), the mixer's clock, voices and buses go on.
+// - While a voice is live the new stream is asked for the mixer's rate, whatever the device's own is; the output
+//   converts. With no voice live it is asked for what the Client asked (empty: the device's own), and a new rate
+//   starts the mixer over (the clock returns to 0). SetSampleRate always starts it over; AudioSystem refuses that
+//   call while the Client holds a clip, voice or bus.
+// - The time that passed between the last block of one stream and the first of the next is skipped on the timeline
+//   (AudioStreamHandover), as if the stream had gone on unheard: the clock stays on its line of the system clock,
+//   sounding voices are where the clock says, and paused voices keep their place.
 class MixerAudioBackend final : public IAudioBackend, private IAudioOutputSource
 {
 public:
@@ -51,6 +62,7 @@ public:
     [[nodiscard]] std::optional<std::string> SetDspBufferSize(std::uint32_t bufferLength, int bufferCount) override;
     [[nodiscard]] std::uint64_t DspClock() const noexcept override;
     [[nodiscard]] AudioMixerClockEstimate EstimateDspClock(std::int64_t performanceCounterTicks) noexcept override;
+    [[nodiscard]] std::uint32_t OutputLatencyFrames() const noexcept override;
     [[nodiscard]] std::variant<std::unique_ptr<IAudioBusBackend>, std::string> CreateBus(
         std::string_view name, IAudioBusBackend* parent) override;
 
@@ -61,6 +73,8 @@ private:
     // Opens an output of the kind and makes it the one in use. When that fails, the output in use stays as it was.
     [[nodiscard]] std::optional<std::string> Open(
         AudioOutputBackend kind, std::optional<int> sampleRate, std::uint32_t blockFrames);
+    // The rate a stream that takes over the timeline is asked for: the mixer's while a voice is live.
+    [[nodiscard]] std::optional<int> RateToKeep() const noexcept;
     // Sets the mixer to the stream's rate and starts the output on it. Nothing renders while this runs.
     [[nodiscard]] std::optional<std::string> StartOn(IAudioOutput& output, const AudioOutputStream& stream);
     void CloseOutput() noexcept;
@@ -68,6 +82,12 @@ private:
     // Shared with nobody: clips, voices and buses observe it (weak_ptr) to know whether the backend still stands.
     std::shared_ptr<MixerCore> core_;
     AudioMixerClockEstimator clock_;
+    AudioStreamHandover handover_;
+    // Frames the last change of stream skipped, until Update writes them to the engine record; written by the
+    // output's thread.
+    std::atomic<std::uint64_t> handoverFrames_{};
+    // The latency of the block mixed last; written by the output's thread.
+    std::atomic<std::uint32_t> latencyFrames_{};
     std::unique_ptr<IAudioOutput> output_;
     AudioOutputStream stream_{};
     AudioOutputBackend requested_{AudioOutputBackend::Automatic};

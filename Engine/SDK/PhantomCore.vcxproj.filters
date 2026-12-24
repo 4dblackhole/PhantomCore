@@ -115,6 +115,7 @@
     <ClInclude Include="..\Audio\System\AudioMixerClock.h"><Filter>Audio\System</Filter></ClInclude>
     <ClInclude Include="..\Audio\Output\AudioOutput.h"><Filter>Audio\Output</Filter></ClInclude>
     <ClInclude Include="..\Audio\Output\AudioOutputPacer.h"><Filter>Audio\Output</Filter></ClInclude>
+    <ClInclude Include="..\Audio\Output\AudioStreamHandover.h"><Filter>Audio\Output</Filter></ClInclude>
     <ClInclude Include="..\Audio\Mixer\AudioMixer.h"><Filter>Audio\Mixer</Filter></ClInclude>
     <ClInclude Include="..\Audio\Mixer\FixedStorage.h"><Filter>Audio\Mixer</Filter></ClInclude>
     <ClInclude Include="..\Audio\Mixer\MixerResampler.h"><Filter>Audio\Mixer</Filter></ClInclude>

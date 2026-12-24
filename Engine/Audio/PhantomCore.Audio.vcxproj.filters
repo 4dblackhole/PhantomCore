@@ -34,6 +34,9 @@
     <ClInclude Include="Output\AudioOutputPacer.h">
       <Filter>Output</Filter>
     </ClInclude>
+    <ClInclude Include="Output\AudioStreamHandover.h">
+      <Filter>Output</Filter>
+    </ClInclude>
     <ClCompile Include="Output\DevicelessAudioOutput.cpp">
       <Filter>Output</Filter>
     </ClCompile>

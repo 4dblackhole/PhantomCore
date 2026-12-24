@@ -44,12 +44,13 @@ namespace
         std::uint64_t frames_;
     };
 
-    [[nodiscard]] MixerVoiceStart StartOf(const IMixerSource& source, const AudioPlaybackSettings& settings,
+    [[nodiscard]] MixerVoiceStart StartOf(IMixerSource& source, const AudioPlaybackSettings& settings,
                                           const IAudioBusBackend* const bus) noexcept
     {
         const auto frame = static_cast<std::uint64_t>(std::llround(
             static_cast<long double>(settings.startPositionMicroseconds) * source.SampleRate() / MicrosecondsPerSecond));
         MixerVoiceStart start;
+        start.source = &source;
         start.bus = MixerBusIdOf(bus);
         start.volume = settings.volume;
         start.pitch = settings.pitch;
@@ -120,8 +121,10 @@ namespace
             const std::shared_ptr<MixerCore> core = Live();
             if (core == nullptr)
                 return false;
-            if (std::optional<std::string> refused = core->Mixer().RestartVoice(voice_, start))
+            std::variant<MixerVoiceId, std::string> restarted = core->Restart(voice_, start);
+            if (std::string* const refused = std::get_if<std::string>(&restarted))
                 return std::move(*refused);
+            voice_ = std::get<MixerVoiceId>(restarted);
             paused_ = start.paused;
             return true;
         }
@@ -150,11 +153,11 @@ namespace
         return error ? std::optional<std::string>(RefusedMessage) : std::nullopt;
     }
 
-    // What a clip's voices start from: the core to play on and the source to read. The source is shared with the
-    // clip and the core's playing list, since a voice can be restarted after the clip let go of it.
+    // What a clip's voices start from: the core to play on and the source to read.
     struct VoiceOrigin
     {
         std::weak_ptr<MixerCore> core;
+        // Shared with the clip and the core's playing list: a voice can be restarted after the clip let go of it.
         std::shared_ptr<IMixerSource> source;
 
         [[nodiscard]] std::variant<MixerChannel, std::string> Start(const AudioPlaybackSettings& settings,

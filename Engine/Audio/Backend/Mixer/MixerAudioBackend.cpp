@@ -56,7 +56,7 @@ std::optional<std::string> MixerAudioBackend::Initialize(const AudioConfig& conf
     bufferCount_ = config.dspBufferCount;
     observer_ = config.mixObserver;
 
-    std::optional<std::string> failed = Open(config.preferredBackend, requestedRate_, bufferLength_);
+    std::optional<std::string> failed = Open(config.preferredBackend, RateToKeep(), bufferLength_);
     if (failed)
         Shutdown();
     return failed;
@@ -70,6 +70,8 @@ void MixerAudioBackend::Update()
     AudioOutputChanges changes = output_->Update();
     if (changes.lost)
         records_.push_back("audio: the output was lost: " + *changes.lost);
+    if (const std::uint64_t skipped = handoverFrames_.exchange(0, std::memory_order_relaxed); skipped != 0)
+        records_.push_back("audio: " + std::to_string(skipped) + " frames passed while the output changed; the timeline moved on by them");
     core_->Collect();
 }
 
@@ -106,7 +108,7 @@ std::optional<std::string> MixerAudioBackend::SetOutputBackend(const AudioOutput
         return std::string(MixerBackendGoneMessage);
     if (backend == requested_ && backend == active_)
         return std::nullopt;
-    std::optional<std::string> failed = Open(backend, requestedRate_, bufferLength_);
+    std::optional<std::string> failed = Open(backend, RateToKeep(), bufferLength_);
     if (!failed)
         requested_ = backend;
     return failed;
@@ -178,7 +180,7 @@ std::optional<std::string> MixerAudioBackend::SetDspBufferSize(const std::uint32
         return std::string(MixerBackendGoneMessage);
     if (bufferLength == 0 || bufferCount <= 0)
         return "DSP buffer length and count must be positive.";
-    std::optional<std::string> failed = Open(active_, requestedRate_, bufferLength);
+    std::optional<std::string> failed = Open(active_, RateToKeep(), bufferLength);
     if (failed)
         return failed;
     bufferLength_ = bufferLength;
@@ -196,6 +198,11 @@ AudioMixerClockEstimate MixerAudioBackend::EstimateDspClock(const std::int64_t p
     return clock_.Estimate(performanceCounterTicks, DspClock());
 }
 
+std::uint32_t MixerAudioBackend::OutputLatencyFrames() const noexcept
+{
+    return latencyFrames_.load(std::memory_order_relaxed);
+}
+
 std::variant<std::unique_ptr<IAudioBusBackend>, std::string> MixerAudioBackend::CreateBus(
     const std::string_view name, IAudioBusBackend* const parent)
 {
@@ -210,8 +217,15 @@ std::variant<std::unique_ptr<IAudioBusBackend>, std::string> MixerAudioBackend::
 void MixerAudioBackend::Render(const AudioOutputBlock& block) noexcept
 {
     AudioMixer& mixer = core_->Mixer();
-    mixer.Render(block);
+    AudioOutputBlock timed = block;
+    if (const std::uint64_t passed = handover_.Take(block); passed != 0)
+    {
+        timed.skippedFrames += passed;
+        handoverFrames_.store(passed, std::memory_order_relaxed);
+    }
+    mixer.Render(timed);
     clock_.RecordMixedBlock(block.performanceCounterTicks, mixer.Clock());
+    latencyFrames_.store(block.latencyFrames, std::memory_order_relaxed);
     if (observer_ != nullptr)
         observer_->OnMixed(block.samples, AudioOutputChannels);
 }
@@ -227,6 +241,12 @@ std::optional<std::string> MixerAudioBackend::Open(const AudioOutputBackend kind
     if (std::string* const reason = std::get_if<std::string>(&opened))
         return std::move(*reason);
     const AudioOutputStream stream = std::get<AudioOutputStream>(opened);
+    if (sampleRate && stream.sampleRate != *sampleRate)
+    {
+        output->Close();
+        return "The output opened at " + std::to_string(stream.sampleRate) + " Hz, not the " + std::to_string(*sampleRate) +
+               " Hz it was asked for.";
+    }
 
     if (output_ != nullptr)
         output_->Stop();
@@ -250,11 +270,21 @@ std::optional<std::string> MixerAudioBackend::StartOn(IAudioOutput& output, cons
 {
     AudioMixer& mixer = core_->Mixer();
     if (mixer.SampleRate() != stream.sampleRate)
+    {
         mixer.Configure(stream.sampleRate);
+        handover_.Forget();
+    }
     LARGE_INTEGER frequency{};
     QueryPerformanceFrequency(&frequency);
     clock_.Reset(stream.sampleRate, frequency.QuadPart);
+    handover_.Begin(stream.sampleRate, frequency.QuadPart, stream.realTime);
     return output.Start(*this);
+}
+
+std::optional<int> MixerAudioBackend::RateToKeep() const noexcept
+{
+    const AudioMixer& mixer = core_->Mixer();
+    return mixer.LiveVoices() > 0 ? std::optional<int>(mixer.SampleRate()) : requestedRate_;
 }
 
 void MixerAudioBackend::CloseOutput() noexcept
@@ -265,6 +295,8 @@ void MixerAudioBackend::CloseOutput() noexcept
     output_->Close();
     output_.reset();
     stream_ = AudioOutputStream{};
+    latencyFrames_.store(0, std::memory_order_relaxed);
+    handover_.Forget();
 }
 
 std::unique_ptr<IAudioBackend> CreateMixerAudioBackend()

@@ -131,8 +131,8 @@ int main(int argc, char** argv)
         return TestOffscreenFrames();
     if (argc == 2 && std::string_view(argv[1]) == "--offline-audio")
         return TestOfflineAudio();
-    if (argc == 2 && std::string_view(argv[1]) == "--mixer-backend")
-        return TestMixerBackend();
+    if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--mixer-backend")
+        return TestMixerBackend(argc == 3 ? argv[2] : nullptr);
     if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--video-files")
         return TestVideoFiles(argc == 3 ? argv[2] : nullptr);
     if (argc == 2 && std::string_view(argv[1]) == "--image-files")

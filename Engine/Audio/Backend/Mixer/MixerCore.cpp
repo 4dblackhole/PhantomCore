@@ -19,6 +19,19 @@ std::variant<MixerVoiceId, std::string> MixerCore::Start(std::shared_ptr<IMixerS
     return started;
 }
 
+std::variant<MixerVoiceId, std::string> MixerCore::Restart(const MixerVoiceId voice, MixerVoiceStart start)
+{
+    // A voice this core did not start is not live, and the mixer refuses it whatever source the start names.
+    const bool known = voice.slot < playing_.size() && playing_[voice.slot].voice == voice;
+    if (known)
+        start.source = playing_[voice.slot].source.get();
+    std::variant<MixerVoiceId, std::string> restarted = mixer_.RestartVoice(voice, start);
+    const MixerVoiceId* const next = std::get_if<MixerVoiceId>(&restarted);
+    if (known && next != nullptr)
+        playing_[voice.slot].voice = *next;
+    return restarted;
+}
+
 void MixerCore::StopSource(const IMixerSource& source)
 {
     for (const Playing& playing : playing_)
