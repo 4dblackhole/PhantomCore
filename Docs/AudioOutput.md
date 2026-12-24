@@ -37,7 +37,7 @@ FMOD 타입은 `Engine/Audio/Backend/Fmod` 안에만 있다. 재생·버스·효
 
 FMOD를 거치지 않는 믹서(`Engine/Audio/Mixer/AudioMixer.h`)와 출력(`Engine/Audio/Output/AudioOutput.h`)이다.
 `AudioSystem`의 기본 백엔드는 FMOD다. 이 믹서와 출력을 백엔드로 쓰는 방법과 FMOD와 다른 점은
-[AudioPlayback](AudioPlayback.md#자체-믹서-백엔드)에 있다. `PhantomCore.h`로 직접 쓸 수도 있다. 결정은 [ENG-06.3~06.11](Decisions.md#eng-06-visual2d와-오디오)이다.
+[AudioPlayback](AudioPlayback.md#자체-믹서-백엔드)에 있다. `PhantomCore.h`로 직접 쓸 수도 있다. 결정은 [ENG-06.3~06.14](Decisions.md#eng-06-visual2d와-오디오)이다.
 
 ### 출력이 믹서를 부른다
 
@@ -79,11 +79,60 @@ NoSound는 버퍼를 가진 장치처럼 군다(`AudioOutputPacer`). 깰 때마�
 | `SetSampleRate` | 늘 믹서를 처음부터 시작한다. `AudioSystem`은 Client가 clip·voice·bus를 가진 동안 이 호출을 거절한다 |
 | 요청과 다른 rate로 열린 출력 | 쓰지 않고 이유를 돌려준다. 쓰던 출력이 그대로 남는다 |
 | 바뀌는 동안 흐른 시간 | 앞 stream이 넘긴 마지막 프레임이 스피커에서 끝났을 때부터 새 stream의 첫 블록이 들릴 때까지를 건너뛴다(`AudioStreamHandover`). 이어서 틀었다면 그때 들렸을 곳에서 소리가 난다 |
+| 앞 stream의 버퍼에 남은 소리 | 버려진다. 새 stream은 믹서가 이어서 섞은 곳부터 내므로 들리는 위치가 그 길이만큼 앞으로 간다(WASAPI 기본 버퍼 약 20 ms, NoSound 100 ms까지). clock과 들리는 소리의 관계는 그대로라 clock으로 맞춘 것은 어긋나지 않는다 |
 | 일시정지된 voice | 그 건너뜀으로 움직이지 않는다 |
 | Offline | 시계를 따르지 않으므로 앞뒤 stream 사이에 흐른 시간을 세지 않는다 |
 
 - 흐른 시간은 블록의 `performanceCounterTicks`와 `latencyFrames`로 센다. 출력은 `Start` 뒤 첫 블록의 `skippedFrames`를 0으로 준다.
 - 건너뛰면 엔진 기록에 `audio: … frames passed while the output changed` 한 줄을 남긴다.
+
+### 믹서 백엔드의 출력과 장치
+
+믹서 백엔드(`MixerAudioBackend`)는 출력을 factory(`AudioOutputFactory`)로 만든다. 엔진의 것(`CreateEngineAudioOutput`)은
+WASAPI 공유·NoSound·Offline이다. `CreateMixerAudioBackendWith`는 다른 factory를 받는다(엔진 밖에서 빌드하는 출력, 시험이 조종하는 출력).
+
+| 요청 | 여는 출력 |
+| --- | --- |
+| `Automatic` | 있는 장치 출력 가운데 가장 좋은 것. 지금은 WASAPI 공유 |
+| `Wasapi`, `NoSound`, `Offline` | 그 출력 |
+| factory가 만들지 않는 종류(`Asio`) | 이유와 함께 거절. `AudioSystem`의 fallback이 다음으로 간다 |
+
+장치는 이름으로 구분한다(Client가 보는 목록과 같다).
+
+| 경우 | 동작 |
+| --- | --- |
+| Client가 고르지 않음 | 시스템 기본 장치에서 재생하고, 기본 장치가 바뀌면 따라간다 |
+| Client가 고름(`AudioConfig::driverIndex`, `SetOutputDriver`) | 그 장치가 있는 동안 거기서 재생한다. 기본 장치가 바뀌어도 그대로다. 목록에서 자리가 바뀌면 `ActiveDriverIndex`가 따라간다 |
+| 재생 중인 장치를 고름 | 다시 열지 않고 고른 것으로만 적는다 |
+| 고른 장치가 사라짐 | 고른 것을 잊고 기본 장치로 간다. 그 뒤로는 기본 장치를 따라간다 |
+| 장치를 잃음(`lost`) | 남은 장치로 다시 연다 |
+| 아무것도 열리지 않음 | NoSound가 대신 재생한다(`ActiveOutput`은 `NoSound`, `RequestedOutput`은 그대로). 소리는 들리지 않고 timeline은 이어진다 |
+| NoSound가 대신하는 동안 | 장치 출력은 닫힌 채 목록과 알림을 위해 남는다. 장치 목록이 바뀔 때, 대신한 뒤 0.5·1.5·4초에, Client가 output·장치·rate·buffer를 정할 때 다시 연다 |
+| 고르기·buffer 변경이 실패 | 이유를 돌려주고 재생하던 stream을 다시 연다. 고른 것은 바뀌지 않는다 |
+
+바꾸는 순서:
+
+| 무엇을 바꾸나 | 순서 | 실패하면 |
+| --- | --- | --- |
+| 쓰는 출력의 장치·블록 길이·rate | 멈춤 → 닫음 → 새로 엶 → 시작 | 재생하던 stream을 다시 연다. 그것도 안 되면 NoSound가 대신한다 |
+| 다른 종류의 출력 | 새 출력을 엶 → 쓰던 출력을 멈춤 → 새 출력 시작 → 쓰던 출력을 닫음 | 쓰던 출력이 그대로 재생한다 |
+
+- 닫고 여는 순서는 장치를 혼자 쥐는 출력(WASAPI 배제, ASIO)이 같은 장치를 다시 열 수 있는 유일한 순서다.
+- 믹서 백엔드는 만들어진 스레드에서 COM apartment(STA, 엔진 주 스레드와 같은 모델)에 들어간다. 이미 다른 모델이면 그대로 둔다.
+  `Initialize`·`Update`·`Shutdown`·setter와 소멸을 그 스레드에서 한다.
+- 작은 버퍼로 재생하다 rate가 다른 장치로 옮기면 Windows가 변환하고 기본 버퍼가 된다(지연이 늘어난다). 믹서 백엔드는 작은 버퍼로
+  돌아가려고 스스로 믹서를 다시 시작하지 않는다. voice가 없을 때 다시 열리면(장치·buffer 변경) 장치의 rate로 돌아간다.
+
+엔진 기록(`TakeRecords`):
+
+| 줄 | 언제 |
+| --- | --- |
+| `audio: playing on <장치> at … Hz, blocks of … frames, a buffer of … frames` | 장치 출력이 열릴 때마다. 장치의 rate가 다르면 `(the device runs at … Hz; the output converts)`가 붙는다 |
+| `audio: the output device <장치> was lost (<이유>)` | 장치를 잃음 |
+| `audio: the chosen output device <장치> is gone; …` | 고른 장치가 사라짐 |
+| `audio: the output devices changed, N devices; still playing on <장치>` | 목록만 바뀜 |
+| `audio: no output opened (<이유>); the sound is mixed unheard until one does` | NoSound가 대신함 |
+| `audio: the output had nothing to play N times; M frames were skipped on the timeline` | 출력이 `skippedFrames`를 알림. 1초에 한 줄까지 |
 
 ### 믹서
 
@@ -129,7 +178,7 @@ NoSound는 버퍼를 가진 장치처럼 군다(`AudioOutputPacer`). 깰 때마�
 ## WASAPI 공유 출력
 
 `WasapiSharedOutput`(`Engine/Audio/Output/Wasapi`)은 Windows의 WASAPI 공유 모드로 소리를 내는 `IAudioOutput`이다. 다른 프로그램의
-소리와 함께 난다. `AudioSystem`은 아직 쓰지 않는다. 부르는 스레드는 COM apartment에 들어가 있어야 한다.
+소리와 함께 난다. 자체 믹서 백엔드가 쓴다([믹서 백엔드의 출력과 장치](#믹서-백엔드의-출력과-장치)). 부르는 스레드는 COM apartment에 들어가 있어야 한다.
 
 | 파일 | 맡은 일 |
 | --- | --- |

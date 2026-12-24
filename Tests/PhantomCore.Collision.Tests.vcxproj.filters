@@ -46,6 +46,7 @@
     <ClCompile Include="App\ImageReadbackTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\VideoExportTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="Audio\MixerBackendTests.cpp"><Filter>Audio</Filter></ClCompile>
+    <ClCompile Include="Audio\MixerDeviceTests.cpp"><Filter>Audio</Filter></ClCompile>
     <ClCompile Include="App\ImageFileSaveTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\PointerClaimTests.cpp"><Filter>App</Filter></ClCompile>
     <ClCompile Include="App\SceneManagerTests.cpp"><Filter>App</Filter></ClCompile>
@@ -71,6 +72,7 @@
     <ClInclude Include="App\ImageReadbackTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\VideoExportTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="Audio\MixerBackendTests.h"><Filter>Audio</Filter></ClInclude>
+    <ClInclude Include="Audio\MixerDeviceTests.h"><Filter>Audio</Filter></ClInclude>
     <ClInclude Include="App\ImageFileSaveTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\PointerClaimTests.h"><Filter>App</Filter></ClInclude>
     <ClInclude Include="App\HeadlessRunTests.h"><Filter>App</Filter></ClInclude>
