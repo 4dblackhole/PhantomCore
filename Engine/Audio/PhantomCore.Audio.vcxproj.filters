@@ -19,6 +19,33 @@
     <Filter Include="Backend\Fmod">
       <UniqueIdentifier>{30333333-3333-4333-8333-333333333333}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Output">
+      <UniqueIdentifier>{30333333-3333-4333-8333-333333333334}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Mixer">
+      <UniqueIdentifier>{30333333-3333-4333-8333-333333333335}</UniqueIdentifier>
+    </Filter>
+    <ClInclude Include="Output\AudioOutput.h">
+      <Filter>Output</Filter>
+    </ClInclude>
+    <ClInclude Include="Mixer\AudioMixer.h">
+      <Filter>Mixer</Filter>
+    </ClInclude>
+    <ClInclude Include="Mixer\FixedStorage.h">
+      <Filter>Mixer</Filter>
+    </ClInclude>
+    <ClInclude Include="Mixer\MixerResampler.h">
+      <Filter>Mixer</Filter>
+    </ClInclude>
+    <ClInclude Include="Mixer\SpscQueue.h">
+      <Filter>Mixer</Filter>
+    </ClInclude>
+    <ClCompile Include="Mixer\AudioMixer.cpp">
+      <Filter>Mixer</Filter>
+    </ClCompile>
+    <ClCompile Include="Mixer\MixerResampler.cpp">
+      <Filter>Mixer</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="System\AudioSystem.h">

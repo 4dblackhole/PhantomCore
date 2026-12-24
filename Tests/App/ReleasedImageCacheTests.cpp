@@ -1,15 +1,13 @@
 #include "ReleasedImageCacheTests.h"
+#include "../TestAllocations.h"
 #include "PhantomCore.h"
 
-#include <atomic>
 #include <chrono>
 #include <cstdint>
-#include <cstdlib>
 #include <cwchar>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
-#include <new>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -17,23 +15,6 @@
 #include <vector>
 
 using namespace PhantomCore;
-
-namespace
-{
-    // Allocations of this process, counted by the replaced operator new below.
-    std::atomic<std::uint64_t> allocationCount{};
-} // namespace
-
-// The test executable's own global allocation functions: plain malloc and free, with a count.
-_Ret_notnull_ _Post_writable_byte_size_(size) void *operator new(const std::size_t size)
-{
-    ++allocationCount;
-    if (void *const memory = std::malloc(size == 0 ? 1 : size))
-        return memory;
-    throw std::bad_alloc();
-}
-void operator delete(void *const memory) noexcept { std::free(memory); }
-void operator delete(void *const memory, std::size_t) noexcept { std::free(memory); }
 
 namespace
 {
@@ -207,7 +188,7 @@ namespace
             // The caller's path string comes back as it went in.
             paths[entry.slot] = std::move(entry.path);
         };
-        const std::uint64_t before = allocationCount;
+        const std::uint64_t before = ProcessAllocationCount();
         const auto start = std::chrono::steady_clock::now();
         std::uint32_t random = 1;
         for (std::size_t round = 0; round < Rounds; ++round)
@@ -246,7 +227,7 @@ namespace
         }
         const double microseconds =
             std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count();
-        const std::uint64_t allocations = allocationCount - before;
+        const std::uint64_t allocations = ProcessAllocationCount() - before;
         Check(consistent, "Every image is kept once and handed back once.");
         Check(bounded, "The limits hold after every step.");
         // Checked builds give every moved string a debug record of its own.
@@ -287,10 +268,10 @@ namespace
         std::filesystem::last_write_time(file, written + std::chrono::milliseconds(1));
         const auto later = ReadImageFileStamp(file);
         Check(later && later != first && later->size == first->size, "The write time alone changes it.");
-        const std::uint64_t before = allocationCount;
+        const std::uint64_t before = ProcessAllocationCount();
         for (int round = 0; round < 1'000; ++round)
             static_cast<void>(ReadImageFileStamp(file));
-        Check(allocationCount == before, "Asking for a stamp allocates nothing.");
+        Check(ProcessAllocationCount() == before, "Asking for a stamp allocates nothing.");
         {
             // The query does not open the file, so a program writing it is no obstacle.
             std::ofstream writing(file, std::ios::binary | std::ios::app);
