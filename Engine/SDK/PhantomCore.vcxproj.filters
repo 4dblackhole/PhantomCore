@@ -24,6 +24,8 @@
     <Filter Include="Audio\System">
       <UniqueIdentifier>{70888888-8888-4888-8888-888888888805}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Audio\Output" />
+    <Filter Include="Audio\Mixer" />
     <Filter Include="Audio\Backend">
       <UniqueIdentifier>{70888888-8888-4888-8888-888888888806}</UniqueIdentifier>
     </Filter>
@@ -110,6 +112,11 @@
     <ClInclude Include="..\Audio\System\AudioPlayback.h"><Filter>Audio\System</Filter></ClInclude>
     <ClInclude Include="..\Audio\System\SampleChannelRing.h"><Filter>Audio\System</Filter></ClInclude>
     <ClInclude Include="..\Audio\System\AudioMixerClock.h"><Filter>Audio\System</Filter></ClInclude>
+    <ClInclude Include="..\Audio\Output\AudioOutput.h"><Filter>Audio\Output</Filter></ClInclude>
+    <ClInclude Include="..\Audio\Mixer\AudioMixer.h"><Filter>Audio\Mixer</Filter></ClInclude>
+    <ClInclude Include="..\Audio\Mixer\FixedStorage.h"><Filter>Audio\Mixer</Filter></ClInclude>
+    <ClInclude Include="..\Audio\Mixer\MixerResampler.h"><Filter>Audio\Mixer</Filter></ClInclude>
+    <ClInclude Include="..\Audio\Mixer\SpscQueue.h"><Filter>Audio\Mixer</Filter></ClInclude>
     <ClInclude Include="..\Audio\System\AudioPlaybackManager.h"><Filter>Audio\System</Filter></ClInclude>
     <ClInclude Include="..\Audio\System\AudioSystem.h"><Filter>Audio\System</Filter></ClInclude>
     <ClInclude Include="..\Audio\Backend\Fmod\FmodAudioBackend.h"><Filter>Audio\Backend\Fmod</Filter></ClInclude>
@@ -226,6 +233,8 @@
     <ClCompile Include="..\Platform.Win32\Window\Win32Window.cpp"><Filter>Platform.Win32\Window</Filter></ClCompile>
     <ClCompile Include="..\Audio\System\AudioPlayback.cpp"><Filter>Audio\System</Filter></ClCompile>
     <ClCompile Include="..\Audio\System\AudioMixerClock.cpp"><Filter>Audio\System</Filter></ClCompile>
+    <ClCompile Include="..\Audio\Mixer\AudioMixer.cpp"><Filter>Audio\Mixer</Filter></ClCompile>
+    <ClCompile Include="..\Audio\Mixer\MixerResampler.cpp"><Filter>Audio\Mixer</Filter></ClCompile>
     <ClCompile Include="..\Audio\System\AudioPlaybackManager.cpp"><Filter>Audio\System</Filter></ClCompile>
     <ClCompile Include="..\Audio\System\AudioSystem.cpp"><Filter>Audio\System</Filter></ClCompile>
     <ClCompile Include="..\Audio\Backend\Fmod\FmodAudioBackend.cpp"><Filter>Audio\Backend\Fmod</Filter></ClCompile>
