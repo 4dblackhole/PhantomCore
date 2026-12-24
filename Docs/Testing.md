@@ -14,7 +14,8 @@
   자체 믹서(`AudioMixerTests`: 섞인 샘플 값 대조(시작·끝 clock, ramp, 일시정지, 정지, restart, pitch와 리샘플 오차, 채널, bus, fade point, 건너뜀),
   한도(voice 256, 명령 큐), `Render`의 heap 사용 0(시험 프로그램의 `operator new`가 셈, `TestAllocations`), Client 스레드를 임의 지점에서 멈춘 채 `Render`,
   짧은 스트레스(voice 256개 가득, 명령 큐 가득, 같은 소리를 블록마다 다시 시작)와 블록 하나에 걸린 시간 출력),
-  장치 없는 출력(`AudioOutputTests`: `AudioOutputPacer`, Offline, NoSound, 출력 스레드가 믹서를 부름), `RenderSchedule`,
+  장치 없는 출력(`AudioOutputTests`: `AudioOutputPacer`, Offline, NoSound, 출력 스레드가 믹서를 부름),
+  WASAPI 출력의 장치 소리 형식(`DeviceSampleWriterTests`: 1·2·4·6채널, float·16·24·32비트, 반올림·넘침·NaN), 공유 버퍼의 빈 길이와 지연(`SharedBufferTimelineTests`: 가짜 오디오 엔진 6가지에서 멈춤 2,000번씩(대기·`Render`·쓰기 직전)이 실제 무음과 같음, 재생 중 주기 바뀜), `RenderSchedule`,
   그림 밉 사슬(단계 크기·바이트, 면적 평균, 홀수 변, 알파 가중 색, 투명 가장자리, 알파 0 칸의 색 유지, 반올림, 작은 버퍼 거부), 필요 크기로 읽기(크기 단계,
   디코드 크기, 단계를 맡는 그림), 그림 파일 디코드(`ImageFileDecodingTests`: 단계별 크기와 줄임 표시, 알파 8 색조 유지,
   투명 가장자리 색, 없는 파일, 파일의 크기·수정 시각을 픽셀과 함께 돌려줌, 헤더로 미리 아는 크기·줄임·단계 수가 디코드 결과와 같음,
@@ -71,6 +72,7 @@ msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=Debug
 | `--engine-contracts` | 엔진 계약 위반 9가지(빈 `FixedWindowSize`, 두 번째 `BackgroundWorkObservation`·`CrashDumpService`·`ThrownExceptionWatch`, 초기화 전 `SceneManager` 등록·시작, 등록 안 된 첫 Scene, null을 돌려준 Scene 팩토리, 다른 COM 모델에 들어간 스레드의 `ComApartment`). [계약 위반 시험](#계약-위반-시험) |
 | `--window-control` | 창 크기·모드·위치, 해상도 조회, 포인터 모양 |
 | `--audio-clock` | 기본 출력의 clock 스냅샷 흔들림 |
+| `--wasapi-output` | `WasapiSharedOutput`을 기본 장치에서(작은 사인파 소리가 남): 장치 목록, 버퍼 둘과 44.1 kHz 변환마다 스레드를 170 ms씩 8번 멈춰(스레드 정지·`Render` 안) `skippedFrames`가 멈춘 길이에서 버퍼를 뺀 값, 멈춘 뒤 소리가 나는 시각이 source의 clock과 1.5 ms 안, 지연, 스레드의 MMCSS 등록, `Render` 길의 할당 0(Debug), `Stop` 뒤 `Render` 없음, 없는 장치의 이유, 다시 시작 20번, 열고 닫기 100번에 핸들 수 |
 | `--headless-error` | 숨김 실행에서 Update 예외 뒤의 정리와 비차단 종료. 첫 Scene 시작이 실패하면 그 Scene과 `SceneGameClient`가 정리된 뒤 `Run`이 보고 |
 | `--device-loss` | 시작 기록, 일부러 제거한 장치(그림 칸을 쓰고 놓는 중인 실행, 제거 뒤 `Present` 전에 픽셀·파일 그림을 올리는 실행 포함)의 보고서와 순서(보고서 → Client `Shutdown` → 치명적 오류), DRED 켬·끔, Aftermath 없음 기록. 그림을 올리는 실행은 디버그 레이어를 끄고·켜고 하며, 켠 것은 프로세스 전체라 마지막에 실행 |
 | `--graphics-options` | 그래픽 장치 시험 설정 전부. 검증 레이어는 프로세스 전체라 마지막에 실행. 디버그 레이어 없는 PC는 건너뜀을 출력 |
@@ -131,7 +133,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File Scripts/Verify/VerifyEngine.
 | `Collision/CoreContractTests` | Core System·Visual2D·Geometry 52(Camera·MeshInstance·TransformNode·화면 관리자·Canvas·노드·컴포넌트·표면·Shape). MeshInstance 4개는 SDK 라이브러리가 필요해 CPU에서는 뺀 48 | CPU, 장치 인자 없음 |
 | `App/EngineContractTests` | App·Platform·Scene 8 | 장치 `--engine-contracts` |
 | `App/GraphicsContractTests`(`TextureLifetimeTests`·`TextBoundaryTests`의 사례 포함) | 프레임 이미지 2, texture 2, text 18 | 장치: 이미지·texture·text 옵션이 사례마다 `BreaksContract` |
-| `Audio/AudioContractTests` | consumer 없는 디코딩 1, 속도 변환 인자(채널 수·온전하지 않은 frame·rate) 3 | 장치 인자 없음 |
+| `Audio/AudioContractTests` | consumer 없는 디코딩 1, 속도 변환 인자(채널 수·온전하지 않은 frame·rate) 3, WASAPI 출력(열기 전 시작, 채널 없는 형식, 길이가 다른 장치 버퍼) 3 | 장치 인자 없음 |
 
 ## 글자 스트레스
 

@@ -171,4 +171,13 @@
     <ClInclude Include="..\Engine\Math\DirectXMathBridge.h"><Filter>Engine\Math</Filter></ClInclude>
     <ClCompile Include="..\Engine\Math\Math.cpp"><Filter>Engine\Math</Filter></ClCompile>
   </ItemGroup>
+  <ItemGroup>
+    <Filter Include="Engine\Audio\Output\Wasapi" />
+    <ClInclude Include="Audio\DeviceSampleWriterTests.h"><Filter>Audio</Filter></ClInclude>
+    <ClCompile Include="Audio\DeviceSampleWriterTests.cpp"><Filter>Audio</Filter></ClCompile>
+    <ClInclude Include="Audio\SharedBufferTimelineTests.h"><Filter>Audio</Filter></ClInclude>
+    <ClCompile Include="Audio\SharedBufferTimelineTests.cpp"><Filter>Audio</Filter></ClCompile>
+    <ClCompile Include="..\Engine\Audio\Output\Wasapi\DeviceSampleWriter.cpp"><Filter>Engine\Audio\Output\Wasapi</Filter></ClCompile>
+    <ClCompile Include="..\Engine\Audio\Output\Wasapi\SharedBufferTimeline.cpp"><Filter>Engine\Audio\Output\Wasapi</Filter></ClCompile>
+  </ItemGroup>
 </Project>
