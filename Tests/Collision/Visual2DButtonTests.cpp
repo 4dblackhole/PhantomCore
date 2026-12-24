@@ -146,6 +146,57 @@ namespace
         return std::abs(left - right) < 0.01F;
     }
 
+    // A sprite's duotone: its image packets carry the two colours and the tint; a sprite has none unless asked, and
+    // a colour fill has no image to recolour.
+    void TestDuotone()
+    {
+        Screen screen;
+        constexpr Color Tint{1.0F, 0.8F, 0.0F, 0.5F};
+        constexpr ImageDuotone Two{{1.0F, 0.7F, 0.2F, 1.0F}, {0.1F, 0.2F, 0.3F, 0.9F}, 0.25F, 0.75F, 0.5F};
+        auto& sprite = *CreateSprite(screen.canvas.Root(), {0, 0, 96, 32}, ImageHandle{12}, "Shape")
+                            .GetComponent<SpriteVisualComponent>();
+        sprite.SetTint(Tint);
+        screen.canvas.Update(0.0);
+        std::vector<DrawPacket> drawn = screen.canvas.BuildDrawList();
+        auto images = ImagePackets(drawn, 12);
+        Check(!sprite.Duotone() && images.size() == 1 && !std::get<ImagePacket>(images[0]->content).duotone,
+              "A sprite draws its image's own colours unless asked");
+        const ImageDuotone unset{};
+        Check(unset.darkLevel == 0.0F && unset.lightLevel == 1.0F && unset.opaqueAlpha == 1.0F,
+              "A duotone maps the whole range and keeps the image's alpha unless told otherwise");
+        sprite.SetDuotone(Two);
+        drawn = screen.canvas.BuildDrawList();
+        images = ImagePackets(drawn, 12);
+        const auto same = [&Two](const DrawPacket* packet) {
+            const auto& duotone = std::get<ImagePacket>(packet->content).duotone;
+            if (!duotone)
+                return false;
+            const bool colours = duotone->dark.green == Two.dark.green && duotone->light.alpha == Two.light.alpha;
+            const bool levels = duotone->darkLevel == Two.darkLevel && duotone->lightLevel == Two.lightLevel;
+            return colours && levels && duotone->opaqueAlpha == Two.opaqueAlpha;
+        };
+        Check(sprite.Duotone().has_value() && images.size() == 1 && same(images[0]),
+              "A duotone sprite's image packet carries the two colours and the levels");
+        Check(Near(images[0]->color.green, 0.8F) && Near(images[0]->color.alpha, 0.5F),
+              "A duotone sprite's image packet still carries the tint");
+        sprite.SetSlices({8.0F, 8.0F, {48.0F, 32.0F}});
+        drawn = screen.canvas.BuildDrawList();
+        images = ImagePackets(drawn, 12);
+        Check(images.size() == 3 && std::ranges::all_of(images, same), "Every slice of a sliced duotone sprite carries it");
+        const std::size_t before = DrawPrimitiveCount(drawn);
+        auto& fill = *CreateSprite(screen.canvas.Root(), {0, 40, 96, 32}, {}, "Fill").GetComponent<SpriteVisualComponent>();
+        fill.SetTint(Tint);
+        fill.SetDuotone(Two);
+        screen.canvas.Update(0.0);
+        drawn = screen.canvas.BuildDrawList();
+        Check(DrawPrimitiveCount(drawn) == before + 1 && ImagePackets(drawn, 12).size() == 3,
+              "A colour fill without an image is still drawn as a fill");
+        sprite.SetDuotone(std::nullopt);
+        drawn = screen.canvas.BuildDrawList();
+        images = ImagePackets(drawn, 12);
+        Check(!sprite.Duotone() && std::ranges::none_of(images, same), "Taking the duotone away draws the image again");
+    }
+
     // A frame image in slices: the ends keep their shape at the drawn height and only the middle stretches.
     void TestSlices()
     {
@@ -936,6 +987,7 @@ int TestVisual2DButtons()
 {
     failures = 0;
     TestButton();
+    TestDuotone();
     TestSlices();
     TestSwitch();
     TestTabs();

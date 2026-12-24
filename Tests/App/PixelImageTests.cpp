@@ -241,6 +241,74 @@ namespace
         unsigned made_{}, drawn_{};
     };
 
+    // Draws one 8x1 image over the whole Canvas three ways: in two colours with levels and a solid shape, in two
+    // colours over the whole range under a tint, and as the image itself. Its pixels are opaque black, opaque white,
+    // opaque middle grey and half-transparent black, two of each, so the screen between a pair shows that colour
+    // unmixed with its neighbours.
+    class DuotoneClient final : public IGameClient
+    {
+    public:
+        static constexpr Color Yellow{1, 1, 0, 1}, Blue{0, 0, 1, 1};
+        // Dark and light from a quarter to three quarters of the range; half the image's alpha is already solid.
+        static constexpr ImageDuotone Levelled{Yellow, Blue, 0.25F, 0.75F, 0.5F};
+        static constexpr ImageDuotone Whole{Yellow, Blue};
+        static constexpr Color Tint{1, 0.5F, 1, 1};
+
+        explicit DuotoneClient(std::array<std::shared_future<RgbaImage>, 3> &captures) : captures_(captures) {}
+        EngineConfig GetEngineConfig() const override
+        {
+            EngineConfig config;
+            config.showWindow = false;
+            config.windowWidth = Extent;
+            config.windowHeight = Extent;
+            config.autoExitAfterRenderedFrames = 6;
+            config.audio.preferredBackend = AudioOutputBackend::NoSound;
+            config.clearColor = {0, 0, 0, 1};
+            return config;
+        }
+        void Initialize(const EngineServices &services) override
+        {
+            constexpr std::array<std::array<std::uint8_t, 4>, 4> Colours{
+                {{0, 0, 0, 255}, {255, 255, 255, 255}, {128, 128, 128, 255}, {0, 0, 0, 128}}};
+            std::vector<std::uint8_t> pixels;
+            for (const auto &colour : Colours)
+                for (int copy = 0; copy < 2; ++copy)
+                    pixels.insert(pixels.end(), colour.begin(), colour.end());
+            const auto image = std::get<ImageHandle>(
+                services.visual2DRendering.CreatePixelImage(static_cast<std::uint32_t>(Colours.size() * 2), 1, pixels));
+            sprite_ = CreateSprite(canvas_.Root(), {-64, -64, 128, 128}, image).GetComponent<SpriteVisualComponent>();
+            sprite_->SetTint({1, 1, 1, 1});
+            sprite_->SetDuotone(Levelled);
+        }
+        bool Update(const UpdateContext &) override { return true; }
+        void Render(const RenderContext &context) override
+        {
+            ++frame_;
+            if (frame_ == 3)
+            {
+                sprite_->SetDuotone(Whole);
+                sprite_->SetTint(Tint);
+            }
+            if (frame_ == 5)
+            {
+                sprite_->SetDuotone(std::nullopt);
+                sprite_->SetTint({1, 1, 1, 1});
+            }
+            canvas_.SetViewportSize({static_cast<float>(context.width), static_cast<float>(context.height)});
+            context.visual2DRendering->SubmitScreen(canvas_, context, {}, 0);
+            if (frame_ % 2 == 1 && frame_ / 2 < captures_.size())
+                captures_[frame_ / 2] = context.ReadImage();
+        }
+        void OnResize(std::uint32_t, std::uint32_t) override {}
+        void Shutdown() noexcept override {}
+
+    private:
+        std::array<std::shared_future<RgbaImage>, 3> &captures_;
+        Visual2DCanvas canvas_{{Extent, Extent}};
+        SpriteVisualComponent *sprite_{};
+        unsigned frame_{};
+    };
+
     std::array<int, 3> Sample(const RgbaImage &image, std::uint32_t x, std::uint32_t y)
     {
         const std::size_t pixel = (static_cast<std::size_t>(y) * image.width + x) * 4;
@@ -301,6 +369,41 @@ namespace
             }
         }
     }
+    // A duotone draws the image's dark and light in its two colours inside the image's alpha; without one the image
+    // draws its own colours as before.
+    void CheckDuotone(std::vector<std::string> &failures)
+    {
+        std::array<std::shared_future<RgbaImage>, 3> captures;
+        RunClient(std::make_unique<DuotoneClient>(captures), failures);
+        if (!std::ranges::all_of(captures, [](const auto &capture) { return capture.valid(); }))
+        {
+            failures.push_back("duotone: no captures");
+            return;
+        }
+        // The middle of each pair of equal pixels across the Canvas.
+        constexpr std::array<std::uint32_t, 4> Columns{16, 48, 80, 112};
+        const auto near = [](const std::array<int, 3> &shown, const std::array<int, 3> &expected) {
+            return std::ranges::equal(shown, expected, [](const int a, const int b) { return std::abs(a - b) <= 3; });
+        };
+        const auto expect = [&](const std::size_t capture, const std::size_t column, const std::array<int, 3> &expected,
+                                const char *const name) {
+            const auto shown = Sample(captures[capture].get(), Columns[column], Extent / 2);
+            if (!near(shown, expected))
+                failures.push_back(std::format("duotone: {}: {},{},{} instead of {},{},{}", name, shown[0], shown[1],
+                                               shown[2], expected[0], expected[1], expected[2]));
+        };
+        expect(0, 0, {255, 255, 0}, "black is the dark colour");
+        expect(0, 1, {0, 0, 255}, "white is the light colour");
+        expect(0, 2, {127, 127, 128}, "grey halfway between the levels is the two colours in equal parts");
+        expect(0, 3, {255, 255, 0}, "alpha at the opaque alpha draws a solid shape");
+        expect(1, 0, {255, 128, 0}, "the tint multiplies the dark colour");
+        expect(1, 1, {0, 0, 255}, "the tint multiplies the light colour");
+        expect(1, 2, {127, 64, 128}, "grey mixes over the whole range under the tint");
+        expect(1, 3, {128, 64, 0}, "the image's alpha is kept unless an opaque alpha is given");
+        expect(2, 0, {0, 0, 0}, "without it black is black");
+        expect(2, 1, {255, 255, 255}, "without it white is white");
+        expect(2, 2, {128, 128, 128}, "without it grey is grey");
+    }
 } // namespace
 
 int TestPixelImages()
@@ -311,6 +414,7 @@ int TestPixelImages()
         std::shared_future<RgbaImage> first, reused;
         RunClient(std::make_unique<PixelImageClient>(failures, first, reused), failures);
         CheckImageGrid(failures);
+        CheckDuotone(failures);
         const auto check = [&failures](const RgbaImage &image, std::uint32_t x, std::array<int, 3> expected, const char *name) {
             const auto actual = Sample(image, x, Extent / 2);
             for (std::size_t channel = 0; channel < 3; ++channel)
