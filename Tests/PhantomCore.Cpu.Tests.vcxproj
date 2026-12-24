@@ -75,6 +75,8 @@
   <ItemGroup>
     <ClCompile Include="CpuTestsMain.cpp" />
     <ClInclude Include="TestFailureReporting.h" />
+    <ClCompile Include="TestAllocations.cpp" />
+    <ClInclude Include="TestAllocations.h" />
     <ClInclude Include="TestImageLease.h" />
     <ClCompile Include="Collision\CollisionTests.cpp" />
     <ClCompile Include="Collision\CoreContractTests.cpp" />
@@ -101,6 +103,11 @@
     <ClInclude Include="Audio\AudioMixerClockTests.h" />
     <ClCompile Include="Audio\SampleChannelRingTests.cpp" />
     <ClInclude Include="Audio\SampleChannelRingTests.h" />
+    <ClCompile Include="Audio\AudioMixerTests.cpp" />
+    <ClInclude Include="Audio\AudioMixerTests.h" />
+    <ClCompile Include="Audio\AudioOutputTests.cpp" />
+    <ClInclude Include="Audio\AudioOutputTests.h" />
+    <ClInclude Include="Audio\MixerTestSupport.h" />
     <ClInclude Include="Collision\CollisionTests.h" />
     <ClInclude Include="App\InputStateTests.h" />
     <ClInclude Include="App\InputStateTestAccess.h" />
@@ -201,6 +208,9 @@
     <ClCompile Include="..\Engine\Geometry\Primitive\SphereShape.cpp" />
     <ClCompile Include="..\Engine\Platform.Win32\Input\Input.cpp" />
     <ClCompile Include="..\Engine\Audio\System\AudioMixerClock.cpp" />
+    <ClCompile Include="..\Engine\Audio\Mixer\AudioMixer.cpp" />
+    <ClCompile Include="..\Engine\Audio\Mixer\MixerResampler.cpp" />
+    <ClCompile Include="..\Engine\Audio\Output\DevicelessAudioOutput.cpp" />
   </ItemGroup>
   <!-- Compile the same CPU implementations; no SDK project, backend, or FMOD runtime. -->
   <Import Project="..\Engine\SDK\PublicHeaders.props" />
