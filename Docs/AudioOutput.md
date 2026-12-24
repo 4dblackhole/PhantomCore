@@ -33,6 +33,69 @@ FMOD 타입은 `Engine/Audio/Backend/Fmod` 안에만 있다. 재생·버스·효
 - `SetSampleRate()`와 `SetDspBufferSize()`는 FMOD system을 다시 초기화한다. 실패하면 이전 설정으로 복구한다.
   Client 소유 clip·voice·bus·effect가 하나라도 살아 있으면 거절한다(재초기화가 native handle을 무효화하기 때문이다).
 
+## 자체 믹서와 출력
+
+FMOD를 거치지 않는 믹서(`Engine/Audio/Mixer/AudioMixer.h`)와 출력(`Engine/Audio/Output/AudioOutput.h`)이다.
+`AudioSystem`은 FMOD 백엔드를 쓴다. 믹서와 출력은 `PhantomCore.h`로 직접 쓴다. 결정은 [ENG-06.3~06.8](Decisions.md#eng-06-visual2d와-오디오)이다.
+
+### 출력이 믹서를 부른다
+
+- 출력(`IAudioOutput`)은 장치를 열고(`Open`) 실제로 연 값(`AudioOutputStream`: sample rate, 블록 길이, 버퍼 길이, 장치 index)을 돌려준다.
+- `Start(source)` 뒤에는 출력의 스레드가 블록마다 `IAudioOutputSource::Render(block)`을 부른다. 믹서(`AudioMixer`)가 그 source다.
+- `Render`는 lock·할당·대기를 하지 않고 블록을 모두 채운다.
+- `Open`·`Start`·`Update`·`Stop`·`Close`는 Client 스레드에서 부른다. `Stop`이 돌아온 뒤에는 `Render`가 불리지 않는다.
+- `Update`는 장치 목록이 바뀐 것(`devicesChanged`)과 장치를 잃은 이유(`lost`)를 돌려준다. 잃으면 소유자가 닫고 다시 연다.
+
+블록(`AudioOutputBlock`)마다 출력이 주는 값:
+
+| 값 | 뜻 |
+| --- | --- |
+| `samples`, `frames` | 채울 stereo float 프레임(interleaved, `frames * 2`개) |
+| `skippedFrames` | 앞 블록 뒤로 장치가 낼 소리 없이 지나간 프레임 수. 믹서가 그만큼 먼저 건너뛴다 |
+| `performanceCounterTicks` | 이 블록을 요청한 QPC 시각 |
+| `latencyFrames` | 이 블록의 첫 프레임이 스피커에서 나기까지의 프레임 수. 장치가 없으면 0 |
+
+장치 없는 출력:
+
+| 출력 | 만드는 함수 | 섞는 곳 | 기본값 | 건너뜀 |
+| --- | --- | --- | --- | --- |
+| Offline | `CreateOfflineAudioOutput` | `Update`를 부른 스레드, `Update`마다 한 블록 | 48000 Hz, 블록 256 | 없음 |
+| NoSound | `CreateNoSoundAudioOutput` | 자기 스레드, 시스템 시계의 속도로 | 48000 Hz, 블록 10 ms, 버퍼 100 ms | 스레드가 버퍼보다 오래 멈추면 그 사이 |
+
+NoSound는 버퍼를 가진 장치처럼 군다(`AudioOutputPacer`). 깰 때마다 재생된 만큼을 블록 단위로 다시 채우고, 버퍼가 비어 있던 시간은 `skippedFrames`로 알린다.
+
+### 믹서
+
+- `Configure(sampleRate)`가 출력이 연 rate를 정한다. 시계가 0에서 다시 시작하고 voice와 fade point가 모두 사라진다. bus는 남는다.
+- Client 스레드의 호출(시작·정지·음량·bus…)은 명령 큐로 가고 다음 블록의 시작에 적용된다.
+- `Collect()`는 끝난 voice와 사라진 bus의 자리를 돌려받는다. update마다 한 번 부른다.
+- voice와 bus의 id는 slot과 generation이다. 자리가 다시 쓰이면 옛 id는 아무것도 가리키지 않는다.
+- 음원(`IMixerSource`)은 voice가 끝나고 `Collect`가 그것을 볼 때까지 빌린다. `Read`가 아직 없는 프레임을 덜 주면 그 자리는 무음이고 위치는 계속 간다.
+
+| 한도(`AudioMixerLimits`) | 기본 | 넘으면 |
+| --- | --- | --- |
+| voice(울림·일시정지·시작 대기) | 256 | 새 시작을 이유와 함께 거절. 울리던 소리는 그대로 |
+| bus(master 제외) | 64 | 새 bus를 거절 |
+| 두 블록 사이의 명령 | 4096 | 변경을 거절. 정지와 bus 파괴는 자리가 날 때 보냄 |
+| bus 하나의 fade point | 64 | 새 point를 거절 |
+
+| 동작 | 규칙 |
+| --- | --- |
+| 시작 | 시작 clock의 프레임부터, 시작 frame에서. clock이 없거나 지났으면 다음 블록부터 |
+| 끝 | 끝 clock의 프레임은 내지 않음. 음원이 끝나면 끝 |
+| 음량·mute | 64 프레임(`MixerRampFrames`)의 직선 ramp. 시작할 때의 음량은 ramp 없이 |
+| 일시정지·정지 | 64 프레임으로 줄인 뒤 멈춤. 일시정지는 그 위치를 지키고, 다시 재생하면 64 프레임으로 돌아옴 |
+| 한 번도 소리 나지 않은 voice | 일시정지·재개·정지가 ramp 없이 바로 |
+| pitch | voice의 pitch × 위 bus들의 pitch. 속도와 음높이가 함께 바뀜 |
+| bus 파괴 | 그 아래의 voice와 bus는 master 아래에서 계속 |
+| fade point | bus 음량에 곱하는 envelope. 첫 point 앞은 1, 두 point 사이는 직선, 마지막 뒤는 그 값. `ramp`면 64 프레임 앞의 값도 point가 됨 |
+| 건너뜀(`skippedFrames`) | 울리던 voice는 그만큼 앞으로. 시작 clock이 그 사이인 voice는 지난 만큼 들어간 위치에서. 바로 시작하는 voice는 건너뛴 뒤 처음부터. 전체 mix는 256 프레임(`MixerSkipFadeFrames`)으로 돌아옴 |
+
+채널: mono는 양쪽에 같은 크기로, stereo는 그대로 낸다. 5.1은 앞 좌우에 center와 같은 쪽 surround를 0.707배로 더하고 LFE는 뺀다.
+
+리샘플: 음원 rate × pitch가 믹서 rate와 같으면 프레임을 그대로 옮긴다. 다르면 Kaiser 창 sinc(한쪽 12 프레임)로 읽는다.
+한 출력 프레임에 음원 프레임을 하나보다 많이 읽으면(pitch를 올리거나 rate가 높은 음원) kernel을 넓혀 출력이 담지 못하는 대역을 거른다(4배까지).
+
 ## Client 소유 sound 수명
 
 - `AudioSystem::LoadSound`는 RAII `AudioClip`을 `std::unique_ptr`로 돌려준다. 실패하면 그 대신 이유를 돌려준다.

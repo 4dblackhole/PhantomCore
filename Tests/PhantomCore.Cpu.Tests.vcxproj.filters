@@ -9,6 +9,7 @@
     <Filter Include="Engine\Audio" />
     <Filter Include="Engine\Audio\System" />
     <Filter Include="Engine\Audio\Mixer" />
+    <Filter Include="Engine\Audio\Output" />
     <Filter Include="Engine\Collision" />
     <Filter Include="Engine\Collision\Query" />
     <Filter Include="Engine\Core" />
@@ -55,6 +56,8 @@
     <ClInclude Include="Audio\SampleChannelRingTests.h"><Filter>Audio</Filter></ClInclude>
     <ClCompile Include="Audio\AudioMixerTests.cpp"><Filter>Audio</Filter></ClCompile>
     <ClInclude Include="Audio\AudioMixerTests.h"><Filter>Audio</Filter></ClInclude>
+    <ClCompile Include="Audio\AudioOutputTests.cpp"><Filter>Audio</Filter></ClCompile>
+    <ClInclude Include="Audio\AudioOutputTests.h"><Filter>Audio</Filter></ClInclude>
     <ClInclude Include="Audio\MixerTestSupport.h"><Filter>Audio</Filter></ClInclude>
     <ClInclude Include="Collision\CollisionTests.h"><Filter>Collision</Filter></ClInclude>
     <ClInclude Include="App\InputStateTests.h"><Filter>App</Filter></ClInclude>
@@ -153,6 +156,7 @@
     <ClCompile Include="..\Engine\Audio\System\AudioMixerClock.cpp"><Filter>Engine\Audio\System</Filter></ClCompile>
     <ClCompile Include="..\Engine\Audio\Mixer\AudioMixer.cpp"><Filter>Engine\Audio\Mixer</Filter></ClCompile>
     <ClCompile Include="..\Engine\Audio\Mixer\MixerResampler.cpp"><Filter>Engine\Audio\Mixer</Filter></ClCompile>
+    <ClCompile Include="..\Engine\Audio\Output\DevicelessAudioOutput.cpp"><Filter>Engine\Audio\Output</Filter></ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Collision\CoreContractTests.cpp"><Filter>Collision</Filter></ClCompile>

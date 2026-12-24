@@ -4,6 +4,7 @@
 // says what it opened, and then asks its source for the next frames; the source is the mixer.
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -124,5 +125,11 @@ public:
     // Stop, then lets go of the device.
     virtual void Close() noexcept = 0;
 };
+
+// The outputs without a device. Offline mixes one block (the request's blockFrames, or 256) per Update on the calling
+// thread and never skips. NoSound mixes on its own thread at the pace of the system clock, as a device would ask it
+// to: when that thread stands still for longer than its buffer, the frames in between are skipped.
+[[nodiscard]] std::unique_ptr<IAudioOutput> CreateOfflineAudioOutput();
+[[nodiscard]] std::unique_ptr<IAudioOutput> CreateNoSoundAudioOutput();
 
 } // namespace PhantomCore
