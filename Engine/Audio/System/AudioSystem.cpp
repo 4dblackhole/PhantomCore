@@ -343,7 +343,8 @@ AudioClockSnapshot AudioSystem::CaptureClockSnapshot() noexcept
         SampleRate(),
         counter.QuadPart,
         frequency.QuadPart,
-        clock.smoothed};
+        clock.smoothed,
+        backend_ != nullptr ? backend_->OutputLatencyFrames() : 0};
 }
 
 std::variant<std::unique_ptr<AudioClip>, std::string> AudioSystem::LoadSound(

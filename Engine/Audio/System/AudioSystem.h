@@ -193,6 +193,11 @@ public:
         static_cast<void>(performanceCounterTicks);
         return AudioMixerClockEstimate{DspClock(), false};
     }
+    // AudioClockSnapshot::outputLatencyFrames. A backend that cannot observe its device reports 0.
+    [[nodiscard]] virtual std::uint32_t OutputLatencyFrames() const noexcept
+    {
+        return 0;
+    }
     [[nodiscard]] virtual std::variant<std::unique_ptr<IAudioBusBackend>, std::string> CreateBus(
         std::string_view name,
         IAudioBusBackend* parent) = 0;
@@ -207,6 +212,15 @@ using AudioClipBackendFactory = std::variant<std::unique_ptr<IAudioClipBackend>,
 [[nodiscard]] std::unique_ptr<IAudioBackend> CreateFmodAudioBackend();
 [[nodiscard]] std::variant<std::unique_ptr<IAudioClipBackend>, std::string>
     CreateFmodAudioClipBackend(
+        IAudioBackend& backend,
+        const std::filesystem::path& path,
+        AudioLoadMode loadMode);
+// The engine's own mixer and outputs in place of FMOD, given to AudioSystem::Initialize as a pair. It has the Offline
+// and NoSound outputs: a device output is refused with a reason, so the fallback ends at NoSound. Buses take no
+// effects yet. Every clip is decoded whole into memory.
+[[nodiscard]] std::unique_ptr<IAudioBackend> CreateMixerAudioBackend();
+[[nodiscard]] std::variant<std::unique_ptr<IAudioClipBackend>, std::string>
+    CreateMixerAudioClipBackend(
         IAudioBackend& backend,
         const std::filesystem::path& path,
         AudioLoadMode loadMode);

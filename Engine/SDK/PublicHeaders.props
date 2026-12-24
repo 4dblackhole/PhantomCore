@@ -15,6 +15,7 @@
     <CorePublicHeader Include="Engine\Audio\Processing\TimeStretch.h" />
     <CorePublicHeader Include="Engine\Audio\Output\AudioOutput.h" />
     <CorePublicHeader Include="Engine\Audio\Output\AudioOutputPacer.h" />
+    <CorePublicHeader Include="Engine\Audio\Output\AudioStreamHandover.h" />
     <CorePublicHeader Include="Engine\Audio\Output\Wasapi\DeviceSampleWriter.h" />
     <CorePublicHeader Include="Engine\Audio\Output\Wasapi\SharedBufferTimeline.h" />
     <CorePublicHeader Include="Engine\Audio\Output\Wasapi\WasapiSharedOutput.h" />
