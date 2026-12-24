@@ -771,8 +771,9 @@ namespace
         std::optional<std::uint64_t> held;
         for (const TimelineRecord::Entry& entry : entries.first(beforeChange))
             held = entry.place ? entry.place : held;
-        const auto resumed = std::ranges::find_if(entries.subspan(beforeResume), placed);
-        Require(held.has_value() && resumed != entries.end(), "The paused voice must sound before the pause and after the resume.");
+        const std::span<const TimelineRecord::Entry> afterResume = entries.subspan(beforeResume);
+        const auto resumed = std::ranges::find_if(afterResume, placed);
+        Require(held.has_value() && resumed != afterResume.end(), "The paused voice must sound before the pause and after the resume.");
         Require(std::ranges::none_of(entries.subspan(beforeChange, beforeResume - beforeChange), placed), "A paused voice must be silent.");
         const std::uint64_t before = held.value_or(0);
         const std::uint64_t place = resumed->place.value_or(0);
