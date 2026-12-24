@@ -152,4 +152,18 @@
   <ItemGroup>
     <ClInclude Include="Backend\Fmod\FmodError.h" />
   </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Output\Wasapi\DeviceSampleWriter.h" />
+    <ClInclude Include="Output\Wasapi\SharedBufferTimeline.h" />
+    <ClInclude Include="Output\Wasapi\WasapiDevices.h" />
+    <ClInclude Include="Output\Wasapi\WasapiError.h" />
+    <ClInclude Include="Output\Wasapi\WasapiSharedOutput.h" />
+    <ClInclude Include="Output\Wasapi\WasapiSharedStream.h" />
+    <ClCompile Include="Output\Wasapi\DeviceSampleWriter.cpp" />
+    <ClCompile Include="Output\Wasapi\SharedBufferTimeline.cpp" />
+    <ClCompile Include="Output\Wasapi\WasapiDevices.cpp" />
+    <ClCompile Include="Output\Wasapi\WasapiError.cpp" />
+    <ClCompile Include="Output\Wasapi\WasapiSharedOutput.cpp" />
+    <ClCompile Include="Output\Wasapi\WasapiSharedStream.cpp" />
+  </ItemGroup>
 </Project>

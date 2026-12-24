@@ -400,6 +400,20 @@
     <ClInclude Include="..\Audio\Backend\Fmod\FmodError.h" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="..\Audio\Output\Wasapi\DeviceSampleWriter.h" />
+    <ClInclude Include="..\Audio\Output\Wasapi\SharedBufferTimeline.h" />
+    <ClInclude Include="..\Audio\Output\Wasapi\WasapiDevices.h" />
+    <ClInclude Include="..\Audio\Output\Wasapi\WasapiError.h" />
+    <ClInclude Include="..\Audio\Output\Wasapi\WasapiSharedOutput.h" />
+    <ClInclude Include="..\Audio\Output\Wasapi\WasapiSharedStream.h" />
+    <ClCompile Include="..\Audio\Output\Wasapi\DeviceSampleWriter.cpp" />
+    <ClCompile Include="..\Audio\Output\Wasapi\SharedBufferTimeline.cpp" />
+    <ClCompile Include="..\Audio\Output\Wasapi\WasapiDevices.cpp" />
+    <ClCompile Include="..\Audio\Output\Wasapi\WasapiError.cpp" />
+    <ClCompile Include="..\Audio\Output\Wasapi\WasapiSharedOutput.cpp" />
+    <ClCompile Include="..\Audio\Output\Wasapi\WasapiSharedStream.cpp" />
+  </ItemGroup>
+  <ItemGroup>
     <ClInclude Include="..\Math\Math.h" />
     <ClInclude Include="..\Math\DirectXMathBridge.h" />
     <ClCompile Include="..\Math\Math.cpp" />

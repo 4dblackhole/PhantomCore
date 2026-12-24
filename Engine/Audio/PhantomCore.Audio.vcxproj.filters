@@ -155,4 +155,19 @@
   <ItemGroup>
     <ClInclude Include="Backend\Fmod\FmodError.h"><Filter>Backend\Fmod</Filter></ClInclude>
   </ItemGroup>
+  <ItemGroup>
+    <Filter Include="Output\Wasapi" />
+    <ClInclude Include="Output\Wasapi\DeviceSampleWriter.h"><Filter>Output\Wasapi</Filter></ClInclude>
+    <ClInclude Include="Output\Wasapi\SharedBufferTimeline.h"><Filter>Output\Wasapi</Filter></ClInclude>
+    <ClInclude Include="Output\Wasapi\WasapiDevices.h"><Filter>Output\Wasapi</Filter></ClInclude>
+    <ClInclude Include="Output\Wasapi\WasapiError.h"><Filter>Output\Wasapi</Filter></ClInclude>
+    <ClInclude Include="Output\Wasapi\WasapiSharedOutput.h"><Filter>Output\Wasapi</Filter></ClInclude>
+    <ClInclude Include="Output\Wasapi\WasapiSharedStream.h"><Filter>Output\Wasapi</Filter></ClInclude>
+    <ClCompile Include="Output\Wasapi\DeviceSampleWriter.cpp"><Filter>Output\Wasapi</Filter></ClCompile>
+    <ClCompile Include="Output\Wasapi\SharedBufferTimeline.cpp"><Filter>Output\Wasapi</Filter></ClCompile>
+    <ClCompile Include="Output\Wasapi\WasapiDevices.cpp"><Filter>Output\Wasapi</Filter></ClCompile>
+    <ClCompile Include="Output\Wasapi\WasapiError.cpp"><Filter>Output\Wasapi</Filter></ClCompile>
+    <ClCompile Include="Output\Wasapi\WasapiSharedOutput.cpp"><Filter>Output\Wasapi</Filter></ClCompile>
+    <ClCompile Include="Output\Wasapi\WasapiSharedStream.cpp"><Filter>Output\Wasapi</Filter></ClCompile>
+  </ItemGroup>
 </Project>
