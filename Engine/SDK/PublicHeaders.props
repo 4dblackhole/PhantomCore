@@ -13,6 +13,8 @@
     <CorePublicHeader Include="Engine\Audio\Decode\PcmBlockStream.h" />
     <CorePublicHeader Include="Engine\Audio\Decode\BackgroundRelease.h" />
     <CorePublicHeader Include="Engine\Audio\Processing\TimeStretch.h" />
+    <CorePublicHeader Include="Engine\Audio\Output\AudioOutput.h" />
+    <CorePublicHeader Include="Engine\Audio\Mixer\AudioMixer.h" />
     <CorePublicHeader Include="Engine\Audio\System\SampleChannelRing.h" />
     <CorePublicHeader Include="Engine\Audio\System\AudioPlayback.h" />
     <CorePublicHeader Include="Engine\Audio\System\AudioMixerClock.h" />
