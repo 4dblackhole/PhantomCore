@@ -25,7 +25,7 @@ $buildConfigurations = @('Debug', 'Release', 'QA')
 # 장치 옵션. 직접 돌리지 않는 옵션(자식 프로세스용, 인자가 필요한 것, 측정)은 $deviceOptionsNotRun에 두고 3단계가 둘을 합친 목록을 코드와 맞춥니다.
 $deviceOptions = @('--input-state', '--texture-lifetime', '--text-rendering', '--text-boundaries', '--text-caret', '--text-pixels',
     '--window-width', '--visual2d-pixels', '--pixel-images', '--file-images', '--image-readback', '--draw-statistics',
-    '--heap-binds', '--render-rate', '--scene-manager', '--window-control', '--audio-clock', '--headless-error',
+    '--heap-binds', '--render-rate', '--scene-manager', '--window-control', '--audio-clock', '--wasapi-output', '--headless-error',
     '--device-loss', '--main-loop-watch', '--background-work', '--thrown-exceptions', '--crash-dump', '--pcm-blocks',
     '--block-playback', '--audio-pcm', '--graphics-options', '--image-mipmaps', '--image-leases', '--image-files',
     '--pointer-claim', '--sample-channels', '--engine-contracts', '--offscreen-frames', '--offline-audio', '--mixer-backend', '--video-files')
