@@ -113,6 +113,7 @@
     <ClInclude Include="..\Audio\System\SampleChannelRing.h"><Filter>Audio\System</Filter></ClInclude>
     <ClInclude Include="..\Audio\System\AudioMixerClock.h"><Filter>Audio\System</Filter></ClInclude>
     <ClInclude Include="..\Audio\Output\AudioOutput.h"><Filter>Audio\Output</Filter></ClInclude>
+    <ClInclude Include="..\Audio\Output\AudioOutputPacer.h"><Filter>Audio\Output</Filter></ClInclude>
     <ClInclude Include="..\Audio\Mixer\AudioMixer.h"><Filter>Audio\Mixer</Filter></ClInclude>
     <ClInclude Include="..\Audio\Mixer\FixedStorage.h"><Filter>Audio\Mixer</Filter></ClInclude>
     <ClInclude Include="..\Audio\Mixer\MixerResampler.h"><Filter>Audio\Mixer</Filter></ClInclude>
@@ -235,6 +236,7 @@
     <ClCompile Include="..\Audio\System\AudioMixerClock.cpp"><Filter>Audio\System</Filter></ClCompile>
     <ClCompile Include="..\Audio\Mixer\AudioMixer.cpp"><Filter>Audio\Mixer</Filter></ClCompile>
     <ClCompile Include="..\Audio\Mixer\MixerResampler.cpp"><Filter>Audio\Mixer</Filter></ClCompile>
+    <ClCompile Include="..\Audio\Output\DevicelessAudioOutput.cpp"><Filter>Audio\Output</Filter></ClCompile>
     <ClCompile Include="..\Audio\System\AudioPlaybackManager.cpp"><Filter>Audio\System</Filter></ClCompile>
     <ClCompile Include="..\Audio\System\AudioSystem.cpp"><Filter>Audio\System</Filter></ClCompile>
     <ClCompile Include="..\Audio\Backend\Fmod\FmodAudioBackend.cpp"><Filter>Audio\Backend\Fmod</Filter></ClCompile>

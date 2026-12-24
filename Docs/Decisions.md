@@ -73,8 +73,17 @@
 
 - **ENG-06.1** Visual2D의 노드·컴포넌트·입력 라우팅·9개 앵커·surface UV 매핑은 backend-neutral이다. D3D12 그리기는 `Engine/Graphics.D3D12/Visual2D`에 둔다.
 - **ENG-06.2** (구현 선택) 월드 표시는 `Visual2DCanvas`를 조합하고 상속하지 않는다.
+- **ENG-06.3** 자체 믹서(`AudioMixer`)와 출력(`IAudioOutput`)을 FMOD와 나란히 둔다. 기본 백엔드는 FMOD다. 기본을 바꾸거나 FMOD를 빼는 것은 사용자 결정이 먼저다.
+- **ENG-06.4** 믹서의 시계는 장치 시각이다. 장치가 낼 소리 없이 지나간 프레임(`AudioOutputBlock::skippedFrames`)은 출력이 알리고,
+  믹서는 그만큼 건너뛴다. 밀린 소리를 늦게 이어 붙이지 않는다.
+- **ENG-06.5** 믹서의 sample rate는 출력이 연 장치의 것이다. rate가 다른 음원은 voice마다 리샘플한다.
+- **ENG-06.6** 믹서 스레드(`IAudioOutputSource::Render`)는 lock·할당·대기를 하지 않는다. Client 스레드의 변경은 고정 크기 큐로 보내고
+  다음 블록의 시작에 적용한다. 믹서가 쓸 메모리는 만들 때 모두 잡는다.
+- **ENG-06.7** (구현 선택) 믹서는 늘 stereo float로 섞는다. 장치의 채널 배치와 샘플 형식은 출력이 맞춘다.
+- **ENG-06.8** (구현 선택) voice가 모두 쓰이는 중이거나 명령 큐가 가득이면 새 요청을 이유와 함께 거절한다. 울리던 소리를 끊어 자리를 만들지 않는다.
+  정지와 bus 파괴는 거절하지 않고 자리가 날 때 보낸다.
 
-상세: [Visual2DArchitecture](Visual2DArchitecture.md), [AudioPlayback](AudioPlayback.md).
+상세: [Visual2DArchitecture](Visual2DArchitecture.md), [AudioPlayback](AudioPlayback.md), [AudioOutput](AudioOutput.md#자체-믹서와-출력).
 
 ## ENG-07 검증
 

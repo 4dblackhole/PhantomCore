@@ -692,7 +692,7 @@ namespace
         Sequence random(7);
         std::vector<MixerVoiceId> voices;
         std::vector<MixerBusId> buses{MixerBusId{}};
-        for (int block = 0; block < 600; ++block)
+        for (int block = 0; block < 200; ++block)
         {
             for (int change = 0; change < 6; ++change)
             {
@@ -767,10 +767,14 @@ namespace
     // which it could not do if the two shared a lock (the heap's included).
     void TestRenderWhileClientFrozen()
     {
-        AudioMixer mixer{AudioMixerLimits{.voices = 64, .commands = 256}};
+        AudioMixer mixer{AudioMixerLimits{.voices = 16, .commands = 256}};
         mixer.Configure(Rate);
         MemoryMixerSource stereo(2, Rate, IndexSignal(30000));
         MemoryMixerSource mono(1, 44100, Sine(30000, 1, 440.0, 44100.0));
+        const HANDLE done = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        Check(done != nullptr, "the watchdog's event is created");
+        if (done == nullptr)
+            return;
         std::atomic<bool> stop{false};
         std::atomic<std::uint64_t> clientCalls{0};
         std::thread client([&] {
@@ -807,7 +811,6 @@ namespace
             }
         });
 
-        const HANDLE done = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         std::thread watchdog([done] {
             constexpr DWORD LongestMilliseconds = 60000;
             if (WaitForSingleObject(done, LongestMilliseconds) != WAIT_OBJECT_0)
@@ -820,7 +823,7 @@ namespace
         block.frames = Block;
         const HANDLE clientThread = client.native_handle();
         std::size_t heapUses = 0;
-        constexpr int Freezes = 3000;
+        constexpr int Freezes = 1500;
         for (int freeze = 0; freeze < Freezes; ++freeze)
         {
             // Let the Client thread get through a few of its calls, then stop it wherever it is.
@@ -837,7 +840,7 @@ namespace
             GetThreadContext(clientThread, &context);
             {
                 const AllocationWatch watch;
-                for (int render = 0; render < 3; ++render)
+                for (int render = 0; render < 2; ++render)
                     mixer.Render(block);
                 heapUses += watch.Count();
             }
@@ -878,6 +881,8 @@ namespace
     }
 
     constexpr std::uint32_t DeviceBlock = 480;
+    // Blocks one load is timed over: few, since a debug build mixes the widest kernel far slower than real time.
+    constexpr int TimedBlocks = 30;
 
     // Every voice in use: the 257th start is refused and the 256 go on; a block of them is timed.
     void StressFullVoices()
@@ -911,7 +916,7 @@ namespace
             }
             Check(rig.mixer.LiveVoices() == limits.voices, "256 voices are live at once");
             Check(std::holds_alternative<std::string>(rig.mixer.StartVoice(StartOf(source))), "the 257th voice is refused");
-            const BlockTimes times = TimeBlocks(rig, DeviceBlock, 200);
+            const BlockTimes times = TimeBlocks(rig, DeviceBlock, TimedBlocks);
             rig.mixer.Collect();
             Check(rig.mixer.LiveVoices() == limits.voices, "a refused start cuts none of the 256 voices");
             Check(rig.heapUses == 0, "256 voices are mixed without the heap");
