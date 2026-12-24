@@ -60,6 +60,10 @@ PixelInput VSMain(uint vertexId : SV_VertexID, uint instanceId : SV_InstanceID)
 }
 
 static const uint NoTextureIndex = 0xFFFFFFFFu;
+// VisualInstance::Duotone.z bit: the texel's dark and light draw in two colours (ImageDuotone).
+static const uint DuotoneEnabled = 1u << 24;
+// The smallest step of a packed level, so a level of zero or two equal levels still divide.
+static const float PackedUnitStep = 1.0F / 255.0F;
 
 struct VisualInstance
 {
@@ -71,7 +75,9 @@ struct VisualInstance
     float4 RoundedRectLocal;
     float CornerRadiusLocal;
     uint TextureIndex;
-    uint2 Padding;
+    // ImageDuotone as PackedDuotone (Visual2DRendering.cpp): the dark colour, the light colour and the levels.
+    uint3 Duotone;
+    uint3 Padding;
 };
 
 StructuredBuffer<VisualInstance> VisualInstances : register(t0);
@@ -88,6 +94,7 @@ struct ImagePixelInput
     nointerpolation float4 RoundedRectLocal : TEXCOORD3;
     nointerpolation float CornerRadiusLocal : TEXCOORD4;
     float2 RoundedPosition : TEXCOORD5;
+    nointerpolation uint3 Duotone : TEXCOORD6;
 };
 
 ImagePixelInput ImageVSMain(
@@ -120,12 +127,39 @@ ImagePixelInput ImageVSMain(
         visual.UvTransform.zw;
     output.Color = visual.Color;
     output.TextureIndex = visual.TextureIndex;
+    output.Duotone = visual.Duotone;
     output.ClipRectPixels = visual.ClipRectPixels;
     output.RoundedRectLocal = visual.RoundedRectLocal;
     output.CornerRadiusLocal = visual.CornerRadiusLocal;
     output.RoundedPosition =
         (Corners[vertexId] - 0.5F) * visual.RoundedRectLocal.zw;
     return output;
+}
+
+// Four bytes as 0..1 each, the lowest byte first.
+float4 UnpackUnits(uint packed)
+{
+    return float4(
+        packed & 0xFFu,
+        (packed >> 8) & 0xFFu,
+        (packed >> 16) & 0xFFu,
+        (packed >> 24) & 0xFFu) * PackedUnitStep;
+}
+
+// The texel in the two colours of an ImageDuotone: its luminance picks the colour, its alpha the shape.
+float4 DuotoneColor(float4 texel, uint3 packed)
+{
+    const float4 dark = UnpackUnits(packed.x);
+    const float4 light = UnpackUnits(packed.y);
+    // Dark level, light level, opaque alpha.
+    const float3 levels = UnpackUnits(packed.z).xyz;
+    const float luminance = dot(texel.rgb, float3(0.2126F, 0.7152F, 0.0722F));
+    const float4 mapped = lerp(
+        dark,
+        light,
+        saturate((luminance - levels.x) / max(levels.y - levels.x, PackedUnitStep)));
+    const float shape = saturate(texel.a / max(levels.z, PackedUnitStep));
+    return float4(mapped.rgb, mapped.a * shape);
 }
 
 float4 ImagePSMain(ImagePixelInput input) : SV_TARGET
@@ -151,9 +185,15 @@ float4 ImagePSMain(ImagePixelInput input) : SV_TARGET
         return input.Color;
     }
 
-    return VisualTextures[NonUniformResourceIndex(input.TextureIndex)].Sample(
+    const float4 texel = VisualTextures[NonUniformResourceIndex(input.TextureIndex)].Sample(
         VisualSampler,
-        input.Uv) * input.Color;
+        input.Uv);
+    if ((input.Duotone.z & DuotoneEnabled) != 0u)
+    {
+        return DuotoneColor(texel, input.Duotone) * input.Color;
+    }
+
+    return texel * input.Color;
 }
 
 float4 PSMain(PixelInput input) : SV_TARGET

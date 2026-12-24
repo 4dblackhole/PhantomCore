@@ -20,6 +20,11 @@ public:
     void SetStyle(const VisualStyle& style) noexcept;
     void SetImage(ImageHandle image) noexcept;
     void SetTint(Color tint) noexcept;
+    [[nodiscard]] const std::optional<ImageDuotone>& Duotone() const noexcept;
+    // Draws the image in two colours by its dark and light instead of its own colours (ImageDuotone); the tint
+    // multiplies the result as before. Equal colours draw the image's shape in one colour. A colour fill without an
+    // image is not changed, and nullopt draws the image's own colours again.
+    void SetDuotone(std::optional<ImageDuotone> duotone) noexcept;
     [[nodiscard]] float CornerRadius() const noexcept;
     // Radius is measured in the node's local Canvas units. It applies to
     // both solid fills and images without changing layout or batching.
@@ -47,6 +52,7 @@ private:
     Float2 uvOffset_{};
     float cornerRadius_{};
     ImageSlices slices_{};
+    std::optional<ImageDuotone> duotone_{};
 };
 
 class TextVisualComponent final : public Visual2DComponent
