@@ -210,6 +210,15 @@ using AudioClipBackendFactory = std::variant<std::unique_ptr<IAudioClipBackend>,
         IAudioBackend& backend,
         const std::filesystem::path& path,
         AudioLoadMode loadMode);
+// The engine's own mixer and outputs in place of FMOD, given to AudioSystem::Initialize as a pair. It has the Offline
+// and NoSound outputs: a device output is refused with a reason, so the fallback ends at NoSound. Buses take no
+// effects yet. Every clip is decoded whole into memory.
+[[nodiscard]] std::unique_ptr<IAudioBackend> CreateMixerAudioBackend();
+[[nodiscard]] std::variant<std::unique_ptr<IAudioClipBackend>, std::string>
+    CreateMixerAudioClipBackend(
+        IAudioBackend& backend,
+        const std::filesystem::path& path,
+        AudioLoadMode loadMode);
 
 // Public backend-neutral service exposed to the rest of the engine. It
 // owns the backend and temporarily retains clips explicitly retired by

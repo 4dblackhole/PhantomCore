@@ -93,6 +93,12 @@
     <ClCompile Include="Mixer\AudioMixer.cpp" />
     <ClCompile Include="Mixer\MixerResampler.cpp" />
     <ClCompile Include="Output\DevicelessAudioOutput.cpp" />
+    <ClCompile Include="Backend\Mixer\MixerAudioBackend.cpp" />
+    <ClCompile Include="Backend\Mixer\MixerAudioClip.cpp" />
+    <ClCompile Include="Backend\Mixer\MixerCore.cpp" />
+    <ClInclude Include="Backend\Mixer\MixerAudioBackend.h" />
+    <ClInclude Include="Backend\Mixer\MixerCore.h" />
+    <ClInclude Include="Processing\StretchedVoice.h" />
     <ClCompile Include="System\AudioPlaybackManager.cpp" />
     <ClCompile Include="System\AudioSystem.cpp" />
     <ClCompile Include="Backend\Fmod\FmodAudioBackend.cpp" />
@@ -113,6 +119,8 @@
     <ClInclude Include="Backend\Fmod\FmodPcmClip.h" />
     <ClCompile Include="Decode\AudioPcmDecoder.cpp" />
     <ClCompile Include="Decode\PcmBlockStream.cpp" />
+    <ClCompile Include="Decode\PcmSourceLoad.cpp" />
+    <ClInclude Include="Decode\PcmSourceLoad.h" />
     <ClCompile Include="Decode\BackgroundRelease.cpp" />
     <ClCompile Include="Decode\Submodules\Mp3Decode.cpp"><AdditionalOptions>/external:I&quot;$(ProjectDir)ThirdParty\dr_libs&quot; %(AdditionalOptions)</AdditionalOptions><ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel></ClCompile>
     <ClCompile Include="Decode\Submodules\Mp3Seekable.cpp"><AdditionalOptions>/external:I&quot;$(ProjectDir)ThirdParty\dr_libs&quot; %(AdditionalOptions)</AdditionalOptions><ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel></ClCompile>
