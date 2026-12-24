@@ -125,7 +125,11 @@ function Test-DeviceOptionList {
 
 function Invoke-Test([string]$Name, [string]$Exe, [string]$Option, [string]$Log) {
     if (-not (Test-Path -LiteralPath $Exe)) { Add-Result $Name $false "missing $Exe"; return }
-    if ($Option) { & $Exe $Option *> $Log } else { & $Exe *> $Log }
+    # 테스트가 stderr에 쓰면 PowerShell 5.1이 그 줄을 오류 레코드로 만든다. 'Stop'이면 스크립트가 거기서 끝나므로
+    # 이 함수 안에서만 'Continue'로 두고, 레코드를 글자로 바꿔 stdout과 같은 로그에 적는다. 결과는 종료 코드로만 판단한다.
+    $ErrorActionPreference = 'Continue'
+    $arguments = @(if ($Option) { $Option })
+    & $Exe @arguments 2>&1 | ForEach-Object { "$_" } | Out-File -LiteralPath $Log
     $code = $LASTEXITCODE
     Add-Result $Name ($code -eq 0) $(if ($code -ne 0) { "exit $code, log: $Log" } else { '' })
 }
