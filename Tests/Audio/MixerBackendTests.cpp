@@ -5,14 +5,19 @@
 #include "PhantomCore.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <iomanip>
 #include <iostream>
 #include <memory>
 #include <numbers>
+#include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -126,7 +131,16 @@ namespace
         std::function<void(Rig&, std::uint32_t)> step;
         // Script times (frames) where something changes.
         std::vector<std::uint64_t> changes;
+        // The most the two backends may differ, in dBFS: away from the changes, and near them (0: only reported).
+        double steadyLimit{-90.0};
+        double changingLimit{0.0};
     };
+    // The same samples from both backends.
+    constexpr double SameSamples = -90.0;
+    // Linear interpolation against a windowed sinc on a 1 kHz and a 1.5 kHz tone at half scale.
+    constexpr double ResampledLimit = -45.0;
+    // Two 64-frame ramps that start on the same frame.
+    constexpr double RampLimit = -40.0;
     constexpr std::uint32_t ScenarioBlocks = 60;
 
     [[nodiscard]] AudioPlaybackSettings At(const Rig& rig, const std::uint64_t time)
@@ -218,10 +232,17 @@ namespace
         };
         std::vector<Scenario> scenarios;
         scenarios.push_back({"scheduled start, stereo 48000", 2, 48000, AudioLoadMode::Sample, scheduled, {1000}});
+        scenarios.back().changingLimit = SameSamples;
         scenarios.push_back({"scheduled start, mono 48000", 1, 48000, AudioLoadMode::Sample, scheduled, {1000}});
+        scenarios.back().changingLimit = SameSamples;
         scenarios.push_back({"scheduled start, six channels", 6, 48000, AudioLoadMode::Sample, scheduled, {1000}});
+        scenarios.back().changingLimit = SameSamples;
+        // FMOD resamples by linear interpolation and the mixer with a windowed sinc, so these two differ by the
+        // error of the interpolation.
         scenarios.push_back({"resampled from 44100", 2, 44100, AudioLoadMode::Sample, scheduled, {1000}});
+        scenarios.back().steadyLimit = ResampledLimit;
         scenarios.push_back({"stream, scheduled start", 2, 48000, AudioLoadMode::Stream, scheduled, {1000}});
+        scenarios.back().changingLimit = SameSamples;
         scenarios.push_back({"start at once", 2, 48000, AudioLoadMode::Sample,
                              [](Rig& rig, const std::uint32_t block)
                              {
@@ -229,6 +250,7 @@ namespace
                                      Play(rig, AudioPlaybackSettings{});
                              },
                              {2 * Block}});
+        scenarios.back().changingLimit = SameSamples;
         scenarios.push_back({"start position 250 ms", 2, 48000, AudioLoadMode::Sample,
                              [](Rig& rig, const std::uint32_t block)
                              {
@@ -249,6 +271,7 @@ namespace
                                  Play(rig, settings);
                              },
                              {1000, 5000}});
+        scenarios.back().changingLimit = SameSamples;
         scenarios.push_back({"pitch 1.5", 2, 48000, AudioLoadMode::Sample,
                              [](Rig& rig, const std::uint32_t block)
                              {
@@ -259,6 +282,7 @@ namespace
                                  Play(rig, settings);
                              },
                              {1000}});
+        scenarios.back().steadyLimit = ResampledLimit;
         scenarios.push_back({"volume change", 2, 48000, AudioLoadMode::Sample,
                              [scheduled](Rig& rig, const std::uint32_t block)
                              {
@@ -267,6 +291,7 @@ namespace
                                      Expect(rig.voice->SetVolume(0.25F), "volume");
                              },
                              {1000, 20 * Block}});
+        scenarios.back().changingLimit = RampLimit;
         scenarios.push_back({"pause and resume", 2, 48000, AudioLoadMode::Sample,
                              [scheduled](Rig& rig, const std::uint32_t block)
                              {
@@ -293,6 +318,7 @@ namespace
                                      Expect(rig.voice->Restart(At(rig, 21 * Block), nullptr), "restart");
                              },
                              {1000, 21 * Block}});
+        scenarios.back().changingLimit = SameSamples;
         scenarios.push_back({"stream restart (place moves)", 2, 48000, AudioLoadMode::Stream,
                              [scheduled](Rig& rig, const std::uint32_t block)
                              {
@@ -304,6 +330,7 @@ namespace
                                  Expect(rig.voice->Restart(settings, nullptr), "restart");
                              },
                              {1000, 20 * Block}});
+        scenarios.back().changingLimit = SameSamples;
         scenarios.push_back({"bus volume and mute", 2, 48000, AudioLoadMode::Sample,
                              [](Rig& rig, const std::uint32_t block)
                              {
@@ -322,24 +349,44 @@ namespace
                                      Expect(rig.bus->SetMuted(false), "unmute");
                              },
                              {1000, 20 * Block, 30 * Block, 40 * Block}});
+        scenarios.back().changingLimit = RampLimit;
         return scenarios;
     }
 
     // Runs every script through both backends and prints how far the mixes are apart. What the two are known to do
     // alike is required; the rest is a number to read.
-    void CompareWithFmod()
+    void Dump(const char* const folder, const char* const backend, const Scenario& scenario,
+              const std::vector<float>& made)
+    {
+        if (folder == nullptr)
+            return;
+        std::string name = std::string(backend) + "-" + scenario.name + ".f32";
+        std::ranges::replace_if(name, [](const char letter) { return letter == ' ' || letter == ',' || letter == '('; }, '_');
+        std::erase(name, ')');
+        std::ofstream file(std::filesystem::path(folder) / name, std::ios::binary);
+        file.write(reinterpret_cast<const char*>(made.data()), static_cast<std::streamsize>(made.size() * sizeof(float)));
+    }
+
+    void CompareWithFmod(const char* const dumpFolder)
     {
         std::cout << std::fixed << std::setprecision(1);
         for (const Scenario& scenario : Scenarios())
         {
             const std::vector<float> fmod = Run(scenario, false);
             const std::vector<float> mixer = Run(scenario, true);
+            Dump(dumpFolder, "fmod", scenario, fmod);
+            Dump(dumpFolder, "mixer", scenario, mixer);
             const Difference difference = Compare(scenario, fmod, mixer);
             std::cout << "parity | " << scenario.name << " | onset FMOD " << difference.fmodOnset << ", mixer "
                       << difference.mixerOnset << " | steady " << Decibels(difference.steady) << " dBFS | near changes "
                       << Decibels(difference.changing) << " dBFS | frames over -60 dBFS " << difference.noticeable
                       << " | peak FMOD " << Decibels(difference.fmodPeak) << ", mixer " << Decibels(difference.mixerPeak)
                       << " dBFS\n";
+            const std::string name = scenario.name;
+            Require(std::abs(difference.fmodOnset - difference.mixerOnset) <= 2, name + ": the sound must start on the same frame.");
+            Require(Decibels(difference.steady) <= scenario.steadyLimit, name + ": the mixes must be alike away from the changes.");
+            const bool changesAlike = scenario.changingLimit == 0.0 || Decibels(difference.changing) <= scenario.changingLimit;
+            Require(changesAlike, name + ": the mixes must be alike near the changes.");
         }
     }
 
@@ -488,6 +535,203 @@ namespace
     }
 
     // A request for a device output ends at NoSound, which mixes by itself at the clock's pace.
+    // A stream voice restarted while the mixer has ended its sound and the Client has not collected that yet: the
+    // restart is accepted, so it must sound. No Update runs between the restarts, as in the part of a frame between
+    // the mixer ending a sound and the next AudioSystem::Update.
+    void StreamRestartAlwaysSounds()
+    {
+        // 300 frames, a little more than a block: one loud frame, then a quiet tail.
+        constexpr std::int16_t Loud = 24576;
+        constexpr std::int16_t Quiet = 4096;
+        std::vector<std::int16_t> click(300 * 2, Quiet);
+        click[0] = Loud;
+        click[1] = Loud;
+        const TemporaryWave wave("mixer-click", 2, 48000, click);
+        Rig rig;
+        Start(rig, true, AudioOutputBackend::NoSound, 16);
+        Load(rig, wave.path, AudioLoadMode::Stream);
+        Play(rig, AudioPlaybackSettings{});
+        constexpr int Restarts = 40;
+        for (int round = 0; round < Restarts; ++round)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(40));
+            Expect(rig.voice->Restart(AudioPlaybackSettings{}, nullptr), "restart");
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        // Stops the output's thread, which writes the record.
+        rig.audio.Shutdown();
+        const auto loudSamples = std::ranges::count_if(rig.record.mixed, [](const float sample) { return sample > 0.5F; });
+        Require(loudSamples == (Restarts + 1) * 2, "Every accepted start must sound: " + std::to_string(loudSamples / 2) + " sounds for " +
+                                                       std::to_string(Restarts + 1) + " starts.");
+    }
+
+    // A sound whose samples say where it is: frame f is (f % 16384) + 1 on the left and (f / 16384) + 1 on the right,
+    // in 16-bit steps, so silence and a sample in a ramp are told apart from a place.
+    constexpr std::uint32_t CounterWrap = 16384;
+    constexpr float SixteenBitSteps = 32768.0F;
+
+    [[nodiscard]] std::vector<std::int16_t> Counter(const std::uint32_t frames)
+    {
+        std::vector<std::int16_t> samples(static_cast<std::size_t>(frames) * 2);
+        for (std::uint32_t frame = 0; frame < frames; ++frame)
+        {
+            samples[static_cast<std::size_t>(frame) * 2] = static_cast<std::int16_t>(frame % CounterWrap + 1);
+            samples[static_cast<std::size_t>(frame) * 2 + 1] = static_cast<std::int16_t>(frame / CounterWrap + 1);
+        }
+        return samples;
+    }
+
+    // Notes, block by block, the mixer's clock and the place of the counter sound in the block's last frame, and
+    // holds the output's thread still once when told to, as a device that is slow to give way would.
+    class TimelineRecord final : public IAudioMixObserver
+    {
+    public:
+        struct Entry
+        {
+            std::uint64_t clock{};
+            // Empty when the last frame is silent or in a ramp.
+            std::optional<std::uint64_t> place;
+        };
+
+        void OnMixed(const std::span<const float> samples, std::uint32_t) noexcept override
+        {
+            const std::size_t count = count_.load(std::memory_order_relaxed);
+            if (count < entries_.size() && samples.size() >= 2)
+            {
+                entries_[count] = Entry{backend != nullptr ? backend->DspClock() : 0,
+                                        PlaceOf(samples[samples.size() - 2], samples[samples.size() - 1])};
+                count_.store(count + 1, std::memory_order_release);
+            }
+            if (stall_.exchange(0) != 0)
+            {
+                stalling_.store(true, std::memory_order_release);
+                std::this_thread::sleep_for(std::chrono::milliseconds(StallMilliseconds));
+            }
+        }
+
+        // The entries written so far; they no longer change.
+        [[nodiscard]] std::span<const Entry> Entries() const noexcept
+        {
+            return std::span<const Entry>(entries_).first(count_.load(std::memory_order_acquire));
+        }
+        // Holds the next block for StallMilliseconds; returns once that block is being held.
+        void Stall()
+        {
+            stalling_.store(false);
+            stall_.store(1);
+            while (!stalling_.load(std::memory_order_acquire))
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+
+        static constexpr int StallMilliseconds = 600;
+        IAudioBackend* backend{};
+
+    private:
+        [[nodiscard]] static std::optional<std::uint64_t> PlaceOf(const float left, const float right) noexcept
+        {
+            const float low = left * SixteenBitSteps;
+            const float high = right * SixteenBitSteps;
+            const bool whole = std::abs(low - std::round(low)) < 0.001F && std::abs(high - std::round(high)) < 0.001F;
+            if (!whole || low < 0.5F || high < 0.5F)
+                return std::nullopt;
+            return static_cast<std::uint64_t>(std::llround(high) - 1) * CounterWrap + static_cast<std::uint64_t>(std::llround(low) - 1);
+        }
+
+        std::vector<Entry> entries_ = std::vector<Entry>(100000);
+        std::atomic<std::size_t> count_{};
+        std::atomic<int> stall_{};
+        std::atomic<bool> stalling_{};
+    };
+
+    [[nodiscard]] std::int64_t Ticks()
+    {
+        return std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+
+    // The output is changed while the old stream stands still for StallMilliseconds, as when a device is slow to
+    // close. The timeline must move on by that time: the clock stays with the system clock, a sounding voice is
+    // where the clock says, and a paused voice keeps its place.
+    void OutputChangeKeepsTheTimeline(const bool paused)
+    {
+        constexpr std::uint32_t Frames = 48000 * 6;
+        const TemporaryWave wave("mixer-counter", 2, 48000, Counter(Frames));
+        TimelineRecord record;
+        const std::unique_ptr<IAudioBackend> backend = CreateMixerAudioBackend();
+        record.backend = backend.get();
+        AudioConfig config;
+        config.preferredBackend = AudioOutputBackend::NoSound;
+        config.dspBufferLength = Block;
+        config.maxVirtualChannels = 8;
+        config.mixObserver = &record;
+        Expect(backend->Initialize(config), "initialize");
+        auto loaded = CreateMixerAudioClipBackend(*backend, wave.path, AudioLoadMode::Sample);
+        Require(std::holds_alternative<std::unique_ptr<IAudioClipBackend>>(loaded), "The counter sound must load.");
+        const std::unique_ptr<IAudioClipBackend> clip = std::move(std::get<std::unique_ptr<IAudioClipBackend>>(loaded));
+        static_cast<void>(clip->Poll());
+
+        // Half a second ahead, so the start clock is still to come when the mixer takes the voice.
+        const std::uint64_t startClock = backend->DspClock() + Rate / 2;
+        AudioPlaybackSettings settings;
+        settings.startDspClock = startClock;
+        auto played = clip->Play(settings, nullptr);
+        Require(std::holds_alternative<std::unique_ptr<IAudioVoiceBackend>>(played), "The counter sound must play.");
+        const std::unique_ptr<IAudioVoiceBackend> voice = std::move(std::get<std::unique_ptr<IAudioVoiceBackend>>(played));
+        std::this_thread::sleep_for(std::chrono::milliseconds(900));
+        if (paused)
+            Expect(voice->SetPaused(true), "pause");
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        const std::size_t beforeChange = record.Entries().size();
+
+        const std::int64_t ticksBefore = Ticks();
+        const std::uint64_t clockBefore = backend->DspClock();
+        record.Stall();
+        Expect(backend->SetDspBufferSize(Block * 2, 4), "change the block length");
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        const std::int64_t ticksAfter = Ticks();
+        const std::uint64_t clockAfter = backend->DspClock();
+        backend->Update();
+        const std::vector<std::string> records = backend->TakeRecords();
+        const std::size_t beforeResume = record.Entries().size();
+        if (paused)
+            Expect(voice->SetPaused(false), "resume");
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        const bool playing = voice->IsPlaying();
+        backend->Shutdown();
+
+        // The clock moved on with the system clock, the standstill included.
+        const double expected = static_cast<double>(ticksAfter - ticksBefore) * Rate / 1'000'000.0;
+        const double moved = static_cast<double>(clockAfter - clockBefore);
+        constexpr double Tolerance = 0.15 * Rate;
+        Require(std::abs(moved - expected) < Tolerance, "The clock must stay with the system clock when the output changes: it moved " +
+                                                            std::to_string(moved) + " frames in a time of " + std::to_string(expected) + ".");
+        Require(std::ranges::any_of(records, [](const std::string& line) { return line.find("while the output changed") != std::string::npos; }),
+                "The engine record must say that the timeline moved on.");
+        Require(playing, "The voice must go on when the output changes.");
+
+        const std::span<const TimelineRecord::Entry> entries = record.Entries();
+        const auto placed = [](const TimelineRecord::Entry& entry) { return entry.place.has_value(); };
+        if (!paused)
+        {
+            // Every block, before and after: the voice is where the clock says.
+            const auto onClock = [startClock](const TimelineRecord::Entry& entry) {
+                return !entry.place || *entry.place + startClock + 1 == entry.clock;
+            };
+            Require(std::ranges::all_of(entries, onClock), "A sounding voice must be where the clock says, also after the output changed.");
+            Require(std::ranges::any_of(entries.subspan(beforeResume), placed), "The voice must sound after the output changed.");
+            return;
+        }
+        // The last place before the pause, and the first after the resume.
+        std::optional<std::uint64_t> held;
+        for (const TimelineRecord::Entry& entry : entries.first(beforeChange))
+            held = entry.place ? entry.place : held;
+        const auto resumed = std::ranges::find_if(entries.subspan(beforeResume), placed);
+        Require(held.has_value() && resumed != entries.end(), "The paused voice must sound before the pause and after the resume.");
+        Require(std::ranges::none_of(entries.subspan(beforeChange, beforeResume - beforeChange), placed), "A paused voice must be silent.");
+        const std::uint64_t place = *resumed->place;
+        Require(place > *held && place - *held <= Block * 8, "A paused voice must keep its place when the output changes: it went from " +
+                                                                   std::to_string(*held) + " to " + std::to_string(place) + ".");
+    }
+
     void DeviceRequestFallsBack()
     {
         Rig rig;
@@ -503,7 +747,7 @@ namespace
     }
 }
 
-int TestMixerBackend()
+int TestMixerBackend(const char* const dumpFolder)
 {
     try
     {
@@ -511,7 +755,10 @@ int TestMixerBackend()
         LimitsAndLifetimes();
         LoadingAndStretch();
         DeviceRequestFallsBack();
-        CompareWithFmod();
+        StreamRestartAlwaysSounds();
+        OutputChangeKeepsTheTimeline(false);
+        OutputChangeKeepsTheTimeline(true);
+        CompareWithFmod(dumpFolder);
         std::cout << "Mixer backend passed.\n";
         return 0;
     }

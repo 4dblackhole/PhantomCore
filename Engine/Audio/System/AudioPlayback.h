@@ -97,6 +97,9 @@ struct AudioClockSnapshot
     std::int64_t performanceCounterTicks{};
     std::int64_t performanceCounterFrequency{};
     bool smoothed{};
+    // Mixer frames between a frame being mixed and it sounding at the device, as the output last reported it. 0 when
+    // the backend does not know it or the output has no device.
+    std::uint32_t outputLatencyFrames{};
 };
 
 enum class AudioPreparationState : std::uint8_t { Loading, Ready };

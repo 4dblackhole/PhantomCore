@@ -31,6 +31,9 @@ public:
     // thread has let go of it.
     [[nodiscard]] std::variant<MixerVoiceId, std::string> Start(
         std::shared_ptr<IMixerSource> source, MixerVoiceStart start);
+    // Starts a live voice over from another place of the source it reads (start.source is set here), and gives the
+    // id it has from now on.
+    [[nodiscard]] std::variant<MixerVoiceId, std::string> Restart(MixerVoiceId voice, MixerVoiceStart start);
     // Stops every voice that reads the source: what releasing a clip does to its sounds.
     void StopSource(const IMixerSource& source);
     // Once per update: takes ended voices back from the mixer and lets go of their sources.
