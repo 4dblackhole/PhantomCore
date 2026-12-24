@@ -98,6 +98,16 @@ void SpriteVisualComponent::SetTint(const Color tint) noexcept
     style_.disabled = tint;
 }
 
+const std::optional<ImageDuotone>& SpriteVisualComponent::Duotone() const noexcept
+{
+    return duotone_;
+}
+
+void SpriteVisualComponent::SetDuotone(const std::optional<ImageDuotone> duotone) noexcept
+{
+    duotone_ = duotone;
+}
+
 float SpriteVisualComponent::CornerRadius() const noexcept
 {
     return cornerRadius_;
@@ -164,7 +174,7 @@ void SpriteVisualComponent::AppendSlices(std::vector<DrawPacket>& packets, const
         DrawPacket packet{};
         packet.bounds = {bounds.x + x, bounds.y, width, bounds.height};
         packet.color = color;
-        packet.content = ImagePacket{image, {uWidth, 1.0F}, {u, 0.0F}, 0.0F};
+        packet.content = ImagePacket{image, {uWidth, 1.0F}, {u, 0.0F}, 0.0F, 0, duotone_};
         packets.push_back(std::move(packet));
     };
     slice(0.0F, left, 0.0F, leftShare);
@@ -192,7 +202,7 @@ void SpriteVisualComponent::AppendDrawPackets(
         DrawPacket packet{};
         packet.bounds = bounds;
         packet.color = color;
-        packet.content = ImagePacket{image, uvScale_, uvOffset_, cornerRadius_};
+        packet.content = ImagePacket{image, uvScale_, uvOffset_, cornerRadius_, 0, duotone_};
         packets.push_back(std::move(packet));
     }
     else if (color.alpha > 0.0F)
