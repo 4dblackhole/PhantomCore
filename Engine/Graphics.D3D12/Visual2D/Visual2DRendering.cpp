@@ -59,6 +59,44 @@ namespace
         static_cast<float>(MaximumScreenCanvasZOrder + 1);
     // A screen Canvas lays out and rasterizes its text for a window this many pixels high, whatever the window.
     constexpr float ScreenTextWindowHeight = 1080.0F;
+
+    // ImagePacket::duotone in the instance data, as ImagePSMain (Visual2DRectangle.hlsl) unpacks it: the two colours
+    // as four bytes each with red lowest, then the dark level, the light level and the opaque alpha in three bytes
+    // with DuotoneEnabled above them. All zero draws the image's own colours.
+    struct PackedDuotone
+    {
+        std::uint32_t dark{};
+        std::uint32_t light{};
+        std::uint32_t levels{};
+    };
+    constexpr std::uint32_t DuotoneEnabled = 1U << 24U;
+    constexpr float PackedUnitSteps = 255.0F;
+    constexpr std::uint32_t PackedUnitBits = 8;
+
+    // A value limited to 0..1 in one byte, to the nearest step. A NaN packs as 0.
+    [[nodiscard]] std::uint32_t PackUnit(const float value) noexcept
+    {
+        const float unit = value > 0.0F ? std::min(value, 1.0F) : 0.0F;
+        return static_cast<std::uint32_t>(std::lround(unit * PackedUnitSteps));
+    }
+
+    // Four such bytes, the first lowest.
+    [[nodiscard]] std::uint32_t PackUnits(const std::array<float, 4>& values) noexcept
+    {
+        std::uint32_t packed = 0;
+        for (std::size_t index = values.size(); index-- > 0;)
+            packed = (packed << PackedUnitBits) | PackUnit(values[index]);
+        return packed;
+    }
+
+    [[nodiscard]] PackedDuotone Pack(const ImageDuotone& duotone) noexcept
+    {
+        const Color& dark = duotone.dark;
+        const Color& light = duotone.light;
+        return {PackUnits({dark.red, dark.green, dark.blue, dark.alpha}),
+                PackUnits({light.red, light.green, light.blue, light.alpha}),
+                PackUnits({duotone.darkLevel, duotone.lightLevel, duotone.opaqueAlpha, 0.0F}) | DuotoneEnabled};
+    }
     // Descriptor blocks (TextureManager::DescriptorUsage) left for what cannot be given back: while no more are free,
     // a new file image takes a kept image's slot instead of a new page.
     constexpr std::uint32_t ReservedDescriptorBlocks = 4;
@@ -287,11 +325,13 @@ struct D3D12Visual2DRenderer::Impl
         Float4 roundedRectLocal{};
         float cornerRadiusLocal{};
         std::uint32_t textureIndex{NoTextureIndex};
-        std::uint32_t padding[2]{};
+        // ImagePacket::duotone as ImagePSMain reads it; all zero draws the image's own colours.
+        PackedDuotone duotone{};
+        std::uint32_t padding[3]{};
     };
 
     static_assert(sizeof(RectangleInstance) == 144);
-    static_assert(sizeof(VisualInstance) == 160);
+    static_assert(sizeof(VisualInstance) == 176);
 
     struct FrameBufferPage
     {
@@ -1817,7 +1857,7 @@ struct D3D12Visual2DRenderer::Impl
             transform,
             {image.uvScale.x, -image.uvScale.y, image.uvOffset.x, image.uvOffset.y + image.uvScale.y},
             placed.clip, {0.0F, 0.0F, bounds.width, bounds.height}, CornerRadius(image.cornerRadius, bounds),
-            found->second.slot.textureIndex});
+            found->second.slot.textureIndex, image.duotone ? Pack(*image.duotone) : PackedDuotone{}});
     }
 
     void AddText(const CanvasTarget& target, const DrawPacket& packet, const TextPacket& text,

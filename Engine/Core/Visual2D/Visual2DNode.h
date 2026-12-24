@@ -261,6 +261,23 @@ struct RectanglePacket
     float cornerRadius{};
 };
 
+// Two colours for an image's dark and light, drawn instead of the image's own colours (a gradient map). What is
+// baked into the image, such as a label on a button, keeps its contrast in the new colours, and the image's alpha
+// still gives the shape. Colours and levels are drawn to the nearest 1/255.
+struct ImageDuotone
+{
+    // What the image's dark and its light become. Their alpha multiplies the shape's.
+    Color dark{0.0F, 0.0F, 0.0F, 1.0F};
+    Color light{1.0F, 1.0F, 1.0F, 1.0F};
+    // A pixel's luminance (Rec. 709 weights of its stored colour) at or below darkLevel draws `dark`, at or above
+    // lightLevel draws `light`, and the two mix evenly between the levels. 0 and 1 mix over the whole range.
+    float darkLevel{0.0F};
+    float lightLevel{1.0F};
+    // The image's alpha that already draws opaque: alpha from 0 to this is stretched to 0..1, so 0.5 makes a
+    // half-transparent image a solid shape. 1 keeps the image's alpha.
+    float opaqueAlpha{1.0F};
+};
+
 struct ImagePacket
 {
     ImageHandle image{};
@@ -271,6 +288,8 @@ struct ImagePacket
     // covers after the turn. An odd turn lays the image's width along the bounds' height: a vertical skin part
     // drawn across a horizontal lane.
     std::uint8_t quarterTurns{};
+    // The colours to draw instead of the image's own; the packet's colour multiplies the result as it does the image.
+    std::optional<ImageDuotone> duotone{};
 };
 
 struct TextPacket

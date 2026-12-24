@@ -364,6 +364,12 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
 - 이미지의 위쪽은 Sprite 로컬 `+Y`다. 자산별 뒤집기가 필요 없다.
 - `SpriteVisualComponent::SetUvTransform`(cover/crop UV)과 `SetCornerRadius`(로컬 Canvas 단위의 둥근 모서리)는
   인스턴스 데이터라서 배치를 깨지 않는다.
+- `SetDuotone(ImageDuotone{dark, light, darkLevel, lightLevel, opaqueAlpha})`: 그림의 제 색 대신 두 색으로 그린다(gradient map).
+  픽셀의 밝기(저장된 색의 Rec. 709 luminance)가 `darkLevel` 이하면 `dark`, `lightLevel` 이상이면 `light`, 그 사이는 고르게 섞는다.
+  알파는 그림의 알파를 0..`opaqueAlpha` 구간에서 0..1로 늘린 값에 고른 색의 알파를 곱한다(0.5면 반투명한 그림이 불투명한 모양이
+  된다). 그 결과에 tint를 곱하는 것은 그림과 같다. 그림에 구워진 글자가 새 색에서도 대비를 유지하므로 스킨 그림의 모양을 벗어나지
+  않는 채움·강조에 쓴다. 두 색이 같으면 그림 모양을 한 색으로 칠한다. `nullopt`(기본)면 그림의 제 색이고, 그림 없이 색만 그리는
+  Sprite는 달라지지 않는다. 색과 수준은 1/255 단위로 그리며, 인스턴스 데이터라서 배치를 깨지 않는다.
 - `SetSlices(ImageSlices{left, right, source})`: 그림을 세 조각(왼쪽 끝·가운데·오른쪽 끝)의 그림 패킷 3개로 그린다. 끝은 그려지는
   높이에 맞춰 같은 비율로 커지고(끝 폭 = `left` × 높이 ÷ `source.height`) 가운데만 가로로 늘어난다. 폭이 두 끝의 합보다 좁으면 두
   끝을 같은 비율로 줄이고 가운데는 그리지 않는다. 조각은 그림 전체를 쓰고 UV 변환·모서리는 쓰지 않는다. 색 칠은 조각하지 않는다.
