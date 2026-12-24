@@ -162,6 +162,28 @@ if (auto* const clip = std::get_if<std::unique_ptr<PhantomCore::AudioClip>>(&loa
 Clip, Voice, Bus, Effect는 Client 소유 RAII 객체다. mixer sample rate나 DSP buffer를 바꾸기 전에 모두 해제한다
 ([AudioOutput.md](AudioOutput.md#sample-rate와-dsp-buffer)).
 
+## 자체 믹서 백엔드
+
+`CreateMixerAudioBackend`와 `CreateMixerAudioClipBackend`를 `AudioSystem::Initialize`(또는 `EngineConfig`의 두 factory)에 함께 주면
+FMOD 대신 엔진의 믹서와 출력이 백엔드가 된다([AudioOutput](AudioOutput.md#자체-믹서와-출력)). 기본은 FMOD다.
+Client가 쓰는 API(`AudioClip`·`AudioVoice`·`AudioBus`·clock snapshot)는 같다. 다른 점:
+
+| 항목 | 자체 믹서 백엔드 |
+| --- | --- |
+| output | `Offline`, `NoSound`만 있다. 장치 output 요청은 이유와 함께 거절해 fallback이 `NoSound`에서 끝난다 |
+| 장치 목록 | 비어 있다. `SetOutputDriver`는 거절한다 |
+| Clip | 로드 방식과 상관없이 통째로 디코딩해 메모리에 둔다(`StreamAsyncBuffered`도). 디코딩·속도 변환·취소는 FMOD 경로와 같은 worker(`PcmSourceLoad`)다 |
+| Sample voice의 `Restart` | 새 mixer voice를 시작하고 앞의 꼬리는 계속 울린다(`SampleChannelRing`, 두 자리) |
+| Stream voice의 `Restart` | 같은 mixer voice의 위치를 옮긴다. 앞의 위치는 끊긴다 |
+| 한 stream clip의 두 번째 `Play` | 새 voice로 함께 울린다 |
+| Clip 해제 | 그 clip의 소리를 멈춘다(64 프레임으로 줄인 뒤) |
+| effect | `AddEffect`가 이유와 함께 거절한다 |
+| sample rate·buffer 변경 | 살아 있는 Clip·Bus가 있어도 된다. rate가 바뀌면 울리던 voice가 끝나고 clock이 0에서 다시 시작한다 |
+| 한도 | voice는 `maxVirtualChannels`개. 모두 쓰이는 중이면 `Play`·`Restart`가 이유와 함께 실패한다 |
+| 백엔드 종료 뒤 | 남은 Clip·Voice·Bus의 호출은 이유를 돌려주고 아무것도 하지 않는다 |
+
+섞는 규칙(ramp 64 프레임, 일시정지, 끝 clock, 건너뜀, 채널, 리샘플)은 [AudioOutput](AudioOutput.md#믹서)에 있다.
+
 ## 공통 PCM 시간축
 
 `TryDecodeAudioPcm(path, stop, consume)`는 장치·`AudioSystem` 없이 쓰는 공개 함수다.
@@ -203,4 +225,4 @@ FMOD clip도 이 PCM을 쓴다.
 ## 검증
 
 `PhantomCore.Collision.Tests`의 기본 실행(`TestManagedPlayback`, `TestAudioMixerClockEstimator`)과 `--audio-clock`,
-`--audio-pcm`, `--pcm-blocks`, `--block-playback`([Testing.md](Testing.md)). 실제 장치 청취는 자동 검사가 아니다.
+`--audio-pcm`, `--pcm-blocks`, `--block-playback`, `--mixer-backend`([Testing.md](Testing.md)). 실제 장치 청취는 자동 검사가 아니다.

@@ -36,7 +36,8 @@ FMOD 타입은 `Engine/Audio/Backend/Fmod` 안에만 있다. 재생·버스·효
 ## 자체 믹서와 출력
 
 FMOD를 거치지 않는 믹서(`Engine/Audio/Mixer/AudioMixer.h`)와 출력(`Engine/Audio/Output/AudioOutput.h`)이다.
-`AudioSystem`은 FMOD 백엔드를 쓴다. 믹서와 출력은 `PhantomCore.h`로 직접 쓴다. 결정은 [ENG-06.3~06.8](Decisions.md#eng-06-visual2d와-오디오)이다.
+`AudioSystem`의 기본 백엔드는 FMOD다. 이 믹서와 출력을 백엔드로 쓰는 방법과 FMOD와 다른 점은
+[AudioPlayback](AudioPlayback.md#자체-믹서-백엔드)에 있다. `PhantomCore.h`로 직접 쓸 수도 있다. 결정은 [ENG-06.3~06.8](Decisions.md#eng-06-visual2d와-오디오)이다.
 
 ### 출력이 믹서를 부른다
 
