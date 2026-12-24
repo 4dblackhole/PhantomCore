@@ -18,7 +18,9 @@
 #include "Audio/AudioMixerClockTests.h"
 #include "Audio/AudioMixerTests.h"
 #include "Audio/AudioOutputTests.h"
+#include "Audio/DeviceSampleWriterTests.h"
 #include "Audio/SampleChannelRingTests.h"
+#include "Audio/SharedBufferTimelineTests.h"
 #include "Collision/CollisionTests.h"
 #include "Collision/Visual2DControlsTests.h"
 #include "Collision/Visual2DDropdownTests.h"
@@ -59,7 +61,8 @@ int main(int argc, char** argv)
     if (argc == 3 && std::string_view(argv[1]) == "--contract")
         return RunContractCase(argv[2]);
     const int cpuResult = TestCollisionAndVisual2D();
-    const int audioResult = TestAudioMixerClockEstimator() + TestSampleChannelRing() + TestAudioMixer() + TestAudioMixerStress() + TestAudioOutputs();
+    const int audioResult = TestAudioMixerClockEstimator() + TestSampleChannelRing() + TestAudioMixer() + TestAudioMixerStress() + TestAudioOutputs() +
+                            TestDeviceSampleWriter() + TestSharedBufferTimeline();
     const int renderingResult = TestRenderSchedule() + TestWindowFrontWatch() + TestImageMipChain() + TestImageFit() + TestImageFileDecoding() + TestImageReadQueue() +
                                 TestImageFileEncoding() +
                                 TestReleasedImageCache() + TestFrameFence() + TestImageLeases() + TestBorrowed() + TestScopeGuard() + TestContractFailure() + TestWin32Resources() + TestRawKeys();

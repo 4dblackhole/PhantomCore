@@ -397,6 +397,21 @@
     <ClInclude Include="..\Audio\Backend\Fmod\FmodError.h"><Filter>Audio\Backend\Fmod</Filter></ClInclude>
   </ItemGroup>
   <ItemGroup>
+    <Filter Include="Audio\Output\Wasapi" />
+    <ClInclude Include="..\Audio\Output\Wasapi\DeviceSampleWriter.h"><Filter>Audio\Output\Wasapi</Filter></ClInclude>
+    <ClInclude Include="..\Audio\Output\Wasapi\SharedBufferTimeline.h"><Filter>Audio\Output\Wasapi</Filter></ClInclude>
+    <ClInclude Include="..\Audio\Output\Wasapi\WasapiDevices.h"><Filter>Audio\Output\Wasapi</Filter></ClInclude>
+    <ClInclude Include="..\Audio\Output\Wasapi\WasapiError.h"><Filter>Audio\Output\Wasapi</Filter></ClInclude>
+    <ClInclude Include="..\Audio\Output\Wasapi\WasapiSharedOutput.h"><Filter>Audio\Output\Wasapi</Filter></ClInclude>
+    <ClInclude Include="..\Audio\Output\Wasapi\WasapiSharedStream.h"><Filter>Audio\Output\Wasapi</Filter></ClInclude>
+    <ClCompile Include="..\Audio\Output\Wasapi\DeviceSampleWriter.cpp"><Filter>Audio\Output\Wasapi</Filter></ClCompile>
+    <ClCompile Include="..\Audio\Output\Wasapi\SharedBufferTimeline.cpp"><Filter>Audio\Output\Wasapi</Filter></ClCompile>
+    <ClCompile Include="..\Audio\Output\Wasapi\WasapiDevices.cpp"><Filter>Audio\Output\Wasapi</Filter></ClCompile>
+    <ClCompile Include="..\Audio\Output\Wasapi\WasapiError.cpp"><Filter>Audio\Output\Wasapi</Filter></ClCompile>
+    <ClCompile Include="..\Audio\Output\Wasapi\WasapiSharedOutput.cpp"><Filter>Audio\Output\Wasapi</Filter></ClCompile>
+    <ClCompile Include="..\Audio\Output\Wasapi\WasapiSharedStream.cpp"><Filter>Audio\Output\Wasapi</Filter></ClCompile>
+  </ItemGroup>
+  <ItemGroup>
     <Filter Include="Math" />
     <ClInclude Include="..\Math\Math.h"><Filter>Math</Filter></ClInclude>
     <ClInclude Include="..\Math\DirectXMathBridge.h"><Filter>Math</Filter></ClInclude>

@@ -109,4 +109,8 @@
     <ClInclude Include="Collision\TestVisual2DRenderer.h"><Filter>Collision</Filter></ClInclude>
     <ClInclude Include="Collision\Visual2DUpdateTests.h"><Filter>Collision</Filter></ClInclude>
   </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Audio\WasapiOutputTests.h"><Filter>Audio</Filter></ClInclude>
+    <ClCompile Include="Audio\WasapiOutputTests.cpp"><Filter>Audio</Filter></ClCompile>
+  </ItemGroup>
 </Project>

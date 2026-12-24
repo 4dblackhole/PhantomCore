@@ -227,4 +227,12 @@
     <ClInclude Include="..\Engine\Math\DirectXMathBridge.h" />
     <ClCompile Include="..\Engine\Math\Math.cpp" />
   </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Audio\DeviceSampleWriterTests.h" />
+    <ClCompile Include="Audio\DeviceSampleWriterTests.cpp" />
+    <ClInclude Include="Audio\SharedBufferTimelineTests.h" />
+    <ClCompile Include="Audio\SharedBufferTimelineTests.cpp" />
+    <ClCompile Include="..\Engine\Audio\Output\Wasapi\DeviceSampleWriter.cpp" />
+    <ClCompile Include="..\Engine\Audio\Output\Wasapi\SharedBufferTimeline.cpp" />
+  </ItemGroup>
 </Project>
