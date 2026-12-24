@@ -28,7 +28,7 @@ $deviceOptions = @('--input-state', '--texture-lifetime', '--text-rendering', '-
     '--heap-binds', '--render-rate', '--scene-manager', '--window-control', '--audio-clock', '--wasapi-output', '--headless-error',
     '--device-loss', '--main-loop-watch', '--background-work', '--thrown-exceptions', '--crash-dump', '--pcm-blocks',
     '--block-playback', '--audio-pcm', '--graphics-options', '--image-mipmaps', '--image-leases', '--image-files',
-    '--pointer-claim', '--sample-channels', '--engine-contracts', '--offscreen-frames', '--offline-audio', '--video-files')
+    '--pointer-claim', '--sample-channels', '--engine-contracts', '--offscreen-frames', '--offline-audio', '--mixer-backend', '--video-files')
 $deviceOptionsNotRun = @('--contract', '--crash-dump-child', '--texture-assets', '--image-file-timing')
 $qaDeviceOptions = @('', '--crash-dump')
 

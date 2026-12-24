@@ -707,12 +707,16 @@ struct AudioOutputBlock
     // Frames of device time that passed with nothing of this stream to play since the block before: the device ran
     // out because the process or the output's thread stood still. The source moves its timeline on by them before it
     // fills this block, so what it mixes next is heard where its clock says and not that much later. 0 on an output
-    // that plays to no device clock (Offline).
+    // that plays to no device clock (Offline), and 0 on the first block after Start: an output counts between its
+    // own blocks only. The time between two streams (one stopped or lost, the next started, on this output or
+    // another) is counted by whoever keeps the timeline across them, from the blocks' QPC times and latencies
+    // (AudioStreamHandover).
     std::uint64_t skippedFrames{};
     // QPC time at which the output asked for this block.
     std::int64_t performanceCounterTicks{};
-    // Frames between handing this block's first frame to the device and the speaker playing it, as the device says
-    // now. 0 when there is no device.
+    // Frames between asking for this block and the speaker playing its first frame, as the device says now: what its
+    // buffer holds ahead of the block and its own delay. An output that paces itself without a device (NoSound) gives
+    // what its buffer holds; Offline gives 0.
     std::uint32_t latencyFrames{};
 };
 
@@ -729,7 +733,10 @@ struct AudioOutputRequest
 {
     // Empty asks for the output's default device.
     std::optional<int> deviceIndex;
-    // Empty asks for the device's own rate (an output without a device has its own default).
+    // Empty asks for the device's own rate (an output without a device has its own default). A rate given is the
+    // rate of the stream that opens, or the open fails with the reason: an output whose device runs at another rate
+    // converts by itself (WASAPI shared: the system's converter). A timeline that is playing asks for its own rate
+    // when the device changes, so its voices and its clock go on.
     std::optional<int> sampleRate;
     // Frames of one block; 0 asks for the output's own period. An output may open with another length.
     std::uint32_t blockFrames{};
@@ -745,6 +752,9 @@ struct AudioOutputStream
     std::uint32_t bufferFrames{};
     // Empty when the output has no device in use.
     std::optional<int> deviceIndex;
+    // The stream asks for blocks at the pace of a clock, a device's or the system's. False when it is mixed only as
+    // fast as Update is called (Offline): no time passes between its blocks and another stream's.
+    bool realTime{true};
 };
 
 // What an output noticed since the last Update.
@@ -810,6 +820,9 @@ public:
         std::uint64_t skippedFrames{};
         // Whole blocks to render now; the skipped frames belong to the first.
         std::uint32_t blocks{};
+        // Frames the buffer holds ahead of the first of those blocks: how long it waits to be played. Each further
+        // block waits a block longer.
+        std::uint32_t queuedFrames{};
     };
 
     // Starts with an empty buffer at `ticks`. bufferFrames is at least blockFrames.
@@ -833,6 +846,7 @@ public:
             wake.skippedFrames = played - handedFrames_;
             handedFrames_ = played;
         }
+        wake.queuedFrames = static_cast<std::uint32_t>(handedFrames_ - played);
         wake.blocks = static_cast<std::uint32_t>((played + bufferFrames_ - handedFrames_) / blockFrames_);
         handedFrames_ += static_cast<std::uint64_t>(wake.blocks) * blockFrames_;
         return wake;
@@ -859,6 +873,87 @@ private:
 
 } // namespace PhantomCore
 // ===== END Engine\Audio\Output\AudioOutputPacer.h =====
+
+// ===== BEGIN Engine\Audio\Output\AudioStreamHandover.h =====
+// Audio feature: the time between two streams of one timeline.
+
+
+#include <cstdint>
+
+namespace PhantomCore
+{
+// An output counts the device time that passes between its own blocks (AudioOutputBlock::skippedFrames), but a
+// stream that starts after another stopped cannot know what that one played last: closing a device and opening the
+// next takes time, and a lost device was silent before anyone noticed. Whoever keeps one timeline across the streams
+// (the mixer backend) keeps one of these. It notes every block, and gives the first block of the next stream the
+// frames nobody heard in between, so what is heard after the change is what would have been heard at that time had
+// the stream gone on. A block is heard its latencyFrames after it was asked for (performanceCounterTicks); what the
+// stream before had handed over but not played yet when it stopped is counted as played.
+//
+// Begin and Forget are called while no stream renders; Take on the thread that renders.
+class AudioStreamHandover final
+{
+public:
+    // The timeline starts over (the mixer was configured anew): the next stream continues nothing.
+    void Forget() noexcept
+    {
+        hasBlock_ = false;
+        pending_ = false;
+    }
+
+    // A stream is about to start. `realTime` is AudioOutputStream::realTime: a stream that follows no clock neither
+    // continues the one before nor is continued by the next.
+    void Begin(const int sampleRate, const std::int64_t ticksPerSecond, const bool realTime) noexcept
+    {
+        sampleRate_ = sampleRate;
+        ticksPerSecond_ = ticksPerSecond;
+        realTime_ = realTime;
+        hasBlock_ = hasBlock_ && realTime;
+        pending_ = hasBlock_;
+    }
+
+    // Frames to add to this block's skippedFrames: those nobody heard since the stream before, for the first block
+    // of a stream that continues one, and 0 for every other block. Notes the block.
+    [[nodiscard]] std::uint64_t Take(const AudioOutputBlock& block) noexcept
+    {
+        if (!realTime_)
+            return 0;
+        const std::uint64_t unheard = pending_ ? FramesUnheard(block) : 0;
+        lastTicks_ = block.performanceCounterTicks;
+        lastEndsAfter_ = static_cast<std::uint64_t>(block.latencyFrames) + block.frames;
+        hasBlock_ = true;
+        pending_ = false;
+        return unheard;
+    }
+
+private:
+    // Frames between the moment the last noted block would have ended at the speaker and the moment this block's
+    // first frame gets there.
+    [[nodiscard]] std::uint64_t FramesUnheard(const AudioOutputBlock& block) const noexcept
+    {
+        if (block.performanceCounterTicks <= lastTicks_ || ticksPerSecond_ <= 0)
+            return 0;
+        const auto elapsed = static_cast<std::uint64_t>(block.performanceCounterTicks - lastTicks_);
+        const std::uint64_t seconds = elapsed / static_cast<std::uint64_t>(ticksPerSecond_);
+        const std::uint64_t rest = elapsed % static_cast<std::uint64_t>(ticksPerSecond_);
+        const auto rate = static_cast<std::uint64_t>(sampleRate_);
+        const std::uint64_t heardAfter = seconds * rate + rest * rate / static_cast<std::uint64_t>(ticksPerSecond_) + block.latencyFrames;
+        return heardAfter > lastEndsAfter_ ? heardAfter - lastEndsAfter_ : 0;
+    }
+
+    int sampleRate_{};
+    std::int64_t ticksPerSecond_{};
+    bool realTime_{};
+    // A block of a real-time stream was noted since the timeline last broke.
+    bool hasBlock_{};
+    // The next block is the first of a stream that continues another.
+    bool pending_{};
+    // When the last noted block was asked for, and how many frames after that its last frame is played.
+    std::int64_t lastTicks_{};
+    std::uint64_t lastEndsAfter_{};
+};
+} // namespace PhantomCore
+// ===== END Engine\Audio\Output\AudioStreamHandover.h =====
 
 // ===== BEGIN Engine\Audio\Output\Wasapi\DeviceSampleWriter.h =====
 
@@ -1109,8 +1204,8 @@ struct AudioMixerLimits
 
 struct MixerVoiceStart
 {
-    // Borrowed until the voice has ended and Collect has seen it (IsVoiceLive is false): the mixer's thread reads it
-    // until then. Never null.
+    // Borrowed until the voice has ended and Collect has seen it (IsVoiceLive is false for its id, or for the id its
+    // last restart gave): the mixer's thread reads it until then. Never null.
     IMixerSource* source{}; // style-allow(raw-pointer-member): read by the mixer's thread, which takes no borrow lock
     MixerBusId bus;
     float volume{1.0F};
@@ -1161,21 +1256,33 @@ public:
     // Each change below takes effect at the start of the next block. A change that does not fit in the command queue
     // is refused with that reason and nothing changes; stopping a voice and destroying a bus are never refused for
     // that (Collect sends them later).
+    //
+    // When that block comes with skipped frames (AudioOutputBlock::skippedFrames), a change that names a clock is
+    // still by its clock: a voice whose start clock lies in the skipped frames is as far in as the clock says. A
+    // start or a resume without a clock begins after them, and a paused voice does not move, so skipped frames move
+    // only the voices that were sounding before the block. Whoever must agree with the clock (a chart) gives a start
+    // clock.
 
     // The reason instead when every voice is in use, the bus is gone or a value is out of range.
     [[nodiscard]] std::variant<MixerVoiceId, std::string> StartVoice(const MixerVoiceStart& start);
-    // The same voice from another place of its source, with the start's bus, volume, pitch, pause and clocks.
-    [[nodiscard]] std::optional<std::string> RestartVoice(MixerVoiceId voice, const MixerVoiceStart& start);
+    // The voice from another place of its source, with the start's bus, volume, pitch, pause and clocks: the sound
+    // it gave is cut and the new one takes its slot. Gives the id the voice has from now on; the old id is no longer
+    // live. An accepted restart always sounds, also when the voice was ending by itself at that moment. The reason
+    // instead when the voice has ended and Collect has seen it (start a new one), or `start.source` is not the
+    // source the voice reads.
+    [[nodiscard]] std::variant<MixerVoiceId, std::string> RestartVoice(MixerVoiceId voice, const MixerVoiceStart& start);
     // Ends the voice over MixerRampFrames. A voice that has ended already is not an error.
     void StopVoice(MixerVoiceId voice);
-    // A paused voice keeps its place and waits; its clocks are not moved.
+    // A paused voice waits; its clocks are not moved. It fades out over MixerRampFrames, and a resume fades in from the
+    // place the pause found it at, so the frames given during the fade-out come again and a pause costs no time.
     [[nodiscard]] std::optional<std::string> SetVoicePaused(MixerVoiceId voice, bool paused);
     [[nodiscard]] std::optional<std::string> SetVoiceVolume(MixerVoiceId voice, float volume);
     [[nodiscard]] std::optional<std::string> SetVoicePitch(MixerVoiceId voice, float pitch);
     // The voice is silent and keeps its place until startClock; an empty end plays to the end of the source.
     [[nodiscard]] std::optional<std::string> SetVoiceDelay(
         MixerVoiceId voice, std::uint64_t startClock, std::optional<std::uint64_t> endClock);
-    // Started and not yet seen ended by Collect: sounding, paused, or waiting for its start clock.
+    // Started and not yet seen ended by Collect: sounding, paused, or waiting for its start clock. An id a restart
+    // replaced is not live.
     [[nodiscard]] bool IsVoiceLive(MixerVoiceId voice) const noexcept;
     [[nodiscard]] std::size_t LiveVoices() const noexcept;
 
@@ -1468,6 +1575,9 @@ struct AudioClockSnapshot
     std::int64_t performanceCounterTicks{};
     std::int64_t performanceCounterFrequency{};
     bool smoothed{};
+    // Mixer frames between a frame being mixed and it sounding at the device, as the output last reported it. 0 when
+    // the backend does not know it or the output has no device.
+    std::uint32_t outputLatencyFrames{};
 };
 
 enum class AudioPreparationState : std::uint8_t { Loading, Ready };
@@ -1963,6 +2073,11 @@ public:
         static_cast<void>(performanceCounterTicks);
         return AudioMixerClockEstimate{DspClock(), false};
     }
+    // AudioClockSnapshot::outputLatencyFrames. A backend that cannot observe its device reports 0.
+    [[nodiscard]] virtual std::uint32_t OutputLatencyFrames() const noexcept
+    {
+        return 0;
+    }
     [[nodiscard]] virtual std::variant<std::unique_ptr<IAudioBusBackend>, std::string> CreateBus(
         std::string_view name,
         IAudioBusBackend* parent) = 0;
@@ -1977,6 +2092,15 @@ using AudioClipBackendFactory = std::variant<std::unique_ptr<IAudioClipBackend>,
 [[nodiscard]] std::unique_ptr<IAudioBackend> CreateFmodAudioBackend();
 [[nodiscard]] std::variant<std::unique_ptr<IAudioClipBackend>, std::string>
     CreateFmodAudioClipBackend(
+        IAudioBackend& backend,
+        const std::filesystem::path& path,
+        AudioLoadMode loadMode);
+// The engine's own mixer and outputs in place of FMOD, given to AudioSystem::Initialize as a pair. It has the Offline
+// and NoSound outputs: a device output is refused with a reason, so the fallback ends at NoSound. Buses take no
+// effects yet. Every clip is decoded whole into memory.
+[[nodiscard]] std::unique_ptr<IAudioBackend> CreateMixerAudioBackend();
+[[nodiscard]] std::variant<std::unique_ptr<IAudioClipBackend>, std::string>
+    CreateMixerAudioClipBackend(
         IAudioBackend& backend,
         const std::filesystem::path& path,
         AudioLoadMode loadMode);
