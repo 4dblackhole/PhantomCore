@@ -535,34 +535,81 @@ namespace
     }
 
     // A request for a device output ends at NoSound, which mixes by itself at the clock's pace.
+    // Counts what was mixed, for a test that watches the output's thread while it runs.
+    class SoundCount final : public IAudioMixObserver
+    {
+    public:
+        void OnMixed(const std::span<const float> samples, std::uint32_t) noexcept override
+        {
+            std::uint64_t sounding = 0;
+            for (std::size_t sample = 0; sample + 1 < samples.size(); sample += 2)
+                sounding += std::abs(samples[sample]) > Audible ? 1 : 0;
+            soundingFrames.fetch_add(sounding, std::memory_order_relaxed);
+            frames.fetch_add(samples.size() / 2, std::memory_order_release);
+        }
+        std::atomic<std::uint64_t> frames{}, soundingFrames{};
+    };
+
+    // Polls until the condition holds; false when it does not within two seconds.
+    template <class Condition>
+    [[nodiscard]] bool WaitFor(Condition condition)
+    {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (!condition())
+        {
+            if (std::chrono::steady_clock::now() > deadline)
+                return false;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return true;
+    }
+
     // A stream voice restarted while the mixer has ended its sound and the Client has not collected that yet: the
     // restart is accepted, so it must sound. No Update runs between the restarts, as in the part of a frame between
-    // the mixer ending a sound and the next AudioSystem::Update.
+    // the mixer ending a sound and the next AudioSystem::Update. Each restart waits until the sound before it was
+    // heard and is over, so the count does not depend on how the threads are scheduled.
     void StreamRestartAlwaysSounds()
     {
-        // 300 frames, a little more than a block: one loud frame, then a quiet tail.
-        constexpr std::int16_t Loud = 24576;
-        constexpr std::int16_t Quiet = 4096;
-        std::vector<std::int16_t> click(300 * 2, Quiet);
-        click[0] = Loud;
-        click[1] = Loud;
-        const TemporaryWave wave("mixer-click", 2, 48000, click);
-        Rig rig;
-        Start(rig, true, AudioOutputBackend::NoSound, 16);
-        Load(rig, wave.path, AudioLoadMode::Stream);
-        Play(rig, AudioPlaybackSettings{});
-        constexpr int Restarts = 40;
-        for (int round = 0; round < Restarts; ++round)
+        // 300 frames, a little more than a block.
+        constexpr std::uint32_t ClickFrames = 300;
+        const TemporaryWave wave("mixer-click", 2, 48000, std::vector<std::int16_t>(ClickFrames * 2, 8192));
+        SoundCount count;
+        AudioSystem audio;
+        AudioConfig config;
+        config.preferredBackend = AudioOutputBackend::NoSound;
+        config.dspBufferLength = Block;
+        config.maxVirtualChannels = 16;
+        config.mixObserver = &count;
+        Expect(audio.Initialize(config, CreateMixerAudioBackend, CreateMixerAudioClipBackend), "initialize");
+        auto loaded = audio.LoadSound(wave.path, AudioLoadMode::Stream);
+        Require(std::holds_alternative<std::unique_ptr<AudioClip>>(loaded), "The click must load.");
+        const std::unique_ptr<AudioClip> clip = std::move(std::get<std::unique_ptr<AudioClip>>(loaded));
+        std::unique_ptr<AudioVoice> voice;
+
+        constexpr int Starts = 41;
+        int sounded = 0;
+        for (int start = 0; start < Starts; ++start)
         {
-            std::this_thread::sleep_for(std::chrono::milliseconds(40));
-            Expect(rig.voice->Restart(AudioPlaybackSettings{}, nullptr), "restart");
+            const std::uint64_t heardBefore = count.soundingFrames.load();
+            if (voice == nullptr)
+            {
+                auto played = clip->Play(AudioPlaybackSettings{}, nullptr);
+                Require(std::holds_alternative<std::unique_ptr<AudioVoice>>(played), "The click must play.");
+                voice = std::move(std::get<std::unique_ptr<AudioVoice>>(played));
+            }
+            else
+            {
+                Expect(voice->Restart(AudioPlaybackSettings{}, nullptr), "restart");
+            }
+            if (!WaitFor([&] { return count.soundingFrames.load() > heardBefore; }))
+                continue;
+            ++sounded;
+            // Twice its length later the click is over in the mixer; the Client still takes the voice for live.
+            const std::uint64_t over = count.frames.load() + ClickFrames * 2;
+            Require(WaitFor([&] { return count.frames.load() >= over; }), "The output must go on mixing.");
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        // Stops the output's thread, which writes the record.
-        rig.audio.Shutdown();
-        const auto loudSamples = std::ranges::count_if(rig.record.mixed, [](const float sample) { return sample > 0.5F; });
-        Require(loudSamples == (Restarts + 1) * 2, "Every accepted start must sound: " + std::to_string(loudSamples / 2) + " sounds for " +
-                                                       std::to_string(Restarts + 1) + " starts.");
+        Require(sounded == Starts, "Every accepted start must sound: " + std::to_string(sounded) + " sounds for " + std::to_string(Starts) +
+                                       " starts.");
     }
 
     // A sound whose samples say where it is: frame f is (f % 16384) + 1 on the left and (f / 16384) + 1 on the right,
@@ -727,9 +774,10 @@ namespace
         const auto resumed = std::ranges::find_if(entries.subspan(beforeResume), placed);
         Require(held.has_value() && resumed != entries.end(), "The paused voice must sound before the pause and after the resume.");
         Require(std::ranges::none_of(entries.subspan(beforeChange, beforeResume - beforeChange), placed), "A paused voice must be silent.");
-        const std::uint64_t place = *resumed->place;
-        Require(place > *held && place - *held <= Block * 8, "A paused voice must keep its place when the output changes: it went from " +
-                                                                   std::to_string(*held) + " to " + std::to_string(place) + ".");
+        const std::uint64_t before = held.value_or(0);
+        const std::uint64_t place = resumed->place.value_or(0);
+        Require(place > before && place - before <= Block * 8, "A paused voice must keep its place when the output changes: it went from " +
+                                                                   std::to_string(before) + " to " + std::to_string(place) + ".");
     }
 
     void DeviceRequestFallsBack()
