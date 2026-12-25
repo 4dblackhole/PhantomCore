@@ -326,6 +326,110 @@ namespace
         Require(canvas.RemoveNode(later.Id()) && outside.destroyed == 1,
             "removal outside Update and Process still destroys immediately");
     }
+
+    // A collider node that records its pointer events.
+    Visual2DNode& AddProbeNode(Visual2DCanvas& canvas, const Rect bounds, std::vector<PointerEventType>& events)
+    {
+        auto& node = canvas.Root().CreateChild("probe");
+        node.SetBounds(bounds);
+        node.AddComponent<RectangleCollider2DComponent>();
+        node.AddComponent<EventProbe>(events);
+        return node;
+    }
+
+    // One Process holds a release and a press when an Update takes longer than the gap between them. The press held
+    // since an earlier Process ends first, and the press of this Process keeps its capture while the button is down.
+    void TestReleaseAndPressInOneProcess()
+    {
+        using enum PointerEventType;
+        Visual2DCanvas canvas;
+        std::vector<PointerEventType> first, second;
+        auto& a = AddProbeNode(canvas, {0.0F, 0.0F, 100.0F, 40.0F}, first);
+        auto& b = AddProbeNode(canvas, {0.0F, 60.0F, 100.0F, 40.0F}, second);
+        const Point onA{50.0F, 20.0F}, onB{50.0F, 80.0F};
+        Visual2DInputRouter router;
+        const auto process = [&](const Point at, const bool down, const bool pressed, const bool released)
+        {
+            PointerInput input = PointerAt(at);
+            input.leftButtonDown = down;
+            input.leftButtonPressed = pressed;
+            input.leftButtonReleased = released;
+            router.Process(canvas, input);
+        };
+
+        // Held on A, then released and pressed again on B inside one Process.
+        process(onA, true, true, false);
+        first.clear();
+        process(onB, true, true, true);
+        Require(first == std::vector{Leave, Move, Release} && !a.IsPressed(),
+            "the press held on the first node ends: last Move, Release, no Click away from it");
+        Require(second == std::vector{Enter, Press, Move} && b.IsPressed() && router.CapturedNode() == b.Id(),
+            "the new press captures the second node and waits for its own release");
+        second.clear();
+        process(onB, false, false, true);
+        Require(second == std::vector{Release, Click} && !b.IsPressed() && !router.CapturedNode().has_value(),
+            "the later release clicks the second node");
+
+        // The same on one node: both clicks arrive.
+        first.clear();
+        process(onA, true, true, false);
+        process(onA, true, true, true);
+        Require(a.IsPressed() && router.CapturedNode() == a.Id(), "a node pressed again stays pressed while held");
+        process(onA, false, false, true);
+        Require(first == std::vector{Enter, Press, Move, Release, Click, Press, Release, Click} && !a.IsPressed(),
+            "two presses on one node are two clicks");
+
+        // Held, then released, pressed and released again: the second click completes in the same Process.
+        first.clear();
+        process(onA, true, true, false);
+        process(onA, false, true, true);
+        Require(first == std::vector{Press, Release, Click, Press, Release, Click} && !a.IsPressed() &&
+                    !router.CapturedNode().has_value(),
+            "a press that also ended inside the Process clicks at once");
+
+        // No press held before: a whole click inside one Process, and a press still held at its end.
+        first.clear();
+        process(onA, false, true, true);
+        Require(first == std::vector{Press, Release, Click} && !router.CapturedNode().has_value(),
+            "a press and its release in one Process are one click");
+        first.clear();
+        process(onA, true, true, true);
+        Require(first == std::vector{Press} && a.IsPressed() && router.CapturedNode() == a.Id(),
+            "a press still held at the end of the Process keeps its capture");
+        process(onA, false, false, true);
+        Require(first == std::vector{Press, Release, Click} && !a.IsPressed(), "and clicks when it is released");
+    }
+
+    // A node that was hidden or disabled while hovered is entered again when it is back under the pointer.
+    void TestHoverAfterHiddenOrDisabled()
+    {
+        using enum PointerEventType;
+        Visual2DCanvas canvas;
+        std::vector<PointerEventType> events;
+        auto& node = AddProbeNode(canvas, {0.0F, 0.0F, 100.0F, 40.0F}, events);
+        Visual2DInputRouter router;
+        router.Process(canvas, PointerAt({50.0F, 20.0F}));
+        Require(node.IsHovered() && events == std::vector{Enter, Move}, "the node under the pointer is hovered");
+
+        events.clear();
+        node.SetEnabled(false);
+        node.SetEnabled(true);
+        Require(!node.IsHovered(), "disabling a node ends its hover");
+        router.Process(canvas, PointerAt({51.0F, 20.0F}));
+        Require(node.IsHovered() && events == std::vector{Leave, Enter, Move},
+            "a node enabled again under the moving pointer is entered again");
+
+        events.clear();
+        node.SetVisible(false);
+        node.SetVisible(true);
+        router.InvalidateHitTest();
+        router.Process(canvas, PointerAt({51.0F, 20.0F}));
+        Require(node.IsHovered() && events == std::vector{Leave, Enter, Move},
+            "a node shown again under the resting pointer is entered again after InvalidateHitTest");
+        events.clear();
+        router.Process(canvas, PointerAt({52.0F, 20.0F}));
+        Require(node.IsHovered() && events == std::vector{Move}, "a node that kept its hover is not entered twice");
+    }
 }
 
 int TestVisual2DUpdates()
@@ -338,6 +442,8 @@ int TestVisual2DUpdates()
         TestExceptionCleanup();
         TestRetirementQueue();
         TestClickRemovesOwnPanel();
+        TestReleaseAndPressInOneProcess();
+        TestHoverAfterHiddenOrDisabled();
         TestDestructionOrder();
         std::cout << "Visual2D Update mutation and lifetime tests passed.\n";
         return 0;
