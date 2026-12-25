@@ -45,9 +45,10 @@ namespace PhantomCore
 //   mixer over (the clock returns to 0). SetSampleRate always starts it over; AudioSystem refuses that call while
 //   the Client holds a clip, voice or bus. The backend never starts the mixer over by itself to get the small
 //   buffer back: only the Client knows when nothing of its own counts on the clock.
-// - The time that passed between the last block of one stream and the first of the next is skipped on the timeline
-//   (AudioStreamHandover), as if the stream had gone on unheard: the clock stays on its line of the system clock,
-//   sounding voices are where the clock says, and paused voices keep their place.
+// - The frame at a clock value is heard at the same moment of the system clock whatever stream plays it
+//   (AudioStreamHandover). Time that passed between two streams is skipped on the timeline, as if the stream had gone
+//   on unheard; a stream that would play the next frame before its time (the one before was closed with sound mixed
+//   ahead that nobody heard) starts with silence while the clock stands still. Paused voices keep their place.
 //
 // Initialize, Update, Shutdown and every setter run on one thread, the Client's; the backend is made and destroyed
 // on it too, because it enters a COM apartment there for the device outputs.
@@ -143,9 +144,12 @@ private:
     std::shared_ptr<MixerCore> core_;
     AudioMixerClockEstimator clock_;
     AudioStreamHandover handover_;
-    // Frames the last change of stream skipped, until Update writes them to the engine record; written by the
-    // output's thread.
+    // Frames the changes of stream skipped, and frames of silence they waited, until Update writes them to the
+    // engine record; written by the output's thread.
     std::atomic<std::uint64_t> handoverFrames_{};
+    std::atomic<std::uint64_t> heldFrames_{};
+    // Frames of the wait that is going on; the output's thread's, and set to 0 while no stream renders.
+    std::uint64_t waitedFrames_{};
     // The latency of the block mixed last; written by the output's thread.
     std::atomic<std::uint32_t> latencyFrames_{};
     // How often an output had nothing to play between its own blocks since the last Update, and the frames skipped

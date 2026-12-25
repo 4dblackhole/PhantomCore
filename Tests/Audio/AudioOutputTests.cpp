@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -33,7 +34,8 @@ namespace
     public:
         void Render(const AudioOutputBlock& block) noexcept override
         {
-            blocks.fetch_add(1);
+            if (blocks.fetch_add(1) == 0)
+                firstSkippedFrames.store(block.skippedFrames);
             frames.fetch_add(block.frames);
             skippedFrames.fetch_add(block.skippedFrames);
             wrongSize.fetch_add(block.samples.size() == static_cast<std::size_t>(block.frames) * AudioOutputChannels ? 0 : 1);
@@ -41,6 +43,8 @@ namespace
         }
 
         std::atomic<std::uint64_t> blocks{}, frames{}, skippedFrames{}, wrongSize{};
+        // What the very first block said was skipped before it.
+        std::atomic<std::uint64_t> firstSkippedFrames{};
         std::atomic<std::thread::id> thread{};
     };
 
@@ -71,65 +75,209 @@ namespace
         Check(wake.skippedFrames == static_cast<std::uint64_t>(48000) * 3600 * Hours - 48000 - 4800, "a pacer counts real time exactly over hours");
     }
 
-    [[nodiscard]] AudioOutputBlock BlockAt(const std::int64_t ticks, const std::uint32_t frames, const std::uint32_t latencyFrames = 0)
+    constexpr std::int64_t HandoverTicksPerSecond = 10'000'000;
+    constexpr std::int64_t HandoverMillisecond = HandoverTicksPerSecond / 1000;
+    constexpr int HandoverRate = 48000;
+
+    // A timeline as the mixer backend keeps it: the handover is asked about every block and the clock moves by what
+    // is skipped and mixed.
+    struct HandoverTimeline
     {
-        AudioOutputBlock block;
-        block.frames = frames;
-        block.performanceCounterTicks = ticks;
-        block.latencyFrames = latencyFrames;
-        return block;
-    }
+        void Begin(const bool realTime = true) { handover.Begin(HandoverRate, HandoverTicksPerSecond, realTime); }
+
+        // `trueLatency` is what the device really takes when the block only guesses it.
+        AudioStreamJoin Step(const std::int64_t ticks, const std::uint32_t frames, const std::uint32_t latencyFrames = 0,
+                             const std::uint64_t skippedFrames = 0, const std::optional<std::uint32_t> trueLatency = std::nullopt)
+        {
+            AudioOutputBlock block;
+            block.frames = frames;
+            block.performanceCounterTicks = ticks;
+            block.latencyFrames = latencyFrames;
+            block.skippedFrames = skippedFrames;
+            const AudioStreamJoin join = handover.Take(block, clock);
+            // Whoever mixes skips before it mixes, so a block that is all silence has nothing to skip with.
+            Check(join.heldFrames == 0 || join.skippedFrames == 0, "a block that is held skips nothing");
+            clock += join.skippedFrames;
+            if (join.heldFrames < frames)
+                line = ticks * HandoverRate / HandoverTicksPerSecond + trueLatency.value_or(latencyFrames) + join.heldFrames -
+                       static_cast<std::int64_t>(clock);
+            clock += frames - join.heldFrames;
+            return join;
+        }
+
+        AudioStreamHandover handover;
+        std::uint64_t clock{};
+        // Where the frame at clock 0 is heard, in frames of system time, by the block mixed last.
+        std::int64_t line{};
+    };
 
     void TestStreamHandover()
     {
-        constexpr std::int64_t TicksPerSecond = 10'000'000;
-        constexpr std::int64_t Millisecond = TicksPerSecond / 1000;
-        constexpr int Rate = 48000;
+        constexpr std::int64_t Millisecond = HandoverMillisecond;
         constexpr std::int64_t Start = 123'456'789;
-        AudioStreamHandover handover;
-        handover.Begin(Rate, TicksPerSecond, true);
-        Check(handover.Take(BlockAt(Start, 480)) == 0, "the first stream of a timeline continues nothing");
-        Check(handover.Take(BlockAt(Start + 500 * Millisecond, 480)) == 0, "what passes between the blocks of one stream is the output's to count");
+        HandoverTimeline timeline;
+        timeline.Begin();
+        AudioStreamJoin join = timeline.Step(Start, 480);
+        Check(join.skippedFrames == 0 && join.heldFrames == 0, "the first stream of a timeline continues nothing");
+        const std::int64_t line = timeline.line;
+        // The output stood still for 480 frames and says so.
+        join = timeline.Step(Start + 20 * Millisecond, 480, 0, 480);
+        Check(join.skippedFrames == 480 && join.heldFrames == 0, "what passes between the blocks of one stream is the output's to count");
+        std::int64_t last = Start + 20 * Millisecond;
 
         // The stream stops, and the next one asks for its first block 200 ms after the last block was asked for.
-        std::int64_t last = Start + 500 * Millisecond;
-        handover.Begin(Rate, TicksPerSecond, true);
-        Check(handover.Take(BlockAt(last + 200 * Millisecond, 480)) == 9600 - 480,
-              "the next stream's first block is told the frames nobody heard: the time that passed less the block handed last");
+        timeline.Begin();
+        join = timeline.Step(last + 200 * Millisecond, 480);
+        Check(join.skippedFrames == 9600 - 480 && join.heldFrames == 0,
+              "the next stream's first block skips the frames nobody heard: the time that passed less the block handed last");
+        Check(timeline.line == line, "after the skip the timeline is heard when it was before");
         last += 200 * Millisecond;
-        Check(handover.Take(BlockAt(last + 10 * Millisecond, 480)) == 0, "and only its first block");
+        join = timeline.Step(last + 10 * Millisecond, 480);
+        Check(join.skippedFrames == 0 && join.heldFrames == 0, "and only its first block is set on the line");
         last += 10 * Millisecond;
 
-        // What waited in the device's buffer counts as played; a block that waits itself is heard that much later.
-        static_cast<void>(handover.Take(BlockAt(last + 10 * Millisecond, 480, 960)));
-        last += 10 * Millisecond;
-        handover.Begin(Rate, TicksPerSecond, true);
-        Check(handover.Take(BlockAt(last + 200 * Millisecond, 256, 100)) == 9600 + 100 - (960 + 480),
-              "the frames nobody heard run from the end of what was handed over to when the new block is heard");
-        last += 200 * Millisecond;
+        // What waits in the device's buffer is heard that much later, on either side of the change.
+        HandoverTimeline buffered;
+        buffered.Begin();
+        static_cast<void>(buffered.Step(Start, 480, 960));
+        const std::int64_t bufferedLine = buffered.line;
+        buffered.Begin();
+        join = buffered.Step(Start + 200 * Millisecond, 256, 100);
+        Check(join.skippedFrames == 9600 + 100 - (960 + 480), "the frames nobody heard run from where the timeline was due to when the new block is heard");
+        Check(buffered.line == bufferedLine, "a stream with another latency is heard on the same line");
 
-        // A stream that starts before the last block would have ended skips nothing.
-        handover.Begin(Rate, TicksPerSecond, true);
-        Check(handover.Take(BlockAt(last + Millisecond, 256)) == 0, "a stream that takes over at once skips nothing");
-        last += Millisecond;
+        // A stream that takes over while frames mixed ahead were still due: the old buffer (2000 frames and the
+        // block) was dropped, so the new stream is early. It plays silence until the next frame is due.
+        HandoverTimeline early;
+        early.Begin();
+        static_cast<void>(early.Step(Start, 480, 2000));
+        const std::int64_t earlyLine = early.line;
+        const std::uint64_t clockBefore = early.clock;
+        early.Begin();
+        join = early.Step(Start + Millisecond, 256, 300);
+        Check(join.skippedFrames == 0 && join.heldFrames == 256, "a stream that is early starts with silence");
+        Check(early.clock == clockBefore, "and the clock stands still while it waits");
+        std::uint64_t waited = 256;
+        for (int block = 1; block < 12; ++block)
+        {
+            // The device took the blocks at once: each waits behind the ones before.
+            join = early.Step(Start + Millisecond, 256, 300 + 256 * static_cast<std::uint32_t>(block));
+            waited += join.heldFrames;
+        }
+        Check(waited == 2000 + 480 - 48 - 300, "the wait is what was mixed ahead less the time that passed and the new latency");
+        Check(early.line == earlyLine, "after the wait the timeline is heard when it was before");
+
+        // Device time that passes during the wait ends it sooner; nothing is skipped and waited for at once.
+        HandoverTimeline stalled;
+        stalled.Begin();
+        static_cast<void>(stalled.Step(Start, 480, 2000));
+        stalled.Begin();
+        join = stalled.Step(Start + Millisecond, 256, 0);
+        Check(join.heldFrames == 256, "the wait begins");
+        join = stalled.Step(Start + 2 * Millisecond, 256, 0, 5000);
+        Check(join.heldFrames == 0 && join.skippedFrames == 5000 - (2000 + 480 - 48 - 256),
+              "a standstill longer than the wait ends it and skips the rest");
+
+        // An output that counts the time before its first block as a standstill (a buffer that started empty), on a
+        // stream that is early: the two undo each other.
+        HandoverTimeline counted;
+        counted.Begin();
+        static_cast<void>(counted.Step(Start, 480, 2000));
+        const std::int64_t countedLine = counted.line;
+        counted.Begin();
+        join = counted.Step(Start + 15 * Millisecond, 256, 0, 720);
+        Check(join.skippedFrames == 0 && join.heldFrames == 256, "a first block that is early waits, whatever the output skipped before it");
+        waited = 256;
+        for (int block = 1; block < 12; ++block)
+        {
+            join = counted.Step(Start + 15 * Millisecond, 256, 256 * static_cast<std::uint32_t>(block));
+            waited += join.heldFrames;
+        }
+        Check(waited == 2000 + 480 - 720, "the wait is what is left of what was mixed ahead");
+        Check(counted.line == countedLine, "and the timeline is heard when it was before");
+        counted.Begin();
+        join = counted.Step(Start + 115 * Millisecond, 256, 0, 720);
+        Check(join.heldFrames == 0 && join.skippedFrames == 4800 - (256 * 11 + 256),
+              "a first block that is late skips what nobody heard, the output's own count included");
+        Check(counted.line == countedLine, "and is heard on the line");
+
+        // A device that guesses its latency at first: the stream is set on the line again once it settled.
+        HandoverTimeline guessed;
+        guessed.Begin();
+        static_cast<void>(guessed.Step(Start, 480, 960));
+        const std::int64_t trueLine = guessed.line;
+        for (int change = 0; change < 5; ++change)
+        {
+            const std::int64_t opened = Start + (change + 1) * 1000 * Millisecond;
+            guessed.Begin();
+            // The device really takes 1080 frames and says 960 for the first quarter of a second.
+            std::uint64_t corrected = 0;
+            for (int block = 0; block < 60; ++block)
+            {
+                const bool settled = block * 480 >= HandoverRate / AudioStreamHandover::SettleDivisor;
+                join = guessed.Step(opened + block * 10 * Millisecond, 480, settled ? 1080 : 960, 0, 1080);
+                corrected += block > 0 ? join.skippedFrames : 0;
+            }
+            Check(corrected == 120, "the guess is made up for once the stream tells its latency");
+            Check(guessed.line == trueLine, "and the timeline is heard when it was, however often the stream changes");
+        }
+
+        // A stream that is off by less than half a millisecond once it settled is left so, and the next one is set
+        // on the line, not on that stream: 50 such streams are off by 20 frames, not by 1000.
+        HandoverTimeline near;
+        near.Begin();
+        static_cast<void>(near.Step(Start, 480, 960));
+        const std::int64_t nearLine = near.line;
+        for (int change = 0; change < 50; ++change)
+        {
+            const std::int64_t opened = Start + (change + 1) * 1000 * Millisecond;
+            near.Begin();
+            for (int block = 0; block < 60; ++block)
+            {
+                const bool settled = block * 480 >= HandoverRate / AudioStreamHandover::SettleDivisor;
+                join = near.Step(opened + block * 10 * Millisecond, 480, settled ? 980 : 960, 0, 980);
+                Check(block == 0 || join.skippedFrames + join.heldFrames == 0, "an error this small is not made up for");
+            }
+            Check(near.line == nearLine + 20, "errors too small to make up for do not add up");
+        }
+
+        // Streams that follow each other faster than they play: nothing adds up.
+        HandoverTimeline quick;
+        quick.Begin();
+        static_cast<void>(quick.Step(Start, 480, 960));
+        const std::int64_t quickLine = quick.line;
+        for (int change = 1; change <= 200; ++change)
+        {
+            quick.Begin();
+            for (int block = 0; block < 3; ++block)
+                static_cast<void>(quick.Step(Start + change * 3 * Millisecond, 480, 960 + 480 * static_cast<std::uint32_t>(block)));
+        }
+        quick.Begin();
+        for (int block = 0; block < 40; ++block)
+            static_cast<void>(quick.Step(Start + 601 * Millisecond + block * 10 * Millisecond, 480, 960));
+        Check(quick.line == quickLine, "200 streams that were closed with sound mixed ahead leave the timeline where it was");
 
         // A stream that follows no clock neither continues the one before nor is continued.
-        handover.Begin(Rate, TicksPerSecond, false);
-        Check(handover.Take(BlockAt(last + 300 * Millisecond, 256)) == 0, "a stream that follows no clock skips nothing");
-        handover.Begin(Rate, TicksPerSecond, true);
-        Check(handover.Take(BlockAt(last + 900 * Millisecond, 256)) == 0, "nor does the stream after it");
+        timeline.Begin(false);
+        join = timeline.Step(last + 300 * Millisecond, 256);
+        Check(join.skippedFrames == 0 && join.heldFrames == 0, "a stream that follows no clock is not set on the line");
+        timeline.Begin();
+        join = timeline.Step(last + 900 * Millisecond, 256);
+        Check(join.skippedFrames == 0 && join.heldFrames == 0, "nor is the stream after it");
         last += 900 * Millisecond;
 
         // A timeline that starts over continues nothing.
-        handover.Forget();
-        handover.Begin(Rate, TicksPerSecond, true);
-        Check(handover.Take(BlockAt(last + 300 * Millisecond, 256)) == 0, "a timeline that started over continues nothing");
+        timeline.handover.Forget();
+        timeline.Begin();
+        join = timeline.Step(last + 300 * Millisecond, 256);
+        Check(join.skippedFrames == 0 && join.heldFrames == 0, "a timeline that started over continues nothing");
         last += 300 * Millisecond;
 
         // Hours between the streams neither overflow nor drift.
         constexpr std::int64_t Hours = 100;
-        handover.Begin(Rate, TicksPerSecond, true);
-        Check(handover.Take(BlockAt(last + TicksPerSecond * 3600 * Hours, 256)) == static_cast<std::uint64_t>(Rate) * 3600 * Hours - 256,
+        timeline.Begin();
+        join = timeline.Step(last + HandoverTicksPerSecond * 3600 * Hours, 256);
+        Check(join.skippedFrames == static_cast<std::uint64_t>(HandoverRate) * 3600 * Hours - 256,
               "the time between streams is counted exactly over hours");
     }
 
@@ -189,6 +337,7 @@ namespace
         Check(handed >= 48000 / 4 && handed <= most,
               "the silent output asks for sound at the pace of the clock (" + std::to_string(handed) + " frames in " + std::to_string(seconds) + " s)");
         Check(probe.wrongSize == 0 && probe.thread.load() != std::this_thread::get_id(), "the silent output renders whole blocks on its own thread");
+        Check(probe.firstSkippedFrames == 0, "the first block of a stream reports no standstill: the time before it was not the device's");
         const std::uint64_t afterStop = probe.blocks;
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
         Check(probe.blocks == afterStop, "no block is asked for once Stop has returned");
@@ -223,7 +372,8 @@ namespace
             ended = std::holds_alternative<MixerVoiceId>(voice) && !mixer.IsVoiceLive(std::get<MixerVoiceId>(voice));
         }
         Check(ended, "the output's thread plays a voice to its end");
-        Check(mixer.Clock() > 4800, "the mixer's clock moves with the output");
+        // The voice is 4800 frames long, and the output's first wake may have mixed exactly that much.
+        Check(mixer.Clock() >= 4800, "the mixer's clock moves with the output");
         output->Close();
     }
 }
