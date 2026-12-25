@@ -643,6 +643,16 @@ namespace
               "A box that grows on screen grows its open list");
         box.Transform().SetScale(1.0F, 1.0F, 1.0F);
         screen.canvas.Update(0.0);
+        // A box scaled to nothing has a list without height. The Update returns (the row count came from 0 / 0 and
+        // rows were made without end), and the list comes back with the box.
+        box.Transform().SetScale(0.0F, 0.0F, 1.0F);
+        screen.canvas.Update(0.0);
+        Check(dropdown.IsOpen() && dropdown.List()->BoundsInCanvas().height == 0.0F,
+              "A box scaled to nothing keeps its open list, without height");
+        box.Transform().SetScale(1.0F, 1.0F, 1.0F);
+        screen.canvas.Update(0.0);
+        Check(dropdown.List()->BoundsInCanvas().height == 20.0F * 8.5F + smaller.list.padding * 2.0F,
+              "The list comes back with its box");
 
         static_cast<void>(screen.Keys({TextInputEvent{TextInputEvent::CompositionUpdate{L"Item 1", 6, 0, 6}},
                                        TextInputEvent{TextInputEvent::CompositionCommit{L"Item 1"}}}));

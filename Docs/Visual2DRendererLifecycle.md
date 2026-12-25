@@ -174,7 +174,7 @@ context.visual2DRendering->RenderToTexture(curvedCanvas_, panelTarget_, context)
 `Visual2DRenderSystem::CreatePixelImage(width, height, rgba8)`는 CPU가 만든 RGBA8 픽셀로 이미지를 만든다.
 `ScreenVisual2DManager::LeasePixelImage`는 그 이미지의 `ImageLease`를 돌려준다. 많은 사각형으로 그리던 그림을 텍스처 한 장으로 바꿀 때 쓴다.
 
-- 입력은 위 행부터 정확히 `width * height * 4`바이트이고 복사한다. 크기가 0이거나 바이트 수가 다르면 이유를 돌려주고 아무것도 만들지 않는다.
+- 입력은 위 행부터 정확히 `width * height * 4`바이트이고 복사한다. 크기가 0이거나, 한 변이 16384를 넘거나, 바이트 수가 다르면 이유를 돌려주고 아무것도 만들지 않는다.
 - 결과는 `std::variant<ImageHandle, std::string>`이다. handle은 파일 이미지와 똑같이 쓴다.
 - 동시에 `MaxPixelImages`(128)개까지다. 놓은 칸도 GPU가 다 쓸 때까지 센다. 자리가 없으면 이유를 돌려준다.
 - 엔진 스레드(Initialize·Update·Render)에서 만들고 `ReleaseImage`로 놓는다([이미지 캐시](#이미지-캐시)).

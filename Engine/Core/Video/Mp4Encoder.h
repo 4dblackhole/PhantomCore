@@ -22,6 +22,8 @@ struct EncodeFailure
 };
 // Empty when the step succeeded.
 using EncodeStep = std::optional<EncodeFailure>;
+// The sound of a file is stereo: its samples come in pairs.
+inline constexpr std::uint32_t SoundChannels = 2;
 
 // One MP4 file through the Media Foundation sink writer. Used on one thread inside a MediaRuntime. After a step fails
 // the file cannot go on.
@@ -31,7 +33,7 @@ public:
     [[nodiscard]] EncodeStep Open(const std::filesystem::path& path, const VideoFileSettings& settings);
     // The next frame: tightly packed RGBA rows of the settings' size.
     [[nodiscard]] EncodeStep WriteFrame(std::span<const std::uint8_t> rgba);
-    // The next interleaved stereo samples.
+    // The next interleaved stereo samples, in whole frames (SoundChannels each).
     [[nodiscard]] EncodeStep WriteSound(std::span<const float> samples);
     // Completes the file and closes it.
     [[nodiscard]] EncodeStep Close();

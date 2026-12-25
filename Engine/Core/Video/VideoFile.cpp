@@ -78,9 +78,11 @@ public:
         wake_.notify_one();
     }
     void Stop() noexcept { thread_.request_stop(); }
+    // After the end of the file the frames are not kept (Add), so there is always room: the frames that waited when
+    // it failed are never taken off the count.
     [[nodiscard]] bool TakesFrame() const noexcept
     {
-        return waitingFrames_.load(std::memory_order_relaxed) < MaxWaitingFrames;
+        return Result().has_value() || waitingFrames_.load(std::memory_order_relaxed) < MaxWaitingFrames;
     }
     [[nodiscard]] std::optional<VideoFileResult> Result() const noexcept
     {
@@ -241,6 +243,8 @@ void VideoFileWriter::AddMixedFrame(VideoPicture from, VideoPicture to, const fl
 
 void VideoFileWriter::AddSound(const std::span<const float> samples)
 {
+    if (samples.size() % VideoDetail::SoundChannels != 0)
+        FailContract("The sound of a video needs whole stereo frames.");
     if (!samples.empty())
         worker_->Add(SoundJob{{samples.begin(), samples.end()}});
 }

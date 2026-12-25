@@ -108,7 +108,7 @@ public:
     // Call on the engine thread (Initialize, Update or Render). It lives until ReleaseImage or
     // renderer shutdown. While MaxPixelImages slots are alive or still waiting for their frames
     // (see ReleaseImage) there is no room: the reason is returned and nothing is made, and so is
-    // an empty size or a wrong byte count. A backend without textures
+    // an empty size, a side longer than 16384 or a wrong byte count. A backend without textures
     // (a test fake) returns an empty handle; draw nothing or fall back on that.
     [[nodiscard]] virtual std::variant<ImageHandle, std::string> CreatePixelImage(
         std::uint32_t, std::uint32_t, std::span<const std::uint8_t>)
