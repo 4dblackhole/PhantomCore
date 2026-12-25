@@ -3,6 +3,7 @@
 #include "Contract/ContractFailure.h"
 
 #include <algorithm>
+#include <array>
 #include <span>
 #include <utility>
 
@@ -60,6 +61,67 @@ namespace
         ReportContractFailure(report);
     }
 
+    // An effect of the engine with the library's kind and the one parameter the library's effect has.
+    struct EffectEntry
+    {
+        AudioEffectType type;
+        PhantomAudio::EffectKind kind;
+        AudioEffectParameter parameter;
+        PhantomAudio::EffectParameter libraryParameter;
+        // What the parameter is until the Client sets it: the same as behind the FMOD backend. The library's own first
+        // values leave the sound as it is.
+        float first;
+    };
+    constexpr std::array<EffectEntry, 3> Effects{{
+        {AudioEffectType::LowPass, PhantomAudio::EffectKind::LowPass, AudioEffectParameter::CutoffHz,
+         PhantomAudio::EffectParameter::CutoffHz, 5000.0F},
+        {AudioEffectType::HighPass, PhantomAudio::EffectKind::HighPass, AudioEffectParameter::CutoffHz,
+         PhantomAudio::EffectParameter::CutoffHz, 5000.0F},
+        {AudioEffectType::Reverb, PhantomAudio::EffectKind::Reverb, AudioEffectParameter::WetLevelDb,
+         PhantomAudio::EffectParameter::WetDecibels, -6.0F},
+    }};
+
+    // An effect of the library, taken off its bus when destroyed. It ends with the bus: afterwards every call gives the
+    // library's reason.
+    class PhantomAudioEffect final : public IAudioEffectBackend
+    {
+    public:
+        PhantomAudioEffect(std::weak_ptr<PhantomAudio::System> library, const EffectEntry& entry,
+                           const PhantomAudio::EffectId id) noexcept
+            : library_(std::move(library)), entry_(entry), id_(id)
+        {
+        }
+        ~PhantomAudioEffect() override
+        {
+            if (const std::shared_ptr<PhantomAudio::System> library = library_.lock())
+                library->RemoveEffect(id_);
+        }
+        PhantomAudioEffect(const PhantomAudioEffect&) = delete;
+        PhantomAudioEffect& operator=(const PhantomAudioEffect&) = delete;
+
+        [[nodiscard]] AudioEffectType Type() const noexcept override { return entry_.type; }
+        [[nodiscard]] std::optional<std::string> SetBypass(const bool bypass) override
+        {
+            const std::shared_ptr<PhantomAudio::System> library = library_.lock();
+            return library != nullptr ? ReasonOf(library->SetEffectBypassed(id_, bypass)) : std::string(PhantomAudioGoneMessage);
+        }
+        [[nodiscard]] std::optional<std::string> SetParameter(const AudioEffectParameter parameter, const float value) override
+        {
+            const std::shared_ptr<PhantomAudio::System> library = library_.lock();
+            if (library == nullptr)
+                return std::string(PhantomAudioGoneMessage);
+            if (parameter != entry_.parameter)
+                return "The requested parameter is not supported by this effect.";
+            return ReasonOf(library->SetEffectParameter(id_, entry_.libraryParameter, value));
+        }
+
+    private:
+        // Observed, not owned, like the bus's.
+        std::weak_ptr<PhantomAudio::System> library_;
+        EffectEntry entry_;
+        PhantomAudio::EffectId id_;
+    };
+
     // A bus of the library. Destroying it leaves its voices and child buses playing under the master bus.
     class PhantomAudioBus final : public IAudioBusBackend
     {
@@ -111,8 +173,19 @@ namespace
         [[nodiscard]] std::variant<std::unique_ptr<IAudioEffectBackend>, std::string> AddEffect(
             const AudioEffectType type) override
         {
-            static_cast<void>(type);
-            return std::string("The mixer backend has no effects yet.");
+            const std::shared_ptr<PhantomAudio::System> library = library_.lock();
+            if (library == nullptr)
+                return std::string(PhantomAudioGoneMessage);
+            const auto entry = std::ranges::find(Effects, type, &EffectEntry::type);
+            if (entry == Effects.end())
+                return "The PhantomAudio backend has low-pass, high-pass and reverb effects only.";
+            const PhantomAudio::Made<PhantomAudio::EffectId> made = library->AddEffect(id_, entry->kind);
+            if (made.failure != nullptr)
+                return std::string(made.failure);
+            auto effect = std::make_unique<PhantomAudioEffect>(library_, *entry, made.id);
+            if (std::optional<std::string> failed = effect->SetParameter(entry->parameter, entry->first))
+                return std::move(*failed);
+            return effect;
         }
 
     private:
