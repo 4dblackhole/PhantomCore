@@ -376,7 +376,7 @@ namespace
         process(onA, true, true, true);
         Require(a.IsPressed() && router.CapturedNode() == a.Id(), "a node pressed again stays pressed while held");
         process(onA, false, false, true);
-        Require(first == std::vector{Enter, Move, Press, Release, Click, Press, Release, Click} && !a.IsPressed(),
+        Require(first == std::vector{Enter, Press, Move, Release, Click, Press, Release, Click} && !a.IsPressed(),
             "two presses on one node are two clicks");
 
         // Held, then released, pressed and released again: the second click completes in the same Process.
