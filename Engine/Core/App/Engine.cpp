@@ -557,6 +557,34 @@ namespace
         state.statisticsReportStartSeconds = state.totalSeconds;
     }
 
+    // Passes the window's word that the session is ending on to the Client, for the time the main loop runs: the
+    // Client is initialized before it and shut down after it.
+    class SessionEndRelay final : public IWindowSessionListener
+    {
+    public:
+        SessionEndRelay(Win32Window& window, IGameClient& client) noexcept
+            : window_(window),
+              client_(client)
+        {
+            window_.ListenForSessionEnd(this);
+        }
+        ~SessionEndRelay()
+        {
+            window_.ListenForSessionEnd(nullptr);
+        }
+        SessionEndRelay(const SessionEndRelay&) = delete;
+        SessionEndRelay& operator=(const SessionEndRelay&) = delete;
+
+        void OnSessionEnding() noexcept override
+        {
+            client_.OnSessionEnding();
+        }
+
+    private:
+        Win32Window& window_;
+        IGameClient& client_;
+    };
+
     void RunMainLoop(
         IGameClient& client,
         const InputState& input,
@@ -573,6 +601,7 @@ namespace
         const std::optional<double> stallSeconds =
             config.diagnostics.sink != nullptr ? config.diagnostics.mainLoopStallSeconds : std::nullopt;
         MainLoopWatch watch(window.Handle(), stallSeconds, diagnosticSink);
+        const SessionEndRelay sessionEnd(window, client);
         bool running = true;
         while (running && window.PumpMessages())
         {

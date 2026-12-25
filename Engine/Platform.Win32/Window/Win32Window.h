@@ -30,6 +30,17 @@ struct WindowSize
     std::uint32_t height{};
 };
 
+// Hears from the window what cannot wait for the next Update.
+class IWindowSessionListener
+{
+public:
+    // Windows is ending the session. The window answers the message only after this returns.
+    virtual void OnSessionEnding() noexcept = 0;
+
+protected:
+    ~IWindowSessionListener() = default;
+};
+
 // Owns the native game window and translates messages into engine state.
 class Win32Window final : public IWindowControl
 {
@@ -43,6 +54,8 @@ public:
     void Initialize(const WindowConfig& config, InputState& input);
     [[nodiscard]] bool PumpMessages();
     void SetTitle(const std::wstring& title) const noexcept;
+    // Who hears that the session is ending, until it is set to nobody (nullptr). The listener outlives its time here.
+    void ListenForSessionEnd(IWindowSessionListener* listener) noexcept;
 
     [[nodiscard]] WindowResolution ClientSize() const noexcept override;
     [[nodiscard]] std::variant<std::vector<WindowResolution>, std::string> DisplayResolutions() const override;
@@ -98,6 +111,7 @@ private:
     std::optional<LRESULT> OnExitSizeMove(WPARAM wParam, LPARAM lParam);
     std::optional<LRESULT> OnSysCommand(WPARAM wParam, LPARAM lParam);
     std::optional<LRESULT> OnSetCursor(WPARAM wParam, LPARAM lParam);
+    std::optional<LRESULT> OnEndSession(WPARAM wParam, LPARAM lParam);
     std::optional<LRESULT> OnClose(WPARAM wParam, LPARAM lParam);
     std::optional<LRESULT> OnDestroy(WPARAM wParam, LPARAM lParam);
     void RegisterRawInputDevices();
@@ -135,7 +149,11 @@ private:
     // Client-area position the Client or a finished drag asked for; empty
     // uses the default placement of the mode.
     std::optional<WindowPosition> placement_{};
-    bool userMoved_{};
+    // Where a finished drag left the window, until the Client takes it. Read when the drag ends: by the time it is
+    // taken the window may be minimized or in another drag, where its position says nothing.
+    std::optional<WindowPosition> userMove_{};
+    // Not owned; Run sets it for the time its main loop runs.
+    IWindowSessionListener* sessionListener_{};
     // Run's InputState. Run declares it before the window, so it is destroyed after the window.
     Borrowed<InputState> input_;
     Win32TextInputHost textInput_;

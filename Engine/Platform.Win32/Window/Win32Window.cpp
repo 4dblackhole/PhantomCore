@@ -405,6 +405,11 @@ bool Win32Window::PumpMessages()
     return true;
 }
 
+void Win32Window::ListenForSessionEnd(IWindowSessionListener* const listener) noexcept
+{
+    sessionListener_ = listener;
+}
+
 void Win32Window::SetTitle(const std::wstring& title) const noexcept
 {
     if (window_ != nullptr)
@@ -494,10 +499,7 @@ std::optional<std::string> Win32Window::SetPosition(const std::optional<WindowPo
 
 std::optional<WindowPosition> Win32Window::TakeUserMove() noexcept
 {
-    if (!userMoved_)
-        return std::nullopt;
-    userMoved_ = false;
-    return Position();
+    return std::exchange(userMove_, std::nullopt);
 }
 
 std::optional<RECT> Win32Window::FramedClient(const UINT dpi) const noexcept
@@ -771,7 +773,7 @@ LRESULT Win32Window::WindowProcedure(
     }
     // The messages this window handles, each once. A message with no handler here, or whose handler leaves it to
     // Windows, gets default processing.
-    static constexpr std::array<MessageHandler, 12> handlers{{
+    static constexpr std::array<MessageHandler, 13> handlers{{
         {WM_INPUT, &Win32Window::OnInput},
         {WM_ACTIVATEAPP, &Win32Window::OnActivateApp},
         {WM_SIZE, &Win32Window::OnSize},
@@ -782,6 +784,7 @@ LRESULT Win32Window::WindowProcedure(
         {WM_EXITSIZEMOVE, &Win32Window::OnExitSizeMove},
         {WM_SYSCOMMAND, &Win32Window::OnSysCommand},
         {WM_SETCURSOR, &Win32Window::OnSetCursor},
+        {WM_ENDSESSION, &Win32Window::OnEndSession},
         {WM_CLOSE, &Win32Window::OnClose},
         {WM_DESTROY, &Win32Window::OnDestroy},
     }};
@@ -900,7 +903,7 @@ std::optional<LRESULT> Win32Window::OnExitSizeMove(WPARAM, LPARAM)
     if (mode_ == WindowMode::Windowed && !IsZoomed(window_))
     {
         placement_ = Position();
-        userMoved_ = true;
+        userMove_ = placement_;
     }
     return std::nullopt;
 }
@@ -925,6 +928,15 @@ std::optional<LRESULT> Win32Window::OnSetCursor(WPARAM, const LPARAM lParam)
         return TRUE;
     }
     return std::nullopt;
+}
+
+// WM_QUERYENDSESSION is left to Windows, which agrees at once: the game never holds a shutdown back. This comes after
+// every program answered. wParam is FALSE when the end was called off, and then nothing happened.
+std::optional<LRESULT> Win32Window::OnEndSession(const WPARAM wParam, LPARAM)
+{
+    if (wParam != FALSE && sessionListener_ != nullptr)
+        sessionListener_->OnSessionEnding();
+    return 0;
 }
 
 std::optional<LRESULT> Win32Window::OnClose(WPARAM, LPARAM)

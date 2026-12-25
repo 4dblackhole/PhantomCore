@@ -9241,7 +9241,7 @@ struct UpdateContext
 
 // Contract implemented by a game-specific Client project.
 // Normal lifecycle: GetEngineConfig -> Initialize ->
-// [Update / Render / OnResize]* -> Shutdown.
+// [Update / Render / OnResize / OnSessionEnding]* -> Shutdown.
 class IGameClient
 {
 public:
@@ -9253,6 +9253,13 @@ public:
     virtual void Render(const RenderContext& context) = 0;
     virtual void OnResize(std::uint32_t width, std::uint32_t height) = 0;
     virtual void Shutdown() noexcept = 0;
+    // Windows is ending the session (shut down, restart, sign out) and may end this process as soon as this returns,
+    // without Shutdown: what must not be lost is on disk before it returns, well inside the about five seconds
+    // Windows gives. Called while the main loop runs, on its thread, from inside the window's message handling: an
+    // Update or Render that waits on a dialog, or a window drag, may be in the middle of its work. So it only saves;
+    // it does not touch Scenes, the renderer, audio or the window. The loop goes on afterwards as before, and it may
+    // be called again. The default saves nothing.
+    virtual void OnSessionEnding() noexcept;
 };
 
 } // namespace PhantomCore
