@@ -526,6 +526,45 @@ namespace
                 "A folder that cannot be made must be reported.");
     }
 
+    // A picture whose frame was lost: reading it throws, which fails the file.
+    [[nodiscard]] VideoPicture Lost()
+    {
+        std::promise<RgbaImage> made;
+        made.set_exception(std::make_exception_ptr(std::runtime_error("The frame was lost.")));
+        return made.get_future().share();
+    }
+
+    // A file that fails while every waiting frame is taken: a caller that waits for room must get it, since nothing
+    // takes the frames any more.
+    void FailedFileGivesRoom(const TemporaryFolder& folder)
+    {
+        const std::size_t before = folder.Files();
+        const VideoPicture lost = Lost();
+        VideoFileWriter writer({folder.File("lost.mp4"), {320, 180}});
+        for (std::size_t frame = 0; frame < VideoFileWriter::MaxWaitingFrames; ++frame)
+            writer.AddFrame(lost);
+        Require(WaitForEnd(writer).outcome == VideoFileOutcome::Failed, "A lost frame must fail the file.");
+        Require(writer.TakesFrame(), "A failed file must not keep its caller waiting for room.");
+        writer.AddFrame(lost);
+        Require(writer.TakesFrame() && folder.Files() == before, "A failed file keeps nothing and leaves nothing behind.");
+    }
+
+    // The path of a file that cannot be made: below this executable, which is a file.
+    [[nodiscard]] std::filesystem::path BelowThisProgram()
+    {
+        std::array<wchar_t, MAX_PATH> program{};
+        static_cast<void>(GetModuleFileNameW(nullptr, program.data(), static_cast<DWORD>(program.size())));
+        return std::filesystem::path(program.data()) / "never.mp4";
+    }
+
+    // Three samples are a stereo frame and a half.
+    void AddHalfASoundFrame()
+    {
+        VideoFileWriter writer({BelowThisProgram(), {64, 64}});
+        const std::array<float, 3> samples{};
+        writer.AddSound(samples);
+    }
+
     // Window sizes people use; the encoder's limits are reported as a failure, never as a broken file.
     void WindowSizesAreTaken(const TemporaryFolder& folder)
     {
@@ -561,10 +600,20 @@ namespace
             PicturesAndSoundStayTogether(folder, {641, 361}, nullptr);
             PicturesAndSoundStayTogether(folder, {1281, 721}, kept);
             FilesAreKeptWhole(folder);
+            FailedFileGivesRoom(folder);
             WindowSizesAreTaken(folder);
+            Require(BreaksContract("video-sound-partial-frame"), "Sound that is not whole stereo frames must break the contract.");
         }
         static_cast<void>(MFShutdown());
     }
+}
+
+std::span<const ContractCase> VideoContractCases()
+{
+    static const std::array<ContractCase, 1> cases{{
+        {"video-sound-partial-frame", "The sound of a video needs whole stereo frames.", [] { AddHalfASoundFrame(); }},
+    }};
+    return cases;
 }
 
 int TestOffscreenFrames()
