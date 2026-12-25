@@ -206,6 +206,7 @@ Client가 쓰는 API(`AudioClip`·`AudioVoice`·`AudioBus`·clock snapshot)는 �
 | Clip 해제 | 그 clip의 소리를 멈춘다(64 프레임으로 줄인 뒤) |
 | effect | `LowPass`·`HighPass`의 `CutoffHz`와 `Reverb`의 `WetLevelDb`만 있다. `Compressor`·`Delay`와 나머지 파라미터는 이유와 함께 거절한다. 한꺼번에 64개까지다. 소리를 만드는 법은 [Mixer](../Dependencies/PhantomAudio/Docs/Mixer.md#효과)에 있다 |
 | output이 바뀔 때 | voice·bus·clock이 이어진다. 바뀌는 동안 흐른 시간만큼 건너뛰고, 일시정지된 voice는 그대로다([stream이 바뀔 때](../Dependencies/PhantomAudio/Docs/Output.md#stream이-바뀔-때)) |
+| 장치 시계의 느린 차이 | 장치의 stream에서 clock은 장치가 아니라 시스템 시계의 속도로 간다([장치 시계 맞추기](../Dependencies/PhantomAudio/Docs/Output.md#장치-시계-맞추기)). 그래서 한 블록에 clock이 블록 길이보다 한 프레임 더 가거나 덜 갈 때가 있다. `NoSound`와 `Offline`은 늘 블록 길이만큼 간다 |
 | sample rate·buffer 변경 | FMOD와 같이 Client의 Clip·Voice·Bus가 살아 있으면 `AudioSystem`이 거절한다. rate가 바뀌면 clock이 0에서 다시 시작한다 |
 | 건너뜀과 재개 | clock 없이 재개한 voice는 같은 블록의 건너뜀으로 움직이지 않는다. 시작 clock(`SetDelay`)을 주고 재개하면 clock대로 간다. 차트와 맞아야 하는 재생은 시작 clock을 준다 |
 | 한도 | voice는 `maxVirtualChannels`개. 모두 쓰이는 중이면 `Play`·`Restart`가 이유와 함께 실패한다 |
