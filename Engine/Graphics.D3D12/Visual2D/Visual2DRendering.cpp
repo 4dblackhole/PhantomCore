@@ -1246,8 +1246,9 @@ struct D3D12Visual2DRenderer::Impl
             FailContract("Creating a pixel image requires an initialized renderer.");
         // The pixels are the caller's computed image (a waveform, a graph): a size that does not fit is a reason.
         const std::uint64_t byteCount = static_cast<std::uint64_t>(width) * height * 4;
-        if (width == 0 || height == 0 || rgba8.size() != byteCount)
-            return std::string("A pixel image needs a positive size and exactly width * height * 4 RGBA8 bytes.");
+        const bool sized = std::min(width, height) > 0 && std::max(width, height) <= D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
+        if (!sized || rgba8.size() != byteCount)
+            return std::string("A pixel image needs sides of 1..16384 and exactly width * height * 4 RGBA8 bytes.");
         ReclaimRetiredSlots(pixelSlots);
         TextureManager& textures = meshRendering->Textures();
         ImageResource resource{};

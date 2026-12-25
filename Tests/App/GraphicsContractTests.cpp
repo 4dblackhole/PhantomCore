@@ -1,6 +1,7 @@
 #include "GraphicsContractTests.h"
 #include "TextBoundaryTests.h"
 #include "TextureLifetimeTests.h"
+#include "VideoExportTests.h"
 #include "PhantomCore.h"
 
 #include <vector>
@@ -20,6 +21,8 @@ namespace
         for (const ContractCase &entry : TextureContractCases())
             cases.push_back(entry);
         for (const ContractCase &entry : TextContractCases())
+            cases.push_back(entry);
+        for (const ContractCase &entry : VideoContractCases())
             cases.push_back(entry);
         return cases;
     }
