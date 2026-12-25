@@ -73,42 +73,34 @@
 
 - **ENG-06.1** Visual2D의 노드·컴포넌트·입력 라우팅·9개 앵커·surface UV 매핑은 backend-neutral이다. D3D12 그리기는 `Engine/Graphics.D3D12/Visual2D`에 둔다.
 - **ENG-06.2** (구현 선택) 월드 표시는 `Visual2DCanvas`를 조합하고 상속하지 않는다.
-- **ENG-06.3** 자체 믹서(`AudioMixer`)와 출력(`IAudioOutput`)을 FMOD와 나란히 둔다. 기본 백엔드는 FMOD다. 기본을 바꾸거나 FMOD를 빼는 것은 사용자 결정이 먼저다.
-- **ENG-06.4** 믹서의 시계는 장치 시각이다. 장치가 낼 소리 없이 지나간 프레임(`AudioOutputBlock::skippedFrames`)은 출력이 알리고,
-  믹서는 그만큼 건너뛴다. 밀린 소리를 늦게 이어 붙이지 않는다.
-  출력은 자기 stream의 블록 사이만 센다. stream이 바뀌는 사이(닫고 다시 열기, 잃은 장치)는 timeline을 가진 믹서 백엔드가
-  블록의 QPC 시각과 지연으로 센다(`AudioStreamHandover`). 새 stream은 앞 stream의 마지막 블록을 모르기 때문이다.
-  지키는 것은 하나다: clock 값 C의 소리가 들리는 시스템 시각은 stream이 바뀌어도, 재생 중에 장치가 지연을 바꿔도 같다.
-  늦으면 건너뛰고, 이르면(앞 stream이 버퍼에 섞어 두고 내지 못한 만큼, 장치의 지연이 줄어든 만큼) 무음을 내며 clock을 멈춘다.
-  출력이 아니라 백엔드가 맞춘다: 모든 출력에 한 곳에서 적용되고, clock이 멈춘 것을 clock 추정이 알아야 하기 때문이다.
-  장치 시계와 시스템 시계의 느린 차이는 맞추지 않고 따라간다(곡 중간에 여러 번 끊지 않는다). Client는 재생을 시작·재개할 때만 두 시계를 잇고
-  그 뒤는 시스템 시계로 가므로, clock이 앞서 가면 그만큼 소리가 일찍 들린 채 남는다.
-- **ENG-06.5** 믹서의 sample rate는 출력이 연 stream의 것이다. rate가 다른 음원은 voice마다 리샘플한다.
-  voice가 살아 있는 동안 출력을 다시 열면 믹서의 rate를 요청하고, 장치의 rate가 다르면 출력이 변환한다. 재생 중에 장치가 바뀌어도
-  voice와 시계, 그 시계로 예약한 것이 이어져야 하기 때문이다. voice가 없을 때 다시 열면 Client가 요청한 rate(없으면 장치의 rate)를 따르고,
-  rate가 바뀌면 믹서가 처음부터 시작한다(시계 0).
-- **ENG-06.6** 믹서 스레드(`IAudioOutputSource::Render`)는 lock·할당·대기를 하지 않는다. Client 스레드의 변경은 고정 크기 큐로 보내고
-  다음 블록의 시작에 적용한다. 믹서가 쓸 메모리는 만들 때 모두 잡는다.
-- **ENG-06.7** (구현 선택) 믹서는 늘 stereo float로 섞는다. 장치의 채널 배치와 샘플 형식은 출력이 맞춘다.
-- **ENG-06.8** (구현 선택) voice가 모두 쓰이는 중이거나 명령 큐가 가득이면 새 요청을 이유와 함께 거절한다. 울리던 소리를 끊어 자리를 만들지 않는다.
-  정지와 bus 파괴는 거절하지 않고 자리가 날 때 보낸다.
-- **ENG-06.9** 출력이 블록마다 알린 지연(`AudioOutputBlock::latencyFrames`)을 clock snapshot(`outputLatencyFrames`)에 싣는다.
-  지연을 알 수 없는 백엔드(FMOD)와 `Offline`은 0이다. `NoSound`는 자기 버퍼에 쌓인 길이다.
-- **ENG-06.10** 받아들인 시작은 반드시 소리가 난다. 다시 시작(`RestartVoice`)은 voice에 새 id를 준다: 믹서 스레드가 그 voice를 방금
-  스스로 끝냈고 Client가 아직 모르는 때에도 새 소리가 그 slot에서 시작하고, 뒤늦게 보이는 옛 끝은 새 소리의 끝으로 읽히지 않는다.
-  voice의 끝은 큐가 아니라 slot마다 한 칸(끝난 generation)에 적는다. 한 slot이 `Collect` 사이에 여러 번 끝나도 넘치지 않는다.
-- **ENG-06.11** 건너뛴 프레임은 그 블록 전부터 울리던 voice만 옮긴다. clock을 준 변경은 clock대로 간다(시작 clock이 건너뛴 사이면 지난 만큼
-  들어간 위치). clock 없는 시작과 재개는 건너뛴 뒤에 시작하고, 일시정지된 voice는 움직이지 않는다. 명령을 먼저 적용하고 건너뛰는 순서는
-  clock을 준 변경이 건너뜀과 같은 블록에 와도 clock과 맞게 하려는 것이다. 차트처럼 시계와 맞아야 하는 쪽은 시작 clock을 준다.
-- **ENG-06.12** 믹서 백엔드는 Client가 장치를 고르지 않으면 시스템 기본 장치를 따라가고, 고르면 그 장치가 있는 동안 거기서 재생한다.
-  고른 장치가 사라지면 고른 것을 잊고 기본 장치로 간다. 장치는 이름으로 구분한다(Client가 보는 값이 이름과 목록의 자리뿐이다).
-- **ENG-06.13** 장치 출력이 하나도 열리지 않으면 NoSound가 대신 재생한다. 소리가 없어도 시계와 voice가 이어져, 장치가 돌아오면
-  그때 들렸을 곳에서 소리가 난다(ENG-06.4의 규칙 그대로: 돌아온 장치는 NoSound가 앞서 섞어 둔 만큼 기다린 뒤에 낸다). 장치 목록이 바뀔 때와 대신한 직후 몇 번(0.5·1.5·4초) 다시 연다: 방금 꽂은 장치는 바로 열리지 않을 수 있다.
-- **ENG-06.14** 쓰는 출력을 다시 열 때(장치·블록 길이·rate)는 닫은 뒤에 연다. 장치를 혼자 쥐는 출력(WASAPI 배제, ASIO)은 다른 순서로
-  같은 장치를 다시 열 수 없으므로 순서를 하나로 둔다. 실패하면 재생하던 stream을 다시 연다. 다른 종류의 출력으로 갈 때만 새 출력을 먼저 연다.
-  믹서 백엔드는 작은 버퍼로 돌아가려고 스스로 믹서를 다시 시작하지 않는다(시계가 0으로 돌아간다. Client의 무엇이 시계에 기대는지는 Client만 안다).
+- **ENG-06.3** 자체 믹서와 출력은 PhantomAudio(별도 저장소)에 있고, 엔진은 그것을 FMOD와 나란한 백엔드(`Backend/PhantomAudio`)로 쓴다.
+  기본 백엔드는 FMOD다. 기본을 바꾸거나 FMOD를 빼는 것은 사용자 결정이 먼저다.
+- **ENG-06.4~06.14** 믹서·출력·장치의 결정은 코드와 함께 PhantomAudio의 [Decisions](../Dependencies/PhantomAudio/Docs/Decisions.md)로 갔다.
 
-상세: [Visual2DArchitecture](Visual2DArchitecture.md), [AudioPlayback](AudioPlayback.md), [AudioOutput](AudioOutput.md#자체-믹서와-출력).
+  | 엔진의 옛 ID | 내용 | PhantomAudio |
+  | --- | --- | --- |
+  | ENG-06.4 | 시계는 장치 시각, 건너뜀, clock 값 C의 소리가 들리는 시각은 stream이 바뀌어도 같다 | AUD-03.1, AUD-04.1 |
+  | ENG-06.5 | sample rate는 stream의 것, voice가 살아 있으면 믹서의 rate를 지킨다 | AUD-03.2, AUD-06.1 |
+  | ENG-06.6 | 믹서 스레드는 lock·할당·대기를 하지 않는다 | AUD-03.3 |
+  | ENG-06.7 | 늘 stereo float로 섞는다 | AUD-03.4 |
+  | ENG-06.8 | 가득이면 거절하고 울리던 소리를 끊지 않는다 | AUD-03.5 |
+  | ENG-06.9 | 출력이 블록마다 지연을 알린다 | AUD-04.2 |
+  | ENG-06.10 | 받아들인 시작은 반드시 소리가 난다 | AUD-03.6 |
+  | ENG-06.11 | 건너뛴 프레임은 울리던 voice만 옮긴다 | AUD-03.7 |
+  | ENG-06.12 | 기본 장치를 따라가고 고른 장치를 지킨다 | AUD-06.2 |
+  | ENG-06.13 | 아무것도 열리지 않으면 NoSound가 대신한다 | AUD-06.3 |
+  | ENG-06.14 | 다시 열 때는 닫은 뒤에 연다 | AUD-06.4 |
+
+  엔진에 남는 몫:
+  - (ENG-06.4) clock이 멈춘 것을 clock 추정이 알아야 한다. 라이브러리가 `ClockEpoch`를 올리면 백엔드가 추정기의 기록을 새로 시작한다.
+  - (ENG-06.9) 라이브러리가 알린 지연을 clock snapshot(`outputLatencyFrames`)에 싣는다. 지연을 알 수 없는 백엔드(FMOD)와 `Offline`은 0이다.
+    `NoSound`는 자기 버퍼에 쌓인 길이다.
+- **ENG-06.15** 엔진은 PhantomAudio를 서브모듈(`Dependencies/PhantomAudio`)로 고정하고 그 안에서 빌드해, 나온 헤더와 lib만 쓴다.
+  엔진 커밋 하나가 빌드에 든 라이브러리의 판을 정해야 검증한 것과 배포한 것이 같다. `PhantomCore.lib`가 `PhantomAudio.lib`를 담아
+  엔진을 쓰는 프로그램은 lib 하나만 링크한다. 라이브러리의 타입은 `Backend/PhantomAudio` 밖으로 나오지 않는다(FMOD와 같다).
+  디코드·속도 변환·칸 단위 읽기와 clock 추정기는 엔진에 둔다: FMOD 백엔드와 함께 쓰는 것이라 한 벌이어야 한다.
+
+상세: [Visual2DArchitecture](Visual2DArchitecture.md), [AudioPlayback](AudioPlayback.md), [AudioOutput](AudioOutput.md#phantomaudio-백엔드).
 
 ## ENG-07 검증
 
