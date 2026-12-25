@@ -116,6 +116,17 @@ auto voice = clip->Play(playback, hitSoundBus.get()); // std::unique_ptr<AudioVo
 - 파일의 reader를 만드는 함수는 `AudioConfig::streamReaderOpener`다. 비어 있으면 `OpenSeekablePcm`이다
   (시험에서만 바꾼다: 원하는 자리에서 디코딩이 멈추는 reader를 준다).
 
+음원은 열린 뒤에도 로딩이 멈출 수 있다(디코딩되지 않는 데이터, 칸을 담을 메모리 부족). 그 뒤는 이렇다.
+
+| 호출 | 결과 |
+| --- | --- |
+| `PcmBlockStream::Current` | `PcmFormat` 대신 이유를 준다. `Available`은 false, `Read`는 0이다 |
+| `AudioClip::Poll`, `GetDurationMicroseconds` | 이유를 준다 |
+| `AudioClip::Play` | 새 Voice를 만들지 않고 이유를 준다 |
+| 재생 중이던 Voice | 그 순간부터 무음이다. 이미 푼 부분도 재생하지 않는다 |
+| Voice의 `Restart`·`PreparationState` | `Loading`에 머물지 않고 이유를 준다 |
+| Clip을 놓을 때 | `AudioSystem::TakeRecords`에 `a streamed sound stopped loading: <이유>` 한 줄. 파일 경로는 넣지 않는다 |
+
 ## SceneGameClient 공통 재생 관리
 
 `SceneGameClient::AudioPlayback()`은 Client 전체 수명의 `AudioPlaybackManager`를 준다.
