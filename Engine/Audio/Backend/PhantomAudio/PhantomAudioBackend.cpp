@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <iterator>
 #include <span>
 #include <utility>
 
@@ -201,6 +203,11 @@ std::optional<std::string> ReasonOf(const PhantomAudio::Result& result)
     return result.failure != nullptr ? std::optional<std::string>(result.failure) : std::nullopt;
 }
 
+std::weak_ptr<PhantomAudio::System> LibraryOf(const std::shared_ptr<PhantomAudioCore>& core) noexcept
+{
+    return core != nullptr ? std::shared_ptr<PhantomAudio::System>(core, &core->library) : nullptr;
+}
+
 PhantomAudio::BusId PhantomAudioBusIdOf(const IAudioBusBackend* const bus) noexcept
 {
     return bus != nullptr ? static_cast<const PhantomAudioBus*>(bus)->Id() : PhantomAudio::BusId{};
@@ -221,6 +228,8 @@ std::optional<std::string> PhantomAudioBackend::Initialize(const AudioConfig& co
     Shutdown();
     if (config.dspBufferLength == 0 || config.dspBufferCount <= 0)
         return BufferSizeMessage;
+    if (!std::isfinite(config.streamBlockSeconds) || config.streamBlockSeconds <= 0.0)
+        return "The length of a stream block must be positive.";
 
     PhantomAudio::Config library;
     library.output = KindOf(config.preferredBackend);
@@ -233,26 +242,28 @@ std::optional<std::string> PhantomAudioBackend::Initialize(const AudioConfig& co
     observer_ = config.mixObserver;
     bufferCount_ = config.dspBufferCount;
 
-    std::shared_ptr<PhantomAudio::System> started = std::make_shared<PhantomAudio::System>();
-    if (std::optional<std::string> failed = ReasonOf(started->Start(library)))
+    std::shared_ptr<PhantomAudioCore> started = std::make_shared<PhantomAudioCore>();
+    started->streamBlockSeconds = config.streamBlockSeconds;
+    started->streamReaderOpener = config.streamReaderOpener;
+    if (std::optional<std::string> failed = ReasonOf(started->library.Start(library)))
     {
         observer_ = nullptr;
         return failed;
     }
-    library_ = std::move(started);
+    core_ = std::move(started);
     // The blocks mixed since the stream started were recorded before the estimator knew the rate: it starts anew.
-    clockEpoch_ = library_->ClockEpoch();
-    clock_.Reset(library_->Stream().sampleRate, TicksPerSecond());
+    clockEpoch_ = core_->library.ClockEpoch();
+    clock_.Reset(core_->library.Stream().sampleRate, TicksPerSecond());
     ReadDevices();
-    library_->TakeRecords(&AddRecord, &records_);
+    core_->library.TakeRecords(&AddRecord, &records_);
     return std::nullopt;
 }
 
 void PhantomAudioBackend::Update()
 {
-    if (library_ == nullptr)
+    if (core_ == nullptr)
         return;
-    library_->Update();
+    core_->library.Update();
     Follow();
 }
 
@@ -260,16 +271,28 @@ void PhantomAudioBackend::Shutdown() noexcept
 {
     // The output's thread is stopped while the library can still be asked (an observer may read the clock from its
     // block); nothing calls OnBlock afterwards. Then the library goes.
-    if (library_ != nullptr)
-        library_->Shutdown();
-    library_.reset();
+    if (core_ != nullptr)
+        core_->library.Shutdown();
+    core_.reset();
     observer_ = nullptr;
     devices_.clear();
 }
 
 std::vector<std::string> PhantomAudioBackend::TakeRecords()
 {
+    if (core_ != nullptr)
+    {
+        // What the library has to say of a sound released since the last update comes along.
+        core_->library.TakeRecords(&AddRecord, &records_);
+        std::ranges::move(std::exchange(core_->records, {}), std::back_inserter(records_));
+    }
     return std::exchange(records_, {});
+}
+
+void PhantomAudioBackend::FinishReleases()
+{
+    if (core_ != nullptr)
+        core_->release.WaitUntilIdle();
 }
 
 std::string_view PhantomAudioBackend::Name() const noexcept
@@ -279,19 +302,19 @@ std::string_view PhantomAudioBackend::Name() const noexcept
 
 AudioOutputBackend PhantomAudioBackend::RequestedOutput() const noexcept
 {
-    return library_ != nullptr ? BackendOf(library_->RequestedOutput()) : AudioOutputBackend::Automatic;
+    return core_ != nullptr ? BackendOf(core_->library.RequestedOutput()) : AudioOutputBackend::Automatic;
 }
 
 AudioOutputBackend PhantomAudioBackend::ActiveOutput() const noexcept
 {
-    return library_ != nullptr ? BackendOf(library_->Stream().kind) : AudioOutputBackend::NoSound;
+    return core_ != nullptr ? BackendOf(core_->library.Stream().kind) : AudioOutputBackend::NoSound;
 }
 
 std::optional<std::string> PhantomAudioBackend::SetOutputBackend(const AudioOutputBackend backend)
 {
-    if (library_ == nullptr)
+    if (core_ == nullptr)
         return std::string(PhantomAudioGoneMessage);
-    std::optional<std::string> failed = ReasonOf(library_->SetOutput(KindOf(backend)));
+    std::optional<std::string> failed = ReasonOf(core_->library.SetOutput(KindOf(backend)));
     Follow();
     return failed;
 }
@@ -308,33 +331,33 @@ const std::vector<AudioDeviceInfo>& PhantomAudioBackend::OutputDrivers() const n
 
 std::optional<int> PhantomAudioBackend::ActiveDriverIndex() const noexcept
 {
-    const int device = library_ != nullptr ? library_->Stream().device : PhantomAudio::NoDevice;
+    const int device = core_ != nullptr ? core_->library.Stream().device : PhantomAudio::NoDevice;
     return device != PhantomAudio::NoDevice ? std::optional<int>(device) : std::nullopt;
 }
 
 std::optional<std::string> PhantomAudioBackend::SetOutputDriver(const int driverIndex)
 {
-    if (library_ == nullptr)
+    if (core_ == nullptr)
         return std::string(PhantomAudioGoneMessage);
-    std::optional<std::string> failed = ReasonOf(library_->SetDevice(driverIndex));
+    std::optional<std::string> failed = ReasonOf(core_->library.SetDevice(driverIndex));
     Follow();
     return failed;
 }
 
 std::optional<int> PhantomAudioBackend::RequestedSampleRate() const noexcept
 {
-    const int rate = library_ != nullptr ? library_->RequestedSampleRate() : PhantomAudio::DeviceRate;
+    const int rate = core_ != nullptr ? core_->library.RequestedSampleRate() : PhantomAudio::DeviceRate;
     return rate != PhantomAudio::DeviceRate ? std::optional<int>(rate) : std::nullopt;
 }
 
 int PhantomAudioBackend::SampleRate() const noexcept
 {
-    return library_ != nullptr ? library_->Stream().sampleRate : 0;
+    return core_ != nullptr ? core_->library.Stream().sampleRate : 0;
 }
 
 std::uint32_t PhantomAudioBackend::DspBufferLength() const noexcept
 {
-    return library_ != nullptr ? library_->Stream().blockFrames : 0;
+    return core_ != nullptr ? core_->library.Stream().blockFrames : 0;
 }
 
 int PhantomAudioBackend::DspBufferCount() const noexcept
@@ -344,7 +367,7 @@ int PhantomAudioBackend::DspBufferCount() const noexcept
 
 double PhantomAudioBackend::EstimatedDspLatencyMilliseconds() const noexcept
 {
-    const PhantomAudio::StreamInfo stream = library_ != nullptr ? library_->Stream() : PhantomAudio::StreamInfo{};
+    const PhantomAudio::StreamInfo stream = core_ != nullptr ? core_->library.Stream() : PhantomAudio::StreamInfo{};
     if (stream.sampleRate <= 0)
         return 0.0;
     return static_cast<double>(stream.bufferFrames) * MillisecondsPerSecond / static_cast<double>(stream.sampleRate);
@@ -352,20 +375,20 @@ double PhantomAudioBackend::EstimatedDspLatencyMilliseconds() const noexcept
 
 std::optional<std::string> PhantomAudioBackend::SetSampleRate(const int sampleRate)
 {
-    if (library_ == nullptr)
+    if (core_ == nullptr)
         return std::string(PhantomAudioGoneMessage);
-    std::optional<std::string> failed = ReasonOf(library_->SetSampleRate(sampleRate));
+    std::optional<std::string> failed = ReasonOf(core_->library.SetSampleRate(sampleRate));
     Follow();
     return failed;
 }
 
 std::optional<std::string> PhantomAudioBackend::SetDspBufferSize(const std::uint32_t bufferLength, const int bufferCount)
 {
-    if (library_ == nullptr)
+    if (core_ == nullptr)
         return std::string(PhantomAudioGoneMessage);
     if (bufferLength == 0 || bufferCount <= 0)
         return BufferSizeMessage;
-    std::optional<std::string> failed = ReasonOf(library_->SetBlockFrames(bufferLength));
+    std::optional<std::string> failed = ReasonOf(core_->library.SetBlockFrames(bufferLength));
     Follow();
     if (!failed)
         bufferCount_ = bufferCount;
@@ -374,7 +397,7 @@ std::optional<std::string> PhantomAudioBackend::SetDspBufferSize(const std::uint
 
 std::uint64_t PhantomAudioBackend::DspClock() const noexcept
 {
-    return library_ != nullptr ? library_->Clock() : 0;
+    return core_ != nullptr ? core_->library.Clock() : 0;
 }
 
 AudioMixerClockEstimate PhantomAudioBackend::EstimateDspClock(const std::int64_t performanceCounterTicks) noexcept
@@ -384,18 +407,18 @@ AudioMixerClockEstimate PhantomAudioBackend::EstimateDspClock(const std::int64_t
 
 std::uint32_t PhantomAudioBackend::OutputLatencyFrames() const noexcept
 {
-    return library_ != nullptr ? library_->OutputLatencyFrames() : 0;
+    return core_ != nullptr ? core_->library.OutputLatencyFrames() : 0;
 }
 
 std::variant<std::unique_ptr<IAudioBusBackend>, std::string> PhantomAudioBackend::CreateBus(
     const std::string_view name, IAudioBusBackend* const parent)
 {
-    if (library_ == nullptr)
+    if (core_ == nullptr)
         return std::string(PhantomAudioGoneMessage);
-    const PhantomAudio::Made<PhantomAudio::BusId> made = library_->CreateBus(PhantomAudioBusIdOf(parent));
+    const PhantomAudio::Made<PhantomAudio::BusId> made = core_->library.CreateBus(PhantomAudioBusIdOf(parent));
     if (made.failure != nullptr)
         return std::string(made.failure);
-    return std::make_unique<PhantomAudioBus>(library_, std::string(name), made.id);
+    return std::make_unique<PhantomAudioBus>(LibraryOf(core_), std::string(name), made.id);
 }
 
 void PhantomAudioBackend::OnBlock(void* const context, const PhantomAudio::BlockInfo& block) noexcept
@@ -411,7 +434,7 @@ void PhantomAudioBackend::OnBlock(void* const context, const PhantomAudio::Block
 
 void PhantomAudioBackend::Follow()
 {
-    PhantomAudio::System& library = *library_;
+    PhantomAudio::System& library = core_->library;
     // The clock began anew (a stream started, or the clock stood still to wait): the estimator's history knows
     // nothing of it and would run ahead or behind for as long as it remembers the blocks before.
     if (const std::uint64_t epoch = library.ClockEpoch(); epoch != clockEpoch_)
@@ -425,7 +448,7 @@ void PhantomAudioBackend::Follow()
 
 void PhantomAudioBackend::ReadDevices()
 {
-    const PhantomAudio::System& library = *library_;
+    const PhantomAudio::System& library = core_->library;
     const int count = library.DeviceCount();
     bool same = static_cast<std::size_t>(count) == devices_.size();
     for (int index = 0; same && index < count; ++index)

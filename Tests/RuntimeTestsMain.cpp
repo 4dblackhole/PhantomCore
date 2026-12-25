@@ -21,6 +21,7 @@
 #include "Audio/BusEffectTests.h"
 #include "Audio/MixerBackendTests.h"
 #include "Audio/MixerDeviceTests.h"
+#include "Audio/MixerStreamTests.h"
 #include "App/SceneManagerTests.h"
 #include "App/Visual2DPixelTests.h"
 #include "App/PixelImageTests.h"
@@ -133,6 +134,8 @@ int main(int argc, char** argv)
         return TestOffscreenFrames();
     if (argc == 2 && std::string_view(argv[1]) == "--offline-audio")
         return TestOfflineAudio();
+    if (argc == 2 && std::string_view(argv[1]) == "--mixer-streams")
+        return TestMixerStreams();
     if (argc == 2 && std::string_view(argv[1]) == "--bus-effects")
         return TestBusEffects();
     if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--mixer-backend")

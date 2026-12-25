@@ -133,6 +133,7 @@
     <ClCompile Include="App\VideoExportTests.cpp" />
     <ClCompile Include="Audio\BusEffectTests.cpp" />
     <ClCompile Include="Audio\MixerBackendTests.cpp" />
+    <ClCompile Include="Audio\MixerStreamTests.cpp" />
     <ClCompile Include="Audio\MixerDeviceTests.cpp" />
     <ClCompile Include="App\ImageFileSaveTests.cpp" />
     <ClCompile Include="App\PointerClaimTests.cpp" />
@@ -160,6 +161,8 @@
     <ClInclude Include="App\VideoExportTests.h" />
     <ClInclude Include="Audio\BusEffectTests.h" />
     <ClInclude Include="Audio\MixerBackendTests.h" />
+    <ClInclude Include="Audio\AudioBackends.h" />
+    <ClInclude Include="Audio\MixerStreamTests.h" />
     <ClInclude Include="Audio\MixerDeviceTests.h" />
     <ClInclude Include="App\ImageFileSaveTests.h" />
     <ClInclude Include="App\PointerClaimTests.h" />

@@ -1,5 +1,6 @@
 #include "BusEffectTests.h"
 
+#include "AudioBackends.h"
 #include "AudioResults.h"
 #include "TemporaryWave.h"
 
@@ -58,18 +59,6 @@ namespace
         Require(!failed, what + ": " + failed.value_or(""));
     }
 
-    struct Backend
-    {
-        const char* name;
-        AudioBackendFactory output;
-        AudioClipBackendFactory clips;
-        bool hasEveryEffect;
-    };
-    const std::array Backends{
-        Backend{"FMOD", CreateFmodAudioBackend, CreateFmodAudioClipBackend, true},
-        Backend{"PhantomAudio", CreatePhantomAudioBackend, CreatePhantomAudioClipBackend, false},
-    };
-
     class MixRecord final : public IAudioMixObserver
     {
     public:
@@ -122,14 +111,14 @@ namespace
     }
 
     // A sound that plays on a bus of its own.
-    void Start(Rig& rig, const Backend& backend, const TemporaryWave& wave)
+    void Start(Rig& rig, const TestedBackend& backend, const TemporaryWave& wave)
     {
         AudioConfig config;
         config.preferredBackend = AudioOutputBackend::Offline;
         config.sampleRate = Rate;
         config.dspBufferLength = Block;
         config.mixObserver = &rig.record;
-        Expect(rig.audio.Initialize(config, backend.output, backend.clips), "The audio system must start");
+        Expect(rig.audio.Initialize(config, backend.system, backend.clip), "The audio system must start");
         std::string error;
         rig.clip = Made(rig.audio.LoadSound(wave.path, AudioLoadMode::Sample), error);
         Require(rig.clip != nullptr, "The sound must load: " + error);
@@ -197,7 +186,7 @@ namespace
         std::optional<float> value; // empty: as the effect was made
     };
 
-    [[nodiscard]] Levels Hear(const Backend& backend, const TemporaryWave& wave, const std::optional<Setting>& setting)
+    [[nodiscard]] Levels Hear(const TestedBackend& backend, const TemporaryWave& wave, const std::optional<Setting>& setting)
     {
         Rig rig;
         Start(rig, backend, wave);
@@ -231,7 +220,7 @@ namespace
                HighestWetDecibels, -500.0F, 100.0F, LowestWetDecibels},
     };
 
-    void ValuesAreTheContracts(const Backend& backend, const TemporaryWave& wave)
+    void ValuesAreTheContracts(const TestedBackend& backend, const TemporaryWave& wave)
     {
         const Levels dry = Hear(backend, wave, std::nullopt);
         Require(Apart(dry, Levels{}) <= SameSetting, "The sound without an effect must be the file's: " + Text(dry));
@@ -253,7 +242,7 @@ namespace
         }
     }
 
-    void BypassLeavesTheSoundAlone(const Backend& backend, const TemporaryWave& wave)
+    void BypassLeavesTheSoundAlone(const TestedBackend& backend, const TemporaryWave& wave)
     {
         for (const Bounds& effect : Effects)
         {
@@ -276,7 +265,7 @@ namespace
         }
     }
 
-    void RefusesWhatAnEffectDoesNotHave(const Backend& backend, const TemporaryWave& wave)
+    void RefusesWhatAnEffectDoesNotHave(const TestedBackend& backend, const TemporaryWave& wave)
     {
         Rig rig;
         Start(rig, backend, wave);
@@ -289,7 +278,7 @@ namespace
         {
             std::string error;
             const auto made = Made(rig.bus->AddEffect(type), error);
-            Require((made != nullptr) == backend.hasEveryEffect, std::string(backend.name) + ": the compressor and the delay.");
+            Require((made != nullptr) == (backend.system == FmodBackend.system), std::string(backend.name) + ": the compressor and the delay.");
             Require(made != nullptr || !error.empty(), "What is refused must have a reason.");
         }
     }
@@ -303,7 +292,7 @@ namespace
     }
 
     // The effects hear what the bus plays after its volume: a room rings on when its bus goes silent.
-    void TheRoomRingsOnBehindAMutedBus(const Backend& backend, const TemporaryWave& wave)
+    void TheRoomRingsOnBehindAMutedBus(const TestedBackend& backend, const TemporaryWave& wave)
     {
         constexpr std::uint32_t TailBlocks = Rate / 5 / Block;
         constexpr float Audible = 0.001F;
@@ -328,7 +317,7 @@ namespace
 
     // The Client lets go of an effect before its bus; the other order, and an effect that outlives the audio system,
     // must do no harm.
-    void AnyOrderOfEndingIsSafe(const Backend& backend, const TemporaryWave& wave)
+    void AnyOrderOfEndingIsSafe(const TestedBackend& backend, const TemporaryWave& wave)
     {
         const std::string name = backend.name;
         {
@@ -357,7 +346,7 @@ namespace
     }
 
     // Quickly made, changed and let go while the bus plays; then as many at once as a chart could ever ask for.
-    void ManyEffectsComeAndGo(const Backend& backend, const TemporaryWave& wave)
+    void ManyEffectsComeAndGo(const TestedBackend& backend, const TemporaryWave& wave)
     {
         constexpr int Rounds = 2000;
         constexpr std::size_t AtOnce = 64;
@@ -398,8 +387,8 @@ namespace
             for (const float cutoff : Cutoffs)
             {
                 const Setting setting{effect.type, effect.parameter, cutoff};
-                const Levels fmod = Hear(Backends[0], wave, setting);
-                const Levels own = Hear(Backends[1], wave, setting);
+                const Levels fmod = Hear(FmodBackend, wave, setting);
+                const Levels own = Hear(PhantomAudioTestedBackend, wave, setting);
                 std::cout << effect.name << ' ' << cutoff << " Hz: FMOD";
                 for (const double level : fmod)
                     std::cout << ' ' << level;
@@ -434,7 +423,7 @@ int TestBusEffects()
             std::cerr << "Bus effects failed (" << name << "): " << error.what() << '\n';
         }
     };
-    for (const Backend& backend : Backends)
+    for (const TestedBackend& backend : TestedBackends)
     {
         run("values", [&] { ValuesAreTheContracts(backend, wave); });
         run("bypass", [&] { BypassLeavesTheSoundAlone(backend, wave); });
