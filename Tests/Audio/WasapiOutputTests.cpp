@@ -3,9 +3,12 @@
 #include "PhantomCore.h"
 
 #include <Windows.h>
+#include <audioclient.h>
 #include <avrt.h>
 #include <crtdbg.h>
+#include <mmdeviceapi.h>
 #include <objbase.h>
+#include <wrl/client.h>
 
 #include <algorithm>
 #include <array>
@@ -18,6 +21,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #pragma comment(lib, "avrt.lib")
@@ -31,6 +35,9 @@ namespace
     constexpr int OpenCloseRounds = 100;
     // Of the source's timeline against the time its frames are heard, over a whole run.
     constexpr double MaximumDriftMilliseconds = 1.5;
+    // Runs that another program's stream disturbed before the test gives up. Windows keeps a period for ten seconds
+    // after the stream that wanted it, so a run of a few seconds seldom sees two changes.
+    constexpr int MaximumDisturbedRuns = 5;
 
     int failureCount = 0;
 
@@ -182,33 +189,71 @@ namespace
         return most - least;
     }
 
-    void TestStandstills(IAudioOutput& output, const std::string& name, const AudioOutputRequest& request)
+    // The frames Windows' audio engine takes from every stream of the default device at one tick now; empty when it
+    // does not say. Any program that opens a small buffer changes it.
+    std::optional<UINT32> EnginePeriod()
     {
+        using Microsoft::WRL::ComPtr;
+        ComPtr<IMMDeviceEnumerator> devices;
+        ComPtr<IMMDevice> device;
+        ComPtr<IAudioClient3> client;
+        if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&devices))) ||
+            FAILED(devices->GetDefaultAudioEndpoint(eRender, eConsole, &device)))
+            return std::nullopt;
+        if (FAILED(device->Activate(__uuidof(IAudioClient3), CLSCTX_ALL, nullptr,
+                                    reinterpret_cast<void**>(client.GetAddressOf()))))
+            return std::nullopt;
+        WAVEFORMATEX* format{};
+        UINT32 frames{};
+        const HRESULT result = client->GetCurrentSharedModeEnginePeriod(&format, &frames);
+        CoTaskMemFree(format);
+        return SUCCEEDED(result) ? std::optional(frames) : std::nullopt;
+    }
+
+    struct StandstillRun
+    {
+        std::vector<std::string> failures;
+        // Windows changed the engine's period meanwhile, which moves every playing stream by milliseconds: the run
+        // says nothing about the output.
+        bool disturbed{};
+    };
+
+    StandstillRun RunStandstills(IAudioOutput& output, const std::string& name, const AudioOutputRequest& request)
+    {
+        StandstillRun run;
+        const auto check = [&](const bool condition, std::string description) {
+            if (!condition)
+                run.failures.push_back(std::move(description));
+        };
         std::string error;
         const auto stream = Value(output.Open(request), error);
-        Check(stream.has_value(), name + ": opens (" + error + ")");
+        check(stream.has_value(), name + ": opens (" + error + ")");
         if (!stream)
-            return;
+            return run;
         const double perMillisecond = stream->sampleRate / 1000.0;
         std::cout << name << ": " << stream->sampleRate << " Hz, block " << stream->blockFrames << ", buffer "
                   << stream->bufferFrames << " frames\n";
-        Check(stream->deviceIndex == 0, name + ": the default device is the list's first");
-        Check(!request.sampleRate || stream->sampleRate == *request.sampleRate, name + ": opens at the rate asked for");
+        check(stream->deviceIndex == 0, name + ": the default device is the list's first");
+        check(!request.sampleRate || stream->sampleRate == *request.sampleRate, name + ": opens at the rate asked for");
 
         ToneSource source(stream->sampleRate);
-        Check(Done(output.Start(source), error), name + ": starts (" + error + ")");
+        check(Done(output.Start(source), error), name + ": starts (" + error + ")");
         Sleep(300);
-        Check(source.Count() > 0, name + ": the source is asked for blocks");
+        check(source.Count() > 0, name + ": the source is asked for blocks");
         if (source.Count() == 0)
-            return;
-        Check(source.InAudioClass(), name + ": the thread is in Windows' audio class");
-        Check(SkippedIn(source.Blocks()) == 0, name + ": nothing is skipped while it plays");
-        Check(std::ranges::all_of(source.Blocks(),
+        {
+            output.Close();
+            return run;
+        }
+        check(source.InAudioClass(), name + ": the thread is in Windows' audio class");
+        check(SkippedIn(source.Blocks()) == 0, name + ": nothing is skipped while it plays");
+        check(std::ranges::all_of(source.Blocks(),
                                   [&](const HeardBlock& block) { return block.frames <= stream->blockFrames; }),
               name + ": no block is longer than the stream says");
         // A device that Windows has just switched to the small buffer holds a little more than it needs until it runs
         // out for the first time. The latency says so; from then on it stays.
         const double openedLatency = source.Blocks().back().latencyFrames / perMillisecond;
+        const std::optional<UINT32> enginePeriod = EnginePeriod();
         SuspendThreadOf(source);
         Sleep(200);
         const std::size_t settled = source.Count();
@@ -233,25 +278,46 @@ namespace
             const double skipped = static_cast<double>(SkippedIn(source.Blocks().subspan(before))) / perMillisecond;
             std::cout << "  stood still " << stood << " ms " << (inRender ? "in Render" : "suspended") << ", skipped "
                       << skipped << " ms\n";
+            run.disturbed = run.disturbed || EnginePeriod() != enginePeriod;
             const bool longEnough = skipped >= stood - bridged - period;
             const bool shortEnough = skipped <= stood + period;
-            Check(longEnough && shortEnough, name + ": the skipped frames are the standstill less the buffer");
+            check(longEnough && shortEnough, name + ": the skipped frames are the standstill less the buffer");
         }
         watchedThread = 0;
-        Check(watchedAllocations == 0, name + ": the output's thread allocates nothing");
+        check(watchedAllocations == 0, name + ": the output's thread allocates nothing");
 
         const auto blocks = source.Blocks().subspan(settled);
+        // Asked after the last block was taken: a change that any of them felt has happened by now.
+        run.disturbed = run.disturbed || EnginePeriod() != enginePeriod;
         const double spread = HeardSpreadMilliseconds(blocks, stream->sampleRate);
         const double latency = blocks.back().latencyFrames / perMillisecond;
-        std::cout << "  latency " << openedLatency << " ms when opened, then " << latency << " ms; heard against the source's clock within " << spread << " ms\n";
-        Check(latency > 0.0 && latency < 200.0, name + ": the latency is that of a playing device");
-        Check(spread <= MaximumDriftMilliseconds, name + ": after every standstill the sound is back in time");
+        std::cout << "  latency " << openedLatency << " ms when opened, then " << latency
+                  << " ms; heard against the source's clock within " << spread << " ms\n";
+        check(latency > 0.0 && latency < 200.0, name + ": the latency is that of a playing device");
+        check(spread <= MaximumDriftMilliseconds, name + ": after every standstill the sound is back in time");
         const AudioOutputChanges changes = output.Update();
-        Check(!changes.lost, name + ": the stream is not lost");
+        check(!changes.lost, name + ": the stream is not lost");
         output.Stop();
         const std::size_t stopped = source.Count();
         Sleep(50);
-        Check(source.Count() == stopped, name + ": no block is asked for after Stop");
+        check(source.Count() == stopped, name + ": no block is asked for after Stop");
+        return run;
+    }
+
+    void TestStandstills(IAudioOutput& output, const std::string& name, const AudioOutputRequest& request)
+    {
+        for (int attempt = 0; attempt < MaximumDisturbedRuns; ++attempt)
+        {
+            const StandstillRun run = RunStandstills(output, name, request);
+            if (!run.disturbed)
+            {
+                for (const std::string& failure : run.failures)
+                    Check(false, failure);
+                return;
+            }
+            std::cout << name << ": Windows changed its audio period meanwhile (another program's stream); again\n";
+        }
+        Check(false, name + ": Windows kept changing its audio period, so nothing could be measured");
     }
 
     // One open stream stopped and started again, and what the owner may get wrong as values.
