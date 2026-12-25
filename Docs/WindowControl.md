@@ -18,7 +18,7 @@
 | `Mode()` / `SetMode(mode)` | `WindowMode`. 바꿔도 client 크기는 그대로. 시작 값 `EngineConfig::windowMode`. 결과는 `SetClientSize`와 같다. 기본 구현(창 없는 실행)은 지금 모드만 받는다 |
 | `MonitorSize()`, `Position()` | 모니터 크기(없으면 빈 값), client 영역 왼쪽 위의 모니터 기준 픽셀 위치 |
 | `SetPosition(position)` | 위치를 기억하고 옮긴다. 시작 값 `EngineConfig::windowPosition`. 결과는 `SetClientSize`와 같다. 기본 구현은 빈 값(기본 자리)만 받는다 |
-| `TakeUserMove()` | 사용자가 테두리 있는 창을 끌어 옮기기를 마치면 그 위치를 한 번 준다. 그 위치는 기억된다. 저장은 Client의 일 |
+| `TakeUserMove()` | 사용자가 테두리 있는 창을 끌어 옮기기를 마치면 그 위치를 한 번 준다. 끌기가 끝난 순간의 위치다(가져갈 때 창이 최소화되었거나 다시 끄는 중이어도 같다). 그 위치는 기억된다. 저장은 Client의 일 |
 | `RequestPointerShape(shape)` | 그 Update 동안만 client 영역의 포인터 모양(`PointerShape`: `Arrow`, `ResizeVertical`)을 요청한다. 아래 [포인터 모양](#포인터-모양) |
 
 픽셀과 배율:
@@ -54,6 +54,18 @@
   ([렌더 스케줄](EngineOverview.md#5-시간입력렌더-스케줄)). 배경 창을 누르면 게임 창이 앞에 오므로 제한도 풀린다.
 - 크기 변경은 다음 `Run` 루프에서 `renderer.Resize` → `Client.OnResize` 순으로 전달된다. 옵션 콜백 안에서 Scene에 재진입하거나
   GPU 자원을 바꾸지 않는다.
+
+## 세션 종료
+
+Windows가 세션을 끝낼 때(종료·다시 시작·로그오프) Client가 저장할 기회를 준다.
+
+- `WM_QUERYENDSESSION`은 처리하지 않는다. Windows가 바로 동의하므로 창이 종료를 막거나 늦추지 않는다.
+- `WM_ENDSESSION`의 wParam이 TRUE면 창이 메시지에 답하기 전에 `IGameClient::OnSessionEnding()`을 부른다. 돌아온 뒤에는
+  Windows가 `Shutdown` 없이 언제든 프로세스를 끝낼 수 있다. FALSE(종료가 취소됨)면 아무것도 부르지 않는다.
+- main loop가 도는 동안에만, 그 스레드에서 부른다. `Initialize` 중과 loop가 끝난 뒤에는 부르지 않는다.
+- 메시지 처리 안에서 부르므로 `Update`·`Render`가 대화 상자를 기다리는 중이거나 창을 끄는 중일 수 있다. Client는 저장만 하고
+  Scene·renderer·오디오·창을 건드리지 않는다. Windows가 주는 시간(약 5초) 안에 돌아온다.
+- loop는 그대로 이어지고 다시 불릴 수 있다. 기본 구현은 아무것도 하지 않는다.
 
 ## 포인터 모양
 
