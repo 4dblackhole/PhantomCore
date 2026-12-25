@@ -75,26 +75,23 @@
 - **ENG-06.2** (구현 선택) 월드 표시는 `Visual2DCanvas`를 조합하고 상속하지 않는다.
 - **ENG-06.3** 자체 믹서와 출력은 PhantomAudio(별도 저장소)에 있고, 엔진은 그것을 FMOD와 나란한 백엔드(`Backend/PhantomAudio`)로 쓴다.
   기본 백엔드는 FMOD다. 기본을 바꾸거나 FMOD를 빼는 것은 사용자 결정이 먼저다.
-- **ENG-06.4~06.14** 믹서·출력·장치의 결정은 코드와 함께 PhantomAudio의 [Decisions](../Dependencies/PhantomAudio/Docs/Decisions.md)로 갔다.
 
-  | 엔진의 옛 ID | 내용 | PhantomAudio |
-  | --- | --- | --- |
-  | ENG-06.4 | 시계는 장치 시각, 건너뜀, clock 값 C의 소리가 들리는 시각은 stream이 바뀌어도 같다 | AUD-03.1, AUD-04.1 |
-  | ENG-06.5 | sample rate는 stream의 것, voice가 살아 있으면 믹서의 rate를 지킨다 | AUD-03.2, AUD-06.1 |
-  | ENG-06.6 | 믹서 스레드는 lock·할당·대기를 하지 않는다 | AUD-03.3 |
-  | ENG-06.7 | 늘 stereo float로 섞는다 | AUD-03.4 |
-  | ENG-06.8 | 가득이면 거절하고 울리던 소리를 끊지 않는다 | AUD-03.5 |
-  | ENG-06.9 | 출력이 블록마다 지연을 알린다 | AUD-04.2 |
-  | ENG-06.10 | 받아들인 시작은 반드시 소리가 난다 | AUD-03.6 |
-  | ENG-06.11 | 건너뛴 프레임은 울리던 voice만 옮긴다 | AUD-03.7 |
-  | ENG-06.12 | 기본 장치를 따라가고 고른 장치를 지킨다 | AUD-06.2 |
-  | ENG-06.13 | 아무것도 열리지 않으면 NoSound가 대신한다 | AUD-06.3 |
-  | ENG-06.14 | 다시 열 때는 닫은 뒤에 연다 | AUD-06.4 |
+믹서·출력·장치의 결정(ENG-06.4~06.14)은 코드와 함께 PhantomAudio의 [Decisions](../Dependencies/PhantomAudio/Docs/Decisions.md)로 갔다.
 
-  엔진에 남는 몫:
-  - (ENG-06.4) clock이 멈춘 것을 clock 추정이 알아야 한다. 라이브러리가 `ClockEpoch`를 올리면 백엔드가 추정기의 기록을 새로 시작한다.
-  - (ENG-06.9) 라이브러리가 알린 지연을 clock snapshot(`outputLatencyFrames`)에 싣는다. 지연을 알 수 없는 백엔드(FMOD)와 `Offline`은 0이다.
-    `NoSound`는 자기 버퍼에 쌓인 길이다.
+| 엔진의 옛 ID | 내용 | PhantomAudio | 엔진에 남는 몫 |
+| --- | --- | --- | --- |
+| ENG-06.4 | 시계는 장치 시각, 건너뜀, clock 값 C의 소리가 들리는 시각은 stream이 바뀌어도 같다 | AUD-03.1, AUD-04.1 | clock이 멈춘 것을 clock 추정이 알아야 한다. 라이브러리가 `ClockEpoch`를 올리면 백엔드가 추정기의 기록을 새로 시작한다 |
+| ENG-06.5 | sample rate는 stream의 것, voice가 살아 있으면 믹서의 rate를 지킨다 | AUD-03.2, AUD-06.1 |  |
+| ENG-06.6 | 믹서 스레드는 lock·할당·대기를 하지 않는다 | AUD-03.3 |  |
+| ENG-06.7 | 늘 stereo float로 섞는다 | AUD-03.4 |  |
+| ENG-06.8 | 가득이면 거절하고 울리던 소리를 끊지 않는다 | AUD-03.5 |  |
+| ENG-06.9 | 출력이 블록마다 지연을 알린다 | AUD-04.2 | 라이브러리가 알린 지연을 clock snapshot(`outputLatencyFrames`)에 싣는다. 지연을 알 수 없는 백엔드(FMOD)와 `Offline`은 0이고 `NoSound`는 자기 버퍼에 쌓인 길이다 |
+| ENG-06.10 | 받아들인 시작은 반드시 소리가 난다 | AUD-03.6 |  |
+| ENG-06.11 | 건너뛴 프레임은 울리던 voice만 옮긴다 | AUD-03.7 |  |
+| ENG-06.12 | 기본 장치를 따라가고 고른 장치를 지킨다 | AUD-06.2 |  |
+| ENG-06.13 | 아무것도 열리지 않으면 NoSound가 대신한다 | AUD-06.3 |  |
+| ENG-06.14 | 다시 열 때는 닫은 뒤에 연다 | AUD-06.4 |  |
+
 - **ENG-06.15** 엔진은 PhantomAudio를 서브모듈(`Dependencies/PhantomAudio`)로 고정하고 그 안에서 빌드해, 나온 헤더와 lib만 쓴다.
   엔진 커밋 하나가 빌드에 든 라이브러리의 판을 정해야 검증한 것과 배포한 것이 같다. `PhantomCore.lib`가 `PhantomAudio.lib`를 담아
   엔진을 쓰는 프로그램은 lib 하나만 링크한다. 라이브러리의 타입은 `Backend/PhantomAudio` 밖으로 나오지 않는다(FMOD와 같다).
