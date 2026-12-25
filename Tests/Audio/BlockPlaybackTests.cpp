@@ -2,6 +2,7 @@
 #include "LongMp3.h"
 #include "StoppingPcm.h"
 #include "PhantomCore.h"
+#include "AudioBackends.h"
 #include "AudioResults.h"
 
 #include <algorithm>
@@ -89,7 +90,7 @@ namespace
         double realSeconds{};
     };
     // Plays the source from its start into the silent device, whose mixer runs in real time at the source's rate.
-    Played Play(const std::filesystem::path& path, const Source& source, const AudioLoadMode mode, const float pitch,
+    Played Play(const TestedBackend& backend, const std::filesystem::path& path, const Source& source, const AudioLoadMode mode, const float pitch,
                 const double realSeconds)
     {
         MixTap tap(source.channels, static_cast<std::size_t>(realSeconds * source.rate));
@@ -100,7 +101,7 @@ namespace
         config.streamBlockSeconds = BlockSeconds;
         config.mixObserver = &tap;
         std::string error;
-        Require(Done(audio.Initialize(config, CreateFmodAudioBackend, CreateFmodAudioClipBackend), error), error);
+        Require(Done(audio.Initialize(config, backend.system, backend.clip), error), error);
         const auto until = [&](const auto& reached) {
             while (!reached())
             {
@@ -151,7 +152,7 @@ namespace
     void VerifySame(const Played& played, const Source& source, const std::string& name)
     {
         constexpr float Tolerance = 1e-4F;
-        // The fade FMOD starts a voice with.
+        // The fade a voice starts with.
         const std::size_t channels = source.channels, faded = source.rate / 100;
         const std::size_t start = StartOf(played, source);
         const std::size_t frames = std::min(played.samples.size() / channels - start, source.Frames());
@@ -176,27 +177,32 @@ namespace
             Require(record.find("ran out") == std::string::npos, "Blocks that keep up never run out: " + record);
     }
 
-    // A clip whose source stops decoding in its second block, while a voice plays it (damaged data, or memory that
-    // runs out). The clip says why, a seek afterwards ends with the reason instead of loading without end, a new
-    // voice is refused, and releasing the clip leaves a record without a path.
-    void VerifyStoppedLoading(const StoppingPcm::Ending ending, const std::string& name)
+    // An audio system whose block streams read a made-up source that stops decoding (StoppingPcm).
+    class StoppingRig
     {
-        // Long blocks: the second one comes slowly (a sixth of its length), so the voice plays for seconds before
-        // the source stops.
-        constexpr double StopBlockSeconds = 24.0;
-        constexpr PcmFormat Format{2, 48000, 48000ULL * 120};
-        constexpr std::chrono::seconds Limit{30};
-        const auto block = static_cast<std::uint64_t>(StopBlockSeconds * Format.rate);
-        AudioSystem audio;
-        AudioConfig config;
-        config.preferredBackend = AudioOutputBackend::NoSound;
-        config.sampleRate = static_cast<int>(Format.rate);
-        config.streamBlockSeconds = StopBlockSeconds;
-        config.streamReaderOpener = OpensStoppingPcm(Format, block + block * 3 / 4, ending);
-        std::string error;
-        Require(Done(audio.Initialize(config, CreateFmodAudioBackend, CreateFmodAudioClipBackend), error), error);
+    public:
+        // Long blocks: the second one comes slowly (a sixth of its length), so a voice plays for seconds before the
+        // source stops there.
+        static constexpr double BlockSeconds = 24.0;
+        static constexpr PcmFormat Format{2, 48000, 48000ULL * 120};
+        static constexpr auto Block = static_cast<std::uint64_t>(BlockSeconds * Format.rate);
+
+        StoppingRig(const TestedBackend& backend, const std::uint64_t stopsAt, const StoppingPcm::Ending ending)
+        {
+            AudioConfig config;
+            config.preferredBackend = AudioOutputBackend::NoSound;
+            config.sampleRate = static_cast<int>(Format.rate);
+            config.streamBlockSeconds = BlockSeconds;
+            config.streamReaderOpener = OpensStoppingPcm(Format, stopsAt, ending);
+            std::string error;
+            Require(Done(audio.Initialize(config, backend.system, backend.clip), error), error);
+            clip = Made(audio.LoadSound(file, AudioLoadMode::StreamAsyncBuffered), error);
+            Require(clip != nullptr, error);
+        }
         // False when it was not reached in time.
-        const auto within = [&](const auto& reached) {
+        [[nodiscard]] bool Within(const auto& reached)
+        {
+            constexpr std::chrono::seconds Limit{30};
             const auto deadline = std::chrono::steady_clock::now() + Limit;
             while (!reached())
             {
@@ -206,16 +212,73 @@ namespace
                 std::this_thread::sleep_for(std::chrono::milliseconds{1});
             }
             return true;
-        };
+        }
+        [[nodiscard]] bool ClipLoads()
+        {
+            return Within([&] { return clip->Poll() != AudioClipStatus{AudioClipLoadState::Loading}; });
+        }
+        [[nodiscard]] bool VoiceSettles()
+        {
+            return Within([&] { return voice->PreparationState() != AudioPreparationStatus{AudioPreparationState::Loading}; });
+        }
+
         const std::filesystem::path file = std::filesystem::temp_directory_path() / "phantomcore-made-up.source";
-        auto clip = Made(audio.LoadSound(file, AudioLoadMode::StreamAsyncBuffered), error);
-        Require(clip != nullptr, error);
-        Require(within([&] { return clip->Poll() != AudioClipStatus{AudioClipLoadState::Loading}; }) &&
-                    std::holds_alternative<AudioClipLoadState>(clip->Poll()),
+        AudioSystem audio;
+        std::unique_ptr<AudioClip> clip;
+        std::unique_ptr<AudioVoice> voice;
+    };
+
+    // A source that stops before its first block is there: the clip never opens and says why.
+    void VerifyNeverOpens(const TestedBackend& backend, const StoppingPcm::Ending ending, const std::string& name)
+    {
+        StoppingRig rig(backend, StoppingRig::Block / 2, ending);
+        Require(rig.ClipLoads(), name + ": a clip whose first block does not come must not load without end.");
+        Require(std::holds_alternative<std::string>(rig.clip->Poll()), name + ": it fails with the reason.");
+        Require(std::holds_alternative<std::string>(rig.clip->Play({}, nullptr)), name + ": and plays nothing.");
+    }
+
+    // A voice is on its way to a place that the source stops before: it must not wait without end.
+    void VerifyStopsWhileWaiting(const TestedBackend& backend, const StoppingPcm::Ending ending, const std::string& name)
+    {
+        constexpr std::uint64_t FarMicroseconds = 90'000'000;
+        StoppingRig rig(backend, StoppingRig::Block * 3 / 2, ending);
+        Require(rig.ClipLoads(), name + ": the clip opens once its first block is there.");
+        AudioPlaybackSettings settings;
+        settings.startPaused = true;
+        std::string error;
+        rig.voice = Made(rig.clip->Play(settings, nullptr), error);
+        Require(rig.voice != nullptr && rig.VoiceSettles(), name + ": the voice is ready at the start: " + error);
+        settings.startPositionMicroseconds = FarMicroseconds;
+        settings.startPaused = false;
+        Require(Done(rig.voice->Restart(settings, nullptr), error), error);
+        Require(rig.VoiceSettles(), name + ": a voice that waits for a place must not wait without end.");
+        const AudioPreparationStatus state = rig.voice->PreparationState();
+        Require(std::holds_alternative<std::string>(state) && !std::get<std::string>(state).empty(),
+                name + ": a voice whose place never comes says why.");
+        // The voice first, then the clip, as every Client lets go of them.
+        static_cast<void>(rig.voice->Stop());
+        rig.voice.reset();
+        rig.clip.reset();
+        rig.audio.Update();
+    }
+
+    // A clip whose source stops decoding in its second block, while a voice plays it (damaged data, or memory that
+    // runs out). The clip says why, a seek afterwards ends with the reason instead of loading without end, a new
+    // voice is refused, and releasing the clip leaves a record without a path.
+    void VerifyStoppedLoading(const TestedBackend& backend, const StoppingPcm::Ending ending, const std::string& name)
+    {
+        StoppingRig rig(backend, StoppingRig::Block * 7 / 4, ending);
+        AudioSystem& audio = rig.audio;
+        std::unique_ptr<AudioClip>& clip = rig.clip;
+        std::unique_ptr<AudioVoice>& voice = rig.voice;
+        const std::filesystem::path& file = rig.file;
+        std::string error;
+        const auto within = [&](const auto& reached) { return rig.Within(reached); };
+        Require(rig.ClipLoads() && std::holds_alternative<AudioClipLoadState>(clip->Poll()),
                 name + ": the clip opens once its first block is there.");
         AudioPlaybackSettings settings;
         settings.startPaused = true;
-        auto voice = Made(clip->Play(settings, nullptr), error);
+        voice = Made(clip->Play(settings, nullptr), error);
         Require(voice != nullptr, error);
         Require(within([&] { return voice->PreparationState() != AudioPreparationStatus{AudioPreparationState::Loading}; }) &&
                     voice->PreparationState() == AudioPreparationStatus{AudioPreparationState::Ready},
@@ -269,15 +332,25 @@ int TestBlockPlayback(const char* const path)
             ? std::filesystem::path(std::u8string_view{reinterpret_cast<const char8_t*>(path)}) : generated.Path();
         const Source source = Decode(file);
         Require(source.Frames() > static_cast<std::size_t>(source.rate * 2 * FastSeconds), "The test source is long enough.");
-        // The comparison itself, with a source that is in memory whole.
-        VerifySame(Play(file, source, AudioLoadMode::StreamAsyncAccurate, 1.0F, BlockSeconds * 2), source, "Whole source");
-        const Played blocks = Play(file, source, AudioLoadMode::StreamAsyncBuffered, 1.0F, PlayedSeconds);
-        VerifySame(blocks, source, "Blocks of " + std::to_string(static_cast<int>(BlockSeconds)) + " s");
-        RequireNoRecords(blocks);
-        // Read faster, the blocks change places more often; the resampled mix has no source to be compared with.
-        RequireNoRecords(Play(file, source, AudioLoadMode::StreamAsyncBuffered, FastPitch, FastSeconds / FastPitch));
-        VerifyStoppedLoading(StoppingPcm::Ending::Failure, "Damaged data");
-        VerifyStoppedLoading(StoppingPcm::Ending::OutOfMemory, "No memory");
+        for (const TestedBackend& backend : TestedBackends)
+        {
+            const std::string name = backend.name;
+            // The comparison itself, with a source that is in memory whole.
+            VerifySame(Play(backend, file, source, AudioLoadMode::StreamAsyncAccurate, 1.0F, BlockSeconds * 2), source,
+                       name + ", whole source");
+            const Played blocks = Play(backend, file, source, AudioLoadMode::StreamAsyncBuffered, 1.0F, PlayedSeconds);
+            VerifySame(blocks, source, name + ", blocks of " + std::to_string(static_cast<int>(BlockSeconds)) + " s");
+            RequireNoRecords(blocks);
+            // Read faster, the blocks change places more often; the resampled mix has no source to be compared with.
+            RequireNoRecords(Play(backend, file, source, AudioLoadMode::StreamAsyncBuffered, FastPitch, FastSeconds / FastPitch));
+            for (const auto ending : {StoppingPcm::Ending::Failure, StoppingPcm::Ending::OutOfMemory})
+            {
+                const std::string stopped = name + (ending == StoppingPcm::Ending::Failure ? ", damaged data" : ", no memory");
+                VerifyNeverOpens(backend, ending, stopped);
+                VerifyStopsWhileWaiting(backend, ending, stopped);
+                VerifyStoppedLoading(backend, ending, stopped);
+            }
+        }
         std::cout << "Block playback passed.\n";
         return 0;
     }

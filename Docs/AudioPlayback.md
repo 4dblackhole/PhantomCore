@@ -199,10 +199,10 @@ Client가 쓰는 API(`AudioClip`·`AudioVoice`·`AudioBus`·clock snapshot)는 �
 | --- | --- |
 | output | WASAPI 공유, `NoSound`, `Offline`. `Automatic`은 WASAPI 공유다. `Asio`는 이유와 함께 거절해 `AudioSystem`의 fallback이 다음으로 간다 |
 | 장치 | 고르지 않으면 시스템 기본 장치를 따라가고, 고르면 그 장치에서 재생한다. 장치를 잃으면 남은 장치로 다시 열고, 아무것도 열리지 않으면 `NoSound`가 대신한다([출력과 장치](../Dependencies/PhantomAudio/Docs/System.md#출력과-장치)). 장치 없는 output에서는 목록이 비고 `SetOutputDriver`를 거절한다 |
-| Clip | 로드 방식과 상관없이 통째로 디코딩해 메모리에 둔다(`StreamAsyncBuffered`도). 디코딩·속도 변환·취소는 FMOD 경로와 같은 worker(`PcmSourceLoad`)다 |
+| Clip | `StreamAsyncBuffered`는 [칸 단위로 읽고](#phantomaudio의-칸-단위-읽기), 나머지는 로드 방식과 상관없이 통째로 디코딩해 메모리에 둔다. 디코딩·속도 변환·취소는 FMOD 경로와 같은 worker(`PcmSourceLoad`, `PcmBlockStream`)다 |
 | Sample voice의 `Restart` | 새 mixer voice를 시작하고 앞의 꼬리는 계속 울린다(`SampleChannelRing`, 두 자리) |
 | Stream voice의 `Restart` | 같은 mixer voice의 위치를 옮긴다. 앞의 위치는 끊긴다. 믹서에서 막 끝난 voice(다음 update 전)의 다시 시작도 소리가 난다 |
-| 한 stream clip의 두 번째 `Play` | 새 voice로 함께 울린다 |
+| 한 stream clip의 두 번째 `Play` | 새 voice로 함께 울린다. `StreamAsyncBuffered`는 앞의 voice가 끝난다 |
 | Clip 해제 | 그 clip의 소리를 멈춘다(64 프레임으로 줄인 뒤) |
 | effect | `LowPass`·`HighPass`의 `CutoffHz`와 `Reverb`의 `WetLevelDb`만 있다. `Compressor`·`Delay`와 나머지 파라미터는 이유와 함께 거절한다. 한꺼번에 64개까지다. 소리를 만드는 법은 [Mixer](../Dependencies/PhantomAudio/Docs/Mixer.md#효과)에 있다 |
 | output이 바뀔 때 | voice·bus·clock이 이어진다. 바뀌는 동안 흐른 시간만큼 건너뛰고, 일시정지된 voice는 그대로다([stream이 바뀔 때](../Dependencies/PhantomAudio/Docs/Output.md#stream이-바뀔-때)) |
@@ -212,6 +212,22 @@ Client가 쓰는 API(`AudioClip`·`AudioVoice`·`AudioBus`·clock snapshot)는 �
 | 백엔드 종료 뒤 | 남은 Clip·Voice·Bus의 호출은 이유를 돌려주고 아무것도 하지 않는다 |
 
 섞는 규칙(ramp 64 프레임, 일시정지, 끝 clock, 건너뜀, 채널, 리샘플)은 PhantomAudio의 [Mixer](../Dependencies/PhantomAudio/Docs/Mixer.md#믹서)에 있다.
+
+### PhantomAudio의 칸 단위 읽기
+
+`StreamAsyncBuffered`의 규칙([위](#streamasyncbuffered): 칸 길이, `Ready`가 되는 때, 칸 밖 이동, 통째로 푸는 경우, 로딩이 멈춘 뒤)은 FMOD
+경로와 같다. 다른 것은 칸에서 믹서까지의 길이다.
+
+```text
+PcmBlockStream(칸 두 개, lock) → 라이브러리의 채움 스레드(clip마다 하나) → 약 2초짜리 창(lock 없음) → 믹서 스레드
+```
+
+- 창과 기다리는 시작의 규칙은 PhantomAudio [System](../Dependencies/PhantomAudio/Docs/System.md)에 있다. 엔진은 `PcmStream`의 두 함수로
+  `PcmBlockStream`을 내주기만 한다(`PhantomAudioClip.cpp`의 `BlockFeed`).
+- `PcmBlockStream::Arrive`를 부르지 않는다. 라이브러리는 재생하는 자리보다 앞을 미리 읽으므로, 부르면 칸이 읽는 자리를 따라 옮겨 간다.
+- 기다리던 voice는 `AudioSystem::Update`에서 시작한다. `PreparationState`는 진행시키지 않고 상태만 알린다.
+- 로딩이 멈추면 재생 중이던 voice는 창에 남은 것(최대 2초)까지 들리고 그 뒤 무음이다.
+- clip을 놓으면 파일과 칸은 `BackgroundRelease` 스레드에서 해제한다. `ReleaseRetiredClips`가 돌아오면 파일이 닫혀 있다.
 
 ## 공통 PCM 시간축
 
@@ -254,4 +270,4 @@ FMOD clip도 이 PCM을 쓴다.
 ## 검증
 
 `PhantomCore.Collision.Tests`의 기본 실행(`TestManagedPlayback`, `TestAudioMixerClockEstimator`)과 `--audio-clock`,
-`--audio-pcm`, `--pcm-blocks`, `--block-playback`, `--mixer-backend`([Testing.md](Testing.md)). 실제 장치 청취는 자동 검사가 아니다.
+`--audio-pcm`, `--pcm-blocks`, `--block-playback`, `--mixer-backend`, `--mixer-streams`, `--bus-effects`([Testing.md](Testing.md)). 실제 장치 청취는 자동 검사가 아니다.

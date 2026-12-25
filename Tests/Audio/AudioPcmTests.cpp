@@ -1,4 +1,5 @@
 #include "PhantomCore.h"
+#include "AudioBackends.h"
 #include "AudioResults.h"
 #include "AudioPcmTests.h"
 #include "TemporaryWave.h"
@@ -388,14 +389,13 @@ namespace
         const bool ended = events[1].end && events[1].end->outcome == BackgroundWorkOutcome::Succeeded;
         Require(ended && events[1].threadId != GetCurrentThreadId(), "It succeeds on a thread of its own.");
     }
-    void VerifyPlayback(const std::filesystem::path& path, const PcmProbe& pcm)
+    void VerifyPlaybackOn(const TestedBackend& backend, const std::filesystem::path& path, const PcmProbe& pcm)
     {
-
         AudioSystem audio;
         AudioConfig config;
         config.preferredBackend = AudioOutputBackend::NoSound;
         std::string error;
-        Require(Done(audio.Initialize(config, CreateFmodAudioBackend, CreateFmodAudioClipBackend), error), error);
+        Require(Done(audio.Initialize(config, backend.system, backend.clip), error), error);
         for (double speed : {0.5, 1.5, 2.0})
         {
             auto clip = Made(audio.LoadSound(path, AudioLoadMode::StreamAsyncAccurate), error);
@@ -455,6 +455,12 @@ namespace
         auto cancelled = Made(audio.LoadSound(path, AudioLoadMode::StreamAsyncAccurate), error);
         audio.RetireClip(std::move(cancelled));
         audio.Shutdown();
+        std::cout << "Playback on the " << backend.name << " backend passed.\n";
+    }
+    void VerifyPlayback(const std::filesystem::path& path, const PcmProbe& pcm)
+    {
+        for (const TestedBackend& backend : TestedBackends)
+            VerifyPlaybackOn(backend, path, pcm);
     }
 }
 
