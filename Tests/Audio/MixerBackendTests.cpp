@@ -781,11 +781,12 @@ namespace
                                                                    std::to_string(before) + " to " + std::to_string(place) + ".");
     }
 
-    void DeviceRequestFallsBack()
+    // NoSound mixes at the pace of the system clock, and the output can change to Offline. Devices: --mixer-device.
+    void NoSoundKeepsThePace()
     {
         Rig rig;
-        Start(rig, true, AudioOutputBackend::Wasapi, 64);
-        Require(rig.audio.ActiveOutput() == AudioOutputBackend::NoSound, "A device request must fall back to NoSound.");
+        Start(rig, true, AudioOutputBackend::NoSound, 64);
+        Require(rig.audio.ActiveOutput() == AudioOutputBackend::NoSound, "NoSound must open.");
         const std::uint64_t before = rig.audio.CaptureClockSnapshot().dspClock;
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
         rig.audio.Update();
@@ -803,7 +804,7 @@ int TestMixerBackend(const char* const dumpFolder)
         ScheduledStartIsExact();
         LimitsAndLifetimes();
         LoadingAndStretch();
-        DeviceRequestFallsBack();
+        NoSoundKeepsThePace();
         StreamRestartAlwaysSounds();
         OutputChangeKeepsTheTimeline(false);
         OutputChangeKeepsTheTimeline(true);

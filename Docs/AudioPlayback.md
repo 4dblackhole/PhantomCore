@@ -172,8 +172,8 @@ Client가 쓰는 API(`AudioClip`·`AudioVoice`·`AudioBus`·clock snapshot)는 �
 
 | 항목 | 자체 믹서 백엔드 |
 | --- | --- |
-| output | `Offline`, `NoSound`만 있다. 장치 output 요청은 이유와 함께 거절해 fallback이 `NoSound`에서 끝난다 |
-| 장치 목록 | 비어 있다. `SetOutputDriver`는 거절한다 |
+| output | WASAPI 공유, `NoSound`, `Offline`. `Automatic`은 WASAPI 공유다. `Asio`는 이유와 함께 거절해 `AudioSystem`의 fallback이 다음으로 간다 |
+| 장치 | 고르지 않으면 시스템 기본 장치를 따라가고, 고르면 그 장치에서 재생한다. 장치를 잃으면 남은 장치로 다시 열고, 아무것도 열리지 않으면 `NoSound`가 대신한다([믹서 백엔드의 출력과 장치](AudioOutput.md#믹서-백엔드의-출력과-장치)). 장치 없는 output에서는 목록이 비고 `SetOutputDriver`를 거절한다 |
 | Clip | 로드 방식과 상관없이 통째로 디코딩해 메모리에 둔다(`StreamAsyncBuffered`도). 디코딩·속도 변환·취소는 FMOD 경로와 같은 worker(`PcmSourceLoad`)다 |
 | Sample voice의 `Restart` | 새 mixer voice를 시작하고 앞의 꼬리는 계속 울린다(`SampleChannelRing`, 두 자리) |
 | Stream voice의 `Restart` | 같은 mixer voice의 위치를 옮긴다. 앞의 위치는 끊긴다. 믹서에서 막 끝난 voice(다음 update 전)의 다시 시작도 소리가 난다 |

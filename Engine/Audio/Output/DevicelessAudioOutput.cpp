@@ -153,7 +153,9 @@ namespace
         void Run(IAudioOutputSource& source) noexcept
         {
             AudioOutputPacer pacer;
-            pacer.Reset(sampleRate_, blockFrames_, bufferFrames_, CounterTicks(), CounterFrequency());
+            // The device starts to play at the first wake: the time before it is no standstill, and the first block
+            // of a stream reports none.
+            bool playing = false;
             const auto period = static_cast<DWORD>(std::max<std::uint64_t>(
                 1, static_cast<std::uint64_t>(blockFrames_) * MillisecondsPerSecond / static_cast<std::uint64_t>(sampleRate_)));
             while (WaitForSingleObject(stop_.Get(), period) == WAIT_TIMEOUT)
@@ -162,6 +164,9 @@ namespace
                 block.samples = samples_;
                 block.frames = blockFrames_;
                 block.performanceCounterTicks = CounterTicks();
+                if (!playing)
+                    pacer.Reset(sampleRate_, blockFrames_, bufferFrames_, block.performanceCounterTicks, CounterFrequency());
+                playing = true;
                 const AudioOutputPacer::Wake wake = pacer.Advance(block.performanceCounterTicks);
                 block.skippedFrames = wake.skippedFrames;
                 block.latencyFrames = wake.queuedFrames;

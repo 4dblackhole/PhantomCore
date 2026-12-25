@@ -41,11 +41,14 @@ namespace
 
         [[nodiscard]] double NextWakeSeconds() const noexcept { return nextWake_; }
         [[nodiscard]] std::uint64_t Clock() const noexcept { return clock_; }
+        // The clock stands still for this many frames of the device's time: what the device is given meanwhile
+        // is not the mixer's (a stream that waits for its time plays silence).
+        void StandStill(const std::uint32_t frames) noexcept { waited_ += frames; }
 
         void Wake(AudioMixerClockEstimator& estimator)
         {
             const double now = nextWake_;
-            const double target = SampleRate * now + 2.0 * blockLength_;
+            const double target = SampleRate * now + 2.0 * blockLength_ - static_cast<double>(waited_);
             int mixedBlocks = 0;
             while (static_cast<double>(clock_) < target)
             {
@@ -71,6 +74,7 @@ namespace
         double nextWake_{};
         int wakeIndex_{};
         std::uint64_t clock_{};
+        std::uint64_t waited_{};
         std::uint32_t random_{12345U};
     };
 
@@ -204,6 +208,37 @@ namespace
         Check(!afterReset.smoothed && afterReset.dspClock == mixer.Clock(),
             "Reset discards earlier history and the floor");
     }
+
+    // A clock that stood still is on another line of the system clock afterwards. The history from before would hold
+    // the estimate on the old line for as long as it is remembered, so whoever makes the clock wait starts the
+    // history over (the mixer backend does, after a stream waited for its time).
+    void TestStandstill()
+    {
+        constexpr std::uint32_t BlockLength = 256;
+        constexpr std::uint32_t Waited = 480;
+        constexpr double WakeSeconds = 0.01;
+        const auto storage = std::make_unique<AudioMixerClockEstimator>();
+        AudioMixerClockEstimator& estimator = *storage;
+        estimator.Reset(SampleRate, TicksPerSecond);
+        SimulatedMixer mixer(BlockLength, WakeSeconds);
+        // The estimate against the system clock, in frames, a while after the wake before `seconds`.
+        const auto runTo = [&estimator, &mixer](const double seconds) {
+            while (mixer.NextWakeSeconds() < seconds)
+                mixer.Wake(estimator);
+            const AudioMixerClockEstimate estimate = estimator.Estimate(ToTicks(seconds), mixer.Clock());
+            Check(estimate.smoothed, "a warmed-up history is used around a standstill");
+            return static_cast<double>(estimate.dspClock) - SampleRate * seconds;
+        };
+        const double before = runTo(1.0);
+        mixer.StandStill(Waited);
+        const double remembered = runTo(1.4);
+        estimator.Reset(SampleRate, TicksPerSecond);
+        const double startedOver = runTo(1.8);
+        std::cout << "a clock that stood still for " << Waited << " frames: the estimate moved by " << remembered - before
+                  << " frames with the history kept, by " << startedOver - before << " with the history started over\n";
+        Check(std::abs(startedOver - before + Waited) < BlockLength / 4.0, "with the history started over the estimate is on the clock's new line");
+        Check(std::abs(remembered - before) < BlockLength / 4.0, "with the history kept the estimate stays on the old line, ahead of the clock");
+    }
 }
 
 int TestAudioMixerClockEstimator()
@@ -225,6 +260,7 @@ int TestAudioMixerClockEstimator()
     CheckScenario("per-block wakes, 1024-sample blocks", RunScenario(1024, 1024.0 / SampleRate),
         ScenarioLimits{15.0, 2.0, halfBlock1024 + 0.5});
     TestFallbacks();
+    TestStandstill();
     if (failureCount == 0)
     {
         std::cout << "Audio mixer clock estimator tests passed.\n";
