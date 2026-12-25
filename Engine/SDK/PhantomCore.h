@@ -421,6 +421,7 @@ using AudioPcmConsumer = std::function<void(
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -457,6 +458,11 @@ public:
 [[nodiscard]] std::variant<std::unique_ptr<ISeekablePcm>, std::string> OpenSeekablePcm(
     const std::filesystem::path& path, std::stop_token stop);
 
+// What opens a file's reader for a source read in blocks: OpenSeekablePcm, or a test's own, which makes a reader
+// that stops decoding where the test wants.
+using SeekablePcmOpener =
+    std::function<std::variant<std::unique_ptr<ISeekablePcm>, std::string>(const std::filesystem::path&, std::stop_token)>;
+
 } // namespace PhantomCore
 // ===== END Engine\Audio\Decode\SeekablePcm.h =====
 
@@ -483,6 +489,9 @@ namespace PhantomCore
 // and they change places at the end of each. Only the blocks are in memory. The first block is filled at full speed
 // before anything counts as there; then the next one comes slowly. Reading somewhere else fills a block from shortly
 // before there, of which only the next seconds are waited for.
+// The source can stop loading after its format is known (data that does not decode, a block that does not fit in
+// memory). Then Current gives the reason from there on, nothing is Available and Read gives no frames: who plays the
+// stream keeps asking Current.
 class PcmBlockStream final
 {
 public:
@@ -500,11 +509,13 @@ public:
     struct Unsupported
     {
     };
-    // Opening, the format once it is known, or why there is none (a string: the file does not open or decode).
+    // Opening, the format while the source loads, or why it does not (a string: the file does not open or decode, at
+    // its start or later).
     using State = std::variant<Opening, PcmFormat, Unsupported, std::string>;
 
-    // blockSeconds: for tests, which have no source of many minutes.
-    explicit PcmBlockStream(std::filesystem::path path, double blockSeconds = BlockSeconds);
+    // blockSeconds: for tests, which have no source of many minutes. open: what makes the file's reader; empty is
+    // OpenSeekablePcm.
+    explicit PcmBlockStream(std::filesystem::path path, double blockSeconds = BlockSeconds, SeekablePcmOpener open = {});
     // Stops the worker, waits for the piece it is decoding and frees the blocks.
     ~PcmBlockStream();
     PcmBlockStream(const PcmBlockStream&) = delete;
@@ -557,6 +568,7 @@ private:
 
     const std::filesystem::path path_;
     const double blockSeconds_;
+    const SeekablePcmOpener open_;
     // Guards everything below it but the worker. Samples are written outside it: only the filled part of a block is
     // read, and only the worker writes past that part or gives the block to other frames, which it does holding it.
     std::mutex mutex_;
@@ -1285,6 +1297,9 @@ struct AudioConfig
     int dspBufferCount{4};
     // Seconds of one block of a StreamAsyncBuffered clip. Shorter ones are for tests: they change places often.
     double streamBlockSeconds{PcmBlockStream::BlockSeconds};
+    // What makes the reader of a StreamAsyncBuffered clip's file; empty is OpenSeekablePcm. For tests, which give a
+    // reader that stops decoding where they want.
+    SeekablePcmOpener streamReaderOpener;
     bool fallBackToWasapi{true};
     bool allowNoSoundFallback{true};
     // The window output plugins attach to (ASIO); borrowed for Initialize, the window outlives the audio system.

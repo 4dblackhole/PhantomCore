@@ -17,8 +17,9 @@ class IFmodSeekSource
 {
 public:
     virtual ~IFmodSeekSource() = default;
-    // Starts loading that source position; true once reading can go on there. Called again until it is.
-    [[nodiscard]] virtual bool PrepareSeek(std::uint64_t microseconds) = 0;
+    // Starts loading that source position. Loading until reading can go on there, and called again until it is;
+    // the reason when the source stopped loading, which no later call changes.
+    [[nodiscard]] virtual AudioPreparationStatus PrepareSeek(std::uint64_t microseconds) = 0;
     // Lends this object to Borrowed (see BorrowAnchor): a clip and its voices borrow their source.
     [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
     {
