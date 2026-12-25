@@ -24,8 +24,9 @@ namespace
     }
 }
 
-PcmBlockStream::PcmBlockStream(std::filesystem::path path, const double blockSeconds)
+PcmBlockStream::PcmBlockStream(std::filesystem::path path, const double blockSeconds, SeekablePcmOpener open)
     : path_(std::move(path)), blockSeconds_(blockSeconds),
+      open_(open ? std::move(open) : SeekablePcmOpener{&OpenSeekablePcm}),
       worker_([this](const std::stop_token& stop) { Run(stop); })
 {
 }
@@ -49,7 +50,7 @@ void PcmBlockStream::Run(const std::stop_token& stop)
     };
     try
     {
-        auto opened = OpenSeekablePcm(path_, stop);
+        auto opened = open_(path_, stop);
         if (std::string* const reason = std::get_if<std::string>(&opened))
         {
             work.Failed();

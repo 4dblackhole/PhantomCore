@@ -59,6 +59,13 @@ namespace
             const bool shortRefused = std::holds_alternative<std::string>(rendering_->CreatePixelImage(2, 1, short_));
             if (!emptyRefused || !shortRefused)
                 failures_.push_back("an empty size and a wrong byte count must be reasons");
+            // A side past the largest texture (16384) is a reason too, in either direction.
+            constexpr std::uint32_t TooLong = 16385;
+            const std::vector<std::uint8_t> strip(std::size_t{TooLong} * 4, 255);
+            const bool wideRefused = std::holds_alternative<std::string>(rendering_->CreatePixelImage(TooLong, 1, strip));
+            const bool tallRefused = std::holds_alternative<std::string>(rendering_->CreatePixelImage(1, TooLong, strip));
+            if (!wideRefused || !tallRefused)
+                failures_.push_back("a side longer than the largest texture must be a reason");
             // Left half red, right half blue.
             const auto twoColors = Pixels({{255, 0, 0}, {0, 0, 255}});
             firstImage_ = std::get<ImageHandle>(rendering_->CreatePixelImage(2, 1, twoColors));

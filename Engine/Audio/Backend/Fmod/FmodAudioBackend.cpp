@@ -205,6 +205,7 @@ std::optional<std::string> FmodAudioBackend::OpenConfiguredSystem(const AudioCon
         return failed;
 
     lifetime_->streamBlockSeconds = config.streamBlockSeconds;
+    lifetime_->streamReaderOpener = config.streamReaderOpener;
 
     // The first driver query occurs only after System::init succeeds and
     // is scoped to the one output API that FMOD actually selected.

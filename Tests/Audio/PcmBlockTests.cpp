@@ -1,5 +1,6 @@
 #include "PcmBlockTests.h"
 #include "LongMp3.h"
+#include "StoppingPcm.h"
 #include "PhantomCore.h"
 
 #include <algorithm>
@@ -240,6 +241,44 @@ namespace
         }
     }
 
+    // A source that stops decoding in its second block, by damaged data or by memory that runs out: the first block
+    // is read as ever, then Current gives the reason and nothing more is there.
+    void VerifyStoppedLoading(const StoppingPcm::Ending ending)
+    {
+        // Long blocks: the second one comes slowly (a sixth of its length), so the first is read seconds before the
+        // source stops.
+        constexpr double StopBlockSeconds = 24.0;
+        constexpr PcmFormat Format{2, 48000, 48000ULL * 120};
+        const auto block = static_cast<std::uint64_t>(StopBlockSeconds * Format.rate);
+        PcmBlockStream stream("made-up.source", StopBlockSeconds,
+                              OpensStoppingPcm(Format, block + block * 3 / 4, ending));
+        const PcmFormat format = WaitFormat(stream);
+        Require(format.frames == Format.frames && format.rate == Format.rate, "The stream's format is its reader's.");
+        std::vector<float> piece(PieceFrames * Format.channels);
+        bool readFirstBlock = false;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{20};
+        auto state = stream.Current();
+        while (std::holds_alternative<PcmFormat>(state))
+        {
+            Require(std::chrono::steady_clock::now() < deadline, "A source that stops decoding must say so.");
+            if (!readFirstBlock && stream.Available(0))
+                readFirstBlock = stream.Read(0, piece) == PieceFrames && piece[2] == StoppingPcm::ValueAt(1);
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+            state = stream.Current();
+        }
+        Require(readFirstBlock, "The first block is read before the source stops.");
+        // Empty when the stream gave something other than a reason.
+        const std::string reason = std::holds_alternative<std::string>(state) ? std::get<std::string>(state) : std::string{};
+        Require(!reason.empty(), "A source that stopped decoding gives its reason.");
+        if (ending == StoppingPcm::Ending::Failure)
+            Require(reason == StoppingPcm::Reason, "The reason is the reader's: " + reason);
+        Require(!stream.Available(0) && stream.Read(0, piece) == 0, "Nothing is there once the source stopped.");
+        stream.Request(block);
+        std::this_thread::sleep_for(std::chrono::milliseconds{20});
+        Require(!stream.Available(block) && std::holds_alternative<std::string>(stream.Current()),
+                "A place asked for afterwards never comes, and the reason stays.");
+    }
+
     void VerifyRelease()
     {
         struct Counted
@@ -332,6 +371,8 @@ int TestPcmBlocks(const char* source)
         VerifyPace(path);
         const SmallWave wave;
         VerifyOpening(path, wave.path);
+        VerifyStoppedLoading(StoppingPcm::Ending::Failure);
+        VerifyStoppedLoading(StoppingPcm::Ending::OutOfMemory);
         VerifyRelease();
         std::cout << "PCM blocks: " << whole.Frames() / whole.rate << " s read in blocks of " << TestBlockSeconds
                   << " s equal decoding the whole source.\n";

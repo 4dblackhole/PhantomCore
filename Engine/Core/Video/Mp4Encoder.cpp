@@ -23,7 +23,6 @@ namespace
 {
     // Media Foundation counts time in 100 ns.
     constexpr std::uint64_t UnitsPerSecond = 10'000'000;
-    constexpr std::uint32_t SoundChannels = 2;
     constexpr std::uint32_t SoundBits = 16;
     constexpr std::uint32_t SoundBlock = SoundChannels * SoundBits / 8;
     // The most the AAC encoder of Windows gives stereo: 192 kbps.
@@ -210,7 +209,8 @@ EncodeStep Mp4Encoder::WriteSound(const std::span<const float> samples)
                  [&](BYTE* const data) {
                      constexpr float Full = 32767.0F;
                      auto* const target = reinterpret_cast<std::int16_t*>(data);
-                     std::transform(samples.begin(), samples.end(), target, [](const float value) {
+                     const auto whole = samples.first(static_cast<std::size_t>(count) * SoundChannels);
+                     std::transform(whole.begin(), whole.end(), target, [](const float value) {
                          return static_cast<std::int16_t>(std::lround(std::clamp(value, -1.0F, 1.0F) * Full));
                      });
                  },
