@@ -22,6 +22,9 @@ namespace PhantomCore
 // and they change places at the end of each. Only the blocks are in memory. The first block is filled at full speed
 // before anything counts as there; then the next one comes slowly. Reading somewhere else fills a block from shortly
 // before there, of which only the next seconds are waited for.
+// The source can stop loading after its format is known (data that does not decode, a block that does not fit in
+// memory). Then Current gives the reason from there on, nothing is Available and Read gives no frames: who plays the
+// stream keeps asking Current.
 class PcmBlockStream final
 {
 public:
@@ -39,11 +42,13 @@ public:
     struct Unsupported
     {
     };
-    // Opening, the format once it is known, or why there is none (a string: the file does not open or decode).
+    // Opening, the format while the source loads, or why it does not (a string: the file does not open or decode, at
+    // its start or later).
     using State = std::variant<Opening, PcmFormat, Unsupported, std::string>;
 
-    // blockSeconds: for tests, which have no source of many minutes.
-    explicit PcmBlockStream(std::filesystem::path path, double blockSeconds = BlockSeconds);
+    // blockSeconds: for tests, which have no source of many minutes. open: what makes the file's reader; empty is
+    // OpenSeekablePcm.
+    explicit PcmBlockStream(std::filesystem::path path, double blockSeconds = BlockSeconds, SeekablePcmOpener open = {});
     // Stops the worker, waits for the piece it is decoding and frees the blocks.
     ~PcmBlockStream();
     PcmBlockStream(const PcmBlockStream&) = delete;
@@ -96,6 +101,7 @@ private:
 
     const std::filesystem::path path_;
     const double blockSeconds_;
+    const SeekablePcmOpener open_;
     // Guards everything below it but the worker. Samples are written outside it: only the filled part of a block is
     // read, and only the worker writes past that part or gives the block to other frames, which it does holding it.
     std::mutex mutex_;

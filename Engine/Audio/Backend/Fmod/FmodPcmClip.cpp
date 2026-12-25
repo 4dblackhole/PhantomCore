@@ -35,7 +35,10 @@ namespace
     class BlockSource final : public IFmodSeekSource
     {
     public:
-        BlockSource(const std::filesystem::path& path, const double blockSeconds) : stream_(path, blockSeconds) {}
+        BlockSource(const std::filesystem::path& path, const double blockSeconds, SeekablePcmOpener open)
+            : stream_(path, blockSeconds, std::move(open))
+        {
+        }
 
         [[nodiscard]] PcmBlockStream& Stream() noexcept { return stream_; }
         [[nodiscard]] bool PrepareSeek(const std::uint64_t microseconds) override
@@ -140,7 +143,8 @@ namespace
             : system_(std::move(lifetime)), mode_(mode),
               path_(path),
               stage_(mode == AudioLoadMode::StreamAsyncBuffered
-                         ? LoadStage{BufferingStage{std::make_unique<BlockSource>(path, system_.StreamBlockSeconds())}}
+                         ? LoadStage{BufferingStage{std::make_unique<BlockSource>(path, system_.StreamBlockSeconds(),
+                                                                                  system_.StreamReaderOpener())}}
                          : LoadStage{StartDecoding()})
         {
         }
