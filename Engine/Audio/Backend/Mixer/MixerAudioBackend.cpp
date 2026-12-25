@@ -177,14 +177,32 @@ void MixerAudioBackend::Update()
     RecordStandstills();
     if (const std::uint64_t skipped = handoverFrames_.exchange(0, std::memory_order_relaxed); skipped != 0)
         records_.push_back("audio: " + std::to_string(skipped) + " frames passed while the output changed; the timeline moved on by them");
-    if (const std::uint64_t held = heldFrames_.exchange(0, std::memory_order_relaxed); held != 0)
-    {
+    const std::uint64_t held = heldFrames_.exchange(0, std::memory_order_relaxed);
+    if (held != 0)
         records_.push_back("audio: the new output was " + std::to_string(held) + " frames early; it played silence while the timeline waited");
-        // The clock stood still for a while that the estimator's history knows nothing of: it would run ahead by
-        // the wait for as long as it remembers the blocks before.
+    const std::uint64_t shiftHeld = RecordShifts();
+    // The clock stood still for a while that the estimator's history knows nothing of: it would run ahead by the
+    // wait for as long as it remembers the blocks before.
+    if (held + shiftHeld != 0)
         clock_.Reset(stream_.sampleRate, TicksPerSecond());
-    }
     core_->Collect();
+}
+
+// What the output's thread made up for because the device moved the sound while the stream played. Returns the
+// frames the timeline waited.
+std::uint64_t MixerAudioBackend::RecordShifts()
+{
+    const std::uint64_t shifts = shifts_.exchange(0, std::memory_order_relaxed);
+    const std::uint64_t skipped = shiftSkippedFrames_.exchange(0, std::memory_order_relaxed);
+    const std::uint64_t held = shiftHeldFrames_.exchange(0, std::memory_order_relaxed);
+    streamShifts_ += shifts;
+    if (skipped != 0)
+        records_.push_back("audio: the output began to play " + std::to_string(skipped) + " frames later; the timeline skipped them (" +
+                           std::to_string(streamShifts_) + " shifts on this stream)");
+    if (held != 0)
+        records_.push_back("audio: the output began to play " + std::to_string(held) + " frames earlier; it played silence while the timeline waited (" +
+                           std::to_string(streamShifts_) + " shifts on this stream)");
+    return held;
 }
 
 void MixerAudioBackend::RecordStandstills()
@@ -488,13 +506,16 @@ void MixerAudioBackend::Render(const AudioOutputBlock& block) noexcept
         standstillFrames_.fetch_add(block.skippedFrames, std::memory_order_relaxed);
     }
     const AudioStreamJoin join = handover_.Take(block, mixer.Clock());
+    waitIsShift_ = join.shifted || (waitIsShift_ && waitedFrames_ != 0);
+    if (join.shifted)
+        shifts_.fetch_add(1, std::memory_order_relaxed);
     if (join.skippedFrames > block.skippedFrames)
-        handoverFrames_.fetch_add(join.skippedFrames - block.skippedFrames, std::memory_order_relaxed);
+        (join.shifted ? shiftSkippedFrames_ : handoverFrames_).fetch_add(join.skippedFrames - block.skippedFrames, std::memory_order_relaxed);
     // A wait is told once it is over, as one.
     waitedFrames_ += join.heldFrames;
     if (join.heldFrames < block.frames && waitedFrames_ != 0)
     {
-        heldFrames_.fetch_add(waitedFrames_, std::memory_order_relaxed);
+        (waitIsShift_ ? shiftHeldFrames_ : heldFrames_).fetch_add(waitedFrames_, std::memory_order_relaxed);
         waitedFrames_ = 0;
     }
 
@@ -646,6 +667,8 @@ std::optional<std::string> MixerAudioBackend::StartOn(IAudioOutput& output, cons
     clock_.Reset(stream.sampleRate, ticksPerSecond);
     handover_.Begin(stream.sampleRate, ticksPerSecond, stream.realTime);
     waitedFrames_ = 0;
+    waitIsShift_ = false;
+    streamShifts_ = 0;
     return output.Start(*this);
 }
 
