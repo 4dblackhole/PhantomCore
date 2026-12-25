@@ -78,22 +78,29 @@ NoSound는 버퍼를 가진 장치처럼 군다(`AudioOutputPacer`). 깰 때마�
 | voice가 없을 때 | Client가 요청한 rate(없으면 장치의 rate)로 연다. rate가 바뀌면 믹서가 처음부터 시작한다(시계 0) |
 | `SetSampleRate` | 늘 믹서를 처음부터 시작한다. `AudioSystem`은 Client가 clip·voice·bus를 가진 동안 이 호출을 거절한다 |
 | 요청과 다른 rate로 열린 출력 | 쓰지 않고 이유를 돌려준다. 쓰던 출력이 그대로 남는다 |
-| 들리는 시각 | clock 값 C의 소리가 들리는 시스템 시각(QPC)은 stream이 바뀌어도 같다(`AudioStreamHandover`). 시스템 시계로 가는 것(차트)이 소리와 어긋나지 않는다 |
+| 들리는 시각 | clock 값 C의 소리가 들리는 시스템 시각(QPC)은 stream이 바뀌어도, 재생 중에 장치가 지연을 바꿔도 같다(`AudioStreamHandover`). 시스템 시계로 가는 것(차트)이 소리와 어긋나지 않는다 |
 | 새 stream이 늦을 때 | 바뀌는 동안 흐른 시간, 지연이 더 긴 장치: 그만큼 건너뛴다. 이어서 틀었다면 그때 들렸을 곳에서 소리가 난다 |
 | 새 stream이 이를 때 | 앞 stream이 버퍼에 섞어 둔 소리는 닫을 때 버려진다(WASAPI 기본 버퍼 약 20 ms, NoSound 100 ms까지). 새 stream은 그만큼 무음을 내고 그동안 clock이 멈춘다. 지연이 더 짧은 장치로 갈 때도 같다 |
-| 지연을 어림하는 첫 블록들 | 새 stream이 0.25초를 재생한 뒤 한 번 더 맞춘다. 0.5 ms 넘게 어긋났으면 건너뛰거나 기다리고, 그보다 작으면 두되 다음 stream은 원래 자리에 맞춘다(쌓이지 않는다) |
+| 지연을 어림하는 첫 블록들 | 새 stream은 시작부터 확인한다(아래 "확인"). 허용 오차를 넘으면 건너뛰거나 기다리고, 그보다 작으면 두되 다음 stream은 원래 자리에 맞춘다(쌓이지 않는다) |
+| 재생 중에 장치가 지연을 바꿈 | 다른 프로그램이 오디오 엔진의 주기를 바꾸면 같은 stream의 소리가 몇 ms 이르거나 늦게 옮겨 간다(`skippedFrames`는 0, 블록의 지연만 바뀐다). 확인한 뒤 같은 방식으로 건너뛰거나 기다린다 |
+| 장치 시계와 시스템 시계의 느린 차이 | 맞추지 않고 따라간다(5분에 수 ms). 자리가 블록이 말하는 쪽으로 1초에 1 ms까지 움직인다 |
+| 블록마다 지연이 고르지 않은 장치 | 허용 오차가 그만큼 커져, 옮겨 간 것으로 보지 않는다 |
+| 계속 옮겨 가는 장치 | 재생 중에 옮겨 간 것이 최근에 4번을 넘으면 맞추지 않고 따라간다(소리가 계속 끊기지 않게). 한 번은 약 10초 동안 센다 |
 | 일시정지된 voice | 그 건너뜀으로 움직이지 않는다 |
 | Offline | 시계를 따르지 않으므로 앞뒤 stream 사이에 흐른 시간을 세지 않는다 |
 
 - 블록이 들리는 시각은 `performanceCounterTicks`에 `latencyFrames`를 더한 것이다. 출력은 `Start` 뒤 첫 블록의 `skippedFrames`를 0으로 준다.
-- 같은 stream 안에서는 그 stream의 블록이 말하는 자리를 따라간다(장치의 시계는 시스템 시계와 조금 다르게 간다). 맞추는 것은 stream이 바뀔 때뿐이다.
+- 확인: 블록이 자리에서 허용 오차보다 멀어지면 시작한다. 그 뒤 0.125초부터 0.25초까지 블록들이 말한 어긋남의 평균이 허용 오차를 넘으면 그만큼 건너뛰거나 기다린다. 한 블록만 튄 것과 바뀐 직후의 흔들림(약 0.05초)은 걸러진다. 앞 stream을 잇는 stream은 첫 블록부터 확인한다.
+- timeline의 첫 stream은 0.25초 동안 자기 블록으로 자리를 정한다(맞출 앞 stream이 없다).
 - 기다린 뒤에는 clock 추정(`AudioMixerClockEstimator`)의 기록을 새로 시작한다. 멈춘 것을 모르는 기록은 추정을 멈춘 만큼 앞에 둔다.
-- 엔진 기록에 한 줄을 남긴다: 건너뛰면 `audio: … frames passed while the output changed`, 기다리면 `audio: the new output was … frames early`.
+- 엔진 기록에 한 줄을 남긴다(아래 기록 표).
 
 | 값 | 크기 |
 | --- | --- |
-| 다시 맞추는 때 | stream 시작 뒤 0.25초 |
-| 그때 두는 어긋남 | 0.5 ms까지 |
+| 확인하는 구간 | 벗어난 뒤 0.125~0.25초 |
+| 허용 오차 | 0.5 ms와, 이웃한 블록이 말한 자리의 차이 평균(최근 약 2초)의 3배 가운데 큰 쪽 |
+| 자리가 따라가는 속도 | 1초에 1 ms까지 |
+| 재생 중 옮겨 감을 맞추는 한도 | 최근 4번까지(한 번은 약 10초에 걸쳐 사라진다) |
 | 한 번에 기다리는 길이 | 2초까지 |
 
 ### 믹서 백엔드의 출력과 장치
@@ -145,6 +152,8 @@ WASAPI 공유·NoSound·Offline이다. `CreateMixerAudioBackendWith`는 다른 f
 | `audio: the output had nothing to play N times; M frames were skipped on the timeline` | 출력이 `skippedFrames`를 알림. 1초에 한 줄까지 |
 | `audio: … frames passed while the output changed; the timeline moved on by them` | 새 stream이 늦어 건너뜀 |
 | `audio: the new output was … frames early; it played silence while the timeline waited` | 새 stream이 일러 기다림. 기다림이 끝난 뒤 한 줄 |
+| `audio: the output began to play … frames later; the timeline skipped them (N shifts on this stream)` | 재생 중에 소리가 늦게 옮겨 가 건너뜀. N은 이 stream에서 맞춘 횟수 |
+| `audio: the output began to play … frames earlier; it played silence while the timeline waited (N shifts on this stream)` | 재생 중에 소리가 이르게 옮겨 가 기다림 |
 
 ### 믹서
 

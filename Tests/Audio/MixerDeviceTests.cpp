@@ -34,8 +34,14 @@ namespace
     constexpr std::int64_t HeardTolerance = Rate / 1000;
     // What a device may be off while it only guesses its latency: 2.5 ms, as measured on WASAPI's first blocks.
     constexpr std::int32_t GuessError = 120;
-    // A steered device tells its latency by a guess for this part of a second.
-    constexpr std::uint64_t GuessDivisor = 4;
+    // A steered device tells its latency by a guess for this part of a second: a tenth, as a stream is checked by
+    // what its blocks say from an eighth of a second on.
+    constexpr std::uint64_t GuessDivisor = 10;
+    // A stream that told its latency wrongly is set right after this part of a second.
+    constexpr std::uint64_t CheckDivisor = 4;
+    // The estimator answers by itself once it knows this many wakes of the output's thread since its history began
+    // (AudioMixerClock.cpp: 8 wakes with a neighbour on both sides).
+    constexpr std::uint64_t FewestWakesToAnswer = 8;
     // What every steered device takes beyond its buffer: 10 ms, so a latency can be told too short from the first
     // block on (the pacing output's buffer starts empty).
     constexpr std::uint32_t DeviceFrames = Rate / 100;
@@ -106,9 +112,12 @@ namespace
         // A device of this name plays this many frames later than the others (a slow one, as over Bluetooth).
         std::string slow;
         std::uint32_t slowFrames{};
-        // Every stream tells its latency this much too short (too long when negative) for its first quarter of a
+        // Every stream tells its latency this much too short (too long when negative) for its first tenth of a
         // second. Read by the output's thread.
         std::atomic<std::int32_t> guessError{};
+        // Every device takes this many frames longer from now on, and says so: the engine behind it changed its
+        // period while the stream plays. Read by the output's thread.
+        std::atomic<std::int32_t> shiftFrames{};
         // Where the counter sound's frame 0 is heard, in frames of system time, block by block: written by the
         // output's thread, read once it stopped or by count.
         std::vector<std::int64_t> heard = std::vector<std::int64_t>(400000);
@@ -217,7 +226,8 @@ namespace
         // mixed says where the counter sound is heard by the latency the device really has.
         void Render(const AudioOutputBlock& block) noexcept override
         {
-            const std::uint32_t latency = block.latencyFrames + delayFrames_;
+            const std::uint32_t latency = static_cast<std::uint32_t>(
+                static_cast<std::int64_t>(block.latencyFrames) + delayFrames_ + world_.shiftFrames.load(std::memory_order_relaxed));
             AudioOutputBlock told = block;
             const std::int64_t guessed = static_cast<std::int64_t>(latency) - world_.guessError.load(std::memory_order_relaxed);
             told.latencyFrames = streamFrames_ < guessFrames_ ? static_cast<std::uint32_t>(std::max<std::int64_t>(guessed, 0)) : latency;
@@ -333,8 +343,8 @@ namespace
         // changed in between.
         void RequireHeardAsBefore(const char* const when, const std::int64_t tolerance = HeardTolerance)
         {
-            // Past the quarter of a second after which a stream is set on the line for good.
-            Run(400);
+            // Past the wait of a stream that was early and the quarter of a second after which a stream is checked.
+            Run(550);
             const std::size_t from = world.heardCount.load(std::memory_order_acquire);
             Run(150);
             const std::int64_t moved = Heard(from) - heardAtFirst;
@@ -348,27 +358,35 @@ namespace
         // held for so long that the wait's record cannot be told from the one of the stream's start.
         [[nodiscard]] std::optional<std::uint64_t> WakesUntilTheEstimatorAnswersAfterTheWait()
         {
-            // A wait at the stream's start is over, and recorded here, well before the stream tells its latency.
-            const std::uint64_t told = static_cast<std::uint64_t>(Rate) / GuessDivisor;
+            // A wait at the stream's start is over, and recorded here, well before the stream is set right.
+            const std::uint64_t checked = static_cast<std::uint64_t>(Rate) / CheckDivisor;
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-            while (world.streamed.load(std::memory_order_acquire) + told / 4 < told)
+            while (world.streamed.load(std::memory_order_acquire) + checked / 4 < checked)
             {
                 Require(std::chrono::steady_clock::now() < deadline, "The new stream must play.");
                 Run(1);
             }
             Run(1);
-            if (world.streamed.load(std::memory_order_acquire) >= told)
+            if (world.streamed.load(std::memory_order_acquire) >= checked)
                 return std::nullopt;
+            return WakesUntilTheEstimatorAnswersAfter("frames early");
+        }
 
+        // Runs until the engine records `text` anew, a wait of the clock, and on until the estimated clock answers by
+        // itself again. Says how often the output's thread woke between the Update that recorded it and that answer:
+        // an estimator that began a new history needs wakes to answer, one that kept its history answers at once.
+        [[nodiscard]] std::uint64_t WakesUntilTheEstimatorAnswersAfter(const std::string_view text)
+        {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
             std::optional<std::uint64_t> wakesAtTheRecord;
             while (!wakesAtTheRecord)
             {
-                Require(std::chrono::steady_clock::now() < deadline, "The stream must have waited once it told its latency.");
+                Require(std::chrono::steady_clock::now() < deadline, "The engine must record a wait: " + std::string(text));
                 const std::uint64_t wakes = world.wakes.load(std::memory_order_acquire);
                 const std::size_t known = records.size();
                 Run(1);
                 const bool waited = std::ranges::any_of(records.begin() + static_cast<std::ptrdiff_t>(known), records.end(),
-                                                        [](const std::string& line) { return line.find("frames early") != std::string::npos; });
+                                                        [text](const std::string& line) { return line.find(text) != std::string::npos; });
                 if (waited)
                     wakesAtTheRecord = wakes;
             }
@@ -664,7 +682,7 @@ namespace
         for (int change = 0; change < SlowChanges; ++change)
         {
             Expect(stage.backend->SetOutputDriver(change % 2 == 0 ? 1 : 0), "another device");
-            stage.Run(350);
+            stage.Run(500);
             if (change % 4 == 3)
                 stage.RequireHeardAsBefore((std::to_string(change + 1) + " devices that guessed their latency").c_str());
         }
@@ -692,9 +710,6 @@ namespace
         stage.Run(400);
         // 10 ms too long: little enough that an estimator which kept its history would still trust it.
         stage.world.guessError.store(-Rate / 100, std::memory_order_relaxed);
-        // The estimator answers by itself once it knows this many wakes of the output's thread since its history
-        // began (AudioMixerClock.cpp: 8 wakes with a neighbour on both sides).
-        constexpr std::uint64_t FewestWakes = 8;
         constexpr int Attempts = 8;
         std::optional<std::uint64_t> wakes;
         for (int attempt = 0; attempt < Attempts && !wakes; ++attempt)
@@ -706,10 +721,44 @@ namespace
                                        std::to_string(Attempts) + " times.");
         std::cout << "Estimated clock: after a wait in the middle of a stream it answered by itself again "
                   << (*wakes == std::numeric_limits<std::uint64_t>::max() ? std::string("never") : std::to_string(*wakes) + " wakes later") << ".\n";
-        Require(*wakes >= FewestWakes, "The estimated clock must begin a new history when the clock waited, not answer " + std::to_string(*wakes) +
+        Require(*wakes >= FewestWakesToAnswer, "The estimated clock must begin a new history when the clock waited, not answer " + std::to_string(*wakes) +
                                            " wakes later by what it knew before.");
         stage.RequireHeardAsBefore("a stream waited in the middle of playing");
     }
+
+    // The device begins to take longer, then shorter, while its stream plays. A quarter of a second later the
+    // timeline has skipped or waited, and the sound is heard when it was.
+    void AShiftWhilePlayingIsMadeUpFor()
+    {
+        Stage stage({"Speakers"});
+        stage.Run(400);
+        const std::size_t opens = stage.world.opened.size();
+        constexpr std::int32_t Later = Rate / 80;
+        stage.world.shiftFrames.store(Later, std::memory_order_relaxed);
+        stage.Run(100);
+        const std::int64_t unanswered = stage.Heard(stage.world.heardCount.load(std::memory_order_acquire) - 3) - stage.heardAtFirst;
+        Require(std::abs(unanswered - Later) <= HeardTolerance, "Until the check the sound is heard as late as the device made it, not " +
+                                                                    std::to_string(unanswered) + " frames.");
+        stage.RequireHeardAsBefore("the device began to play later");
+        Require(stage.Recorded("frames later; the timeline skipped them (1 shifts on this stream)"),
+                "The engine record must say what was skipped and how often.");
+
+        // The clock waits for the 480 frames the device plays earlier, and the estimated clock begins a new history.
+        stage.Run(400);
+        stage.world.shiftFrames.store(Later - Rate / 100, std::memory_order_relaxed);
+        const std::uint64_t wakes = stage.WakesUntilTheEstimatorAnswersAfter("frames earlier; it played silence while the timeline waited (2 shifts on this stream)");
+        Require(wakes >= FewestWakesToAnswer, "The estimated clock must begin a new history when the clock waited for a shift, not answer " +
+                                                  std::to_string(wakes) + " wakes later by what it knew before.");
+        stage.RequireHeardAsBefore("the device began to play earlier");
+        Require(stage.world.opened.size() == opens && stage.voice->IsPlaying(), "A shift opens nothing and the sound goes on.");
+    }
+
+    // What another program's stream asks of its source: silence.
+    class SilentSource final : public IAudioOutputSource
+    {
+    public:
+        void Render(const AudioOutputBlock& block) noexcept override { std::ranges::fill(block.samples, 0.0F); }
+    };
 
     // The real WASAPI output, with every block noted: where the block says the timeline is heard, in frames of system
     // time less the clock. Taken at the block's end, where the clock was read.
@@ -801,7 +850,8 @@ namespace
         }
 
         constexpr double Loudness = 0.05;
-        std::vector<std::int16_t> tone(static_cast<std::size_t>(Rate) * 2 * 8);
+        // A minute: the part with another program's stream waits for the audio engine twice.
+        std::vector<std::int16_t> tone(static_cast<std::size_t>(Rate) * 2 * 60);
         for (std::size_t frame = 0; frame < tone.size() / 2; ++frame)
         {
             const double sample = Loudness * std::sin(2.0 * std::numbers::pi * 440.0 * static_cast<double>(frame) / Rate);
@@ -853,8 +903,8 @@ namespace
         // What the device may be off while it guesses its latency: 2.5 ms.
         const std::int64_t tolerance = backend->SampleRate() / 400;
         const auto requireHeardAsBefore = [&](const char* const when) {
-            // Past the quarter of a second after which a stream is set on the line for good.
-            static_cast<void>(pace(400));
+            // Past the quarter of a second after which a stream is checked.
+            static_cast<void>(pace(500));
             const std::size_t from = listened.count.load(std::memory_order_acquire);
             static_cast<void>(pace(200));
             const std::int64_t moved = listened.Line(from) - lineBefore;
@@ -903,6 +953,29 @@ namespace
         const double moved = static_cast<double>(backend->DspClock() - clockBefore) / rate;
         std::cout << "  through the changes the clock moved " << moved << " s in " << seconds << " s\n";
         requireHeardAsBefore("after 12 buffers in quick succession");
+
+        // Another program's stream on the same device, with blocks of 128 frames: opening it makes the audio engine
+        // run at a shorter period, and some ten seconds after it closed the engine goes back. Both move the sound
+        // of the stream that plays; neither may stay.
+        Expect(backend->SetDspBufferSize(480U, 4), "the usual buffer");
+        static_cast<void>(pace(600));
+        report();
+        for (int round = 0; round < 2; ++round)
+        {
+            SilentSource silence;
+            const std::unique_ptr<IAudioOutput> another = CreateEngineAudioOutput(AudioOutputBackend::Wasapi);
+            const auto anotherOpened = another->Open(AudioOutputRequest{std::nullopt, std::nullopt, 128U});
+            Require(std::holds_alternative<AudioOutputStream>(anotherOpened), "Another stream must open on the device.");
+            Expect(another->Start(silence), "start the other stream");
+            static_cast<void>(pace(1000));
+            another->Stop();
+            another->Close();
+            requireHeardAsBefore("with another stream of 128-frame blocks opened and closed");
+            static_cast<void>(pace(11000));
+            requireHeardAsBefore("11 s after it closed");
+            report();
+        }
+        Require(voice->IsPlaying(), "The tone must have lived through the other stream.");
         const double last = pace(500);
         Require(last > 0.9 && last < 1.1, "The clock must keep its pace after the changes, not " + std::to_string(last) + " of it.");
     }
@@ -925,6 +998,7 @@ int TestMixerDevices()
         ASlowerDeviceIsHeardAtTheSameTime();
         GuessedLatenciesDoNotAddUp();
         TheEstimatedClockWaitsToo();
+        AShiftWhilePlayingIsMadeUpFor();
         ThisComputersDevices();
         std::cout << "Mixer devices passed.\n";
         return 0;

@@ -78,6 +78,9 @@ namespace
     constexpr std::int64_t HandoverTicksPerSecond = 10'000'000;
     constexpr std::int64_t HandoverMillisecond = HandoverTicksPerSecond / 1000;
     constexpr int HandoverRate = 48000;
+    // How long a device in these tests tells its latency by a guess: a tenth of a second, before the stream is
+    // checked from its start.
+    constexpr int GuessFrames = HandoverRate / 10;
 
     // A timeline as the mixer backend keeps it: the handover is asked about every block and the clock moves by what
     // is skipped and mixed.
@@ -102,10 +105,28 @@ namespace
                 line = ticks * HandoverRate / HandoverTicksPerSecond + trueLatency.value_or(latencyFrames) + join.heldFrames -
                        static_cast<std::int64_t>(clock);
             clock += frames - join.heldFrames;
+            shifts += join.shifted ? 1 : 0;
             return join;
         }
 
+        // Plays on for `blocks` blocks of 480 frames, 10 ms apart, from `ticks`. The device says `latency(block)`
+        // and the block comes `late(block)` ticks after its time. Returns what was skipped and held in all.
+        template <typename Latency, typename Late>
+        AudioStreamJoin Play(const std::int64_t ticks, const int blocks, const Latency& latency, const Late& late)
+        {
+            AudioStreamJoin all;
+            for (int block = 0; block < blocks; ++block)
+            {
+                const AudioStreamJoin join = Step(ticks + block * 10 * HandoverMillisecond + late(block), 480, latency(block));
+                all.skippedFrames += join.skippedFrames;
+                all.heldFrames += join.heldFrames;
+            }
+            return all;
+        }
+
         AudioStreamHandover handover;
+        // How often a block made up for a shift within its stream.
+        int shifts{};
         std::uint64_t clock{};
         // Where the frame at clock 0 is heard, in frames of system time, by the block mixed last.
         std::int64_t line{};
@@ -214,7 +235,7 @@ namespace
             std::uint64_t corrected = 0;
             for (int block = 0; block < 60; ++block)
             {
-                const bool settled = block * 480 >= HandoverRate / AudioStreamHandover::SettleDivisor;
+                const bool settled = block * 480 >= GuessFrames;
                 join = guessed.Step(opened + block * 10 * Millisecond, 480, settled ? 1080 : 960, 0, 1080);
                 corrected += block > 0 ? join.skippedFrames : 0;
             }
@@ -234,7 +255,7 @@ namespace
             near.Begin();
             for (int block = 0; block < 60; ++block)
             {
-                const bool settled = block * 480 >= HandoverRate / AudioStreamHandover::SettleDivisor;
+                const bool settled = block * 480 >= GuessFrames;
                 join = near.Step(opened + block * 10 * Millisecond, 480, settled ? 980 : 960, 0, 980);
                 Check(block == 0 || join.skippedFrames + join.heldFrames == 0, "an error this small is not made up for");
             }
@@ -279,6 +300,115 @@ namespace
         join = timeline.Step(last + HandoverTicksPerSecond * 3600 * Hours, 256);
         Check(join.skippedFrames == static_cast<std::uint64_t>(HandoverRate) * 3600 * Hours - 256,
               "the time between streams is counted exactly over hours");
+    }
+
+    // A device that changes how long it takes while its stream plays, as when another program makes the audio
+    // engine run at another period: only the latency of its blocks says so.
+    void TestShiftsWithinAStream()
+    {
+        constexpr std::int64_t Start = 987'654'321;
+        constexpr std::int64_t Second = HandoverTicksPerSecond;
+        const auto onTime = [](int) { return std::int64_t{0}; };
+        // A device whose latency is `base`, and `base + step` from block `from` on. The clock moves on with what the
+        // device is given, so a shorter latency means the sound is heard earlier.
+        const auto stepped = [](const std::uint32_t base, const int from, const int step) {
+            return [base, from, step](const int block) { return static_cast<std::uint32_t>(static_cast<int>(base) + (block >= from ? step : 0)); };
+        };
+
+        // 10 ms earlier after a second: the timeline waits 480 frames, a quarter of a second after.
+        HandoverTimeline early;
+        early.Begin();
+        AudioStreamJoin all = early.Play(Start, 100, stepped(1440, 0, 0), onTime);
+        const std::int64_t line = early.line;
+        Check(all.skippedFrames + all.heldFrames == 0 && early.shifts == 0, "a stream that stays where it is owes nothing");
+        all = early.Play(Start + Second, 24, stepped(1440, 0, -480), onTime);
+        Check(all.skippedFrames + all.heldFrames == 0, "a stream that left the line is not set on it before a quarter of a second passed");
+        all = early.Play(Start + Second + 240 * HandoverMillisecond, 100, stepped(960, 0, 0), onTime);
+        Check(all.heldFrames == 480 && all.skippedFrames == 0 && early.shifts == 1, "a stream that plays earlier waits, once");
+        Check(early.line == line, "and the timeline is heard when it was before");
+
+        // 12.5 ms later: the timeline skips 600 frames.
+        all = early.Play(Start + 3 * Second, 26, stepped(960, 0, 600), onTime);
+        all = early.Play(Start + 3 * Second + 260 * HandoverMillisecond, 100, stepped(1560, 0, 0), onTime);
+        Check(early.shifts == 2 && early.line == line, "a stream that plays later skips, and is heard on the line again");
+
+        // The pattern measured on a device: earlier by 6 ms when another stream opens, later by 12.5 ms eleven
+        // seconds after, when it has been closed for a while; the next opens two seconds later. The two do not undo
+        // each other, and 12 rounds leave the timeline where it was.
+        HandoverTimeline rounds;
+        rounds.Begin();
+        static_cast<void>(rounds.Play(Start, 100, stepped(1440, 0, 0), onTime));
+        const std::int64_t roundsLine = rounds.line;
+        std::uint32_t latency = 1440;
+        std::int64_t now = Start + Second;
+        for (int round = 0; round < 12; ++round)
+        {
+            // What the device says wobbles for 50 ms after it changed.
+            const auto wobbling = [&latency](const int change) {
+                return [base = latency, change](const int block) {
+                    const int wobble = block < 5 ? (block % 2 == 0 ? 200 : -150) : 0;
+                    return static_cast<std::uint32_t>(static_cast<int>(base) + change + wobble);
+                };
+            };
+            static_cast<void>(rounds.Play(now, 1100, wobbling(-288), onTime));
+            latency -= 288;
+            now += 11 * Second;
+            static_cast<void>(rounds.Play(now, 200, wobbling(600), onTime));
+            latency += 600;
+            now += 2 * Second;
+        }
+        Check(rounds.shifts == 24, "every shift is made up for once (" + std::to_string(rounds.shifts) + " of 24)");
+        Check(rounds.line == roundsLine, "12 rounds of shifts leave the timeline where it was, not 78 ms late");
+
+        // One block that is timed badly, 18 ms off, is forgotten.
+        HandoverTimeline outlier;
+        outlier.Begin();
+        static_cast<void>(outlier.Play(Start, 100, stepped(1440, 0, 0), onTime));
+        const std::int64_t outlierLine = outlier.line;
+        all = outlier.Play(Start + Second, 200, [](const int block) { return block == 3 ? 1440U + 864U : 1440U; }, onTime);
+        Check(all.skippedFrames + all.heldFrames == 0 && outlier.shifts == 0, "a single block that is off moves nothing");
+        Check(outlier.line == outlierLine, "and the timeline stays where it was");
+
+        // A device whose clock is slower than the system's: the sound parts from the system clock by 4 ms in five
+        // minutes (13 parts in a million), or by forty times that. The line follows; nothing is made up for.
+        for (const double partsPerMillion : {13.0, 500.0})
+        {
+            HandoverTimeline drifting;
+            drifting.Begin();
+            all = drifting.Play(Start, 30000, [](int) { return 1440U; }, [partsPerMillion](const int block) {
+                return static_cast<std::int64_t>(block * 10.0 * HandoverMillisecond * partsPerMillion / 1e6);
+            });
+            Check(all.skippedFrames + all.heldFrames == 0 && drifting.shifts == 0,
+                  "a device clock that parts slowly from the system's is followed, never made up for in steps (" + std::to_string(partsPerMillion) + " ppm)");
+        }
+
+        // A device whose blocks are timed unevenly, within 5 ms either way, for a minute: left alone. Then it really
+        // moves by 20 ms, and that is made up for.
+        HandoverTimeline uneven;
+        uneven.Begin();
+        std::uint32_t random = 2463534242U;
+        const auto unevenLatency = [&random](const std::uint32_t base) {
+            return [&random, base](int) {
+                random = random * 1664525U + 1013904223U;
+                return base + (random >> 8) % 481U - 240U;
+            };
+        };
+        all = uneven.Play(Start, 6000, unevenLatency(2400), onTime);
+        Check(all.skippedFrames + all.heldFrames == 0 && uneven.shifts == 0, "a device with uneven blocks is not cut again and again");
+        all = uneven.Play(Start + 60 * Second, 300, unevenLatency(2400 + 960), onTime);
+        Check(uneven.shifts == 1 && all.skippedFrames > 960 - 240 && all.skippedFrames < 960 + 240,
+              "a real shift on such a device is still made up for (" + std::to_string(all.skippedFrames) + " frames for 960)");
+
+        // A device that moves 10 ms back and forth twice a second: after a few times it is left alone.
+        HandoverTimeline restless;
+        restless.Begin();
+        static_cast<void>(restless.Play(Start, 100, stepped(2400, 0, 0), onTime));
+        static_cast<void>(restless.Play(Start + Second, 6000, [](const int block) { return block / 50 % 2 == 0 ? 2400U + 480U : 2400U; }, onTime));
+        const int atFirst = restless.shifts;
+        static_cast<void>(restless.Play(Start + 61 * Second, 6000, [](const int block) { return block / 50 % 2 == 0 ? 2400U + 480U : 2400U; }, onTime));
+        std::cout << "a device that moves back and forth twice a second: made up for " << atFirst << " times in the first minute, "
+                  << restless.shifts - atFirst << " in the second\n";
+        Check(atFirst <= 12 && restless.shifts == atFirst, "a device that keeps moving back and forth is left alone after a few times");
     }
 
     void TestOffline()
@@ -383,6 +513,7 @@ int TestAudioOutputs()
     failureCount = 0;
     TestPacer();
     TestStreamHandover();
+    TestShiftsWithinAStream();
     TestOffline();
     TestNoSound();
     TestMixerBehindOutput();

@@ -127,6 +127,7 @@ private:
     // Notes in the engine record what plays now.
     void RecordStream();
     // Notes in the engine record how often the output ran out since the last note.
+    [[nodiscard]] std::uint64_t RecordShifts();
     void RecordStandstills();
     // The output whose devices the Client sees: the one in use, or the waiting one. Null without a device output.
     [[nodiscard]] IAudioOutput* DeviceOutput() const noexcept;
@@ -148,8 +149,17 @@ private:
     // engine record; written by the output's thread.
     std::atomic<std::uint64_t> handoverFrames_{};
     std::atomic<std::uint64_t> heldFrames_{};
-    // Frames of the wait that is going on; the output's thread's, and set to 0 while no stream renders.
+    // Frames of the wait that is going on, and whether it answers a shift within the stream; the output's thread's,
+    // and set anew while no stream renders.
     std::uint64_t waitedFrames_{};
+    bool waitIsShift_{};
+    // How often the device moved the sound while the stream played and by how many frames the timeline skipped and
+    // waited for it, until Update writes them to the engine record; written by the output's thread.
+    std::atomic<std::uint64_t> shifts_{};
+    std::atomic<std::uint64_t> shiftSkippedFrames_{};
+    std::atomic<std::uint64_t> shiftHeldFrames_{};
+    // Shifts on the stream that plays, for the record.
+    std::uint64_t streamShifts_{};
     // The latency of the block mixed last; written by the output's thread.
     std::atomic<std::uint32_t> latencyFrames_{};
     // How often an output had nothing to play between its own blocks since the last Update, and the frames skipped
