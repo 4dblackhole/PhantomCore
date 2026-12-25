@@ -442,7 +442,9 @@ namespace
         void Initialize(const EngineServices &) override
         {
             native_ = FindOwnWindow(L"PhantomCore.D3D12.Window");
-            Check(native_ != nullptr, "The engine window exists.");
+            // Not Check: the message is sent in this function, and code analysis follows only a throw it can see.
+            if (native_ == nullptr)
+                throw std::runtime_error("The engine window exists.");
             SendMessageW(native_, WM_ENDSESSION, TRUE, 0);
             report_.outsideLoop = report_.endings != 0;
         }
