@@ -24,6 +24,9 @@
   표준 라이브러리만 include하고, 엔진을 쓰는 프로그램과 도메인 라이브러리가 엔진 구현 없이 `Shared`를 include 경로로 쓴다.
   공개 헤더에서는 꺾쇠로 include한다(`#include <Contract/ContractFailure.h>`: `PhantomCore.h`에 복사되지 않고 그 파일을 include한다).
 - FMOD SDK 파일·import library·런타임 DLL을 커밋하지 않는다.
+- 자체 믹서·출력·장치 따라가기는 PhantomAudio 저장소(서브모듈 `Dependencies/PhantomAudio`)가 소유한다. 서브모듈 체크아웃에서 고치지 않고
+  그 저장소에서 고친 뒤 gitlink를 병합된 `main` 커밋으로 올린다. 엔진은 `PhantomAudio.h`와 lib만 쓰고, 그 타입은
+  `Engine/Audio/Backend/PhantomAudio` 밖으로 내보내지 않는다.
 
 ## 코드
 

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Imported by the projects that compile Backend\PhantomAudio. Builds the library from the submodule before the
+     project compiles and puts its header on the include path (Directory.Build.props says where the library is). -->
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(PhantomAudioIncludeDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <Target Name="BuildPhantomAudio" BeforeTargets="PrepareForBuild" Condition="'$(PhantomAudioBuildsHere)' == 'true'">
+    <Error Condition="!Exists('$(PhantomAudioProject)')" Text="PhantomAudio was not found at $(PhantomAudioSource). Run: git submodule update --init --recursive" />
+    <MSBuild Projects="$(PhantomAudioProject)" Targets="Build" Properties="Configuration=$(Configuration);Platform=x64" />
+  </Target>
+  <Target Name="CleanPhantomAudio" AfterTargets="Clean" Condition="'$(PhantomAudioBuildsHere)' == 'true' and Exists('$(PhantomAudioProject)')">
+    <MSBuild Projects="$(PhantomAudioProject)" Targets="Clean" Properties="Configuration=$(Configuration);Platform=x64" />
+  </Target>
+  <Target Name="EnsurePhantomAudioPackage" BeforeTargets="ClCompile" AfterTargets="BuildPhantomAudio">
+    <Error Condition="!Exists('$(PhantomAudioIncludeDir)\PhantomAudio.h') or !Exists('$(PhantomAudioLibrary)')" Text="PhantomAudio's header and library were not found in $(PhantomAudioPackage) (include\PhantomAudio.h, lib\x64\$(Configuration)\PhantomAudio.lib)." />
+  </Target>
+</Project>

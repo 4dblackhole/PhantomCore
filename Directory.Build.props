@@ -14,6 +14,19 @@
     <FmodLibraryDir>$(FmodRoot)\api\core\lib\x64</FmodLibraryDir>
   </PropertyGroup>
 
+  <!-- PhantomAudio: the audio library of its own repository, pinned as the submodule Dependencies\PhantomAudio and built
+       from there (Engine\Audio\Backend\PhantomAudio\PhantomAudio.targets). The engine sees only what the library's
+       build puts out: include\PhantomAudio.h and lib\x64\<configuration>\PhantomAudio.lib. PhantomAudioPackage names
+       another folder of that shape (a library built elsewhere); then nothing is built here. -->
+  <PropertyGroup>
+    <PhantomAudioSource>$(PhantomCoreRoot)Dependencies\PhantomAudio\</PhantomAudioSource>
+    <PhantomAudioProject>$(PhantomAudioSource)Source\PhantomAudio.vcxproj</PhantomAudioProject>
+    <PhantomAudioBuildsHere Condition="'$(PhantomAudioPackage)' == ''">true</PhantomAudioBuildsHere>
+    <PhantomAudioPackage Condition="'$(PhantomAudioPackage)' == ''">$(PhantomAudioSource)package\</PhantomAudioPackage>
+    <PhantomAudioIncludeDir>$(PhantomAudioPackage)include</PhantomAudioIncludeDir>
+    <PhantomAudioLibrary>$(PhantomAudioPackage)lib\x64\$(Configuration)\PhantomAudio.lib</PhantomAudioLibrary>
+  </PropertyGroup>
+
   <!-- Shared: engine headers that need no engine implementation. Shared/Contract/ContractFailure.h has FailContract and the
        ReportContractFailure every executable defines; code includes "Contract/ContractFailure.h". -->
   <ItemDefinitionGroup>

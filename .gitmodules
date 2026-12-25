@@ -1,0 +1,3 @@
+[submodule "Dependencies/PhantomAudio"]
+	path = Dependencies/PhantomAudio
+	url = https://github.com/4dblackhole/PhantomAudio.git

@@ -45,7 +45,7 @@
 | 글자 편집 | `Engine/Core/Text` | 순수 편집 버퍼·키 표·글자 경계·caret 위치(의존 없음) |
 | 수학 | `Engine/Math` | `Float2/3/4`, `Float4x4`, 행렬·좌표 변환; [Math](Math.md) |
 | 입력·창·시스템 | `Engine/Platform.Win32` (`Input`, `Window`, `System`) | HWND·메시지 펌프, 포인터 모양, Raw Input(Virtual-Key, QPC), 글자·IME 이벤트와 `ITextInputHost`, 실행 경로; [WindowControl](WindowControl.md) |
-| 오디오 | `Engine/Audio` (`System`, `Backend/Fmod`, `Backend/Mixer`, `Mixer`, `Output`, `Decode`, `Processing`, `ThirdParty`) | backend-neutral `AudioSystem`, FMOD backend, 자체 믹서와 출력(WASAPI 공유 포함), PCM 디코딩, 속도 변환 |
+| 오디오 | `Engine/Audio` (`System`, `Backend/Fmod`, `Backend/PhantomAudio`, `Decode`, `Processing`, `ThirdParty`), `Dependencies/PhantomAudio`(서브모듈) | backend-neutral `AudioSystem`, FMOD backend, PhantomAudio backend(자체 믹서와 출력은 그 저장소에 있다), PCM 디코딩, 속도 변환 |
 | 충돌 | `Engine/Collision/Query` | 렌더러와 무관한 stateless 질의 |
 | Geometry | `Engine/Geometry` (`Shape`, `Primitive`) | `Shape`, 정점, 사각형·곡면·정육면체·구 |
 | D3D12 Graphics | `Engine/Graphics.D3D12` (`Renderer`, `Mesh`, `Texture`, `Text`, `Visual2D`, `Shader`) | device·swap chain·프레임 자원, mesh/material, texture, text, Visual2D 그리기, 내장 셰이더 |
@@ -231,10 +231,10 @@ Client `Docs/Features/Visual2DGuide.md`(게임 코드에서 쓰는 법). 엔진 
 
 ## 9. 오디오
 
-`AudioSystem`이 공개 facade이고 기본 구현은 `FmodAudioBackend`다. 자체 믹서 백엔드(`MixerAudioBackend`)는 factory를 주면 쓴다. wav·음악 clip은 Client가 소유한다.
+`AudioSystem`이 공개 facade이고 기본 구현은 `FmodAudioBackend`다. PhantomAudio 백엔드(`PhantomAudioBackend`)는 factory를 주면 쓴다. wav·음악 clip은 Client가 소유한다.
 FMOD SDK와 DLL은 저장소에 없으며 배포 게임이 FMOD 라이선스 요건을 지켜야 한다.
 
-- [AudioOutput](AudioOutput.md): output API(AUTO/WASAPI/ASIO), 장치 선택, DSP buffer, 자체 믹서와 출력(`AudioMixer`, `IAudioOutput`).
+- [AudioOutput](AudioOutput.md): output API(AUTO/WASAPI/ASIO), 장치 선택, DSP buffer, PhantomAudio 백엔드가 라이브러리에 잇는 방식.
 - [AudioPlayback](AudioPlayback.md): Clip·Voice, 비동기 로딩, DSP 예약 재생, bus·effect, clock snapshot, PCM 디코딩, 속도 변환,
   `SceneGameClient::AudioPlayback()`의 Scene 사이 재생 관리.
 
@@ -256,9 +256,8 @@ Client가 배포하는 글꼴은 라이선스 파일을 함께 둔다. 글꼴 �
 | 게임 규칙, 판정, 결과, Scene ID, 게임 Scene·위젯 배치·문구·asset | Client |
 | 재사용 가능한 엔진 기능 | [3절](#3-전체-구조와-주요-기능)의 소유 폴더 |
 | backend-neutral 오디오 API / FMOD 호출 | `Engine/Audio/System` / `Engine/Audio/Backend/Fmod` |
-| 자체 믹서 / 출력 인터페이스와 장치 없는 출력 | `Engine/Audio/Mixer` / `Engine/Audio/Output` |
-| WASAPI 공유 출력([계약](AudioOutput.md#wasapi-공유-출력)) | `Engine/Audio/Output/Wasapi` |
-| 자체 믹서 백엔드 / 두 백엔드가 함께 쓰는 clip 로드 | `Engine/Audio/Backend/Mixer` / `Engine/Audio/Decode/PcmSourceLoad` |
+| PhantomAudio 백엔드([잇는 방식](AudioOutput.md#phantomaudio-백엔드)) / 두 백엔드가 함께 쓰는 clip 로드 | `Engine/Audio/Backend/PhantomAudio` / `Engine/Audio/Decode/PcmSourceLoad` |
+| 자체 믹서, 출력(WASAPI 공유 포함), 장치 따라가기 | `Dependencies/PhantomAudio`(별도 저장소, 문서도 거기) |
 | Visual2D Node·입력 정책 / D3D12 그리기 | `Engine/Core/Visual2D` / `Engine/Graphics.D3D12/Visual2D` |
 | Client에 공개할 새 헤더 | 원본 기능 헤더 + `Engine/SDK/PublicHeaders.props` |
 

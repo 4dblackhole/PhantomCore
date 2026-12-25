@@ -19,45 +19,6 @@
     <Filter Include="Backend\Fmod">
       <UniqueIdentifier>{30333333-3333-4333-8333-333333333333}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Output">
-      <UniqueIdentifier>{30333333-3333-4333-8333-333333333334}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="Mixer">
-      <UniqueIdentifier>{30333333-3333-4333-8333-333333333335}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="Backend\Mixer">
-      <UniqueIdentifier>{30333333-3333-4333-8333-333333333336}</UniqueIdentifier>
-    </Filter>
-    <ClInclude Include="Output\AudioOutput.h">
-      <Filter>Output</Filter>
-    </ClInclude>
-    <ClInclude Include="Output\AudioOutputPacer.h">
-      <Filter>Output</Filter>
-    </ClInclude>
-    <ClInclude Include="Output\AudioStreamHandover.h">
-      <Filter>Output</Filter>
-    </ClInclude>
-    <ClCompile Include="Output\DevicelessAudioOutput.cpp">
-      <Filter>Output</Filter>
-    </ClCompile>
-    <ClInclude Include="Mixer\AudioMixer.h">
-      <Filter>Mixer</Filter>
-    </ClInclude>
-    <ClInclude Include="Mixer\FixedStorage.h">
-      <Filter>Mixer</Filter>
-    </ClInclude>
-    <ClInclude Include="Mixer\MixerResampler.h">
-      <Filter>Mixer</Filter>
-    </ClInclude>
-    <ClInclude Include="Mixer\SpscQueue.h">
-      <Filter>Mixer</Filter>
-    </ClInclude>
-    <ClCompile Include="Mixer\AudioMixer.cpp">
-      <Filter>Mixer</Filter>
-    </ClCompile>
-    <ClCompile Include="Mixer\MixerResampler.cpp">
-      <Filter>Mixer</Filter>
-    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="System\AudioSystem.h">
@@ -83,6 +44,12 @@
     <ClCompile Include="System\AudioMixerClock.cpp">
       <Filter>System</Filter>
     </ClCompile>
+    <ClInclude Include="System\AudioDevice.h"><Filter>System</Filter></ClInclude>
+    <Filter Include="Backend\PhantomAudio" />
+    <ClInclude Include="Backend\PhantomAudio\PhantomAudioBackend.h"><Filter>Backend\PhantomAudio</Filter></ClInclude>
+    <ClCompile Include="Backend\PhantomAudio\PhantomAudioBackend.cpp"><Filter>Backend\PhantomAudio</Filter></ClCompile>
+    <ClCompile Include="Backend\PhantomAudio\PhantomAudioClip.cpp"><Filter>Backend\PhantomAudio</Filter></ClCompile>
+    <None Include="Backend\PhantomAudio\PhantomAudio.targets"><Filter>Backend\PhantomAudio</Filter></None>
     <ClCompile Include="System\AudioSystem.cpp">
       <Filter>System</Filter>
     </ClCompile>
@@ -110,11 +77,6 @@
     <ClCompile Include="Decode\PcmBlockStream.cpp"><Filter>Decode</Filter></ClCompile>
     <ClCompile Include="Decode\PcmSourceLoad.cpp"><Filter>Decode</Filter></ClCompile>
     <ClInclude Include="Decode\PcmSourceLoad.h"><Filter>Decode</Filter></ClInclude>
-    <ClCompile Include="Backend\Mixer\MixerAudioBackend.cpp"><Filter>Backend\Mixer</Filter></ClCompile>
-    <ClCompile Include="Backend\Mixer\MixerAudioClip.cpp"><Filter>Backend\Mixer</Filter></ClCompile>
-    <ClCompile Include="Backend\Mixer\MixerCore.cpp"><Filter>Backend\Mixer</Filter></ClCompile>
-    <ClInclude Include="Backend\Mixer\MixerAudioBackend.h"><Filter>Backend\Mixer</Filter></ClInclude>
-    <ClInclude Include="Backend\Mixer\MixerCore.h"><Filter>Backend\Mixer</Filter></ClInclude>
     <ClInclude Include="Processing\StretchedVoice.h"><Filter>Processing</Filter></ClInclude>
     <ClCompile Include="Decode\BackgroundRelease.cpp"><Filter>Decode</Filter></ClCompile>
     <ClCompile Include="Decode\Submodules\Mp3Decode.cpp"><Filter>Decode\Submodules</Filter></ClCompile>
@@ -156,18 +118,5 @@
     <ClInclude Include="Backend\Fmod\FmodError.h"><Filter>Backend\Fmod</Filter></ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <Filter Include="Output\Wasapi" />
-    <ClInclude Include="Output\Wasapi\DeviceSampleWriter.h"><Filter>Output\Wasapi</Filter></ClInclude>
-    <ClInclude Include="Output\Wasapi\SharedBufferTimeline.h"><Filter>Output\Wasapi</Filter></ClInclude>
-    <ClInclude Include="Output\Wasapi\WasapiDevices.h"><Filter>Output\Wasapi</Filter></ClInclude>
-    <ClInclude Include="Output\Wasapi\WasapiError.h"><Filter>Output\Wasapi</Filter></ClInclude>
-    <ClInclude Include="Output\Wasapi\WasapiSharedOutput.h"><Filter>Output\Wasapi</Filter></ClInclude>
-    <ClInclude Include="Output\Wasapi\WasapiSharedStream.h"><Filter>Output\Wasapi</Filter></ClInclude>
-    <ClCompile Include="Output\Wasapi\DeviceSampleWriter.cpp"><Filter>Output\Wasapi</Filter></ClCompile>
-    <ClCompile Include="Output\Wasapi\SharedBufferTimeline.cpp"><Filter>Output\Wasapi</Filter></ClCompile>
-    <ClCompile Include="Output\Wasapi\WasapiDevices.cpp"><Filter>Output\Wasapi</Filter></ClCompile>
-    <ClCompile Include="Output\Wasapi\WasapiError.cpp"><Filter>Output\Wasapi</Filter></ClCompile>
-    <ClCompile Include="Output\Wasapi\WasapiSharedOutput.cpp"><Filter>Output\Wasapi</Filter></ClCompile>
-    <ClCompile Include="Output\Wasapi\WasapiSharedStream.cpp"><Filter>Output\Wasapi</Filter></ClCompile>
   </ItemGroup>
 </Project>

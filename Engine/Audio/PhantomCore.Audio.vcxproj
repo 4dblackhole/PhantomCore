@@ -75,13 +75,6 @@
     <ClInclude Include="System\AudioPlayback.h" />
     <ClInclude Include="System\SampleChannelRing.h" />
     <ClInclude Include="System\AudioMixerClock.h" />
-    <ClInclude Include="Output\AudioOutput.h" />
-    <ClInclude Include="Output\AudioOutputPacer.h" />
-    <ClInclude Include="Output\AudioStreamHandover.h" />
-    <ClInclude Include="Mixer\AudioMixer.h" />
-    <ClInclude Include="Mixer\FixedStorage.h" />
-    <ClInclude Include="Mixer\MixerResampler.h" />
-    <ClInclude Include="Mixer\SpscQueue.h" />
     <ClInclude Include="System\AudioPlaybackManager.h" />
     <ClInclude Include="System\AudioSystem.h" />
     <ClInclude Include="Backend\Fmod\FmodAudioBackend.h" />
@@ -91,14 +84,11 @@
   <ItemGroup>
     <ClCompile Include="System\AudioPlayback.cpp" />
     <ClCompile Include="System\AudioMixerClock.cpp" />
-    <ClCompile Include="Mixer\AudioMixer.cpp" />
-    <ClCompile Include="Mixer\MixerResampler.cpp" />
-    <ClCompile Include="Output\DevicelessAudioOutput.cpp" />
-    <ClCompile Include="Backend\Mixer\MixerAudioBackend.cpp" />
-    <ClCompile Include="Backend\Mixer\MixerAudioClip.cpp" />
-    <ClCompile Include="Backend\Mixer\MixerCore.cpp" />
-    <ClInclude Include="Backend\Mixer\MixerAudioBackend.h" />
-    <ClInclude Include="Backend\Mixer\MixerCore.h" />
+    <ClInclude Include="System\AudioDevice.h" />
+    <ClInclude Include="Backend\PhantomAudio\PhantomAudioBackend.h" />
+    <ClCompile Include="Backend\PhantomAudio\PhantomAudioBackend.cpp" />
+    <ClCompile Include="Backend\PhantomAudio\PhantomAudioClip.cpp" />
+    <None Include="Backend\PhantomAudio\PhantomAudio.targets" />
     <ClInclude Include="Processing\StretchedVoice.h" />
     <ClCompile Include="System\AudioPlaybackManager.cpp" />
     <ClCompile Include="System\AudioSystem.cpp" />
@@ -110,6 +100,7 @@
     <Error Condition="!Exists('$(FmodIncludeDir)\fmod.hpp')" Text="FMOD Core API was not found. Set FMOD_ROOT or pass /p:FmodRoot=&quot;path to FMOD Studio API Windows&quot;." />
   </Target>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <Import Project="Backend\PhantomAudio\PhantomAudio.targets" />
   <ImportGroup Label="ExtensionTargets" />
   <ItemGroup>
     <ClInclude Include="Decode\AudioPcmDecoder.h" />
@@ -153,17 +144,5 @@
     <ClInclude Include="Backend\Fmod\FmodError.h" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="Output\Wasapi\DeviceSampleWriter.h" />
-    <ClInclude Include="Output\Wasapi\SharedBufferTimeline.h" />
-    <ClInclude Include="Output\Wasapi\WasapiDevices.h" />
-    <ClInclude Include="Output\Wasapi\WasapiError.h" />
-    <ClInclude Include="Output\Wasapi\WasapiSharedOutput.h" />
-    <ClInclude Include="Output\Wasapi\WasapiSharedStream.h" />
-    <ClCompile Include="Output\Wasapi\DeviceSampleWriter.cpp" />
-    <ClCompile Include="Output\Wasapi\SharedBufferTimeline.cpp" />
-    <ClCompile Include="Output\Wasapi\WasapiDevices.cpp" />
-    <ClCompile Include="Output\Wasapi\WasapiError.cpp" />
-    <ClCompile Include="Output\Wasapi\WasapiSharedOutput.cpp" />
-    <ClCompile Include="Output\Wasapi\WasapiSharedStream.cpp" />
   </ItemGroup>
 </Project>

@@ -77,7 +77,7 @@ namespace
         config.dspBufferLength = Block;
         config.maxVirtualChannels = voices;
         config.mixObserver = &rig.record;
-        const auto failed = mixer ? rig.audio.Initialize(config, CreateMixerAudioBackend, CreateMixerAudioClipBackend)
+        const auto failed = mixer ? rig.audio.Initialize(config, CreatePhantomAudioBackend, CreatePhantomAudioClipBackend)
                                   : rig.audio.Initialize(config, CreateFmodAudioBackend, CreateFmodAudioClipBackend);
         if (failed)
             throw std::runtime_error(*failed);
@@ -416,7 +416,7 @@ namespace
         constexpr int Voices = 8;
         Rig rig;
         Start(rig, true, AudioOutputBackend::Offline, Voices);
-        Require(rig.audio.BackendName() == "Mixer" && rig.audio.DriverCount() == 0, "The mixer backend must be in use.");
+        Require(rig.audio.BackendName() == "PhantomAudio" && rig.audio.DriverCount() == 0, "The mixer backend must be in use.");
         Load(rig, wave.path, AudioLoadMode::Sample);
 
         // All voices in use: the next is refused with a reason and the others go on.
@@ -580,7 +580,7 @@ namespace
         config.dspBufferLength = Block;
         config.maxVirtualChannels = 16;
         config.mixObserver = &count;
-        Expect(audio.Initialize(config, CreateMixerAudioBackend, CreateMixerAudioClipBackend), "initialize");
+        Expect(audio.Initialize(config, CreatePhantomAudioBackend, CreatePhantomAudioClipBackend), "initialize");
         auto loaded = audio.LoadSound(wave.path, AudioLoadMode::Stream);
         Require(std::holds_alternative<std::unique_ptr<AudioClip>>(loaded), "The click must load.");
         const std::unique_ptr<AudioClip> clip = std::move(std::get<std::unique_ptr<AudioClip>>(loaded));
@@ -703,7 +703,7 @@ namespace
         constexpr std::uint32_t Frames = 48000 * 6;
         const TemporaryWave wave("mixer-counter", 2, 48000, Counter(Frames));
         TimelineRecord record;
-        const std::unique_ptr<IAudioBackend> backend = CreateMixerAudioBackend();
+        const std::unique_ptr<IAudioBackend> backend = CreatePhantomAudioBackend();
         record.backend = backend.get();
         AudioConfig config;
         config.preferredBackend = AudioOutputBackend::NoSound;
@@ -711,7 +711,7 @@ namespace
         config.maxVirtualChannels = 8;
         config.mixObserver = &record;
         Expect(backend->Initialize(config), "initialize");
-        auto loaded = CreateMixerAudioClipBackend(*backend, wave.path, AudioLoadMode::Sample);
+        auto loaded = CreatePhantomAudioClipBackend(*backend, wave.path, AudioLoadMode::Sample);
         Require(std::holds_alternative<std::unique_ptr<IAudioClipBackend>>(loaded), "The counter sound must load.");
         const std::unique_ptr<IAudioClipBackend> clip = std::move(std::get<std::unique_ptr<IAudioClipBackend>>(loaded));
         static_cast<void>(clip->Poll());
@@ -795,6 +795,24 @@ namespace
         Expect(rig.audio.SetOutputBackend(AudioOutputBackend::Offline), "to Offline");
         Require(rig.audio.ActiveOutput() == AudioOutputBackend::Offline, "The output must change to Offline.");
     }
+
+    // The estimated clock answers from the blocks the stream mixed. A new stream begins the library's clock anew
+    // (its ClockEpoch), and the backend must forget the history then: right after the change the snapshot is the raw
+    // clock, and it is estimated again once the new stream has a history of its own. The blocks are long (85 ms) so
+    // that the new stream cannot have that history yet when the snapshot is taken.
+    void TheEstimatedClockBeginsAnewWithTheStream()
+    {
+        Rig rig;
+        Start(rig, true, AudioOutputBackend::NoSound, 8);
+        const auto estimated = [&] {
+            rig.audio.Update();
+            return rig.audio.CaptureClockSnapshot().smoothed;
+        };
+        Require(WaitFor(estimated), "The clock must be estimated on a stream that plays.");
+        Expect(rig.audio.SetDspBufferSize(Block * 16, 4), "another block length");
+        Require(!rig.audio.CaptureClockSnapshot().smoothed, "The estimated clock must begin a new history when the stream changed.");
+        Require(WaitFor(estimated), "The clock must be estimated again on the new stream.");
+    }
 }
 
 int TestMixerBackend(const char* const dumpFolder)
@@ -805,6 +823,7 @@ int TestMixerBackend(const char* const dumpFolder)
         LimitsAndLifetimes();
         LoadingAndStretch();
         NoSoundKeepsThePace();
+        TheEstimatedClockBeginsAnewWithTheStream();
         StreamRestartAlwaysSounds();
         OutputChangeKeepsTheTimeline(false);
         OutputChangeKeepsTheTimeline(true);
