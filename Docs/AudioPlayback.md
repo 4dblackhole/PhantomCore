@@ -155,7 +155,19 @@ if (auto* const clip = std::get_if<std::unique_ptr<PhantomCore::AudioClip>>(&loa
 
 - `AudioBus::AddEffect`는 `LowPass`, `HighPass`, `Compressor`, `Delay`, `Reverb`를 만든다.
 - `AudioEffect`는 `SetBypass`와 `SetParameter(AudioEffectParameter, value)`를 제공한다.
-  그 효과에 없는 파라미터는 오류로 거절한다.
+  그 효과에 없는 파라미터는 오류로 거절한다. 범위 밖의 값은 가까운 끝 값이 된다.
+- 만든 직후의 값과 범위(두 백엔드가 같다. 시험 `--bus-effects`):
+
+  | 효과 | 파라미터 | 처음 값 | 범위 | 소리를 바꾸지 않는 끝 |
+  | --- | --- | --- | --- | --- |
+  | `LowPass` | `CutoffHz` | 5000 | 10~22000 | 22000 |
+  | `HighPass` | `CutoffHz` | 5000 | 10~22000 | 10 |
+  | `Reverb` | `WetLevelDb` | −6 | −80~20 | −80 |
+
+- 효과는 bus의 음량·mute·fade 뒤에 있다. bus가 조용해져도 잔향은 남아 울린다.
+- bypass한 효과는 소리를 그대로 둔다.
+- 효과를 자기 bus보다 먼저 놓는다. bus가 먼저 사라져도 안전하지만, 그 뒤 효과가 계속 들리는지는 백엔드마다 다르다
+  (FMOD는 효과가 bus를 붙잡아 계속 들리고, PhantomAudio는 bus와 함께 끝나 그 뒤의 호출이 이유를 돌려준다).
 - Reverb send/return은 Reverb를 단 return 버스와 dry 버스의 volume·fade를 조합해 만든다.
 - 자동화 파일의 해석과 timeline은 Client 소유다.
 
@@ -179,7 +191,7 @@ Client가 쓰는 API(`AudioClip`·`AudioVoice`·`AudioBus`·clock snapshot)는 �
 | Stream voice의 `Restart` | 같은 mixer voice의 위치를 옮긴다. 앞의 위치는 끊긴다. 믹서에서 막 끝난 voice(다음 update 전)의 다시 시작도 소리가 난다 |
 | 한 stream clip의 두 번째 `Play` | 새 voice로 함께 울린다 |
 | Clip 해제 | 그 clip의 소리를 멈춘다(64 프레임으로 줄인 뒤) |
-| effect | `AddEffect`가 이유와 함께 거절한다 |
+| effect | `LowPass`·`HighPass`의 `CutoffHz`와 `Reverb`의 `WetLevelDb`만 있다. `Compressor`·`Delay`와 나머지 파라미터는 이유와 함께 거절한다. 한꺼번에 64개까지다. 소리를 만드는 법은 [Mixer](../Dependencies/PhantomAudio/Docs/Mixer.md#효과)에 있다 |
 | output이 바뀔 때 | voice·bus·clock이 이어진다. 바뀌는 동안 흐른 시간만큼 건너뛰고, 일시정지된 voice는 그대로다([stream이 바뀔 때](../Dependencies/PhantomAudio/Docs/Output.md#stream이-바뀔-때)) |
 | sample rate·buffer 변경 | FMOD와 같이 Client의 Clip·Voice·Bus가 살아 있으면 `AudioSystem`이 거절한다. rate가 바뀌면 clock이 0에서 다시 시작한다 |
 | 건너뜀과 재개 | clock 없이 재개한 voice는 같은 블록의 건너뜀으로 움직이지 않는다. 시작 clock(`SetDelay`)을 주고 재개하면 clock대로 간다. 차트와 맞아야 하는 재생은 시작 clock을 준다 |
