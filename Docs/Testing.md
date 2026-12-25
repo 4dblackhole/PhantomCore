@@ -68,7 +68,7 @@ msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=Debug
 | `--render-rate` | 실행 중 렌더 속도 모드 전환(1배·2배·무제한) |
 | `--scene-manager` | 지연 전환, 보존 정책, 종료 순서 |
 | `--engine-contracts` | 엔진 계약 위반 9가지(빈 `FixedWindowSize`, 두 번째 `BackgroundWorkObservation`·`CrashDumpService`·`ThrownExceptionWatch`, 초기화 전 `SceneManager` 등록·시작, 등록 안 된 첫 Scene, null을 돌려준 Scene 팩토리, 다른 COM 모델에 들어간 스레드의 `ComApartment`). [계약 위반 시험](#계약-위반-시험) |
-| `--window-control` | 창 크기·모드·위치, 해상도 조회, 포인터 모양 |
+| `--window-control` | 창 크기·모드·위치(끌기가 끝난 자리), 해상도 조회, 포인터 모양, 세션 종료 알림(`WM_ENDSESSION`을 창에 보냄: TRUE·FALSE·두 번·main loop 밖) |
 | `--audio-clock` | 기본 출력의 clock 스냅샷 흔들림 |
 | `--headless-error` | 숨김 실행에서 Update 예외 뒤의 정리와 비차단 종료. 첫 Scene 시작이 실패하면 그 Scene과 `SceneGameClient`가 정리된 뒤 `Run`이 보고 |
 | `--device-loss` | 시작 기록, 일부러 제거한 장치(그림 칸을 쓰고 놓는 중인 실행, 제거 뒤 `Present` 전에 픽셀·파일 그림을 올리는 실행 포함)의 보고서와 순서(보고서 → Client `Shutdown` → 치명적 오류), DRED 켬·끔, Aftermath 없음 기록. 그림을 올리는 실행은 디버그 레이어를 끄고·켜고 하며, 켠 것은 프로세스 전체라 마지막에 실행 |
