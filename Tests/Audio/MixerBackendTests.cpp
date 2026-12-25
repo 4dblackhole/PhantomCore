@@ -456,6 +456,11 @@ namespace
         rig.audio.Update();
         Require(rig.voice->SoundingChannels() == 2, "The earlier start's tail must go on.");
 
+        // A place at the end is refused, and what plays goes on.
+        AudioPlaybackSettings atEnd;
+        atEnd.startPositionMicroseconds = 1'000'000;
+        Require(rig.voice->Restart(atEnd, nullptr).has_value() && rig.voice->IsPlaying(), "A restart at a sample's end must be refused.");
+
         // Releasing the clip stops its sounds.
         rig.clip.reset();
         rig.audio.Update();
@@ -468,6 +473,7 @@ namespace
         Require(std::holds_alternative<std::unique_ptr<AudioBus>>(bus), "A bus must be made.");
         rig.bus = std::move(std::get<std::unique_ptr<AudioBus>>(bus));
         Play(rig, AudioPlaybackSettings{});
+        Require(rig.voice->Restart(atEnd, nullptr).has_value() && rig.voice->IsPlaying(), "A restart at a stream's end must be refused.");
         rig.audio.Shutdown();
         Require(!rig.voice->IsPlaying(), "No voice plays after the shutdown.");
         Require(rig.bus->SetVolume(0.5F).has_value(), "A bus must refuse a call after the shutdown.");
