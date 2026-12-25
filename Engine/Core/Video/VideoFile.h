@@ -73,6 +73,7 @@ public:
     // The next frame as a mix of two pictures: `share` (0..1) of `to` over `from`.
     void AddMixedFrame(VideoPicture from, VideoPicture to, float share);
     // The next sound: interleaved stereo samples. Give a frame's sound before the frame, so the two stay together.
+    // Samples that are not whole stereo frames (an odd count) are a broken contract.
     void AddSound(std::span<const float> samples);
     // Nothing more comes: the file is completed and gets its name.
     void End();
