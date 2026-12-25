@@ -763,7 +763,14 @@ namespace
             const auto onClock = [startClock](const TimelineRecord::Entry& entry) {
                 return !entry.place || *entry.place + startClock + 1 == entry.clock;
             };
-            Require(std::ranges::all_of(entries, onClock), "A sounding voice must be where the clock says, also after the output changed.");
+            const auto off = std::ranges::find_if_not(entries, onClock);
+            const auto told = [&] {
+                return "block " + std::to_string(off - entries.begin()) + " of " + std::to_string(entries.size()) + " (the change after block " +
+                       std::to_string(beforeChange) + "): place " + std::to_string(off->place.value_or(0)) + ", start clock " +
+                       std::to_string(startClock) + ", clock " + std::to_string(off->clock);
+            };
+            Require(off == entries.end(), "A sounding voice must be where the clock says, also after the output changed: " +
+                                              (off == entries.end() ? std::string() : told()) + ".");
             Require(std::ranges::any_of(entries.subspan(beforeResume), placed), "The voice must sound after the output changed.");
             return;
         }
