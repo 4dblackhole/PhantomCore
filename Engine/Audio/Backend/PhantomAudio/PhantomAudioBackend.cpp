@@ -185,7 +185,10 @@ void PhantomAudioBackend::Update()
 
 void PhantomAudioBackend::Shutdown() noexcept
 {
-    // The library stops its output's thread before it is gone, so nothing calls OnBlock afterwards.
+    // The output's thread is stopped while the library can still be asked (an observer may read the clock from its
+    // block); nothing calls OnBlock afterwards. Then the library goes.
+    if (library_ != nullptr)
+        library_->Shutdown();
     library_.reset();
     observer_ = nullptr;
     devices_.clear();

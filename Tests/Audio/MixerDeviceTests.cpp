@@ -64,15 +64,32 @@ namespace
         }
     }
 
+    // Prints what the backend recorded since the last time; true when it told of a stream that plays.
+    bool PrintRecords(IAudioBackend& backend)
+    {
+        bool playing = false;
+        for (const std::string& record : backend.TakeRecords())
+        {
+            std::cout << "  " << record << '\n';
+            playing = playing || record.find("audio: playing on") != std::string::npos;
+        }
+        return playing;
+    }
+
     // The clock must go on, at about the system clock's pace, across what the test did to the stream.
     void RequireTheClockWentOn(IAudioBackend& backend, const char* const after)
     {
         constexpr int Milliseconds = 300;
+        const auto began = std::chrono::steady_clock::now();
         const std::uint64_t before = backend.DspClock();
         Wait(backend, Milliseconds);
-        const double pace = static_cast<double>(backend.DspClock() - before) /
-                            (static_cast<double>(backend.SampleRate()) * Milliseconds / 1000.0);
+        const std::uint64_t mixed = backend.DspClock() - before;
+        // A sleep lasts longer than it was asked to, so the time is measured.
+        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+        const double pace = static_cast<double>(mixed) / (static_cast<double>(backend.SampleRate()) * seconds);
         std::cout << "  " << after << ": the clock ran at " << pace << " of the system clock's pace\n";
+        if (pace <= 0.8 || pace >= 1.2)
+            static_cast<void>(PrintRecords(backend));
         Require(pace > 0.8 && pace < 1.2, std::string("The clock must keep its pace ") + after + ", not " + std::to_string(pace) + " of it.");
     }
 
@@ -122,6 +139,7 @@ namespace
         Require(std::holds_alternative<std::unique_ptr<IAudioVoiceBackend>>(played), "The tone must play.");
         const std::unique_ptr<IAudioVoiceBackend> voice = std::move(std::get<std::unique_ptr<IAudioVoiceBackend>>(played));
         const int rate = backend->SampleRate();
+        bool told = PrintRecords(*backend);
         RequireTheClockWentOn(*backend, "on the default device");
 
         std::uint64_t clock = backend->DspClock();
@@ -152,12 +170,7 @@ namespace
         Require(backend->ActiveOutput() == AudioOutputBackend::Wasapi, "Automatic must be WASAPI again.");
         requireOneTimeline("back on the device");
 
-        bool told = false;
-        for (const std::string& record : backend->TakeRecords())
-        {
-            std::cout << "  " << record << '\n';
-            told = told || record.find("audio: playing on") != std::string::npos;
-        }
+        told = PrintRecords(*backend) || told;
         Require(told, "The engine record must say what plays.");
     }
 }
