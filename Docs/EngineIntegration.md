@@ -27,6 +27,9 @@ lib 폴더와 FMOD x64 import library 폴더를 추가 라이브러리 디렉터
 그 결과물은 Visual C++ 재배포 패키지가 필요 없다. QA는 [빌림 검사](BorrowedPointers.md#검사-구성)를 켠 Release이고,
 소비 프로젝트도 같은 정의를 해야 한다(다르면 `detect_mismatch`로 링크 실패).
 
+Release·QA의 lib는 `/GL`로 만든다. 소비 프로젝트는 `/LTCG`로 링크하고, Visual Studio의 기본값인 `/LTCG:incremental`은 쓰지 않는다
+(이유와 설정 예: 엔진의 `Directory.Build.targets`).
+
 개발용 화면 표시(`PHANTOMCORE_DEVELOPMENT_DISPLAY`): 엔진이 그리지 못한 것의 자리에 개발자·테스터가 볼 표시를 그린다
 ([월드 평면 Canvas](Visual2DArchitecture.md#월드-평면-canvas)의 `NO SLOT`). `Directory.Build.props` 한 곳이 Debug·QA에만
 정의하고, Release에는 표시도 그 텍스처·descriptor도 없다. 엔진 내부에서만 쓰며 타입을 바꾸지 않으므로 소비 프로젝트는
