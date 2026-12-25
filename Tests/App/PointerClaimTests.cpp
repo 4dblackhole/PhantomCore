@@ -21,6 +21,7 @@ namespace
         bool sceneButtonDown{};
         bool scenePointerInside{};
         bool sceneKey{};
+        bool sceneCameToFront{};
         bool clientClicked{};
         bool asked{};
         int sceneUpdates{};
@@ -44,6 +45,7 @@ namespace
             seen.sceneButtonDown = context.input.IsMouseButtonDown(MouseButton::Left);
             seen.scenePointerInside = context.input.IsMouseInsideWindow();
             seen.sceneKey = context.input.WasKeyPressed('F');
+            seen.sceneCameToFront = context.cameToFront;
         }
         void Render(const RenderContext&) override {}
 
@@ -61,11 +63,12 @@ namespace
         Released, // released in this Update
     };
 
-    // One fed Update: whether the overlay wants the pointer, and the button.
+    // One fed Update: whether the overlay wants the pointer, the button, and whether the window came back in front.
     struct Step final
     {
         bool overlayWants{};
         Button button{};
+        bool cameToFront{};
     };
 
     // Feeds made-up Updates from its first Render, each with a key press and the pointer inside the window.
@@ -130,7 +133,7 @@ namespace
                 throw std::runtime_error("The test client has no audio system.");
             wants_ = step.overlayWants;
             slot_.current = std::ref(seen);
-            const UpdateContext context{0.001, 1.0, 1, input, *audio, std::nullopt};
+            const UpdateContext context{0.001, 1.0, 1, input, *audio, std::nullopt, step.cameToFront};
             static_cast<void>(Update(context));
             wants_ = false;
         }
@@ -192,6 +195,11 @@ int TestPointerClaim()
                 "The Scene's drag keeps going over the overlay.");
         Require(!drag[3].asked && drag[3].scenePointerInside, "The release of the Scene's press is the Scene's.");
         Require(drag[4].asked && Shielded(drag[4]) && drag[4].sceneKey, "After the release the overlay claims again.");
+
+        // The window comes back in front while the pointer rests on the overlay: the Scene still hears it.
+        const auto front = Feed({{true, Button::Up, true}, {false, Button::Up, true}, {true, Button::Up, false}});
+        Require(Shielded(front[0]) && front[0].sceneCameToFront, "A claimed Update still tells the Scene the window came to the front.");
+        Require(front[1].sceneCameToFront && !front[2].sceneCameToFront, "Every Update passes cameToFront on as it is.");
         std::cout << "Pointer claim: a claimed Update reaches the Scene without the pointer, a press that began on the "
                      "Scene stays the Scene's until released.\n";
         return 0;
