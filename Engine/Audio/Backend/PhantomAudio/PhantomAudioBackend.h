@@ -3,6 +3,8 @@
 // (Dependencies/PhantomAudio: the mixer, the outputs and the following of devices). The library's types do not leave
 // this folder.
 
+#include "Decode/BackgroundRelease.h"
+#include "Decode/PcmBlockStream.h"
 #include "System/AudioMixerClock.h"
 #include "System/AudioSystem.h"
 
@@ -24,6 +26,20 @@ inline constexpr std::string_view PhantomAudioGoneMessage = "The audio backend w
 // A library call's answer as the engine gives it. The library's text lives only until the next call, so it is copied.
 [[nodiscard]] std::optional<std::string> ReasonOf(const PhantomAudio::Result& result);
 
+// The library and what its clips need beside it.
+struct PhantomAudioCore final
+{
+    double streamBlockSeconds{PcmBlockStream::BlockSeconds};
+    // AudioConfig::streamReaderOpener; empty is OpenSeekablePcm.
+    SeekablePcmOpener streamReaderOpener;
+    // What released clips have to say.
+    std::vector<std::string> records;
+    // Decoded PCM and files read in blocks are let go here. Declared before the library, which hands PCM back when it
+    // goes.
+    BackgroundRelease release;
+    PhantomAudio::System library;
+};
+
 // What the library does (docs of its own: Dependencies/PhantomAudio/Docs): Automatic plays through WASAPI shared on
 // the system's default device and follows it; a lost device is opened again and NoSound stands in while nothing
 // opens; the clock, voices and buses go on across every change of stream, and the frame at a clock value is heard at
@@ -44,12 +60,13 @@ public:
     PhantomAudioBackend& operator=(const PhantomAudioBackend&) = delete;
 
     // Expired before Initialize and after Shutdown.
-    [[nodiscard]] std::weak_ptr<PhantomAudio::System> Library() const noexcept { return library_; }
+    [[nodiscard]] std::weak_ptr<PhantomAudioCore> Core() const noexcept { return core_; }
 
     [[nodiscard]] std::optional<std::string> Initialize(const AudioConfig& config) override;
     void Update() override;
     void Shutdown() noexcept override;
     [[nodiscard]] std::vector<std::string> TakeRecords() override;
+    void FinishReleases() override;
     [[nodiscard]] std::string_view Name() const noexcept override;
     [[nodiscard]] AudioOutputBackend RequestedOutput() const noexcept override;
     [[nodiscard]] AudioOutputBackend ActiveOutput() const noexcept override;
@@ -80,7 +97,7 @@ private:
     void ReadDevices();
 
     // Shared with nobody: clips, voices and buses observe it (weak_ptr) to know whether the backend still stands.
-    std::shared_ptr<PhantomAudio::System> library_;
+    std::shared_ptr<PhantomAudioCore> core_;
     AudioMixerClockEstimator clock_;
     // The library's ClockEpoch the estimator's history belongs to.
     std::uint64_t clockEpoch_{};
@@ -95,4 +112,7 @@ private:
 // The library's bus a Play or CreateBus call names: the master bus when null. A bus of another backend is a contract
 // failure of the caller; every bus the Client holds came from this backend's CreateBus.
 [[nodiscard]] PhantomAudio::BusId PhantomAudioBusIdOf(const IAudioBusBackend* bus) noexcept;
+
+// The core's library, to observe: it expires with the core. Empty without a core.
+[[nodiscard]] std::weak_ptr<PhantomAudio::System> LibraryOf(const std::shared_ptr<PhantomAudioCore>& core) noexcept;
 } // namespace PhantomCore
