@@ -72,7 +72,7 @@ msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=Debug
 | `--engine-contracts` | 엔진 계약 위반 9가지(빈 `FixedWindowSize`, 두 번째 `BackgroundWorkObservation`·`CrashDumpService`·`ThrownExceptionWatch`, 초기화 전 `SceneManager` 등록·시작, 등록 안 된 첫 Scene, null을 돌려준 Scene 팩토리, 다른 COM 모델에 들어간 스레드의 `ComApartment`). [계약 위반 시험](#계약-위반-시험) |
 | `--window-control` | 창 크기·모드·위치, 해상도 조회, 포인터 모양 |
 | `--audio-clock` | 기본 출력의 clock 스냅샷 흔들림 |
-| `--wasapi-output` | `WasapiSharedOutput`을 기본 장치에서(작은 사인파 소리가 남): 장치 목록, 버퍼 둘과 44.1 kHz 변환마다 스레드를 170 ms씩 8번 멈춰(스레드 정지·`Render` 안) `skippedFrames`가 멈춘 길이에서 버퍼를 뺀 값, 멈춘 뒤 소리가 나는 시각이 source의 clock과 1.5 ms 안, 지연, 스레드의 MMCSS 등록, `Render` 길의 할당 0(Debug), `Stop` 뒤 `Render` 없음, 없는 장치의 이유, 다시 시작 20번, 열고 닫기 100번에 핸들 수 |
+| `--wasapi-output` | `WasapiSharedOutput`을 기본 장치에서(작은 사인파 소리가 남): 장치 목록, 버퍼 둘과 44.1 kHz 변환마다 스레드를 170 ms씩 8번 멈춰(스레드 정지·`Render` 안) `skippedFrames`가 멈춘 길이에서 버퍼를 뺀 값, 멈춘 뒤 소리가 나는 시각이 source의 clock과 1.5 ms 안(재는 동안 다른 프로그램이 Windows의 오디오 주기를 바꾸면 처음부터 다시 잼, 5번까지), 지연, 스레드의 MMCSS 등록, `Render` 길의 할당 0(Debug), `Stop` 뒤 `Render` 없음, 없는 장치의 이유, 다시 시작 20번, 열고 닫기 100번에 핸들 수 |
 | `--headless-error` | 숨김 실행에서 Update 예외 뒤의 정리와 비차단 종료. 첫 Scene 시작이 실패하면 그 Scene과 `SceneGameClient`가 정리된 뒤 `Run`이 보고 |
 | `--device-loss` | 시작 기록, 일부러 제거한 장치(그림 칸을 쓰고 놓는 중인 실행, 제거 뒤 `Present` 전에 픽셀·파일 그림을 올리는 실행 포함)의 보고서와 순서(보고서 → Client `Shutdown` → 치명적 오류), DRED 켬·끔, Aftermath 없음 기록. 그림을 올리는 실행은 디버그 레이어를 끄고·켜고 하며, 켠 것은 프로세스 전체라 마지막에 실행 |
 | `--graphics-options` | 그래픽 장치 시험 설정 전부. 검증 레이어는 프로세스 전체라 마지막에 실행. 디버그 레이어 없는 PC는 건너뜀을 출력 |
