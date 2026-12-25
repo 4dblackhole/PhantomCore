@@ -28,7 +28,7 @@ $deviceOptions = @('--input-state', '--texture-lifetime', '--text-rendering', '-
     '--heap-binds', '--render-rate', '--scene-manager', '--window-control', '--audio-clock', '--wasapi-output', '--headless-error',
     '--device-loss', '--main-loop-watch', '--background-work', '--thrown-exceptions', '--crash-dump', '--pcm-blocks',
     '--block-playback', '--audio-pcm', '--graphics-options', '--image-mipmaps', '--image-leases', '--image-files',
-    '--pointer-claim', '--sample-channels', '--engine-contracts', '--offscreen-frames', '--offline-audio', '--mixer-backend', '--video-files')
+    '--pointer-claim', '--sample-channels', '--engine-contracts', '--offscreen-frames', '--offline-audio', '--mixer-backend', '--mixer-device', '--video-files')
 $deviceOptionsNotRun = @('--contract', '--crash-dump-child', '--texture-assets', '--image-file-timing')
 $qaDeviceOptions = @('', '--crash-dump')
 
@@ -78,19 +78,35 @@ $script:RepoRoot = $engineRoot
 . (Join-Path $PSScriptRoot 'VerifyLock.ps1')
 . (Join-Path $PSScriptRoot 'BuildRetry.ps1')
 
+# 명령의 stdout과 stderr를 한 로그에 글자로 적고 종료 코드를 돌려줍니다.
+# - 프로그램이 stderr에 쓰면 PowerShell 5.1이 그 줄을 오류 레코드로 만듭니다. 'Stop'이면 스크립트 전체가 거기서 끝나므로
+#   이 함수 안에서만 'Continue'로 두고 레코드를 글자로 바꿉니다. 결과는 종료 코드로만 판단합니다.
+# - 명령이 PowerShell 스크립트이고 예외로 끝나면 그 글을 로그에 더하고 1을 돌려줍니다.
+function Invoke-Logged([scriptblock]$Command, [string]$Log) {
+    $ErrorActionPreference = 'Continue'
+    $global:LASTEXITCODE = 0
+    try {
+        & $Command 2>&1 | ForEach-Object { "$_" } | Out-File -LiteralPath $Log
+        return $LASTEXITCODE
+    }
+    catch {
+        "$_" | Out-File -LiteralPath $Log -Append
+        return 1
+    }
+}
+
 function Invoke-EngineBuild([string]$Configuration) {
     $log = Join-Path $logDir "engine-build-$Configuration.log"
-    $build = { msbuild PhantomCore.sln $msbuildNodes /nodeReuse:false /nologo /v:m /t:$Target /p:Configuration=$Configuration /p:Platform=x64 /p:RunCodeAnalysis=true *> $log }
-    & $build
+    $build = { Invoke-Logged { msbuild PhantomCore.sln $msbuildNodes /nodeReuse:false /nologo /v:m /t:$Target /p:Configuration=$Configuration /p:Platform=x64 /p:RunCodeAnalysis=true } $log }
+    $code = & $build
     if (Test-CorruptIntermediates $log) {
         Write-Step "corrupt intermediates (LNK1103/LNK1236) in $Configuration -> removing them and retrying once"
         Copy-Item -LiteralPath $log -Destination "$log.first" -Force
         $configurations = Get-SolutionProjectConfigurations -Solution (Join-Path $engineRoot 'PhantomCore.sln') -Configuration $Configuration
         Get-IntermediateDirs -Roots @(Join-Path $engineRoot 'build\obj') -Configurations $configurations |
             ForEach-Object { Write-Step "  remove $_"; Remove-Item -LiteralPath $_ -Recurse -Force }
-        & $build
+        $code = & $build
     }
-    $code = $LASTEXITCODE
     # msbuild가 0을 내도 로그에 오류 줄이 있으면 실패입니다.
     $errors = @(Select-String -LiteralPath $log -Pattern ': (fatal )?error [A-Za-z]+\d+' | Select-Object -First 20)
     $warnings = @(Select-String -LiteralPath $log -Pattern ': warning [A-Za-z]+\d+' | Select-Object -First 20)
@@ -102,8 +118,7 @@ function Invoke-EngineBuild([string]$Configuration) {
 function Test-GeneratedFiles {
     # PhantomCore.h는 CPU CI와 같은 검사(CheckGeneratedHeader.ps1)로 봅니다.
     $headerLog = Join-Path $logDir 'engine-generated-header.log'
-    & (Join-Path $PSScriptRoot 'CheckGeneratedHeader.ps1') *> $headerLog
-    $headerPassed = $LASTEXITCODE -eq 0
+    $headerPassed = (Invoke-Logged { & (Join-Path $PSScriptRoot 'CheckGeneratedHeader.ps1') } $headerLog) -eq 0
     Add-Result 'generated PhantomCore.h' $headerPassed $(if (-not $headerPassed) { "log: $headerLog" } else { '' })
     # 내장 셰이더는 빌드가 다시 만듭니다. 빌드 뒤 커밋한 것과 달라졌으면 다시 만든 파일을 커밋하지 않은 것입니다.
     $changed = @(& git -C $engineRoot status --porcelain -- 'Engine/Graphics.D3D12/Shader/Generated')
@@ -125,12 +140,8 @@ function Test-DeviceOptionList {
 
 function Invoke-Test([string]$Name, [string]$Exe, [string]$Option, [string]$Log) {
     if (-not (Test-Path -LiteralPath $Exe)) { Add-Result $Name $false "missing $Exe"; return }
-    # 테스트가 stderr에 쓰면 PowerShell 5.1이 그 줄을 오류 레코드로 만든다. 'Stop'이면 스크립트가 거기서 끝나므로
-    # 이 함수 안에서만 'Continue'로 두고, 레코드를 글자로 바꿔 stdout과 같은 로그에 적는다. 결과는 종료 코드로만 판단한다.
-    $ErrorActionPreference = 'Continue'
     $arguments = @(if ($Option) { $Option })
-    & $Exe @arguments 2>&1 | ForEach-Object { "$_" } | Out-File -LiteralPath $Log
-    $code = $LASTEXITCODE
+    $code = Invoke-Logged { & $Exe @arguments } $Log
     Add-Result $Name ($code -eq 0) $(if ($code -ne 0) { "exit $code, log: $Log" } else { '' })
 }
 
@@ -177,10 +188,10 @@ try {
             Invoke-Test "device $configuration $label" ".\bin\x64\$configuration\PhantomCore.Collision.Tests.exe" $option (Join-Path $logDir "engine-device-$configuration-$logName.log")
         }
     }
-    python (Join-Path $PSScriptRoot 'check_style.py') --self-test *> (Join-Path $logDir 'engine-style-self-test.log')
-    Add-Result 'style self-test' ($LASTEXITCODE -eq 0)
-    python (Join-Path $PSScriptRoot 'check_style.py') *> (Join-Path $logDir 'engine-style.log')
-    Add-Result 'style' ($LASTEXITCODE -eq 0) $(if ($LASTEXITCODE -ne 0) { "log: $logDir\engine-style.log" } else { '' })
+    $selfTest = Invoke-Logged { python (Join-Path $PSScriptRoot 'check_style.py') --self-test } (Join-Path $logDir 'engine-style-self-test.log')
+    Add-Result 'style self-test' ($selfTest -eq 0)
+    $style = Invoke-Logged { python (Join-Path $PSScriptRoot 'check_style.py') } (Join-Path $logDir 'engine-style.log')
+    Add-Result 'style' ($style -eq 0) $(if ($style -ne 0) { "log: $logDir\engine-style.log" } else { '' })
 }
 finally {
     if ($null -ne $audioWatch -and -not $audioWatch.HasExited) { Stop-Process -Id $audioWatch.Id -Force -ErrorAction SilentlyContinue }

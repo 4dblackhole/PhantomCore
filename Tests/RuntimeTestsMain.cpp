@@ -20,6 +20,7 @@
 #include "App/ImageReadbackTests.h"
 #include "App/VideoExportTests.h"
 #include "Audio/MixerBackendTests.h"
+#include "Audio/MixerDeviceTests.h"
 #include "App/SceneManagerTests.h"
 #include "App/Visual2DPixelTests.h"
 #include "App/PixelImageTests.h"
@@ -136,6 +137,8 @@ int main(int argc, char** argv)
         return TestOfflineAudio();
     if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--mixer-backend")
         return TestMixerBackend(argc == 3 ? argv[2] : nullptr);
+    if (argc == 2 && std::string_view(argv[1]) == "--mixer-device")
+        return TestMixerDevices();
     if ((argc == 2 || argc == 3) && std::string_view(argv[1]) == "--video-files")
         return TestVideoFiles(argc == 3 ? argv[2] : nullptr);
     if (argc == 2 && std::string_view(argv[1]) == "--image-files")
