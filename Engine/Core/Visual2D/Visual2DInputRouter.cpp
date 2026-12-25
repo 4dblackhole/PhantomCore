@@ -47,6 +47,18 @@ void Visual2DInputRouter::Process(
 
     ChangeHovered(pass, hitId);
     DispatchWheel(pass, hitId);
+    // The edge flags of one Process carry no order. A press held since an earlier Process can only have ended before
+    // the new one began, so its capture ends first: its last Move, Release and Click.
+    const bool endsEarlierPress =
+        input.leftButtonPressed && input.leftButtonReleased && Find(canvas, captured_) != nullptr;
+    if (endsEarlierPress)
+    {
+        if (refreshHitTest)
+        {
+            DispatchMove(pass, captured_);
+        }
+        EndCapture(pass, hitId);
+    }
     DispatchPress(pass, hitId);
     const std::optional<NodeId> capturedId = Find(canvas, captured_) != nullptr ? captured_ : std::nullopt;
     if (refreshHitTest)
@@ -145,7 +157,9 @@ void Visual2DInputRouter::Dispatch(
 
 void Visual2DInputRouter::ChangeHovered(const Pass& pass, const std::optional<NodeId> next)
 {
-    if (next.has_value() && next == hovered_)
+    // A node hidden or disabled since it was entered lost its hover (EndPresses): it is left and entered again.
+    const Visual2DNode* const same = next == hovered_ ? Find(pass.canvas, next) : nullptr;
+    if (same != nullptr && same->IsHovered())
     {
         return;
     }
@@ -225,30 +239,38 @@ void Visual2DInputRouter::DispatchMove(const Pass& pass, const std::optional<Nod
     }
 }
 
-// Ends the capture: Release, then Click when the pointer is still over the
-// captured node. A capture without a button still down also ends.
+// Ends the capture: Release, then Click when the pointer is still over the captured node.
+void Visual2DInputRouter::EndCapture(const Pass& pass, const std::optional<NodeId> hitId)
+{
+    const std::optional<NodeId> capturedId = captured_;
+    if (Visual2DNode* captured = Find(pass.canvas, capturedId))
+    {
+        Dispatch(pass, *captured, PointerEvent::Release{PointerButton::Left});
+    }
+    // The Release handler may have removed the node.
+    if (Visual2DNode* released = Find(pass.canvas, capturedId))
+    {
+        released->SetPressed(false);
+        if (hitId == capturedId)
+        {
+            Dispatch(pass, *released, PointerEvent::Click{PointerButton::Left});
+        }
+    }
+    captured_.reset();
+}
+
+// Ends the capture on a release. A press of this Process that is still held keeps it: the release belonged to an
+// earlier press. A capture without a button still down also ends.
 void Visual2DInputRouter::DispatchRelease(
     const Pass& pass,
     const std::optional<NodeId> hitId,
     const std::optional<NodeId> capturedId)
 {
     const PointerInput& input = pass.input;
-    if (input.leftButtonReleased && capturedId.has_value())
+    const bool heldPress = input.leftButtonPressed && input.leftButtonDown;
+    if (input.leftButtonReleased && capturedId.has_value() && !heldPress)
     {
-        if (Visual2DNode* captured = Find(pass.canvas, capturedId))
-        {
-            Dispatch(pass, *captured, PointerEvent::Release{PointerButton::Left});
-        }
-        // The Release handler may have removed the node.
-        if (Visual2DNode* released = Find(pass.canvas, capturedId))
-        {
-            released->SetPressed(false);
-            if (hitId == capturedId)
-            {
-                Dispatch(pass, *released, PointerEvent::Click{PointerButton::Left});
-            }
-        }
-        captured_.reset();
+        EndCapture(pass, hitId);
         return;
     }
     if (!input.leftButtonDown && !input.leftButtonPressed)
