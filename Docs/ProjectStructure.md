@@ -6,7 +6,7 @@
 PhantomCore/
 ├─ Engine/
 │  ├─ Platform.Win32/      창, Raw Input, 글자·IME 입력, 실행 경로, 크래시 덤프
-│  ├─ Audio/               backend-neutral API, FMOD backend, 자체 믹서와 출력, PCM 디코딩, 속도 변환
+│  ├─ Audio/               backend-neutral API, FMOD backend, PhantomAudio backend, PCM 디코딩, 속도 변환
 │  ├─ Collision/           충돌 질의
 │  ├─ Geometry/            정점 형식, Shape, primitive
 │  ├─ Math/                공개 수학 값(PhantomCore.Engine 프로젝트가 빌드)

@@ -5,7 +5,6 @@
 #include "Audio/BlockPlaybackTests.h"
 #include "Audio/PcmBlockTests.h"
 #include "Audio/SampleChannelTests.h"
-#include "Audio/WasapiOutputTests.h"
 #include "App/HeadlessRunTests.h"
 #include "App/DeviceLossTests.h"
 #include "App/GraphicsOptionsTests.h"
@@ -93,8 +92,6 @@ int main(int argc, char** argv)
         return TestSampleChannels();
     if (argc == 2 && std::string_view(argv[1]) == "--audio-clock")
         return TestAudioClockSnapshot();
-    if (argc == 2 && std::string_view(argv[1]) == "--wasapi-output")
-        return TestWasapiOutput();
     if (argc == 2 && std::string_view(argv[1]) == "--window-control")
         return TestWindowControl();
     if (argc == 2 && std::string_view(argv[1]) == "--draw-statistics")

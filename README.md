@@ -40,6 +40,9 @@ PhantomCore.sln
 
 - Visual Studio 2022, MSVC v143, Windows 10/11 SDK
 - FMOD Studio API for Windows: `FMOD_ROOT` 환경 변수 또는 `Directory.Build.props`가 찾는 기본 설치 경로
+- 서브모듈 `Dependencies/PhantomAudio`(자체 믹서와 출력): `git submodule update --init --recursive`. 엔진을 빌드하면 그 안에서
+  라이브러리가 같은 구성으로 빌드되고 `PhantomCore.lib`에 담긴다. 다른 곳에서 빌드한 것을 쓰려면
+  `/p:PhantomAudioPackage=<include와 lib\x64\<구성>이 있는 폴더>\`를 준다
 
 FMOD SDK 헤더·import library·DLL은 라이선스상 저장소에 넣지 않는다.
 

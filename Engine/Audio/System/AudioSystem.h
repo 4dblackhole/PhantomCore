@@ -3,7 +3,7 @@
 // Audio feature: backend-neutral system, device, and clip contracts.
 
 #include "System/Borrowed.h"
-#include "Output/AudioOutput.h"
+#include "System/AudioDevice.h"
 #include "System/AudioPlayback.h"
 #include "System/AudioMixerClock.h"
 #include "Decode/PcmBlockStream.h"
@@ -216,20 +216,14 @@ using AudioClipBackendFactory = std::variant<std::unique_ptr<IAudioClipBackend>,
         IAudioBackend& backend,
         const std::filesystem::path& path,
         AudioLoadMode loadMode);
-// Makes an output of a kind for the mixer backend; null for a kind it does not have.
-using AudioOutputFactory = std::function<std::unique_ptr<IAudioOutput>(AudioOutputBackend kind)>;
-// The engine's own outputs: WASAPI shared, NoSound and Offline.
-[[nodiscard]] std::unique_ptr<IAudioOutput> CreateEngineAudioOutput(AudioOutputBackend kind);
 
-// The engine's own mixer and outputs in place of FMOD, given to AudioSystem::Initialize as a pair. Automatic plays
-// through WASAPI shared on the system's default device, follows that device when the system's default changes, and
-// opens again when a device is lost (NoSound stands in while nothing opens). Buses take no effects yet. Every clip is
-// decoded whole into memory. The second form plays through other outputs than the engine's own: an output that is
-// built apart from the engine, or one a test steers.
-[[nodiscard]] std::unique_ptr<IAudioBackend> CreateMixerAudioBackend();
-[[nodiscard]] std::unique_ptr<IAudioBackend> CreateMixerAudioBackendWith(AudioOutputFactory outputs);
+// PhantomAudio (the audio library of its own repository: a mixer, WASAPI shared, NoSound and Offline outputs) in place
+// of FMOD, given to AudioSystem::Initialize as a pair. Automatic plays through WASAPI shared on the system's default
+// device, follows that device when the system's default changes, and opens again when a device is lost (NoSound stands
+// in while nothing opens). Buses take no effects yet. Every clip is decoded whole into memory.
+[[nodiscard]] std::unique_ptr<IAudioBackend> CreatePhantomAudioBackend();
 [[nodiscard]] std::variant<std::unique_ptr<IAudioClipBackend>, std::string>
-    CreateMixerAudioClipBackend(
+    CreatePhantomAudioClipBackend(
         IAudioBackend& backend,
         const std::filesystem::path& path,
         AudioLoadMode loadMode);

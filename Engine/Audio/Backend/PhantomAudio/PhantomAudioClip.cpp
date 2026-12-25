@@ -1,4 +1,4 @@
-#include "Backend/Mixer/MixerAudioBackend.h"
+#include "Backend/PhantomAudio/PhantomAudioBackend.h"
 
 #include "Decode/PcmSourceLoad.h"
 #include "Processing/StretchedVoice.h"
@@ -18,193 +18,188 @@ namespace
     // No sound of this backend is too long: the limit is the memory a vector can hold.
     constexpr std::size_t MaxSourceSamples = std::numeric_limits<std::ptrdiff_t>::max() / sizeof(float);
     constexpr const char* RefusedMessage = "The mixer refused the change: its command queue is full.";
-    // The code a channel reports when the mixer refused a call on a live voice; the only refusal is a full queue.
+    // The code a channel reports when the library refused a call on a live voice; the only refusal is a full queue.
     constexpr int RefusedCode = 1;
 
-    // A whole decoded source in memory.
-    class MemorySource final : public IMixerSource
+    // The library reads a clip's decoded PCM where it is and says when it is done with it: after the clip let go of
+    // the sound and the last voice that played it ended, or when the library shuts down.
+    void ReleasePcm(void* const owner) noexcept
     {
-    public:
-        explicit MemorySource(DecodedPcm pcm) : pcm_(std::move(pcm)), frames_(pcm_.samples.size() / pcm_.channels) {}
+        const std::unique_ptr<DecodedPcm> pcm(static_cast<DecodedPcm*>(owner));
+    }
 
-        [[nodiscard]] std::uint32_t Channels() const noexcept override { return pcm_.channels; }
-        [[nodiscard]] std::uint32_t SampleRate() const noexcept override { return pcm_.rate; }
-        [[nodiscard]] std::uint64_t Frames() const noexcept override { return frames_; }
-        [[nodiscard]] std::span<const float> Read(const std::uint64_t frame, const std::size_t frames,
-                                                  std::span<float>) noexcept override
-        {
-            const std::uint64_t first = std::min(frame, frames_);
-            const std::size_t count = static_cast<std::size_t>(std::min<std::uint64_t>(frames, frames_ - first));
-            return std::span<const float>(pcm_.samples).subspan(static_cast<std::size_t>(first) * pcm_.channels,
-                                                               count * pcm_.channels);
-        }
-
-    private:
-        DecodedPcm pcm_;
-        std::uint64_t frames_;
+    // What a voice needs to know of the sound it plays.
+    struct SoundFormat
+    {
+        std::uint64_t frames{};
+        std::uint32_t sampleRate{};
     };
 
-    [[nodiscard]] MixerVoiceStart StartOf(IMixerSource& source, const AudioPlaybackSettings& settings,
-                                          const IAudioBusBackend* const bus) noexcept
+    [[nodiscard]] PhantomAudio::VoiceStart StartOf(const SoundFormat& format, const AudioPlaybackSettings& settings,
+                                                   const IAudioBusBackend* const bus) noexcept
     {
         const auto frame = static_cast<std::uint64_t>(std::llround(
-            static_cast<long double>(settings.startPositionMicroseconds) * source.SampleRate() / MicrosecondsPerSecond));
-        MixerVoiceStart start;
-        start.source = &source;
-        start.bus = MixerBusIdOf(bus);
+            static_cast<long double>(settings.startPositionMicroseconds) * format.sampleRate / MicrosecondsPerSecond));
+        PhantomAudio::VoiceStart start;
+        start.bus = PhantomAudioBusIdOf(bus);
         start.volume = settings.volume;
         start.pitch = settings.pitch;
         start.paused = settings.startPaused;
-        start.startClock = settings.startDspClock;
-        start.endClock = settings.endDspClock;
+        start.startClock = settings.startDspClock.value_or(PhantomAudio::NoClock);
+        start.endClock = settings.endDspClock.value_or(PhantomAudio::NoClock);
         // A place that rounds up to the end plays the last frame.
-        start.startFrame = std::min(frame, source.Frames() - 1);
+        start.startFrame = std::min(frame, format.frames - 1);
         return start;
     }
 
-    // One mixer voice, as SampleChannelRing holds it. A default handle holds no voice. A voice that ended is not a
-    // failure: nothing is left to control.
-    class MixerChannel final
+    [[nodiscard]] SampleChannelResult ResultOf(const PhantomAudio::Result& result) noexcept
+    {
+        return result.failure != nullptr ? SampleChannelResult{RefusedCode} : SampleChannelResult{};
+    }
+
+    // One voice of the library, as SampleChannelRing holds it. A default handle holds no voice. A voice that ended is
+    // not a failure: nothing is left to control.
+    class LibraryChannel final
     {
     public:
-        MixerChannel() = default;
-        MixerChannel(std::weak_ptr<MixerCore> core, const MixerVoiceId voice, const bool paused)
-            : core_(std::move(core)), voice_(voice), held_(true), paused_(paused)
+        LibraryChannel() = default;
+        LibraryChannel(std::weak_ptr<PhantomAudio::System> library, const PhantomAudio::VoiceId voice, const bool paused)
+            : library_(std::move(library)), voice_(voice), held_(true), paused_(paused)
         {
         }
 
         [[nodiscard]] bool IsPlaying() const noexcept
         {
-            const std::shared_ptr<MixerCore> core = Live();
-            return core != nullptr;
+            const std::shared_ptr<PhantomAudio::System> library = Live();
+            return library != nullptr;
         }
         [[nodiscard]] bool IsPaused() const noexcept { return paused_ && IsPlaying(); }
 
         [[nodiscard]] SampleChannelResult Stop() noexcept
         {
-            if (const std::shared_ptr<MixerCore> core = Live())
-                core->Mixer().StopVoice(voice_);
+            if (const std::shared_ptr<PhantomAudio::System> library = Live())
+                library->Stop(voice_);
             held_ = false;
             return {};
         }
         [[nodiscard]] SampleChannelResult SetPaused(const bool paused) noexcept
         {
-            const std::shared_ptr<MixerCore> core = Live();
-            if (core == nullptr)
+            const std::shared_ptr<PhantomAudio::System> library = Live();
+            if (library == nullptr)
                 return {};
-            if (core->Mixer().SetVoicePaused(voice_, paused))
+            if (library->SetPaused(voice_, paused).failure != nullptr)
                 return {RefusedCode};
             paused_ = paused;
             return {};
         }
         [[nodiscard]] SampleChannelResult SetVolume(const float volume) noexcept
         {
-            const std::shared_ptr<MixerCore> core = Live();
-            const bool refused = core != nullptr && core->Mixer().SetVoiceVolume(voice_, volume).has_value();
-            return refused ? SampleChannelResult{RefusedCode} : SampleChannelResult{};
+            const std::shared_ptr<PhantomAudio::System> library = Live();
+            return library != nullptr ? ResultOf(library->SetVolume(voice_, volume)) : SampleChannelResult{};
         }
         [[nodiscard]] SampleChannelResult SetPitch(const float pitch) noexcept
         {
-            const std::shared_ptr<MixerCore> core = Live();
-            const bool refused = core != nullptr && core->Mixer().SetVoicePitch(voice_, pitch).has_value();
-            return refused ? SampleChannelResult{RefusedCode} : SampleChannelResult{};
+            const std::shared_ptr<PhantomAudio::System> library = Live();
+            return library != nullptr ? ResultOf(library->SetPitch(voice_, pitch)) : SampleChannelResult{};
         }
         [[nodiscard]] std::optional<std::string> SetDelay(const std::uint64_t startClock,
                                                           const std::optional<std::uint64_t> endClock)
         {
-            const std::shared_ptr<MixerCore> core = Live();
-            return core != nullptr ? core->Mixer().SetVoiceDelay(voice_, startClock, endClock) : std::nullopt;
+            const std::shared_ptr<PhantomAudio::System> library = Live();
+            if (library == nullptr)
+                return std::nullopt;
+            return ReasonOf(library->SetDelay(voice_, startClock, endClock.value_or(PhantomAudio::NoClock)));
         }
         // Starts the voice over where `start` says, in place. False when the voice has ended: start a new one.
-        [[nodiscard]] std::variant<bool, std::string> RestartInPlace(const MixerVoiceStart& start)
+        [[nodiscard]] std::variant<bool, std::string> RestartInPlace(const PhantomAudio::VoiceStart& start)
         {
-            const std::shared_ptr<MixerCore> core = Live();
-            if (core == nullptr)
+            const std::shared_ptr<PhantomAudio::System> library = Live();
+            if (library == nullptr)
                 return false;
-            std::variant<MixerVoiceId, std::string> restarted = core->Restart(voice_, start);
-            if (std::string* const refused = std::get_if<std::string>(&restarted))
-                return std::move(*refused);
-            voice_ = std::get<MixerVoiceId>(restarted);
+            const PhantomAudio::Made<PhantomAudio::VoiceId> restarted = library->Restart(voice_, start);
+            if (restarted.failure != nullptr)
+                return std::string(restarted.failure);
+            voice_ = restarted.id;
             paused_ = start.paused;
             return true;
         }
 
     private:
-        // The core while this handle's voice is still the mixer's; null otherwise.
-        [[nodiscard]] std::shared_ptr<MixerCore> Live() const noexcept
+        // The library while this handle's voice is still its own; null otherwise.
+        [[nodiscard]] std::shared_ptr<PhantomAudio::System> Live() const noexcept
         {
             if (!held_)
                 return nullptr;
-            std::shared_ptr<MixerCore> core = core_.lock();
-            const bool live = core != nullptr && core->Mixer().IsVoiceLive(voice_);
-            return live ? core : nullptr;
+            std::shared_ptr<PhantomAudio::System> library = library_.lock();
+            const bool live = library != nullptr && library->IsPlaying(voice_);
+            return live ? library : nullptr;
         }
 
-        // Observed: the backend owns the core.
-        std::weak_ptr<MixerCore> core_;
-        MixerVoiceId voice_;
+        // Observed: the backend owns the library.
+        std::weak_ptr<PhantomAudio::System> library_;
+        PhantomAudio::VoiceId voice_;
         bool held_{};
         bool paused_{};
     };
-    static_assert(SampleChannel<MixerChannel>);
+    static_assert(SampleChannel<LibraryChannel>);
 
-    [[nodiscard]] std::optional<std::string> ReasonOf(const std::optional<int> error)
+    [[nodiscard]] std::optional<std::string> RefusalOf(const std::optional<int> error)
     {
         return error ? std::optional<std::string>(RefusedMessage) : std::nullopt;
     }
 
-    // What a clip's voices start from: the core to play on and the source to read.
+    // What a clip's voices start from: the library to play on and the sound to play.
     struct VoiceOrigin
     {
-        std::weak_ptr<MixerCore> core;
-        // Shared with the clip and the core's playing list: a voice can be restarted after the clip let go of it.
-        std::shared_ptr<IMixerSource> source;
+        std::weak_ptr<PhantomAudio::System> library;
+        PhantomAudio::SoundId sound;
+        SoundFormat format;
 
-        [[nodiscard]] std::variant<MixerChannel, std::string> Start(const AudioPlaybackSettings& settings,
-                                                                    const IAudioBusBackend* const bus) const
+        [[nodiscard]] std::variant<LibraryChannel, std::string> Start(const AudioPlaybackSettings& settings,
+                                                                      const IAudioBusBackend* const bus) const
         {
-            const std::shared_ptr<MixerCore> live = core.lock();
+            const std::shared_ptr<PhantomAudio::System> live = library.lock();
             if (live == nullptr)
-                return std::string(MixerBackendGoneMessage);
-            std::variant<MixerVoiceId, std::string> started = live->Start(source, StartOf(*source, settings, bus));
-            if (std::string* const reason = std::get_if<std::string>(&started))
-                return std::move(*reason);
-            return MixerChannel(core, std::get<MixerVoiceId>(started), settings.startPaused);
+                return std::string(PhantomAudioGoneMessage);
+            const PhantomAudio::Made<PhantomAudio::VoiceId> started = live->Play(sound, StartOf(format, settings, bus));
+            if (started.failure != nullptr)
+                return std::string(started.failure);
+            return LibraryChannel(library, started.id, settings.startPaused);
         }
     };
 
-    // A sample's voice: a restart starts another mixer voice and the earlier one's tail goes on (SampleChannelRing).
-    class MixerSampleVoice final : public IAudioVoiceBackend
+    // A sample's voice: a restart starts another voice and the earlier one's tail goes on (SampleChannelRing).
+    class LibrarySampleVoice final : public IAudioVoiceBackend
     {
     public:
-        MixerSampleVoice(VoiceOrigin origin, MixerChannel first) : origin_(std::move(origin)), channels_(first) {}
+        LibrarySampleVoice(VoiceOrigin origin, LibraryChannel first) : origin_(std::move(origin)), channels_(first) {}
 
         [[nodiscard]] bool IsPlaying() const noexcept override { return channels_.IsPlaying(); }
         [[nodiscard]] std::size_t SoundingChannels() const noexcept override { return channels_.SoundingCount(); }
         [[nodiscard]] std::optional<std::string> Restart(const AudioPlaybackSettings& settings,
                                                          IAudioBusBackend* const bus) override
         {
-            std::variant<MixerChannel, std::string> started = origin_.Start(settings, bus);
+            std::variant<LibraryChannel, std::string> started = origin_.Start(settings, bus);
             if (std::string* const reason = std::get_if<std::string>(&started))
                 return std::move(*reason);
-            MixerChannel channel = std::get<MixerChannel>(started);
+            LibraryChannel channel = std::get<LibraryChannel>(started);
             const std::optional<int> refused = channels_.Start(channel);
             if (refused)
                 static_cast<void>(channel.Stop());
-            return ReasonOf(refused);
+            return RefusalOf(refused);
         }
-        [[nodiscard]] std::optional<std::string> Stop() override { return ReasonOf(channels_.Stop()); }
+        [[nodiscard]] std::optional<std::string> Stop() override { return RefusalOf(channels_.Stop()); }
         [[nodiscard]] std::optional<std::string> SetPaused(const bool paused) override
         {
-            return ReasonOf(channels_.SetPaused(paused));
+            return RefusalOf(channels_.SetPaused(paused));
         }
         [[nodiscard]] std::optional<std::string> SetVolume(const float volume) override
         {
-            return ReasonOf(channels_.SetVolume(volume));
+            return RefusalOf(channels_.SetVolume(volume));
         }
         [[nodiscard]] std::optional<std::string> SetPitch(const float pitch) override
         {
-            return ReasonOf(channels_.SetPitch(pitch));
+            return RefusalOf(channels_.SetPitch(pitch));
         }
         [[nodiscard]] std::optional<std::string> SetDelay(const std::uint64_t startDspClock,
                                                           const std::optional<std::uint64_t> endDspClock) override
@@ -214,45 +209,45 @@ namespace
 
     private:
         VoiceOrigin origin_;
-        SampleChannelRing<MixerChannel> channels_;
+        SampleChannelRing<LibraryChannel> channels_;
     };
 
-    // A stream's voice: one mixer voice, and a restart moves it (the earlier place is cut).
-    class MixerStreamVoice final : public IAudioVoiceBackend
+    // A stream's voice: one voice of the library, and a restart moves it (the earlier place is cut).
+    class LibraryStreamVoice final : public IAudioVoiceBackend
     {
     public:
-        MixerStreamVoice(VoiceOrigin origin, MixerChannel channel) : origin_(std::move(origin)), channel_(channel) {}
-        ~MixerStreamVoice() override { static_cast<void>(channel_.Stop()); }
-        MixerStreamVoice(const MixerStreamVoice&) = delete;
-        MixerStreamVoice& operator=(const MixerStreamVoice&) = delete;
+        LibraryStreamVoice(VoiceOrigin origin, LibraryChannel channel) : origin_(std::move(origin)), channel_(channel) {}
+        ~LibraryStreamVoice() override { static_cast<void>(channel_.Stop()); }
+        LibraryStreamVoice(const LibraryStreamVoice&) = delete;
+        LibraryStreamVoice& operator=(const LibraryStreamVoice&) = delete;
 
         [[nodiscard]] bool IsPlaying() const noexcept override { return channel_.IsPlaying(); }
         [[nodiscard]] std::optional<std::string> Restart(const AudioPlaybackSettings& settings,
                                                          IAudioBusBackend* const bus) override
         {
-            std::variant<bool, std::string> moved = channel_.RestartInPlace(StartOf(*origin_.source, settings, bus));
+            std::variant<bool, std::string> moved = channel_.RestartInPlace(StartOf(origin_.format, settings, bus));
             if (std::string* const reason = std::get_if<std::string>(&moved))
                 return std::move(*reason);
             if (std::get<bool>(moved))
                 return std::nullopt;
-            std::variant<MixerChannel, std::string> started = origin_.Start(settings, bus);
+            std::variant<LibraryChannel, std::string> started = origin_.Start(settings, bus);
             if (std::string* const reason = std::get_if<std::string>(&started))
                 return std::move(*reason);
-            channel_ = std::get<MixerChannel>(started);
+            channel_ = std::get<LibraryChannel>(started);
             return std::nullopt;
         }
-        [[nodiscard]] std::optional<std::string> Stop() override { return ReasonOf(channel_.Stop().error); }
+        [[nodiscard]] std::optional<std::string> Stop() override { return RefusalOf(channel_.Stop().error); }
         [[nodiscard]] std::optional<std::string> SetPaused(const bool paused) override
         {
-            return ReasonOf(channel_.SetPaused(paused).error);
+            return RefusalOf(channel_.SetPaused(paused).error);
         }
         [[nodiscard]] std::optional<std::string> SetVolume(const float volume) override
         {
-            return ReasonOf(channel_.SetVolume(volume).error);
+            return RefusalOf(channel_.SetVolume(volume).error);
         }
         [[nodiscard]] std::optional<std::string> SetPitch(const float pitch) override
         {
-            return ReasonOf(channel_.SetPitch(pitch).error);
+            return RefusalOf(channel_.SetPitch(pitch).error);
         }
         [[nodiscard]] std::optional<std::string> SetDelay(const std::uint64_t startDspClock,
                                                           const std::optional<std::uint64_t> endDspClock) override
@@ -262,7 +257,7 @@ namespace
 
     private:
         VoiceOrigin origin_;
-        MixerChannel channel_;
+        LibraryChannel channel_;
     };
 
     struct LoadingStage
@@ -271,9 +266,9 @@ namespace
     };
     struct ReadyStage
     {
-        // Shared with the voices and the core's playing list: the mixer thread reads it until each voice's end is
-        // collected.
-        std::shared_ptr<MemorySource> source;
+        // The library's sound that reads the decoded PCM; it gives the PCM back to ReleasePcm.
+        PhantomAudio::SoundId sound;
+        SoundFormat format;
         std::uint64_t sourceDuration{};
     };
     struct FailedStage
@@ -283,26 +278,27 @@ namespace
 
     // A clip decoded whole into memory, whatever the load mode. The mode decides when the caller is let go (async or
     // not) and how a voice restarts (sample or stream).
-    class MixerAudioClip final : public IAudioClipBackend
+    class PhantomAudioClip final : public IAudioClipBackend
     {
     public:
-        MixerAudioClip(std::weak_ptr<MixerCore> core, const std::filesystem::path& path, const AudioLoadMode mode)
-            : core_(std::move(core)), mode_(mode),
+        PhantomAudioClip(std::weak_ptr<PhantomAudio::System> library, const std::filesystem::path& path,
+                         const AudioLoadMode mode)
+            : library_(std::move(library)), mode_(mode),
               stage_(LoadingStage{PcmSourceLoad(path, IsAsyncLoadMode(mode), MaxSourceSamples, stretchRate_,
                                                 cancellation_.get_token())})
         {
         }
         // Releasing a clip stops its sounds. A worker still loading is stopped and waited for.
-        ~MixerAudioClip() override
+        ~PhantomAudioClip() override
         {
             cancellation_.request_stop();
             const ReadyStage* const ready = std::get_if<ReadyStage>(&stage_);
-            const std::shared_ptr<MixerCore> core = core_.lock();
-            if (ready != nullptr && core != nullptr)
-                core->StopSource(*ready->source);
+            const std::shared_ptr<PhantomAudio::System> library = library_.lock();
+            if (ready != nullptr && library != nullptr)
+                library->ReleaseSound(ready->sound);
         }
-        MixerAudioClip(const MixerAudioClip&) = delete;
-        MixerAudioClip& operator=(const MixerAudioClip&) = delete;
+        PhantomAudioClip(const PhantomAudioClip&) = delete;
+        PhantomAudioClip& operator=(const PhantomAudioClip&) = delete;
 
         [[nodiscard]] std::optional<std::string> PrepareTimeStretch(const double rate) override
         {
@@ -323,7 +319,7 @@ namespace
         }
         [[nodiscard]] AudioClipStatus Poll() override
         {
-            if (!core_.expired() && std::holds_alternative<LoadingStage>(stage_))
+            if (!library_.expired() && std::holds_alternative<LoadingStage>(stage_))
                 AdvanceLoad();
             return ReachedState();
         }
@@ -347,7 +343,7 @@ namespace
                 return "Source position is past the clip end.";
             // The stretched PCM's own length: a place in it is the source's place divided by the rate.
             const std::uint64_t physicalDuration =
-                PcmDurationMicroseconds(ready.source->Frames(), ready.source->SampleRate());
+                PcmDurationMicroseconds(ready.format.frames, ready.format.sampleRate);
             if (physicalDuration == 0)
                 return "The PCM source is too short to play.";
             AudioPlaybackSettings mapped = settings;
@@ -374,7 +370,7 @@ namespace
         {
             if (const FailedStage* const failed = std::get_if<FailedStage>(&stage_))
                 return failed->reason;
-            if (core_.expired())
+            if (library_.expired())
                 return std::string("The PCM clip no longer belongs to a live audio system.");
             return std::holds_alternative<ReadyStage>(stage_) ? AudioClipLoadState::Ready : AudioClipLoadState::Loading;
         }
@@ -387,26 +383,43 @@ namespace
                 return;
             }
             PcmSourceLoad::Loaded* const loaded = std::get_if<PcmSourceLoad::Loaded>(&step);
-            if (loaded == nullptr)
+            const std::shared_ptr<PhantomAudio::System> library = library_.lock();
+            if (loaded == nullptr || library == nullptr)
                 return;
             const std::uint64_t sourceDuration = loaded->sourceDurationMicroseconds;
-            stage_ = ReadyStage{std::make_shared<MemorySource>(std::move(loaded->pcm)), sourceDuration};
+            std::unique_ptr<DecodedPcm> pcm = std::make_unique<DecodedPcm>(std::move(loaded->pcm));
+            const SoundFormat format{pcm->samples.size() / pcm->channels, pcm->rate};
+            const PhantomAudio::Made<PhantomAudio::SoundId> made = library->CreateSound(PhantomAudio::PcmMemory{
+                .samples = pcm->samples.data(),
+                .frames = format.frames,
+                .channels = pcm->channels,
+                .sampleRate = format.sampleRate,
+                .release = &ReleasePcm,
+                .owner = pcm.get()});
+            // A sound the library refused stays this clip's, and goes with `pcm`.
+            if (made.failure != nullptr)
+            {
+                stage_ = FailedStage{made.failure};
+                return;
+            }
+            static_cast<void>(pcm.release()); // style-allow(release): the library's now; it hands it to ReleasePcm
+            stage_ = ReadyStage{made.id, format, sourceDuration};
         }
         [[nodiscard]] std::variant<std::unique_ptr<IAudioVoiceBackend>, std::string> Start(
             const ReadyStage& ready, const AudioPlaybackSettings& settings, const IAudioBusBackend* const bus) const
         {
-            VoiceOrigin origin{core_, ready.source};
-            std::variant<MixerChannel, std::string> started = origin.Start(settings, bus);
+            VoiceOrigin origin{library_, ready.sound, ready.format};
+            std::variant<LibraryChannel, std::string> started = origin.Start(settings, bus);
             if (std::string* const reason = std::get_if<std::string>(&started))
                 return std::move(*reason);
             const bool sample = mode_ == AudioLoadMode::Sample || mode_ == AudioLoadMode::SampleAsync;
             if (sample)
-                return std::make_unique<MixerSampleVoice>(std::move(origin), std::get<MixerChannel>(started));
-            return std::make_unique<MixerStreamVoice>(std::move(origin), std::get<MixerChannel>(started));
+                return std::make_unique<LibrarySampleVoice>(std::move(origin), std::get<LibraryChannel>(started));
+            return std::make_unique<LibraryStreamVoice>(std::move(origin), std::get<LibraryChannel>(started));
         }
 
-        // Observed: the backend owns the core and can shut down before the Client lets go of the clip.
-        std::weak_ptr<MixerCore> core_;
+        // Observed: the backend owns the library and can shut down before the Client lets go of the clip.
+        std::weak_ptr<PhantomAudio::System> library_;
         AudioLoadMode mode_;
         // Stopped by CancelLoading or the destructor; once stop_requested, nothing more is published.
         std::stop_source cancellation_;
@@ -416,11 +429,16 @@ namespace
     };
 }
 
-std::variant<std::unique_ptr<IAudioClipBackend>, std::string> CreateMixerAudioClipBackend(
+std::unique_ptr<IAudioBackend> CreatePhantomAudioBackend()
+{
+    return std::make_unique<PhantomAudioBackend>();
+}
+
+std::variant<std::unique_ptr<IAudioClipBackend>, std::string> CreatePhantomAudioClipBackend(
     IAudioBackend& backend, const std::filesystem::path& path, const AudioLoadMode loadMode)
 {
-    // The two factories are given to AudioSystem as a pair, so the backend is the mixer's.
-    auto clip = std::make_unique<MixerAudioClip>(static_cast<MixerAudioBackend&>(backend).Core(), path, loadMode);
+    // The two factories are given to AudioSystem as a pair, so the backend is this one.
+    auto clip = std::make_unique<PhantomAudioClip>(static_cast<PhantomAudioBackend&>(backend).Library(), path, loadMode);
     if (!IsAsyncLoadMode(loadMode))
     {
         AudioClipStatus status = clip->Poll();

@@ -75,6 +75,10 @@
       <ForcedIncludeFiles>Pch.h;%(ForcedIncludeFiles)</ForcedIncludeFiles>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
+    <!-- PhantomCore.lib holds PhantomAudio.lib, so what links the engine links one library. -->
+    <Lib>
+      <AdditionalDependencies>$(PhantomAudioLibrary);%(AdditionalDependencies)</AdditionalDependencies>
+    </Lib>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="Pch.h" />
@@ -89,16 +93,10 @@
     <ClInclude Include="..\Platform.Win32\System\ThrownExceptionWatch.h" />
     <ClInclude Include="..\Platform.Win32\System\BackgroundWork.h" />
     <ClInclude Include="..\Platform.Win32\Window\Win32Window.h" />
+    <ClInclude Include="..\Audio\System\AudioDevice.h" />
     <ClInclude Include="..\Audio\System\AudioPlayback.h" />
     <ClInclude Include="..\Audio\System\SampleChannelRing.h" />
     <ClInclude Include="..\Audio\System\AudioMixerClock.h" />
-    <ClInclude Include="..\Audio\Output\AudioOutput.h" />
-    <ClInclude Include="..\Audio\Output\AudioOutputPacer.h" />
-    <ClInclude Include="..\Audio\Output\AudioStreamHandover.h" />
-    <ClInclude Include="..\Audio\Mixer\AudioMixer.h" />
-    <ClInclude Include="..\Audio\Mixer\FixedStorage.h" />
-    <ClInclude Include="..\Audio\Mixer\MixerResampler.h" />
-    <ClInclude Include="..\Audio\Mixer\SpscQueue.h" />
     <ClInclude Include="..\Audio\System\AudioPlaybackManager.h" />
     <ClInclude Include="..\Audio\System\AudioSystem.h" />
     <ClInclude Include="..\Audio\Backend\Fmod\FmodAudioBackend.h" />
@@ -224,17 +222,13 @@
     <ClCompile Include="..\Platform.Win32\Window\Win32Window.cpp" />
     <ClCompile Include="..\Audio\System\AudioPlayback.cpp" />
     <ClCompile Include="..\Audio\System\AudioMixerClock.cpp" />
-    <ClCompile Include="..\Audio\Mixer\AudioMixer.cpp" />
-    <ClCompile Include="..\Audio\Mixer\MixerResampler.cpp" />
-    <ClCompile Include="..\Audio\Output\DevicelessAudioOutput.cpp" />
-    <ClCompile Include="..\Audio\Backend\Mixer\MixerAudioBackend.cpp" />
-    <ClCompile Include="..\Audio\Backend\Mixer\MixerAudioClip.cpp" />
-    <ClCompile Include="..\Audio\Backend\Mixer\MixerCore.cpp" />
-    <ClInclude Include="..\Audio\Backend\Mixer\MixerAudioBackend.h" />
-    <ClInclude Include="..\Audio\Backend\Mixer\MixerCore.h" />
     <ClInclude Include="..\Audio\Processing\StretchedVoice.h" />
     <ClCompile Include="..\Audio\System\AudioPlaybackManager.cpp" />
     <ClCompile Include="..\Audio\System\AudioSystem.cpp" />
+    <ClInclude Include="..\Audio\Backend\PhantomAudio\PhantomAudioBackend.h" />
+    <ClCompile Include="..\Audio\Backend\PhantomAudio\PhantomAudioBackend.cpp" />
+    <ClCompile Include="..\Audio\Backend\PhantomAudio\PhantomAudioClip.cpp" />
+    <None Include="..\Audio\Backend\PhantomAudio\PhantomAudio.targets" />
     <ClCompile Include="..\Audio\Backend\Fmod\FmodAudioBackend.cpp" />
     <ClCompile Include="..\Audio\Backend\Fmod\FmodAudioBus.cpp" />
     <ClCompile Include="..\Audio\Backend\Fmod\FmodAudioClip.cpp" />
@@ -346,6 +340,7 @@
     <Error Condition="!Exists('$(FmodIncludeDir)\fmod.hpp')" Text="FMOD Core API was not found. Set FMOD_ROOT or pass /p:FmodRoot=&quot;path to FMOD Studio API Windows&quot;." />
   </Target>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <Import Project="..\Audio\Backend\PhantomAudio\PhantomAudio.targets" />
   <ImportGroup Label="ExtensionTargets" />
   <ItemGroup>
     <ClInclude Include="..\Audio\Decode\AudioPcmDecoder.h" />
@@ -400,18 +395,6 @@
     <ClInclude Include="..\Audio\Backend\Fmod\FmodError.h" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="..\Audio\Output\Wasapi\DeviceSampleWriter.h" />
-    <ClInclude Include="..\Audio\Output\Wasapi\SharedBufferTimeline.h" />
-    <ClInclude Include="..\Audio\Output\Wasapi\WasapiDevices.h" />
-    <ClInclude Include="..\Audio\Output\Wasapi\WasapiError.h" />
-    <ClInclude Include="..\Audio\Output\Wasapi\WasapiSharedOutput.h" />
-    <ClInclude Include="..\Audio\Output\Wasapi\WasapiSharedStream.h" />
-    <ClCompile Include="..\Audio\Output\Wasapi\DeviceSampleWriter.cpp" />
-    <ClCompile Include="..\Audio\Output\Wasapi\SharedBufferTimeline.cpp" />
-    <ClCompile Include="..\Audio\Output\Wasapi\WasapiDevices.cpp" />
-    <ClCompile Include="..\Audio\Output\Wasapi\WasapiError.cpp" />
-    <ClCompile Include="..\Audio\Output\Wasapi\WasapiSharedOutput.cpp" />
-    <ClCompile Include="..\Audio\Output\Wasapi\WasapiSharedStream.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\Math\Math.h" />
