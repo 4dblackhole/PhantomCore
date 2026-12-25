@@ -267,10 +267,11 @@ namespace
             state = stream.Current();
         }
         Require(readFirstBlock, "The first block is read before the source stops.");
-        const std::string* const reason = std::get_if<std::string>(&state);
-        Require(reason != nullptr && !reason->empty(), "A source that stopped decoding gives its reason.");
+        // Empty when the stream gave something other than a reason.
+        const std::string reason = std::holds_alternative<std::string>(state) ? std::get<std::string>(state) : std::string{};
+        Require(!reason.empty(), "A source that stopped decoding gives its reason.");
         if (ending == StoppingPcm::Ending::Failure)
-            Require(*reason == StoppingPcm::Reason, "The reason is the reader's: " + *reason);
+            Require(reason == StoppingPcm::Reason, "The reason is the reader's: " + reason);
         Require(!stream.Available(0) && stream.Read(0, piece) == 0, "Nothing is there once the source stopped.");
         stream.Request(block);
         std::this_thread::sleep_for(std::chrono::milliseconds{20});
