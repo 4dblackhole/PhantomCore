@@ -59,6 +59,10 @@ Update는 노드의 컴포넌트 목록을 먼저, 자식 목록을 나중에 �
 
 - `Visual2DInputRouter`는 Canvas hit test 결과를 enter, leave, press, move, release, click, wheel 이벤트로 바꾼다.
 - 누른 노드는 release까지 capture된다. 드래그가 영역 밖에서도 이어진다.
+- 한 `Process`에 release와 press가 함께 오면(Update 하나가 둘 사이보다 길 때) 앞선 `Process`부터 눌려 있던 capture를 먼저
+  끝낸다(move, release, 그 노드 위면 click). 그 뒤 press를 보내고, 버튼이 아직 눌려 있으면(`leftButtonDown`) 새 capture는 다음
+  release까지 남는다.
+- 숨기거나 끈 노드는 hover를 잃는다. 다시 보이고 켜진 뒤 포인터 밑에서 hit되면 leave와 enter를 다시 받는다.
 - Router는 hover와 capture 상태를 가지므로 Canvas마다 하나를 둔다. Canvas를 지우기 전에 `Reset(canvas)`한다.
 - 같은 포인터 스냅샷이 되풀이되면 hit test와 move 이벤트를 생략한다. 포인터가 멈춘 동안 상호작용 노드를 옮기거나
   크기를 바꿨으면 `InvalidateHitTest()`를 부른다.

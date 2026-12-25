@@ -70,6 +70,7 @@ private:
     static void DispatchWheel(const Pass& pass, std::optional<NodeId> hitId);
     void DispatchPress(const Pass& pass, std::optional<NodeId> hitId);
     static void DispatchMove(const Pass& pass, std::optional<NodeId> targetId);
+    void EndCapture(const Pass& pass, std::optional<NodeId> hitId);
     void DispatchRelease(const Pass& pass, std::optional<NodeId> hitId, std::optional<NodeId> capturedId);
 
     std::optional<NodeId> hovered_;
