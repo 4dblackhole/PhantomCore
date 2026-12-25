@@ -62,7 +62,7 @@ msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=Debug
 | `--image-readback` | 완료 프레임 RGBA 읽기와 취소 |
 | `--image-files` | 프레임 PNG 저장: 세 프레임의 픽셀, 창 크기 변경 뒤 크기, 한도(`MaxPendingFrameImageFiles`)를 넘은 요청은 `Busy`, 제출되지 않은 프레임은 `Cancelled`, 장치를 일부러 없앨 때 프레임 링에 남은 프레임(없애기 전 마지막 두 프레임과 그 뒤)은 저장마다 `Cancelled`이고 파일 없음, 같은 프레임의 `ReadImage`도 실패, `Run`이 돌아올 때 모두 끝남, 임시 파일 없음 |
 | `--image-file-timing <폭> <높이>` | 측정(실패 조건 아님): `ReadImage`와 `SaveImageFile` 요청이 렌더 루프를 더 붙잡는 시간 표. Release로 돌린다 |
-| `--pointer-claim` | `SceneGameClient::ClaimsPointer`: 잡은 Update의 Scene은 키만(누른 채 끌어도), `OnClientUpdated`는 늘 전부. Scene이 받은 누름은 뗄 때까지 묻지 않아 Scene의 끌기가 이어지고, 뗀 뒤에는 다시 잡음 |
+| `--pointer-claim` | `SceneGameClient::ClaimsPointer`: 잡은 Update의 Scene은 키만(누른 채 끌어도), `OnClientUpdated`는 늘 전부. Scene이 받은 누름은 뗄 때까지 묻지 않아 Scene의 끌기가 이어지고, 뗀 뒤에는 다시 잡음. 잡은 Update의 Scene도 `cameToFront`를 받음 |
 | `--draw-statistics` | 성능 표본의 프레임당 draw 수 |
 | `--heap-binds` | 이미지·글자를 번갈아 그려도 프레임당 `SetDescriptorHeaps` 한 번 |
 | `--render-rate` | 실행 중 렌더 속도 모드 전환(1배·2배·무제한) |

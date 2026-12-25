@@ -58,7 +58,7 @@ bool SceneGameClient::Update(const UpdateContext& context)
         // A copy only on the Updates an overlay holds the pointer; the Scenes see the keys alone.
         const InputState withoutPointer = context.input.WithoutPointer();
         const UpdateContext sceneContext{context.deltaSeconds, context.totalSeconds, context.updateIndex,
-                                         withoutPointer, context.audio, context.performance};
+                                         withoutPointer, context.audio, context.performance, context.cameToFront};
         keepRunning = scenes_.Update(sceneContext);
     }
     else

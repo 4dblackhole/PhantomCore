@@ -174,6 +174,7 @@ FPS/UPS·draw 수 통계는 [PerformanceStatistics](PerformanceStatistics.md).
 - 모든 Scene 위에 그리는 게임 전체 오버레이(알림 등)가 포인터를 잡으면(그 위에 있거나, 그 위에서 시작한 누름이 눌려 있음)
   `SceneGameClient::ClaimsPointer`가 참을 돌려준다. 그 Update에서 Scene은 `InputState::WithoutPointer()`(마우스 버튼·이동·휠을
   빼고 포인터가 창 밖인 복사본)를 받고, `OnClientUpdated`는 원래 입력을 받는다. 오버레이를 누른 것이 그 밑 화면에 가지 않는다.
+  입력 밖의 값(`cameToFront` 등)은 그대로 받는다.
 - Scene이 받은 누름은 Scene의 것이다. 잡지 않은 Update에서 눌린 마우스 버튼이 모두 떼어질 때까지 엔진은 `ClaimsPointer`를
   묻지 않는다. Scene에서 시작한 끌기(슬라이더 등)는 오버레이 위를 지나도 이어진다(검증: `--pointer-claim`).
 
