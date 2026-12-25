@@ -179,8 +179,8 @@ namespace
                 return state;
             if (seekStage_ == SeekStage::AwaitSource)
             {
-                if (seekSource_ && !seekSource_->PrepareSeek(sourcePosition_))
-                    return AudioPreparationState::Loading;
+                if (const AudioPreparationStatus place = PlaceState(); place != ready)
+                    return place;
                 const auto result = SetSourcePosition(Newest(), sourcePosition_);
                 if (result == FMOD_ERR_NOTREADY)
                     return AudioPreparationState::Loading;
@@ -414,6 +414,18 @@ namespace
         {
             preparationError_ = FmodDetail::MakeFmodError("FMOD voice preparation", result);
             return *preparationError_;
+        }
+
+        // Whether the source has the place of the seek. A source that loads no places always has it; one that
+        // stopped loading fails the preparation with its reason.
+        AudioPreparationStatus PlaceState()
+        {
+            if (!seekSource_)
+                return AudioPreparationState::Ready;
+            AudioPreparationStatus place = seekSource_->PrepareSeek(sourcePosition_);
+            if (const std::string* const reason = std::get_if<std::string>(&place))
+                preparationError_ = *reason;
+            return place;
         }
 
         AudioPreparationStatus SourceState()

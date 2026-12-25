@@ -405,6 +405,9 @@ void PopupListComponent::ShowRows()
     if (view == nullptr)
         return;
     const float rowHeight = style_.rowHeight;
+    // A list scaled to nothing (its box under a scale of 0) shows no row, and has no row height to count rows by.
+    if (!(rowHeight > 0.0F))
+        return;
     const float viewport = view->ViewportLength();
     Visual2DNode& content = view->Content();
     const std::size_t pool = static_cast<std::size_t>(std::ceil(viewport / rowHeight)) + SpareRows;

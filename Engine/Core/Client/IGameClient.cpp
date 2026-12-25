@@ -4,4 +4,8 @@ namespace PhantomCore
 {
 IGameClient::~IGameClient() = default;
 
+void IGameClient::OnSessionEnding() noexcept
+{
+}
+
 } // namespace PhantomCore

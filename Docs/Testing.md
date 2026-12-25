@@ -55,20 +55,20 @@ msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=Debug
 | `--text-pixels` | 글자 합성 픽셀 |
 | `--window-width` | 창 폭만 바뀔 때 요소 크기·정렬 픽셀 |
 | `--visual2d-pixels` | Canvas 합성 순서·깊이, 월드 패널, 그림의 90° 회전(네 방향과 4·5, uv로 고른 부분, 가로로 긴 `bounds`, 회전 0) |
-| `--pixel-images` | CPU 픽셀 이미지: 색, 잘못된 크기 거부, 용량 상한, 칸 재사용. 프레임마다 그림 9장(업로드 버퍼 하나보다 큰 그림, 프레임을 기다리지 않는 큰 묶음 포함)을 모두 바꿔도 그 프레임부터 제 픽셀. 이어서 놓은 칸이 돌아오는 때: 기록 중인 프레임에서는 거절, GPU가 일하는 동안 거절하고 끝나면 다음 프레임 전에 돌려줌(그리던 프레임의 픽셀 그대로), 최소화해 렌더링이 멈춘 동안 모든 칸을 한꺼번에 놓고 다시 잡기(픽셀 128칸 20번, 파일 200칸 3번, 블록 수 그대로), 픽셀 그림 300번과 파일 200개(블록 수 그대로). 창을 잠깐 최소화한다 |
+| `--pixel-images` | CPU 픽셀 이미지: 색, 잘못된 크기 거부(0, 16384를 넘는 변, 바이트 수), 용량 상한, 칸 재사용. 프레임마다 그림 9장(업로드 버퍼 하나보다 큰 그림, 프레임을 기다리지 않는 큰 묶음 포함)을 모두 바꿔도 그 프레임부터 제 픽셀. 이어서 놓은 칸이 돌아오는 때: 기록 중인 프레임에서는 거절, GPU가 일하는 동안 거절하고 끝나면 다음 프레임 전에 돌려줌(그리던 프레임의 픽셀 그대로), 최소화해 렌더링이 멈춘 동안 모든 칸을 한꺼번에 놓고 다시 잡기(픽셀 128칸 20번, 파일 200칸 3번, 블록 수 그대로), 픽셀 그림 300번과 파일 200개(블록 수 그대로). 창을 잠깐 최소화한다 |
 | `--file-images` | 파일 이미지 4,200장 로드·해제(대부분 읽히기 전에 놓음), 재사용 칸, 없는 파일 거부, 가득 찬 힙에서 읽는 중인 4,000장을 한 번에 마침. 이어서 worker 읽기: 빌린 프레임에는 크기만 있고 그리지 않다가 몇 프레임 뒤 그려짐, 읽는 중인 그림을 함께 쓰는 `ImageLease`와 작은 단계, 읽기 전에 끝난 `ImageLease`(보관 없음, 다시 빌리면 새 handle), 열 수 없는 파일의 대체 그림과 경로 등록, 읽기 전에 지워진 파일(대체 없음: 나중에 실패·기록 한 줄·그리지 않음, 대체 있음: 대체 그림·보관 없음), 512장을 한 프레임에 빌리면 여러 프레임에 나눠 업로드·`FinishImageLoads`는 한 번에, 최소화 중 읽기, 96개 파일을 2,880번 빌리고 놓기(크기·색·블록 수), 읽기를 남긴 종료. 창을 잠깐 최소화한다 |
 | `--image-leases` | `ImageLease`로 descriptor가 찰 때까지 채우기·모두 놓기·다시 채우기(같은 수), 받기·끝내기 1만 회(프레임마다 sprite가 짝의 한쪽 그림을 그리고 다른 쪽 `ImageLease`는 끝남), 원본 읽기의 칸을 함께 쓰는 작은 단계가 원본의 `ImageLease`가 끝나고 프레임 링이 지나도 그려짐·그 뒤 다시 채우기(같은 수), 놓은 그림을 그린 수 0(남겨 둔 sprite는 셈). 이어서 놓인 그림 보관: 다시 받기(새 handle, 읽기 없음), 바뀐·깨진·지운 파일, 함께 쓰는 칸과 단계, 그리던 프레임이 끝나기 전에 밀려난 칸, 한도 4배의 파일을 4,000번 받고 놓기(한도·블록 수), descriptor 블록이 적을 때 보관한 칸에 읽기, 다시 시작한 엔진, 한도 없음 |
 | `--image-mipmaps` | 파일 텍스처의 밉 단계 수(홀수 크기 포함, 픽셀 그림·렌더 타깃은 1), 8배 줄여 그린 줄무늬 평균·투명 가장자리 색, 40×40 반 픽셀에 그린 줄무늬 회색·알파 블리드 가장자리(두 단계 사이), 1×1·1×300·300×1·257×129 단색을 작게 그린 색, 4096²을 256 단계로 읽은 256² 칸에 1×1, 그 칸에 256² 체크무늬(작은 단계로 그려 보라색, 단계 수가 바뀌는 칸 재사용), 필요 크기로 읽은 크기·단계마다 handle·놓은 뒤 남은 그림, 키우며 앞 handle을 놓는 흐름과 전체 크기 뒤 썸네일(스트레스 뒤에도 칸 유지), 짧은 변이 단계인 파일은 텍스처 하나(파일을 지운 뒤에도 등록), 읽은 쪽을 놓은 뒤 빌린 칸이 자기 읽기 단계를 맡음, 1/8로 읽은 투명 가장자리 색(바로 읽기 = 읽기 취소 10회 뒤의 읽기), 사슬 생성 시간(홀수 크기 포함)·등록 시간(4096²을 256으로 읽기 포함), 300장과 한 파일 6단계 등록·해제 20회 |
 | `--image-readback` | 완료 프레임 RGBA 읽기와 취소 |
 | `--image-files` | 프레임 PNG 저장: 세 프레임의 픽셀, 창 크기 변경 뒤 크기, 한도(`MaxPendingFrameImageFiles`)를 넘은 요청은 `Busy`, 제출되지 않은 프레임은 `Cancelled`, 장치를 일부러 없앨 때 프레임 링에 남은 프레임(없애기 전 마지막 두 프레임과 그 뒤)은 저장마다 `Cancelled`이고 파일 없음, 같은 프레임의 `ReadImage`도 실패, `Run`이 돌아올 때 모두 끝남, 임시 파일 없음 |
 | `--image-file-timing <폭> <높이>` | 측정(실패 조건 아님): `ReadImage`와 `SaveImageFile` 요청이 렌더 루프를 더 붙잡는 시간 표. Release로 돌린다 |
-| `--pointer-claim` | `SceneGameClient::ClaimsPointer`: 잡은 Update의 Scene은 키만(누른 채 끌어도), `OnClientUpdated`는 늘 전부. Scene이 받은 누름은 뗄 때까지 묻지 않아 Scene의 끌기가 이어지고, 뗀 뒤에는 다시 잡음 |
+| `--pointer-claim` | `SceneGameClient::ClaimsPointer`: 잡은 Update의 Scene은 키만(누른 채 끌어도), `OnClientUpdated`는 늘 전부. Scene이 받은 누름은 뗄 때까지 묻지 않아 Scene의 끌기가 이어지고, 뗀 뒤에는 다시 잡음. 잡은 Update의 Scene도 `cameToFront`를 받음 |
 | `--draw-statistics` | 성능 표본의 프레임당 draw 수 |
 | `--heap-binds` | 이미지·글자를 번갈아 그려도 프레임당 `SetDescriptorHeaps` 한 번 |
 | `--render-rate` | 실행 중 렌더 속도 모드 전환(1배·2배·무제한) |
 | `--scene-manager` | 지연 전환, 보존 정책, 종료 순서 |
 | `--engine-contracts` | 엔진 계약 위반 9가지(빈 `FixedWindowSize`, 두 번째 `BackgroundWorkObservation`·`CrashDumpService`·`ThrownExceptionWatch`, 초기화 전 `SceneManager` 등록·시작, 등록 안 된 첫 Scene, null을 돌려준 Scene 팩토리, 다른 COM 모델에 들어간 스레드의 `ComApartment`). [계약 위반 시험](#계약-위반-시험) |
-| `--window-control` | 창 크기·모드·위치, 해상도 조회, 포인터 모양 |
+| `--window-control` | 창 크기·모드·위치(끌기가 끝난 자리), 해상도 조회, 포인터 모양, 세션 종료 알림(`WM_ENDSESSION`을 창에 보냄: TRUE·FALSE·두 번·main loop 밖) |
 | `--audio-clock` | 기본 출력의 clock 스냅샷 흔들림 |
 | `--headless-error` | 숨김 실행에서 Update 예외 뒤의 정리와 비차단 종료. 첫 Scene 시작이 실패하면 그 Scene과 `SceneGameClient`가 정리된 뒤 `Run`이 보고 |
 | `--device-loss` | 시작 기록, 일부러 제거한 장치(그림 칸을 쓰고 놓는 중인 실행, 제거 뒤 `Present` 전에 픽셀·파일 그림을 올리는 실행 포함)의 보고서와 순서(보고서 → Client `Shutdown` → 치명적 오류), DRED 켬·끔, Aftermath 없음 기록. 그림을 올리는 실행은 디버그 레이어를 끄고·켜고 하며, 켠 것은 프로세스 전체라 마지막에 실행 |
@@ -77,8 +77,8 @@ msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=Debug
 | `--background-work` | `BackgroundWork` 목록·알림·결과, 표 한도 |
 | `--thrown-exceptions` | `ThrownExceptionWatch` 계수·기록 |
 | `--crash-dump` | 자식 프로세스를 여섯 방법으로 죽여 덤프·통지 확인(noexcept 함수 안의 메모리 부족 → `std::terminate` 포함), 보관 한도, 크래시 원인 글(덤프 comment·통지, 처음 글만), 검사하는 구성(Debug·QA)의 빌림 위반 원인. 임시 폴더 사용 |
-| `--pcm-blocks [경로]` | 칸으로 나눠 푼 PCM이 통째로 푼 것과 샘플까지 같은지, 이동·멈춤·해제, `BackgroundRelease::WaitUntilIdle`이 넘긴 값이 모두 없어진 뒤 돌아옴(200회) |
-| `--block-playback [경로]` | 칸 단위 실제 재생이 원본과 샘플까지 같은지, 2배속. 30초쯤 |
+| `--pcm-blocks [경로]` | 칸으로 나눠 푼 PCM이 통째로 푼 것과 샘플까지 같은지, 이동·멈춤·해제, `BackgroundRelease::WaitUntilIdle`이 넘긴 값이 모두 없어진 뒤 돌아옴(200회), 둘째 칸에서 디코딩이 멈추는 가짜 reader(실패 이유·`bad_alloc`)로 `Current`가 이유를 주고 더 읽히지 않음 |
+| `--block-playback [경로]` | 칸 단위 실제 재생이 원본과 샘플까지 같은지, 2배속. 재생 중 둘째 칸에서 디코딩이 멈추는 가짜 reader(실패 이유·`bad_alloc`)로 Clip의 `Poll`·`Play`·길이와 Voice의 `Restart`가 이유를 주고, Clip을 놓으면 경로 없는 기록 한 줄이 남음. 40초쯤 |
 | `--sample-channels` | 샘플 voice의 다시 시작: 소리 끝 ±8 ms를 0.25 ms씩 훑어 아직 재생 중일 때 다시 시작하면 모두 울림(채널을 되감으면 빠짐), 1~6번 시작에 울리는 채널 1·2·2·2·2·2(세 번째부터 가장 오래된 칸을 멈춤), 멈춤·일시정지·음량·피치가 앞 채널에도 닿음, 다시 시작의 피치·버스는 새 채널에만, 일시정지된 voice의 다시 시작은 멈춘 앞 꼬리를 남기지 않음, 위치를 지정한 일시정지 다시 시작은 새 채널만 붙잡음, 새 채널을 연 뒤 실패한 다시 시작은 그 채널을 멈춤, manager의 ID 하나와 앞 꼬리의 bus 보관, 스트림은 채널 하나, 다시 시작 3,000회와 한 번에 1,000회 뒤 채널 2개. NoSound 출력이라 소리가 나지 않음 |
 | `--audio-pcm [경로]` | PCM 디코딩·속도 변환, 반복 디코드, 비동기 Clip 로딩 취소(던진 예외 0개), 깨진 데이터(잘린 머리, ID3 크기, Ogg·MP3·Media Foundation 오류)와 PCM 없는 WAV가 디코더·seek reader·블록 스트림·Clip 모드마다 이유로 끝남(던진 예외 0개), `ReleaseRetiredClips` 뒤 바로 파일 이동·삭제(블록 재생·디코딩 중 Clip, 25회) |
 | `--offscreen-frames` | 창 밖의 프레임이 같은 크기의 창과 픽셀까지 같은지(겹친 Canvas, 반투명, 글자), 창 프레임 사이에 다른 크기로 400장, `Finish`가 모든 그림을 완료 |
@@ -86,7 +86,7 @@ msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=Debug
 | `--bus-effects` | bus 효과의 계약을 FMOD와 PhantomAudio 백엔드에서 같은 시험으로(`Offline`): 처음 값, 범위 밖의 값, 소리를 바꾸지 않는 끝, bypass와 해제 뒤 원래 소리, 없는 파라미터·효과의 거절, mute한 bus의 잔향, bus·`AudioSystem`이 먼저 끝나는 순서, 만들기·바꾸기·놓기 2,000번과 64개 한꺼번에, 두 백엔드의 필터가 1.5 dB 안에서 같음 |
 | `--mixer-device` | PhantomAudio 백엔드의 장치, 엔진의 계약으로: `Asio`는 이름과 함께 거절되고 fallback이 `NoSound`에서 끝남. 이 PC의 장치에서(작은 사인파 소리가 남): 기본 장치가 열리고 목록의 첫째, clock snapshot에 지연이 실림, 블록 길이·장치·`NoSound`·다시 장치로 바꿔도 voice가 살고 clock과 rate가 이어지며 clock이 시스템 시계의 0.8~1.2배 속도, 기록에 재생 중인 stream이 남음. 장치가 없으면 그 부분을 건너뜀을 출력. 조종하는 장치로 하는 시험(기본 장치 따라가기, 들리는 시각, 재생 중 옮겨 감)은 PhantomAudio의 `system-devices`다 | 자체 믹서 백엔드의 장치. 시험이 조종하는 출력으로(소리 없음): `Automatic`이 기본 장치를 엶, 기본 장치가 바뀌면 따라감, 고른 장치는 기본이 바뀌어도 그대로이고 사라지면 기본으로, 장치가 모두 사라지면 `NoSound`가 대신하고 돌아오면 다시 엶, 목록이 안 바뀌어도 0.5·1.5초 뒤 다시 엶, 실패한 고르기·buffer 변경은 재생하던 stream으로, 혼자 쥐는 장치를 다시 엶, 재생 중에는 rate가 다른 장치에서도 믹서의 rate, `Asio`는 거절되고 fallback이 `NoSound`에서 끝남, 장치·buffer를 240번 바꿔도 voice가 삶. 들리는 시각(샘플 값이 자기 위치를 말하는 소리로 잼, 허용 1 ms): 위 경우마다 바뀌기 전과 같음, 지연이 200 ms 더 긴 장치로 가면 건너뛰고 돌아오면 무음으로 기다림(그동안 clock이 멈춤), 지연을 2.5 ms 틀리게 어림하는 장치를 12번·buffer를 30번 바꿔도 쌓이지 않음, stream 도중에 기다리면 clock 추정이 기록을 새로 시작함(기다린 뒤 출력 스레드가 8번 넘게 깬 뒤에야 스스로 답함. 추정값을 시스템 시계와 견주지 않는다: 그 값은 출력 스레드가 깨는 간격에 따라 움직여 PC가 바쁘면 달라진다), 재생 중에 장치가 지연을 늘리고 줄이면 0.25초 뒤 건너뛰고 기다림(기록에 횟수). 이어서 이 PC의 기본 장치로(작은 사인파 소리가 남, 장치가 없으면 건너뜀): clock snapshot의 지연, clock의 속도, 작은 buffer와 기본 buffer·다른 장치·`NoSound`를 오가도 소리와 rate가 이어지고 들리는 시각이 바뀌기 전과 같음(블록의 QPC 시각·지연·clock으로 잼, 허용 2.5 ms). 재생 중에 같은 장치에서 128프레임 stream을 열고 닫기를 2번(닫은 뒤 11초 기다림, 약 25초): 들리는 시각이 그대로 |
 | `--offline-audio` | `Offline` output: `Update`마다 한 블록, 예약한 소리가 그 샘플에서 시작, 스냅샷이 섞은 길이를 셈, 다른 `AudioSystem`과 함께 실행 |
-| `--video-files [경로]` | MP4를 써서 다시 읽음: 프레임 수·첫 시각 0·색·섞은 프레임, 한 프레임 섬광과 클릭의 시각 차, 홀수 크기, 취소 20번 뒤 남는 파일 없음, 있는 파일 보존, 만들 수 없는 폴더, 창 크기별 속도. 경로를 주면 확인한 영상을 남김 |
+| `--video-files [경로]` | MP4를 써서 다시 읽음: 프레임 수·첫 시각 0·색·섞은 프레임, 한 프레임 섬광과 클릭의 시각 차, 홀수 크기, 취소 20번 뒤 남는 파일 없음, 있는 파일 보존, 만들 수 없는 폴더, 대기 프레임이 가득 찬 채 실패한 파일의 `TakesFrame`, 반쪽 frame 소리(계약 위반), 창 크기별 속도. 경로를 주면 확인한 영상을 남김 |
 
 GPU를 쓰는 검사는 GPU 오류·손상 진단의 수집 성공·불가·실패를 구분한다. 수집 불가는 오류 없음이 아니다.
 
@@ -132,7 +132,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File Scripts/Verify/VerifyEngine.
 | `App/ContractFailureTests` | 계약 위반 장치 자체(깨진 전제 하나, 보고가 자기 자리를 가리킴) | CPU |
 | `Collision/CoreContractTests` | Core System·Visual2D·Geometry 52(Camera·MeshInstance·TransformNode·화면 관리자·Canvas·노드·컴포넌트·표면·Shape). MeshInstance 4개는 SDK 라이브러리가 필요해 CPU에서는 뺀 48 | CPU, 장치 인자 없음 |
 | `App/EngineContractTests` | App·Platform·Scene 8 | 장치 `--engine-contracts` |
-| `App/GraphicsContractTests`(`TextureLifetimeTests`·`TextBoundaryTests`의 사례 포함) | 프레임 이미지 2, texture 2, text 18 | 장치: 이미지·texture·text 옵션이 사례마다 `BreaksContract` |
+| `App/GraphicsContractTests`(`TextureLifetimeTests`·`TextBoundaryTests`의 사례 포함) | 프레임 이미지 2, texture 2, text 18, 영상 파일 1 | 장치: 이미지·texture·text·`--video-files` 옵션이 사례마다 `BreaksContract` |
 | `Audio/AudioContractTests` | consumer 없는 디코딩 1, 속도 변환 인자(채널 수·온전하지 않은 frame·rate) 3 | 장치 인자 없음 |
 
 ## 글자 스트레스

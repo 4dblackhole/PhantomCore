@@ -290,8 +290,11 @@ namespace
             Check(!window_->TakeUserMove(), "No user move is reported before one happens.");
             SetWindowPos(native, nullptr, work.left + 40, work.top + 30, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             SendMessageW(native, WM_EXITSIZEMOVE, 0, 0);
+            const WindowPosition dropped = window_->Position();
+            // The window is somewhere else by the time the Client asks (as when it was minimized in between).
+            SetWindowPos(native, nullptr, work.left + 90, work.top + 70, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             const std::optional<WindowPosition> userMove = window_->TakeUserMove();
-            Check(userMove == window_->Position(), "A finished drag reports where the window ended up.");
+            Check(userMove == dropped, "A finished drag reports where it left the window.");
             const WindowPosition moved = userMove.value_or(WindowPosition{});
             Check(!window_->TakeUserMove(), "A user move is reported once.");
             Check(!window_->SetClientSize({800, 450}) && window_->Position() == moved,
@@ -410,6 +413,102 @@ namespace
         HCURSOR vertical_{};
     };
 
+    // What a run heard of the session ending.
+    struct SessionReport
+    {
+        int endings{};
+        // Heard outside the main loop: while the Client was initialized, or after the loop ended.
+        bool outsideLoop{};
+        // Heard before the window answered the message, each time.
+        bool beforeAnswer{};
+        bool wentOn{};
+    };
+    // Sends the window what Windows sends when the session ends and counts what the Client hears.
+    class SessionClient final : public IGameClient
+    {
+      public:
+        static constexpr int Endings = 2;
+
+        explicit SessionClient(SessionReport &report) : report_(report)
+        {
+        }
+        EngineConfig GetEngineConfig() const override
+        {
+            EngineConfig config;
+            config.showWindow = false;
+            config.audio.preferredBackend = AudioOutputBackend::NoSound;
+            return config;
+        }
+        void Initialize(const EngineServices &) override
+        {
+            native_ = FindOwnWindow(L"PhantomCore.D3D12.Window");
+            // Not Check: the message is sent in this function, and code analysis follows only a throw it can see.
+            if (native_ == nullptr)
+                throw std::runtime_error("The engine window exists.");
+            SendMessageW(native_, WM_ENDSESSION, TRUE, 0);
+            report_.outsideLoop = report_.endings != 0;
+        }
+        bool Update(const UpdateContext &context) override
+        {
+            Check(context.totalSeconds < 10, "The session checks finish promptly.");
+            if (asked_)
+            {
+                // The run did not end with the session's.
+                report_.wentOn = true;
+                return false;
+            }
+            asked_ = true;
+            // Windows asks every program first. The game agrees at once and hears nothing yet.
+            Check(SendMessageW(native_, WM_QUERYENDSESSION, 0, 0) != FALSE && report_.endings == 0,
+                  "The window does not hold a shutdown back.");
+            Check(SendMessageW(native_, WM_ENDSESSION, FALSE, 0) == 0 && report_.endings == 0,
+                  "An end that was called off tells the Client nothing.");
+            report_.beforeAnswer = true;
+            for (int count = 1; count <= Endings; ++count)
+            {
+                const LRESULT answer = SendMessageW(native_, WM_ENDSESSION, TRUE, 0);
+                report_.beforeAnswer = report_.beforeAnswer && answer == 0 && report_.endings == count;
+            }
+            return true;
+        }
+        void Render(const RenderContext &) override
+        {
+        }
+        void OnResize(std::uint32_t, std::uint32_t) override
+        {
+        }
+        void OnSessionEnding() noexcept override
+        {
+            ++report_.endings;
+        }
+        void Shutdown() noexcept override
+        {
+            const int before = report_.endings;
+            SendMessageW(native_, WM_ENDSESSION, TRUE, 0);
+            report_.outsideLoop = report_.outsideLoop || report_.endings != before;
+        }
+
+      private:
+        SessionReport &report_;
+        HWND native_{};
+        bool asked_{};
+    };
+    // The Client hears of an ending session (WM_ENDSESSION with TRUE) while the main loop runs, before the window
+    // answers, every time; the loop goes on. Nothing is heard of a question, of an end that was called off, or outside
+    // the loop.
+    [[nodiscard]] bool TestSessionEnd()
+    {
+        SessionReport report;
+        int result = 1;
+        // A thread of its own starts with an empty message queue.
+        std::jthread([&] { result = Run(std::make_unique<SessionClient>(report)); }).join();
+        const bool heard = report.endings == SessionClient::Endings && report.beforeAnswer;
+        if (result == 0 && heard && report.wentOn && !report.outsideLoop)
+            return true;
+        std::cout << "The Client must hear of an ending session while the main loop runs, and the loop must go on.\n";
+        return false;
+    }
+
     // A window control that cannot change (a run without a window) keeps the IWindowControl defaults.
     class FixedControl final : public IWindowControl
     {
@@ -453,6 +552,8 @@ int TestWindowControl()
     std::jthread([&] { pointerResult = Run(std::make_unique<PointerClient>(pointerFinished)); }).join();
     if (pointerResult != 0 || !pointerFinished)
         return 1;
-    std::cout << "Native Unicode input/IME lifecycle, window resize, window modes and position, display modes, renderer notification and pointer shapes passed.\n";
+    if (!TestSessionEnd())
+        return 1;
+    std::cout << "Native Unicode input/IME lifecycle, window resize, window modes and position, display modes, renderer notification, pointer shapes and the session end passed.\n";
     return 0;
 }
