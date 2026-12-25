@@ -77,8 +77,8 @@ msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=Debug
 | `--background-work` | `BackgroundWork` 목록·알림·결과, 표 한도 |
 | `--thrown-exceptions` | `ThrownExceptionWatch` 계수·기록 |
 | `--crash-dump` | 자식 프로세스를 여섯 방법으로 죽여 덤프·통지 확인(noexcept 함수 안의 메모리 부족 → `std::terminate` 포함), 보관 한도, 크래시 원인 글(덤프 comment·통지, 처음 글만), 검사하는 구성(Debug·QA)의 빌림 위반 원인. 임시 폴더 사용 |
-| `--pcm-blocks [경로]` | 칸으로 나눠 푼 PCM이 통째로 푼 것과 샘플까지 같은지, 이동·멈춤·해제, `BackgroundRelease::WaitUntilIdle`이 넘긴 값이 모두 없어진 뒤 돌아옴(200회) |
-| `--block-playback [경로]` | 칸 단위 실제 재생이 원본과 샘플까지 같은지, 2배속. 30초쯤 |
+| `--pcm-blocks [경로]` | 칸으로 나눠 푼 PCM이 통째로 푼 것과 샘플까지 같은지, 이동·멈춤·해제, `BackgroundRelease::WaitUntilIdle`이 넘긴 값이 모두 없어진 뒤 돌아옴(200회), 둘째 칸에서 디코딩이 멈추는 가짜 reader(실패 이유·`bad_alloc`)로 `Current`가 이유를 주고 더 읽히지 않음 |
+| `--block-playback [경로]` | 칸 단위 실제 재생이 원본과 샘플까지 같은지, 2배속. 재생 중 둘째 칸에서 디코딩이 멈추는 가짜 reader(실패 이유·`bad_alloc`)로 Clip의 `Poll`·`Play`·길이와 Voice의 `Restart`가 이유를 주고, Clip을 놓으면 경로 없는 기록 한 줄이 남음. 40초쯤 |
 | `--sample-channels` | 샘플 voice의 다시 시작: 소리 끝 ±8 ms를 0.25 ms씩 훑어 아직 재생 중일 때 다시 시작하면 모두 울림(채널을 되감으면 빠짐), 1~6번 시작에 울리는 채널 1·2·2·2·2·2(세 번째부터 가장 오래된 칸을 멈춤), 멈춤·일시정지·음량·피치가 앞 채널에도 닿음, 다시 시작의 피치·버스는 새 채널에만, 일시정지된 voice의 다시 시작은 멈춘 앞 꼬리를 남기지 않음, 위치를 지정한 일시정지 다시 시작은 새 채널만 붙잡음, 새 채널을 연 뒤 실패한 다시 시작은 그 채널을 멈춤, manager의 ID 하나와 앞 꼬리의 bus 보관, 스트림은 채널 하나, 다시 시작 3,000회와 한 번에 1,000회 뒤 채널 2개. NoSound 출력이라 소리가 나지 않음 |
 | `--audio-pcm [경로]` | PCM 디코딩·속도 변환, 반복 디코드, 비동기 Clip 로딩 취소(던진 예외 0개), 깨진 데이터(잘린 머리, ID3 크기, Ogg·MP3·Media Foundation 오류)와 PCM 없는 WAV가 디코더·seek reader·블록 스트림·Clip 모드마다 이유로 끝남(던진 예외 0개), `ReleaseRetiredClips` 뒤 바로 파일 이동·삭제(블록 재생·디코딩 중 Clip, 25회) |
 | `--offscreen-frames` | 창 밖의 프레임이 같은 크기의 창과 픽셀까지 같은지(겹친 Canvas, 반투명, 글자), 창 프레임 사이에 다른 크기로 400장, `Finish`가 모든 그림을 완료 |

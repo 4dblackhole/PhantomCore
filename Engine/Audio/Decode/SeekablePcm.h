@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -38,5 +39,10 @@ public:
 // file does not open or decode. `stop` ends a call of the reader early; what it gave is then not used.
 [[nodiscard]] std::variant<std::unique_ptr<ISeekablePcm>, std::string> OpenSeekablePcm(
     const std::filesystem::path& path, std::stop_token stop);
+
+// What opens a file's reader for a source read in blocks: OpenSeekablePcm, or a test's own, which makes a reader
+// that stops decoding where the test wants.
+using SeekablePcmOpener =
+    std::function<std::variant<std::unique_ptr<ISeekablePcm>, std::string>(const std::filesystem::path&, std::stop_token)>;
 
 } // namespace PhantomCore

@@ -35,15 +35,21 @@ namespace
     class BlockSource final : public IFmodSeekSource
     {
     public:
-        BlockSource(const std::filesystem::path& path, const double blockSeconds) : stream_(path, blockSeconds) {}
+        BlockSource(const std::filesystem::path& path, const double blockSeconds, SeekablePcmOpener open)
+            : stream_(path, blockSeconds, std::move(open))
+        {
+        }
 
         [[nodiscard]] PcmBlockStream& Stream() noexcept { return stream_; }
-        [[nodiscard]] bool PrepareSeek(const std::uint64_t microseconds) override
+        [[nodiscard]] AudioPreparationStatus PrepareSeek(const std::uint64_t microseconds) override
         {
-            const auto state = stream_.Current();
+            auto state = stream_.Current();
+            // The source stopped loading after the sound was opened: no place comes any more.
+            if (std::string* const reason = std::get_if<std::string>(&state))
+                return std::move(*reason);
             const PcmFormat* const format = std::get_if<PcmFormat>(&state);
             if (format == nullptr)
-                return false;
+                return AudioPreparationState::Loading;
             const auto frame = static_cast<std::uint64_t>(
                 std::llround(static_cast<long double>(microseconds) * format->rate / MicrosecondsPerSecond));
             const std::uint64_t place = std::min(frame, format->frames - 1);
@@ -53,9 +59,9 @@ namespace
                 stream_.Request(place);
             }
             if (!stream_.Available(place))
-                return false;
+                return AudioPreparationState::Loading;
             requested_.reset();
-            return true;
+            return AudioPreparationState::Ready;
         }
 
         static FMOD_RESULT F_CALL ReadPcm(FMOD_SOUND* const sound, void* const data, const unsigned int bytes)
@@ -140,7 +146,8 @@ namespace
             : system_(std::move(lifetime)), mode_(mode),
               path_(path),
               stage_(mode == AudioLoadMode::StreamAsyncBuffered
-                         ? LoadStage{BufferingStage{std::make_unique<BlockSource>(path, system_.StreamBlockSeconds())}}
+                         ? LoadStage{BufferingStage{std::make_unique<BlockSource>(path, system_.StreamBlockSeconds(),
+                                                                                  system_.StreamReaderOpener())}}
                          : LoadStage{StartDecoding()})
         {
         }
@@ -258,7 +265,12 @@ namespace
             {
                 opened->clip.reset();
                 if (opened->blocks != nullptr)
+                {
                     RecordUnderruns(opened->blocks->Stream().Underruns());
+                    // The player heard silence from there on. The reason is the decoder's and names no file.
+                    if (const auto stopped = StoppedLoading(*opened))
+                        system_.Record("a streamed sound stopped loading: " + *stopped);
+                }
                 system_.Release(std::move(opened->blocks));
                 system_.Release(std::move(opened->pcm.samples));
             }
@@ -295,7 +307,21 @@ namespace
             const OpenedStage* const opened = std::get_if<OpenedStage>(&stage_);
             if (opened == nullptr)
                 return AudioClipLoadState::Loading;
+            if (auto stopped = StoppedLoading(*opened))
+                return std::move(*stopped);
             return opened->clip->OpenState();
+        }
+
+        // Why the blocks' source stopped loading after the sound was opened. Nothing while it loads, and for a
+        // source that is in memory whole. The sound stays open, since voices may still borrow it; it gives silence.
+        [[nodiscard]] static std::optional<std::string> StoppedLoading(const OpenedStage& opened)
+        {
+            if (opened.blocks == nullptr)
+                return std::nullopt;
+            auto state = opened.blocks->Stream().Current();
+            if (std::string* const reason = std::get_if<std::string>(&state))
+                return std::move(*reason);
+            return std::nullopt;
         }
 
         // Opens the native sound once the start of the source is in the blocks. A codec that cannot be read in blocks is

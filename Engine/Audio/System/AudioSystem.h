@@ -46,6 +46,9 @@ struct AudioConfig
     int dspBufferCount{4};
     // Seconds of one block of a StreamAsyncBuffered clip. Shorter ones are for tests: they change places often.
     double streamBlockSeconds{PcmBlockStream::BlockSeconds};
+    // What makes the reader of a StreamAsyncBuffered clip's file; empty is OpenSeekablePcm. For tests, which give a
+    // reader that stops decoding where they want.
+    SeekablePcmOpener streamReaderOpener;
     bool fallBackToWasapi{true};
     bool allowNoSoundFallback{true};
     // The window output plugins attach to (ASIO); borrowed for Initialize, the window outlives the audio system.

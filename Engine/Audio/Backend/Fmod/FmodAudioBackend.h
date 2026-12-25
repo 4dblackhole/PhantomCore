@@ -25,6 +25,8 @@ struct FmodSystemLifetime
     FMOD::System* system{};
     std::uint64_t generation{};
     double streamBlockSeconds{PcmBlockStream::BlockSeconds};
+    // AudioConfig::streamReaderOpener; empty is OpenSeekablePcm.
+    SeekablePcmOpener streamReaderOpener;
     // What released clips have to say; the Client thread that releases them and takes the records uses it.
     std::vector<std::string> records;
     // Large PCM of released clips is destroyed here.
@@ -62,6 +64,10 @@ public:
     [[nodiscard]] double StreamBlockSeconds() const noexcept
     {
         return lifetime_ != nullptr ? lifetime_->streamBlockSeconds : PcmBlockStream::BlockSeconds;
+    }
+    [[nodiscard]] SeekablePcmOpener StreamReaderOpener() const
+    {
+        return lifetime_ != nullptr ? lifetime_->streamReaderOpener : SeekablePcmOpener{};
     }
     void Record(std::string line) const
     {
