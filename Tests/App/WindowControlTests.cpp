@@ -290,8 +290,11 @@ namespace
             Check(!window_->TakeUserMove(), "No user move is reported before one happens.");
             SetWindowPos(native, nullptr, work.left + 40, work.top + 30, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             SendMessageW(native, WM_EXITSIZEMOVE, 0, 0);
+            const WindowPosition dropped = window_->Position();
+            // The window is somewhere else by the time the Client asks (as when it was minimized in between).
+            SetWindowPos(native, nullptr, work.left + 90, work.top + 70, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             const std::optional<WindowPosition> userMove = window_->TakeUserMove();
-            Check(userMove == window_->Position(), "A finished drag reports where the window ended up.");
+            Check(userMove == dropped, "A finished drag reports where it left the window.");
             const WindowPosition moved = userMove.value_or(WindowPosition{});
             Check(!window_->TakeUserMove(), "A user move is reported once.");
             Check(!window_->SetClientSize({800, 450}) && window_->Position() == moved,
