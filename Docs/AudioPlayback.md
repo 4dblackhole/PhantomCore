@@ -113,6 +113,8 @@ auto voice = clip->Play(playback, hitSoundBus.get()); // std::unique_ptr<AudioVo
 - MP3·OGG가 아닌 음원, 길이가 적혀 있지 않은 음원, 1배가 아닌 `PrepareTimeStretch`는 통째로 푼다.
 - 칸 길이는 `AudioConfig::streamBlockSeconds`다(시험에서만 줄인다).
 - 샘플이 모자라 무음이 나간 횟수는 Clip을 놓을 때 `AudioSystem::TakeRecords`로 알린다.
+- 파일의 reader를 만드는 함수는 `AudioConfig::streamReaderOpener`다. 비어 있으면 `OpenSeekablePcm`이다
+  (시험에서만 바꾼다: 원하는 자리에서 디코딩이 멈추는 reader를 준다).
 
 ## SceneGameClient 공통 재생 관리
 
