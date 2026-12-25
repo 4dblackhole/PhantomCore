@@ -32,7 +32,8 @@
 
 - `VideoFileWriter`가 자기 스레드에서 Windows의 H.264·AAC 인코더(Media Foundation)로 쓴다. 그래픽카드 인코더는 쓰지 않는다.
 - 프레임(`AddFrame`, 두 그림을 섞는 `AddMixedFrame`)과 소리(`AddSound`, 스테레오)를 재생 순서대로 준다. 한 프레임의 소리를 그 프레임보다
-  먼저 준다. `TakesFrame`이 false면 기다린다(대기 프레임 `MaxWaitingFrames`).
+  먼저 준다. `TakesFrame`이 false면 기다린다(대기 프레임 `MaxWaitingFrames`). 파일이 끝난 뒤(실패 포함)에는 늘 true이고 준 프레임은 버린다.
+- 소리는 스테레오 frame 단위로 준다. 샘플 수가 홀수면 계약 위반이다.
 - 완료된 그림만 받는다. 크기는 `VideoFileSettings::size`와 같아야 한다. H.264는 짝수 크기만 담으므로 홀수 변은 마지막 줄을 버린다.
 - 색은 영상 범위(16~235)이고 세로 720 이상이면 BT.709, 그보다 작으면 BT.601이다. Windows 인코더가 어느 쪽인지 파일에 적지 않아
   재생기가 이 관례로 고르기 때문이다. 소리는 AAC 192 kbps다.
