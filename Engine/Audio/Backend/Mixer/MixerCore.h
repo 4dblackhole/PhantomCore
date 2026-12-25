@@ -1,13 +1,16 @@
 #pragma once
 // Audio feature (mixer backend, internal): what the backend's clips, voices and buses share.
 
+#include "Decode/BackgroundRelease.h"
 #include "Mixer/AudioMixer.h"
+#include "Mixer/PcmWindow.h"
 #include "System/AudioPlayback.h"
 
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -20,7 +23,8 @@ inline constexpr std::string_view MixerBackendGoneMessage = "The audio backend w
 class MixerCore final
 {
 public:
-    explicit MixerCore(const AudioMixerLimits& limits);
+    // streamBlockSeconds: AudioConfig's, for the clips that are read in blocks.
+    MixerCore(const AudioMixerLimits& limits, double streamBlockSeconds);
     MixerCore(const MixerCore&) = delete;
     MixerCore& operator=(const MixerCore&) = delete;
 
@@ -39,6 +43,22 @@ public:
     // Once per update: takes ended voices back from the mixer and lets go of their sources.
     void Collect();
 
+    [[nodiscard]] double StreamBlockSeconds() const noexcept { return streamBlockSeconds_; }
+    // A window a clip plays from; it is forgotten when the clip and its voices are gone.
+    void AddWindow(const std::shared_ptr<PcmWindow>& window) { windows_.push_back(window); }
+    // For an output that mixes faster than time passes: returns once the windows hold what the next blocks read, so
+    // no block is mixed before its samples are there.
+    void WaitForWindows();
+
+    // Destroys the value on another thread: large PCM, or a file that is still being decoded.
+    template <class Value> void Release(Value value) noexcept { release_.Take(std::move(value)); }
+    // Waits until everything given to Release so far is gone, and the files it read are closed.
+    void FinishReleases() { release_.WaitUntilIdle(); }
+
+    // A line for the engine record.
+    void Record(std::string line) { records_.push_back(std::move(line)); }
+    [[nodiscard]] std::vector<std::string> TakeRecords() { return std::exchange(records_, {}); }
+
 private:
     struct Playing
     {
@@ -51,6 +71,11 @@ private:
     AudioMixer mixer_;
     // By voice slot.
     std::vector<Playing> playing_;
+    double streamBlockSeconds_;
+    // Observed: each clip shares its window with its voices.
+    std::vector<std::weak_ptr<PcmWindow>> windows_;
+    std::vector<std::string> records_;
+    BackgroundRelease release_;
 };
 
 // A bus of the mixer backend. Destroying it leaves its voices and child buses playing under the master bus.

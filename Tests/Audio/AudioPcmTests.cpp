@@ -388,14 +388,23 @@ namespace
         const bool ended = events[1].end && events[1].end->outcome == BackgroundWorkOutcome::Succeeded;
         Require(ended && events[1].threadId != GetCurrentThreadId(), "It succeeds on a thread of its own.");
     }
-    void VerifyPlayback(const std::filesystem::path& path, const PcmProbe& pcm)
+    // Both backends keep the same promises.
+    struct Backend
     {
+        const char* name;
+        AudioBackendFactory system;
+        AudioClipBackendFactory clip;
+    };
+    constexpr Backend Backends[]{{"FMOD", CreateFmodAudioBackend, CreateFmodAudioClipBackend},
+                                 {"mixer", CreateMixerAudioBackend, CreateMixerAudioClipBackend}};
 
+    void VerifyPlaybackOn(const Backend& backend, const std::filesystem::path& path, const PcmProbe& pcm)
+    {
         AudioSystem audio;
         AudioConfig config;
         config.preferredBackend = AudioOutputBackend::NoSound;
         std::string error;
-        Require(Done(audio.Initialize(config, CreateFmodAudioBackend, CreateFmodAudioClipBackend), error), error);
+        Require(Done(audio.Initialize(config, backend.system, backend.clip), error), error);
         for (double speed : {0.5, 1.5, 2.0})
         {
             auto clip = Made(audio.LoadSound(path, AudioLoadMode::StreamAsyncAccurate), error);
@@ -455,6 +464,12 @@ namespace
         auto cancelled = Made(audio.LoadSound(path, AudioLoadMode::StreamAsyncAccurate), error);
         audio.RetireClip(std::move(cancelled));
         audio.Shutdown();
+        std::cout << "Playback on the " << backend.name << " backend passed.\n";
+    }
+    void VerifyPlayback(const std::filesystem::path& path, const PcmProbe& pcm)
+    {
+        for (const Backend& backend : Backends)
+            VerifyPlaybackOn(backend, path, pcm);
     }
 }
 

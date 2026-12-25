@@ -170,4 +170,10 @@
     <ClCompile Include="Output\Wasapi\WasapiSharedOutput.cpp"><Filter>Output\Wasapi</Filter></ClCompile>
     <ClCompile Include="Output\Wasapi\WasapiSharedStream.cpp"><Filter>Output\Wasapi</Filter></ClCompile>
   </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Mixer\PcmWindow.h"><Filter>Mixer</Filter></ClInclude>
+    <ClCompile Include="Mixer\PcmWindow.cpp"><Filter>Mixer</Filter></ClCompile>
+    <ClInclude Include="Mixer\PcmSupply.h"><Filter>Mixer</Filter></ClInclude>
+    <ClCompile Include="Mixer\PcmSupply.cpp"><Filter>Mixer</Filter></ClCompile>
+  </ItemGroup>
 </Project>

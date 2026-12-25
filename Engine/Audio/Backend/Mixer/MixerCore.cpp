@@ -1,10 +1,20 @@
 #include "Backend/Mixer/MixerCore.h"
 
+#include <chrono>
+#include <thread>
 #include <utility>
 
 namespace PhantomCore
 {
-MixerCore::MixerCore(const AudioMixerLimits& limits) : mixer_(limits), playing_(limits.voices)
+namespace
+{
+    // Seconds of source a window must hold before a block that does not wait for time is mixed: many blocks, at any
+    // pitch, and well inside the window.
+    constexpr double SecondsAhead = PcmWindow::WindowSeconds / 4.0;
+}
+
+MixerCore::MixerCore(const AudioMixerLimits& limits, const double streamBlockSeconds)
+    : mixer_(limits), playing_(limits.voices), streamBlockSeconds_(streamBlockSeconds)
 {
 }
 
@@ -46,8 +56,30 @@ void MixerCore::Collect()
     mixer_.Collect();
     for (Playing& playing : playing_)
     {
-        if (playing.source != nullptr && !mixer_.IsVoiceLive(playing.voice))
-            playing.source.reset();
+        if (playing.source == nullptr || mixer_.IsVoiceLive(playing.voice))
+            continue;
+        // The clip is gone: this was the last hold on what may be a whole song.
+        if (playing.source.use_count() == 1)
+            Release(std::move(playing.source));
+        playing.source.reset();
+    }
+}
+
+void MixerCore::WaitForWindows()
+{
+    std::erase_if(windows_, [](const std::weak_ptr<PcmWindow>& window) { return window.expired(); });
+    for (const std::weak_ptr<PcmWindow>& observed : windows_)
+    {
+        const std::shared_ptr<PcmWindow> window = observed.lock();
+        if (window == nullptr)
+            continue;
+        const auto ahead = static_cast<std::uint64_t>(SecondsAhead * window->SampleRate());
+        // A file that stops decoding gives no more: its window is closed then.
+        while (!window->WhyClosed() && !window->IsAhead(ahead))
+        {
+            window->Wake();
+            std::this_thread::sleep_for(std::chrono::microseconds{100});
+        }
     }
 }
 

@@ -45,6 +45,7 @@ public:
     void Update() override;
     void Shutdown() noexcept override;
     [[nodiscard]] std::vector<std::string> TakeRecords() override;
+    void FinishReleases() override;
     [[nodiscard]] std::string_view Name() const noexcept override;
     [[nodiscard]] AudioOutputBackend RequestedOutput() const noexcept override;
     [[nodiscard]] AudioOutputBackend ActiveOutput() const noexcept override;

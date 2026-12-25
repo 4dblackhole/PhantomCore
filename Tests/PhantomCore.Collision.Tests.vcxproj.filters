@@ -115,4 +115,8 @@
     <ClInclude Include="Audio\WasapiOutputTests.h"><Filter>Audio</Filter></ClInclude>
     <ClCompile Include="Audio\WasapiOutputTests.cpp"><Filter>Audio</Filter></ClCompile>
   </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Audio\MixerStreamTests.h"><Filter>Audio</Filter></ClInclude>
+    <ClCompile Include="Audio\MixerStreamTests.cpp"><Filter>Audio</Filter></ClCompile>
+  </ItemGroup>
 </Project>

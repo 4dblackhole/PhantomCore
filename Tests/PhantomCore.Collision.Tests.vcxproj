@@ -188,4 +188,8 @@
     <ClInclude Include="Audio\WasapiOutputTests.h" />
     <ClCompile Include="Audio\WasapiOutputTests.cpp" />
   </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Audio\MixerStreamTests.h" />
+    <ClCompile Include="Audio\MixerStreamTests.cpp" />
+  </ItemGroup>
 </Project>

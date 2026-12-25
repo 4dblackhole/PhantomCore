@@ -19,6 +19,7 @@
 #include "Audio/AudioMixerTests.h"
 #include "Audio/AudioOutputTests.h"
 #include "Audio/DeviceSampleWriterTests.h"
+#include "Audio/PcmWindowTests.h"
 #include "Audio/SampleChannelRingTests.h"
 #include "Audio/SharedBufferTimelineTests.h"
 #include "Collision/CollisionTests.h"
@@ -62,7 +63,7 @@ int main(int argc, char** argv)
         return RunContractCase(argv[2]);
     const int cpuResult = TestCollisionAndVisual2D();
     const int audioResult = TestAudioMixerClockEstimator() + TestSampleChannelRing() + TestAudioMixer() + TestAudioMixerStress() + TestAudioOutputs() +
-                            TestDeviceSampleWriter() + TestSharedBufferTimeline();
+                            TestDeviceSampleWriter() + TestSharedBufferTimeline() + TestPcmWindow();
     const int renderingResult = TestRenderSchedule() + TestWindowFrontWatch() + TestImageMipChain() + TestImageFit() + TestImageFileDecoding() + TestImageReadQueue() +
                                 TestImageFileEncoding() +
                                 TestReleasedImageCache() + TestFrameFence() + TestImageLeases() + TestBorrowed() + TestScopeGuard() + TestContractFailure() + TestWin32Resources() + TestRawKeys();

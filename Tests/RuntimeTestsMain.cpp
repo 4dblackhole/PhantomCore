@@ -20,6 +20,7 @@
 #include "App/ImageReadbackTests.h"
 #include "App/VideoExportTests.h"
 #include "Audio/MixerBackendTests.h"
+#include "Audio/MixerStreamTests.h"
 #include "App/SceneManagerTests.h"
 #include "App/Visual2DPixelTests.h"
 #include "App/PixelImageTests.h"
@@ -92,6 +93,8 @@ int main(int argc, char** argv)
         return TestSampleChannels();
     if (argc == 2 && std::string_view(argv[1]) == "--audio-clock")
         return TestAudioClockSnapshot();
+    if (argc == 2 && std::string_view(argv[1]) == "--mixer-streams")
+        return TestMixerStreams();
     if (argc == 2 && std::string_view(argv[1]) == "--wasapi-output")
         return TestWasapiOutput();
     if (argc == 2 && std::string_view(argv[1]) == "--window-control")

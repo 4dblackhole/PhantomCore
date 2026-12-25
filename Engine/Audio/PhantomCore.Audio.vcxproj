@@ -166,4 +166,10 @@
     <ClCompile Include="Output\Wasapi\WasapiSharedOutput.cpp" />
     <ClCompile Include="Output\Wasapi\WasapiSharedStream.cpp" />
   </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Mixer\PcmWindow.h" />
+    <ClCompile Include="Mixer\PcmWindow.cpp" />
+    <ClInclude Include="Mixer\PcmSupply.h" />
+    <ClCompile Include="Mixer\PcmSupply.cpp" />
+  </ItemGroup>
 </Project>

@@ -174,10 +174,10 @@ Client가 쓰는 API(`AudioClip`·`AudioVoice`·`AudioBus`·clock snapshot)는 �
 | --- | --- |
 | output | `Offline`, `NoSound`만 있다. 장치 output 요청은 이유와 함께 거절해 fallback이 `NoSound`에서 끝난다 |
 | 장치 목록 | 비어 있다. `SetOutputDriver`는 거절한다 |
-| Clip | 로드 방식과 상관없이 통째로 디코딩해 메모리에 둔다(`StreamAsyncBuffered`도). 디코딩·속도 변환·취소는 FMOD 경로와 같은 worker(`PcmSourceLoad`)다 |
+| Clip | `StreamAsyncBuffered`는 [칸 단위로 읽고](#자체-믹서의-칸-단위-읽기), 나머지는 로드 방식과 상관없이 통째로 디코딩해 메모리에 둔다. 디코딩·속도 변환·취소는 FMOD 경로와 같은 worker(`PcmSourceLoad`, `PcmBlockStream`)다 |
 | Sample voice의 `Restart` | 새 mixer voice를 시작하고 앞의 꼬리는 계속 울린다(`SampleChannelRing`, 두 자리) |
 | Stream voice의 `Restart` | 같은 mixer voice의 위치를 옮긴다. 앞의 위치는 끊긴다. 믹서에서 막 끝난 voice(다음 update 전)의 다시 시작도 소리가 난다 |
-| 한 stream clip의 두 번째 `Play` | 새 voice로 함께 울린다 |
+| 한 stream clip의 두 번째 `Play` | 새 voice로 함께 울린다. `StreamAsyncBuffered`는 앞의 voice가 끝난다(FMOD와 같다) |
 | Clip 해제 | 그 clip의 소리를 멈춘다(64 프레임으로 줄인 뒤) |
 | effect | `AddEffect`가 이유와 함께 거절한다 |
 | output이 바뀔 때 | voice·bus·clock이 이어진다. 바뀌는 동안 흐른 시간만큼 건너뛰고, 일시정지된 voice는 그대로다([stream이 바뀔 때](AudioOutput.md#stream이-바뀔-때)) |
@@ -187,6 +187,26 @@ Client가 쓰는 API(`AudioClip`·`AudioVoice`·`AudioBus`·clock snapshot)는 �
 | 백엔드 종료 뒤 | 남은 Clip·Voice·Bus의 호출은 이유를 돌려주고 아무것도 하지 않는다 |
 
 섞는 규칙(ramp 64 프레임, 일시정지, 끝 clock, 건너뜀, 채널, 리샘플)은 [AudioOutput](AudioOutput.md#믹서)에 있다.
+
+### 자체 믹서의 칸 단위 읽기
+
+`StreamAsyncBuffered`의 규칙([위](#streamasyncbuffered): 칸 길이, `Ready`가 되는 때, 칸 밖 이동, 통째로 푸는 경우)은 FMOD 경로와 같다.
+다른 것은 믹서가 칸을 읽는 길이다. `PcmBlockStream`은 lock을 쓰므로 믹서 스레드는 그것을 직접 읽지 않는다.
+
+```text
+PcmBlockStream(칸 두 개, lock) → PcmSupply(공급 스레드) → PcmWindow(약 2초, lock 없음) → 믹서 스레드
+```
+
+- `PcmWindow`는 음원의 약 2초를 4096 프레임짜리 조각으로 담는다. 믹서가 읽는 자리를 따라가고, 바로 앞 조각 하나도 남겨 둔다.
+- 공급 스레드는 clip마다 하나다. 10 ms마다, 그리고 시작·이동 때 바로 깨어 모자란 조각을 복사한다.
+- 조각을 바꿀 때는 먼저 그 자리를 비우고, 그것을 보았을 수 있는 읽기가 끝나기를 공급 스레드가 기다린다. 믹서 스레드는 기다리지 않는다.
+- `Play`와 `Restart`는 그 자리의 첫 조각 4개가 창에 담기면 시작한다. 그때까지 `PreparationState`가 `Loading`이고 앞의 소리는 멈춰 있다.
+  기다리는 동안의 `SetPaused`·`SetVolume`·`SetPitch`·`SetDelay`는 그 시작에 적용된다. 막 `Ready`가 된 clip을 처음부터 재생하면 바로 시작한다.
+- 건너뛰기(`skippedFrames`)가 창 안이면 무음 없이 이어진다. 창을 벗어나면 공급 스레드가 다음에 깰 때까지 무음이고, 칸 안이면 수십 ms다.
+- 읽을 조각이 없으면 무음이고 위치는 계속 간다. 무음이 이어진 구간을 한 번으로 세어 clip을 놓을 때 `AudioSystem::TakeRecords`로 알린다.
+- 실시간이 아닌 출력(`Offline`)은 블록을 섞기 전에 창이 0.5초 앞까지 찰 때까지 `Update`가 기다린다. 아무리 빨리 섞어도 빈 소리가 없다.
+- clip을 놓으면 파일과 칸은 `MixerCore`의 해제 스레드로 가고, 창은 믹서가 소리를 줄여 끝낼 때까지만 남는다.
+  `ReleaseRetiredClips`가 돌아오면 파일이 닫혀 있다.
 
 ## 공통 PCM 시간축
 
@@ -229,4 +249,4 @@ FMOD clip도 이 PCM을 쓴다.
 ## 검증
 
 `PhantomCore.Collision.Tests`의 기본 실행(`TestManagedPlayback`, `TestAudioMixerClockEstimator`)과 `--audio-clock`,
-`--audio-pcm`, `--pcm-blocks`, `--block-playback`, `--mixer-backend`([Testing.md](Testing.md)). 실제 장치 청취는 자동 검사가 아니다.
+`--audio-pcm`, `--pcm-blocks`, `--block-playback`, `--mixer-backend`, `--mixer-streams`([Testing.md](Testing.md)). 실제 장치 청취는 자동 검사가 아니다.

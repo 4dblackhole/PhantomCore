@@ -235,4 +235,9 @@
     <ClCompile Include="..\Engine\Audio\Output\Wasapi\DeviceSampleWriter.cpp" />
     <ClCompile Include="..\Engine\Audio\Output\Wasapi\SharedBufferTimeline.cpp" />
   </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Audio\PcmWindowTests.h" />
+    <ClCompile Include="Audio\PcmWindowTests.cpp" />
+    <ClCompile Include="..\Engine\Audio\Mixer\PcmWindow.cpp" />
+  </ItemGroup>
 </Project>

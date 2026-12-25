@@ -1,6 +1,8 @@
 #include "Backend/Mixer/MixerAudioBackend.h"
 
 #include <algorithm>
+#include <cmath>
+#include <iterator>
 #include <utility>
 
 #include <Windows.h>
@@ -47,9 +49,12 @@ std::optional<std::string> MixerAudioBackend::Initialize(const AudioConfig& conf
         return invalid;
     if (config.dspBufferLength == 0 || config.dspBufferCount <= 0)
         return "DSP buffer length and count must be positive.";
+    if (!std::isfinite(config.streamBlockSeconds) || config.streamBlockSeconds <= 0)
+        return "The length of a stream block must be positive.";
 
     core_ = std::make_shared<MixerCore>(
-        AudioMixerLimits{.voices = static_cast<std::uint32_t>(std::max(config.maxVirtualChannels, 1))});
+        AudioMixerLimits{.voices = static_cast<std::uint32_t>(std::max(config.maxVirtualChannels, 1))},
+        config.streamBlockSeconds);
     requested_ = config.preferredBackend;
     requestedRate_ = config.sampleRate;
     bufferLength_ = config.dspBufferLength;
@@ -66,6 +71,8 @@ void MixerAudioBackend::Update()
 {
     if (output_ == nullptr)
         return;
+    if (!stream_.realTime)
+        core_->WaitForWindows();
     // Deviceless outputs are never lost; reopening a lost device belongs to the outputs that have one.
     AudioOutputChanges changes = output_->Update();
     if (changes.lost)
@@ -84,7 +91,16 @@ void MixerAudioBackend::Shutdown() noexcept
 
 std::vector<std::string> MixerAudioBackend::TakeRecords()
 {
-    return std::exchange(records_, {});
+    std::vector<std::string> records = std::exchange(records_, {});
+    if (core_ != nullptr)
+        std::ranges::move(core_->TakeRecords(), std::back_inserter(records));
+    return records;
+}
+
+void MixerAudioBackend::FinishReleases()
+{
+    if (core_ != nullptr)
+        core_->FinishReleases();
 }
 
 std::string_view MixerAudioBackend::Name() const noexcept

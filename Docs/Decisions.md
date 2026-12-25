@@ -95,6 +95,9 @@
 - **ENG-06.11** 건너뛴 프레임은 그 블록 전부터 울리던 voice만 옮긴다. clock을 준 변경은 clock대로 간다(시작 clock이 건너뛴 사이면 지난 만큼
   들어간 위치). clock 없는 시작과 재개는 건너뛴 뒤에 시작하고, 일시정지된 voice는 움직이지 않는다. 명령을 먼저 적용하고 건너뛰는 순서는
   clock을 준 변경이 건너뜀과 같은 블록에 와도 clock과 맞게 하려는 것이다. 차트처럼 시계와 맞아야 하는 쪽은 시작 clock을 준다.
+- **ENG-06.15** (구현 선택) 칸 단위로 읽는 음원은 lock을 쓰는 `PcmBlockStream`을 믹서 스레드가 직접 읽지 않는다. clip마다 하나인 공급 스레드가
+  약 2초짜리 창(`PcmWindow`)에 옮겨 담고 믹서는 창만 읽는다. 한 clip의 느린 디코딩이 다른 clip의 공급을 막지 않게 하고, 수명을 clip과 같게 하려는 것이다.
+  실시간이 아닌 출력은 창이 찰 때까지 `Update`가 기다린다.
 
 상세: [Visual2DArchitecture](Visual2DArchitecture.md), [AudioPlayback](AudioPlayback.md), [AudioOutput](AudioOutput.md#자체-믹서와-출력).
 

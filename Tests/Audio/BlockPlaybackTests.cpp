@@ -89,7 +89,8 @@ namespace
     };
     // Plays the source from its start into the silent device, whose mixer runs in real time at the source's rate.
     Played Play(const std::filesystem::path& path, const Source& source, const AudioLoadMode mode, const float pitch,
-                const double realSeconds)
+                const double realSeconds, const AudioBackendFactory backend = CreateFmodAudioBackend,
+                const AudioClipBackendFactory clipBackend = CreateFmodAudioClipBackend)
     {
         MixTap tap(source.channels, static_cast<std::size_t>(realSeconds * source.rate));
         AudioSystem audio;
@@ -99,7 +100,7 @@ namespace
         config.streamBlockSeconds = BlockSeconds;
         config.mixObserver = &tap;
         std::string error;
-        Require(Done(audio.Initialize(config, CreateFmodAudioBackend, CreateFmodAudioClipBackend), error), error);
+        Require(Done(audio.Initialize(config, backend, clipBackend), error), error);
         const auto until = [&](const auto& reached) {
             while (!reached())
             {
@@ -194,6 +195,12 @@ int TestBlockPlayback(const char* const path)
         RequireNoRecords(blocks);
         // Read faster, the blocks change places more often; the resampled mix has no source to be compared with.
         RequireNoRecords(Play(file, source, AudioLoadMode::StreamAsyncBuffered, FastPitch, FastSeconds / FastPitch));
+        const Played mixer = Play(file, source, AudioLoadMode::StreamAsyncBuffered, 1.0F, PlayedSeconds,
+                                  CreateMixerAudioBackend, CreateMixerAudioClipBackend);
+        VerifySame(mixer, source, "The mixer backend's blocks");
+        RequireNoRecords(mixer);
+        RequireNoRecords(Play(file, source, AudioLoadMode::StreamAsyncBuffered, FastPitch, FastSeconds / FastPitch,
+                              CreateMixerAudioBackend, CreateMixerAudioClipBackend));
         std::cout << "Block playback passed.\n";
         return 0;
     }

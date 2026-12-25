@@ -20,6 +20,7 @@
     <CorePublicHeader Include="Engine\Audio\Output\Wasapi\SharedBufferTimeline.h" />
     <CorePublicHeader Include="Engine\Audio\Output\Wasapi\WasapiSharedOutput.h" />
     <CorePublicHeader Include="Engine\Audio\Mixer\AudioMixer.h" />
+    <CorePublicHeader Include="Engine\Audio\Mixer\PcmWindow.h" />
     <CorePublicHeader Include="Engine\Audio\System\SampleChannelRing.h" />
     <CorePublicHeader Include="Engine\Audio\System\AudioPlayback.h" />
     <CorePublicHeader Include="Engine\Audio\System\AudioMixerClock.h" />

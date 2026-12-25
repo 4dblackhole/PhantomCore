@@ -180,4 +180,9 @@
     <ClCompile Include="..\Engine\Audio\Output\Wasapi\DeviceSampleWriter.cpp"><Filter>Engine\Audio\Output\Wasapi</Filter></ClCompile>
     <ClCompile Include="..\Engine\Audio\Output\Wasapi\SharedBufferTimeline.cpp"><Filter>Engine\Audio\Output\Wasapi</Filter></ClCompile>
   </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Audio\PcmWindowTests.h"><Filter>Audio</Filter></ClInclude>
+    <ClCompile Include="Audio\PcmWindowTests.cpp"><Filter>Audio</Filter></ClCompile>
+    <ClCompile Include="..\Engine\Audio\Mixer\PcmWindow.cpp"><Filter>Engine\Audio\Mixer</Filter></ClCompile>
+  </ItemGroup>
 </Project>

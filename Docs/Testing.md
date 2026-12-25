@@ -15,7 +15,7 @@
   한도(voice 256, 명령 큐), `Render`의 heap 사용 0(시험 프로그램의 `operator new`가 셈, `TestAllocations`), Client 스레드를 임의 지점에서 멈춘 채 `Render`,
   짧은 스트레스(voice 256개 가득, 명령 큐 가득, 같은 소리를 블록마다 다시 시작)와 블록 하나에 걸린 시간 출력),
   장치 없는 출력(`AudioOutputTests`: `AudioOutputPacer`, stream 사이에 흐른 시간(`AudioStreamHandover`), Offline, NoSound, 출력 스레드가 믹서를 부름),
-  WASAPI 출력의 장치 소리 형식(`DeviceSampleWriterTests`: 1·2·4·6채널, float·16·24·32비트, 반올림·넘침·NaN), 공유 버퍼의 빈 길이와 지연(`SharedBufferTimelineTests`: 가짜 오디오 엔진 6가지에서 멈춤 2,000번씩(대기·`Render`·쓰기 직전)이 실제 무음과 같음, 재생 중 주기 바뀜), `RenderSchedule`,
+  WASAPI 출력의 장치 소리 형식(`DeviceSampleWriterTests`: 1·2·4·6채널, float·16·24·32비트, 반올림·넘침·NaN), 스트림의 창(`PcmWindowTests`: 원본과 같은 샘플, 자리 따라가기, 끊긴 앞 소리, 모자란 구간 세기, 두 스레드가 부딪는 읽기 2초, 건너뛴 뒤 무음의 길이, 읽기의 heap 사용 0), 공유 버퍼의 빈 길이와 지연(`SharedBufferTimelineTests`: 가짜 오디오 엔진 6가지에서 멈춤 2,000번씩(대기·`Render`·쓰기 직전)이 실제 무음과 같음, 재생 중 주기 바뀜), `RenderSchedule`,
   그림 밉 사슬(단계 크기·바이트, 면적 평균, 홀수 변, 알파 가중 색, 투명 가장자리, 알파 0 칸의 색 유지, 반올림, 작은 버퍼 거부), 필요 크기로 읽기(크기 단계,
   디코드 크기, 단계를 맡는 그림), 그림 파일 디코드(`ImageFileDecodingTests`: 단계별 크기와 줄임 표시, 알파 8 색조 유지,
   투명 가장자리 색, 없는 파일, 파일의 크기·수정 시각을 픽셀과 함께 돌려줌, 헤더로 미리 아는 크기·줄임·단계 수가 디코드 결과와 같음,
@@ -81,11 +81,12 @@ msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=Debug
 | `--thrown-exceptions` | `ThrownExceptionWatch` 계수·기록 |
 | `--crash-dump` | 자식 프로세스를 여섯 방법으로 죽여 덤프·통지 확인(noexcept 함수 안의 메모리 부족 → `std::terminate` 포함), 보관 한도, 크래시 원인 글(덤프 comment·통지, 처음 글만), 검사하는 구성(Debug·QA)의 빌림 위반 원인. 임시 폴더 사용 |
 | `--pcm-blocks [경로]` | 칸으로 나눠 푼 PCM이 통째로 푼 것과 샘플까지 같은지, 이동·멈춤·해제, `BackgroundRelease::WaitUntilIdle`이 넘긴 값이 모두 없어진 뒤 돌아옴(200회) |
-| `--block-playback [경로]` | 칸 단위 실제 재생이 원본과 샘플까지 같은지, 2배속. 30초쯤 |
+| `--block-playback [경로]` | 칸 단위 실제 재생이 원본과 샘플까지 같은지, 2배속. FMOD와 자체 믹서 백엔드. 1분 반쯤 |
 | `--sample-channels` | 샘플 voice의 다시 시작: 소리 끝 ±8 ms를 0.25 ms씩 훑어 아직 재생 중일 때 다시 시작하면 모두 울림(채널을 되감으면 빠짐), 1~6번 시작에 울리는 채널 1·2·2·2·2·2(세 번째부터 가장 오래된 칸을 멈춤), 멈춤·일시정지·음량·피치가 앞 채널에도 닿음, 다시 시작의 피치·버스는 새 채널에만, 일시정지된 voice의 다시 시작은 멈춘 앞 꼬리를 남기지 않음, 위치를 지정한 일시정지 다시 시작은 새 채널만 붙잡음, 새 채널을 연 뒤 실패한 다시 시작은 그 채널을 멈춤, manager의 ID 하나와 앞 꼬리의 bus 보관, 스트림은 채널 하나, 다시 시작 3,000회와 한 번에 1,000회 뒤 채널 2개. NoSound 출력이라 소리가 나지 않음 |
-| `--audio-pcm [경로]` | PCM 디코딩·속도 변환, 반복 디코드, 비동기 Clip 로딩 취소(던진 예외 0개), 깨진 데이터(잘린 머리, ID3 크기, Ogg·MP3·Media Foundation 오류)와 PCM 없는 WAV가 디코더·seek reader·블록 스트림·Clip 모드마다 이유로 끝남(던진 예외 0개), `ReleaseRetiredClips` 뒤 바로 파일 이동·삭제(블록 재생·디코딩 중 Clip, 25회) |
+| `--audio-pcm [경로]` | PCM 디코딩·속도 변환, 반복 디코드, 비동기 Clip 로딩 취소(던진 예외 0개), 깨진 데이터(잘린 머리, ID3 크기, Ogg·MP3·Media Foundation 오류)와 PCM 없는 WAV가 디코더·seek reader·블록 스트림·Clip 모드마다 이유로 끝남(던진 예외 0개), `ReleaseRetiredClips` 뒤 바로 파일 이동·삭제(블록 재생·디코딩 중 Clip, 25회). 재생·취소·해제는 FMOD와 자체 믹서 백엔드에서 각각 |
 | `--offscreen-frames` | 창 밖의 프레임이 같은 크기의 창과 픽셀까지 같은지(겹친 Canvas, 반투명, 글자), 창 프레임 사이에 다른 크기로 400장, `Finish`가 모든 그림을 완료 |
 | `--mixer-backend [폴더]` | 자체 믹서 백엔드(`Offline`): 예약한 소리가 그 샘플에서 파일 값 그대로, voice 한도와 거절, 시작·정지 5천 번, 같은 소리 다시 시작 5천 번, clip 해제와 종료 뒤의 호출, 비동기 로드·속도 변환·취소, 장치 요청의 `NoSound` fallback, 믹서에서 막 끝난 stream voice를 update 없이 40번 다시 시작해 41번 모두 소리 남, output을 바꾸는 동안 600 ms가 흘러도 clock이 시스템 시계를 따르고 울리던 voice는 clock대로·일시정지된 voice는 제자리. 같은 재생 순서 15개를 FMOD와 이 백엔드로 섞어 차이(시작 샘플, dBFS)를 줄마다 출력하고, 같아야 하는 것(시작 프레임, 변화가 없는 구간, 같은 길이의 ramp)을 요구. 폴더를 주면 두 결과를 raw stereo float로 남김 |
+| `--mixer-streams` | 자체 믹서의 칸 단위 읽기(소리 없음, 칸 6초·음원 120초): `Offline`에서 가장 빨리 섞어도 모든 샘플이 원본과 같음, 2배속, 아무 자리로 다시 시작 300번이 그 자리의 샘플과 같음, 기다리는 동안 바꾼 설정, 두 번째 voice, clip을 놓은 뒤의 voice, 실시간으로 자리 옮기기 12번에 모자람 0, 여러 상태에서 놓은 clip 60개의 파일을 바로 옮김·핸들 수. 5분·15분 음원의 준비 시간·메모리·이동 시간을 FMOD와 나란히 출력(실패 조건 아님) |
 | `--offline-audio` | `Offline` output: `Update`마다 한 블록, 예약한 소리가 그 샘플에서 시작, 스냅샷이 섞은 길이를 셈, 다른 `AudioSystem`과 함께 실행 |
 | `--video-files [경로]` | MP4를 써서 다시 읽음: 프레임 수·첫 시각 0·색·섞은 프레임, 한 프레임 섬광과 클릭의 시각 차, 홀수 크기, 취소 20번 뒤 남는 파일 없음, 있는 파일 보존, 만들 수 없는 폴더, 창 크기별 속도. 경로를 주면 확인한 영상을 남김 |
 

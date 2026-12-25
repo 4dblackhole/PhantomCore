@@ -427,4 +427,10 @@
     <ClInclude Include="..\Math\DirectXMathBridge.h"><Filter>Math</Filter></ClInclude>
     <ClCompile Include="..\Math\Math.cpp"><Filter>Math</Filter></ClCompile>
   </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\Audio\Mixer\PcmWindow.h"><Filter>Audio\Mixer</Filter></ClInclude>
+    <ClCompile Include="..\Audio\Mixer\PcmWindow.cpp"><Filter>Audio\Mixer</Filter></ClCompile>
+    <ClInclude Include="..\Audio\Mixer\PcmSupply.h"><Filter>Audio\Mixer</Filter></ClInclude>
+    <ClCompile Include="..\Audio\Mixer\PcmSupply.cpp"><Filter>Audio\Mixer</Filter></ClCompile>
+  </ItemGroup>
 </Project>

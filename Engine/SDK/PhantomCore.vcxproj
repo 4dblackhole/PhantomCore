@@ -418,4 +418,10 @@
     <ClInclude Include="..\Math\DirectXMathBridge.h" />
     <ClCompile Include="..\Math\Math.cpp" />
   </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\Audio\Mixer\PcmWindow.h" />
+    <ClCompile Include="..\Audio\Mixer\PcmWindow.cpp" />
+    <ClInclude Include="..\Audio\Mixer\PcmSupply.h" />
+    <ClCompile Include="..\Audio\Mixer\PcmSupply.cpp" />
+  </ItemGroup>
 </Project>
