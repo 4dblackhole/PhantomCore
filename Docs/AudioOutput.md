@@ -78,13 +78,23 @@ NoSound는 버퍼를 가진 장치처럼 군다(`AudioOutputPacer`). 깰 때마�
 | voice가 없을 때 | Client가 요청한 rate(없으면 장치의 rate)로 연다. rate가 바뀌면 믹서가 처음부터 시작한다(시계 0) |
 | `SetSampleRate` | 늘 믹서를 처음부터 시작한다. `AudioSystem`은 Client가 clip·voice·bus를 가진 동안 이 호출을 거절한다 |
 | 요청과 다른 rate로 열린 출력 | 쓰지 않고 이유를 돌려준다. 쓰던 출력이 그대로 남는다 |
-| 바뀌는 동안 흐른 시간 | 앞 stream이 넘긴 마지막 프레임이 스피커에서 끝났을 때부터 새 stream의 첫 블록이 들릴 때까지를 건너뛴다(`AudioStreamHandover`). 이어서 틀었다면 그때 들렸을 곳에서 소리가 난다 |
-| 앞 stream의 버퍼에 남은 소리 | 버려진다. 새 stream은 믹서가 이어서 섞은 곳부터 내므로 들리는 위치가 그 길이만큼 앞으로 간다(WASAPI 기본 버퍼 약 20 ms, NoSound 100 ms까지). clock과 들리는 소리의 관계는 그대로라 clock으로 맞춘 것은 어긋나지 않는다 |
+| 들리는 시각 | clock 값 C의 소리가 들리는 시스템 시각(QPC)은 stream이 바뀌어도 같다(`AudioStreamHandover`). 시스템 시계로 가는 것(차트)이 소리와 어긋나지 않는다 |
+| 새 stream이 늦을 때 | 바뀌는 동안 흐른 시간, 지연이 더 긴 장치: 그만큼 건너뛴다. 이어서 틀었다면 그때 들렸을 곳에서 소리가 난다 |
+| 새 stream이 이를 때 | 앞 stream이 버퍼에 섞어 둔 소리는 닫을 때 버려진다(WASAPI 기본 버퍼 약 20 ms, NoSound 100 ms까지). 새 stream은 그만큼 무음을 내고 그동안 clock이 멈춘다. 지연이 더 짧은 장치로 갈 때도 같다 |
+| 지연을 어림하는 첫 블록들 | 새 stream이 0.25초를 재생한 뒤 한 번 더 맞춘다. 0.5 ms 넘게 어긋났으면 건너뛰거나 기다리고, 그보다 작으면 두되 다음 stream은 원래 자리에 맞춘다(쌓이지 않는다) |
 | 일시정지된 voice | 그 건너뜀으로 움직이지 않는다 |
 | Offline | 시계를 따르지 않으므로 앞뒤 stream 사이에 흐른 시간을 세지 않는다 |
 
-- 흐른 시간은 블록의 `performanceCounterTicks`와 `latencyFrames`로 센다. 출력은 `Start` 뒤 첫 블록의 `skippedFrames`를 0으로 준다.
-- 건너뛰면 엔진 기록에 `audio: … frames passed while the output changed` 한 줄을 남긴다.
+- 블록이 들리는 시각은 `performanceCounterTicks`에 `latencyFrames`를 더한 것이다. 출력은 `Start` 뒤 첫 블록의 `skippedFrames`를 0으로 준다.
+- 같은 stream 안에서는 그 stream의 블록이 말하는 자리를 따라간다(장치의 시계는 시스템 시계와 조금 다르게 간다). 맞추는 것은 stream이 바뀔 때뿐이다.
+- 기다린 뒤에는 clock 추정(`AudioMixerClockEstimator`)의 기록을 새로 시작한다. 멈춘 것을 모르는 기록은 추정을 멈춘 만큼 앞에 둔다.
+- 엔진 기록에 한 줄을 남긴다: 건너뛰면 `audio: … frames passed while the output changed`, 기다리면 `audio: the new output was … frames early`.
+
+| 값 | 크기 |
+| --- | --- |
+| 다시 맞추는 때 | stream 시작 뒤 0.25초 |
+| 그때 두는 어긋남 | 0.5 ms까지 |
+| 한 번에 기다리는 길이 | 2초까지 |
 
 ### 믹서 백엔드의 출력과 장치
 
@@ -133,6 +143,8 @@ WASAPI 공유·NoSound·Offline이다. `CreateMixerAudioBackendWith`는 다른 f
 | `audio: the output devices changed, N devices; still playing on <장치>` | 목록만 바뀜 |
 | `audio: no output opened (<이유>); the sound is mixed unheard until one does` | NoSound가 대신함 |
 | `audio: the output had nothing to play N times; M frames were skipped on the timeline` | 출력이 `skippedFrames`를 알림. 1초에 한 줄까지 |
+| `audio: … frames passed while the output changed; the timeline moved on by them` | 새 stream이 늦어 건너뜀 |
+| `audio: the new output was … frames early; it played silence while the timeline waited` | 새 stream이 일러 기다림. 기다림이 끝난 뒤 한 줄 |
 
 ### 믹서
 

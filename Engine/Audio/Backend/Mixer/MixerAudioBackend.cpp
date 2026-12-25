@@ -177,6 +177,13 @@ void MixerAudioBackend::Update()
     RecordStandstills();
     if (const std::uint64_t skipped = handoverFrames_.exchange(0, std::memory_order_relaxed); skipped != 0)
         records_.push_back("audio: " + std::to_string(skipped) + " frames passed while the output changed; the timeline moved on by them");
+    if (const std::uint64_t held = heldFrames_.exchange(0, std::memory_order_relaxed); held != 0)
+    {
+        records_.push_back("audio: the new output was " + std::to_string(held) + " frames early; it played silence while the timeline waited");
+        // The clock stood still for a while that the estimator's history knows nothing of: it would run ahead by
+        // the wait for as long as it remembers the blocks before.
+        clock_.Reset(stream_.sampleRate, TicksPerSecond());
+    }
     core_->Collect();
 }
 
@@ -475,19 +482,35 @@ std::variant<std::unique_ptr<IAudioBusBackend>, std::string> MixerAudioBackend::
 void MixerAudioBackend::Render(const AudioOutputBlock& block) noexcept
 {
     AudioMixer& mixer = core_->Mixer();
-    AudioOutputBlock timed = block;
     if (block.skippedFrames != 0)
     {
         standstills_.fetch_add(1, std::memory_order_relaxed);
         standstillFrames_.fetch_add(block.skippedFrames, std::memory_order_relaxed);
     }
-    if (const std::uint64_t passed = handover_.Take(block); passed != 0)
+    const AudioStreamJoin join = handover_.Take(block, mixer.Clock());
+    if (join.skippedFrames > block.skippedFrames)
+        handoverFrames_.fetch_add(join.skippedFrames - block.skippedFrames, std::memory_order_relaxed);
+    // A wait is told once it is over, as one.
+    waitedFrames_ += join.heldFrames;
+    if (join.heldFrames < block.frames && waitedFrames_ != 0)
     {
-        timed.skippedFrames += passed;
-        handoverFrames_.store(passed, std::memory_order_relaxed);
+        heldFrames_.fetch_add(waitedFrames_, std::memory_order_relaxed);
+        waitedFrames_ = 0;
     }
-    mixer.Render(timed);
-    clock_.RecordMixedBlock(block.performanceCounterTicks, mixer.Clock());
+
+    // While the timeline waits for its time the device gets silence and the clock stands still.
+    const std::size_t heldSamples = static_cast<std::size_t>(join.heldFrames) * AudioOutputChannels;
+    std::fill_n(block.samples.begin(), heldSamples, 0.0F);
+    if (join.heldFrames < block.frames)
+    {
+        AudioOutputBlock timed = block;
+        timed.samples = block.samples.subspan(heldSamples);
+        timed.frames = block.frames - join.heldFrames;
+        timed.skippedFrames = join.skippedFrames;
+        timed.latencyFrames = block.latencyFrames + join.heldFrames;
+        mixer.Render(timed);
+        clock_.RecordMixedBlock(block.performanceCounterTicks, mixer.Clock());
+    }
     latencyFrames_.store(block.latencyFrames, std::memory_order_relaxed);
     if (observer_ != nullptr)
         observer_->OnMixed(block.samples, AudioOutputChannels);
@@ -622,6 +645,7 @@ std::optional<std::string> MixerAudioBackend::StartOn(IAudioOutput& output, cons
     const std::int64_t ticksPerSecond = TicksPerSecond();
     clock_.Reset(stream.sampleRate, ticksPerSecond);
     handover_.Begin(stream.sampleRate, ticksPerSecond, stream.realTime);
+    waitedFrames_ = 0;
     return output.Start(*this);
 }
 
