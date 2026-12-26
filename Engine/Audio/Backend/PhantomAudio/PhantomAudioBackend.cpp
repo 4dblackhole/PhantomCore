@@ -28,6 +28,7 @@ namespace
     static_assert(SameKind(AudioOutputBackend::Asio, PhantomAudio::OutputKind::Asio));
     static_assert(SameKind(AudioOutputBackend::NoSound, PhantomAudio::OutputKind::NoSound));
     static_assert(SameKind(AudioOutputBackend::Offline, PhantomAudio::OutputKind::Offline));
+    static_assert(SameKind(AudioOutputBackend::WasapiExclusive, PhantomAudio::OutputKind::WasapiExclusive));
 
     [[nodiscard]] constexpr PhantomAudio::OutputKind KindOf(const AudioOutputBackend backend) noexcept
     {
@@ -342,6 +343,20 @@ std::optional<std::string> PhantomAudioBackend::SetOutputDriver(const int driver
     if (core_ == nullptr)
         return std::string(PhantomAudioGoneMessage);
     std::optional<std::string> failed = ReasonOf(core_->library.SetDevice(driverIndex));
+    Follow();
+    return failed;
+}
+
+bool PhantomAudioBackend::ExclusiveOutputHeld() const noexcept
+{
+    return core_ == nullptr || core_->library.ExclusiveHeld();
+}
+
+std::optional<std::string> PhantomAudioBackend::SetExclusiveOutputHeld(const bool held)
+{
+    if (core_ == nullptr)
+        return std::string(PhantomAudioGoneMessage);
+    std::optional<std::string> failed = ReasonOf(core_->library.SetExclusiveHeld(held));
     Follow();
     return failed;
 }

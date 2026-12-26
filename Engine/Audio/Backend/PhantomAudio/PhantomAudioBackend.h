@@ -79,6 +79,8 @@ public:
     [[nodiscard]] const std::vector<AudioDeviceInfo>& OutputDrivers() const noexcept override;
     [[nodiscard]] std::optional<int> ActiveDriverIndex() const noexcept override;
     [[nodiscard]] std::optional<std::string> SetOutputDriver(int driverIndex) override;
+    [[nodiscard]] bool ExclusiveOutputHeld() const noexcept override;
+    [[nodiscard]] std::optional<std::string> SetExclusiveOutputHeld(bool held) override;
     [[nodiscard]] std::optional<std::string> UseDefaultOutputDriver() override;
     [[nodiscard]] std::optional<int> RequestedSampleRate() const noexcept override;
     [[nodiscard]] int SampleRate() const noexcept override;

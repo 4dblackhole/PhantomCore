@@ -103,6 +103,8 @@ Client wWinMain → Run(unique_ptr<IGameClient>)
   Shutdown에서 관찰자를 먼저 버린다. `RenderContext`·`UpdateContext`는 프레임 밖에 보관하지 않는다.
 - `UpdateContext::cameToFront`는 창이 다른 프로그램 뒤에 있다가(다른 프로그램이 활성이거나 창이 최소화됨) 다시 앞으로 온 첫
   Update에서만 true다(`WindowFrontWatch`, 시작은 앞으로 셈). Client는 그때 밖에서 바뀐 파일을 다시 확인할 수 있다.
+- `UpdateContext::inBackground`는 창이 다른 프로그램 뒤에 있거나 최소화된 동안 참이다(`cameToFront`가 끝내는 구간). 앞에 있을 때만
+  쥐고 있을 것(혼자 쥔 오디오 장치)을 놓는 데 쓴다.
 - 창 크기는 `EngineServices::window`로 필요할 때 조회한다. 조회·알림 계약은 [창 크기 제어](WindowControl.md)에 있다.
 - Windows가 세션을 끝내면 main loop 도중에 `IGameClient::OnSessionEnding()`을 부른다. 그 뒤 `Shutdown` 없이 프로세스가 끝날 수
   있다([세션 종료](WindowControl.md#세션-종료)).

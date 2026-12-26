@@ -36,6 +36,9 @@ namespace
         {AudioOutputBackend::Offline, FMOD_OUTPUTTYPE_NOSOUND_NRT, "Offline"},
     }};
 
+    // FMOD's WASAPI output is the shared one.
+    constexpr std::string_view NoExclusiveOutputMessage = "FMOD has no WASAPI exclusive output.";
+
     // The Offline mixer's rate when none is asked for: it has no device whose rate it could take.
     constexpr int OfflineSampleRate = 48000;
 
@@ -172,6 +175,10 @@ std::optional<std::string> FmodAudioBackend::Initialize(
     if (config.dspBufferLength == 0 || config.dspBufferCount <= 0)
     {
         return "The FMOD DSP buffer length and count must be positive.";
+    }
+    if (config.preferredBackend == AudioOutputBackend::WasapiExclusive)
+    {
+        return std::string(NoExclusiveOutputMessage);
     }
 
     if (!std::isfinite(config.streamBlockSeconds) || config.streamBlockSeconds <= 0)
@@ -333,6 +340,10 @@ std::optional<std::string> FmodAudioBackend::SetOutputBackend(
     if (backend == requestedOutput_)
     {
         return std::nullopt;
+    }
+    if (backend == AudioOutputBackend::WasapiExclusive)
+    {
+        return std::string(NoExclusiveOutputMessage);
     }
 
     const AudioOutputBackend previousRequestedOutput = requestedOutput_;
