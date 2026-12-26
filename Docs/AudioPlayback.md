@@ -209,6 +209,7 @@ Client가 쓰는 API(`AudioClip`·`AudioVoice`·`AudioBus`·clock snapshot)는 �
 | 장치 시계의 느린 차이 | 장치의 stream에서 clock은 장치가 아니라 시스템 시계의 속도로 간다([장치 시계 맞추기](../Dependencies/PhantomAudio/Docs/Output.md#장치-시계-맞추기)). 그래서 한 블록에 clock이 블록 길이보다 한 프레임 더 가거나 덜 갈 때가 있다. `NoSound`와 `Offline`은 늘 블록 길이만큼 간다 |
 | sample rate 변경 | FMOD와 같이 Client의 Clip·Voice·Bus가 살아 있으면 `AudioSystem`이 거절한다. rate가 바뀌면 clock이 0에서 다시 시작한다 |
 | buffer 변경 | Client의 Clip·Voice·Bus가 살아 있어도 받는다. output을 다시 열고 voice·bus·clock이 이어진다([AudioOutput](AudioOutput.md#sample-rate와-dsp-buffer)) |
+| 한도를 넘는 장치 시계 | 1000 ppm을 넘게 다른 장치에서 소리를 제자리로 맞출지를 `AudioSystem::SetClockCorrection`으로 고른다. 소리를 쥔 채로 언제든 바꾸고, output을 바꿔도 남는다. 기본은 끔이고 `Initialize`마다 끔에서 시작한다. FMOD는 지원하지 않아 켜면 이유를 돌려준다(`SupportsClockCorrection`이 false) |
 | 건너뜀과 재개 | clock 없이 재개한 voice는 같은 블록의 건너뜀으로 움직이지 않는다. 시작 clock(`SetDelay`)을 주고 재개하면 clock대로 간다. 차트와 맞아야 하는 재생은 시작 clock을 준다 |
 | 한도 | voice는 `maxVirtualChannels`개. 모두 쓰이는 중이면 `Play`·`Restart`가 이유와 함께 실패한다 |
 | 백엔드 종료 뒤 | 남은 Clip·Voice·Bus의 호출은 이유를 돌려주고 아무것도 하지 않는다 |
