@@ -88,6 +88,9 @@ public:
     [[nodiscard]] std::uint64_t DspClock() const noexcept override;
     [[nodiscard]] AudioMixerClockEstimate EstimateDspClock(std::int64_t performanceCounterTicks) noexcept override;
     [[nodiscard]] std::uint32_t OutputLatencyFrames() const noexcept override;
+    [[nodiscard]] bool SupportsClockCorrection() const noexcept override { return true; }
+    [[nodiscard]] bool ClockCorrection() const noexcept override;
+    [[nodiscard]] std::optional<std::string> SetClockCorrection(bool corrects) override;
     [[nodiscard]] std::variant<std::unique_ptr<IAudioBusBackend>, std::string> CreateBus(
         std::string_view name, IAudioBusBackend* parent) override;
 

@@ -429,6 +429,19 @@ std::uint32_t PhantomAudioBackend::OutputLatencyFrames() const noexcept
     return core_ != nullptr ? core_->library.OutputLatencyFrames() : 0;
 }
 
+bool PhantomAudioBackend::ClockCorrection() const noexcept
+{
+    return core_ != nullptr && core_->library.CorrectsDrift();
+}
+
+std::optional<std::string> PhantomAudioBackend::SetClockCorrection(const bool corrects)
+{
+    if (core_ == nullptr)
+        return std::string(PhantomAudioGoneMessage);
+    core_->library.SetCorrectsDrift(corrects);
+    return std::nullopt;
+}
+
 std::variant<std::unique_ptr<IAudioBusBackend>, std::string> PhantomAudioBackend::CreateBus(
     const std::string_view name, IAudioBusBackend* const parent)
 {

@@ -874,6 +874,33 @@ namespace
         Require(refused.Initialize(config, CreateFmodAudioBackend, CreateFmodAudioClipBackend).has_value(),
                 "FMOD has no buffer length of its own to start with.");
     }
+
+    // Whether the sound is moved back to its time on a device whose clock is far off: PhantomAudio's to choose at any
+    // time, with sounds playing, and kept across outputs. FMOD has no such thing and says so.
+    void ClockCorrectionIsAChoice()
+    {
+        {
+            AudioSystem stopped;
+            Require(!stopped.SupportsClockCorrection() && stopped.SetClockCorrection(true).has_value(),
+                    "A system that was not initialized corrects nothing.");
+        }
+        for (const bool mixer : {false, true})
+        {
+            Rig rig;
+            Start(rig, mixer, AudioOutputBackend::NoSound, 8);
+            auto bus = rig.audio.CreateBus("Held", nullptr);
+            Require(std::holds_alternative<std::unique_ptr<AudioBus>>(bus), "A bus must be made.");
+            Require(!rig.audio.ClockCorrection(), "The correction is off until the program asks for it.");
+            Require(rig.audio.SupportsClockCorrection() == mixer, "Only PhantomAudio corrects a device's clock.");
+            const std::optional<std::string> refused = rig.audio.SetClockCorrection(true);
+            Require(refused.has_value() != mixer && rig.audio.ClockCorrection() == mixer, "It is turned on, or refused with a reason.");
+            Require(!refused || refused->find("FMOD") != std::string::npos, "The reason must name who refuses.");
+            Expect(rig.audio.SetOutputBackend(AudioOutputBackend::Offline), "to Offline");
+            Require(rig.audio.ClockCorrection() == mixer, "Another output keeps the choice.");
+            Expect(rig.audio.SetClockCorrection(false), "turn it off");
+            Require(!rig.audio.ClockCorrection(), "It can be turned off again.");
+        }
+    }
 }
 
 int TestMixerBackend(const char* const dumpFolder)
@@ -886,6 +913,7 @@ int TestMixerBackend(const char* const dumpFolder)
         NoSoundKeepsThePace();
         TheEstimatedClockBeginsAnewWithTheStream();
         TheBufferChangesUnderWhatPlays();
+        ClockCorrectionIsAChoice();
         StreamRestartAlwaysSounds();
         OutputChangeKeepsTheTimeline(false);
         OutputChangeKeepsTheTimeline(true);
