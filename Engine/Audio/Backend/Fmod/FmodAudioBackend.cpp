@@ -395,6 +395,13 @@ std::optional<std::string> FmodAudioBackend::SetOutputDriver(
     return std::nullopt;
 }
 
+std::optional<std::string> FmodAudioBackend::UseDefaultOutputDriver()
+{
+    // FMOD lists the system's default device first. It is the default of this moment: a later change of the system's
+    // default is not followed.
+    return SetOutputDriver(0);
+}
+
 std::optional<int> FmodAudioBackend::RequestedSampleRate() const noexcept
 {
     return requestedSampleRate_;

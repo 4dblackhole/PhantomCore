@@ -267,6 +267,15 @@ std::optional<std::string> AudioSystem::SetOutputDriver(
     return std::nullopt;
 }
 
+std::optional<std::string> AudioSystem::UseDefaultOutputDriver()
+{
+    if (backend_ == nullptr)
+    {
+        return "The audio system is not initialized.";
+    }
+    return backend_->UseDefaultOutputDriver();
+}
+
 std::optional<int> AudioSystem::RequestedSampleRate() const noexcept
 {
     return backend_ != nullptr ? backend_->RequestedSampleRate() : std::nullopt;
@@ -308,13 +317,26 @@ std::optional<std::string> AudioSystem::SetDspBufferSize(
     const std::uint32_t bufferLength,
     const int bufferCount)
 {
-    if (auto failed = CanRestartMixer())
-        return failed;
+    if (!ChangesDspBufferWhilePlaying())
+    {
+        if (auto failed = CanRestartMixer())
+            return failed;
+    }
     if (auto failed = backend_->SetDspBufferSize(
             bufferLength,
             bufferCount))
         return failed;
     return std::nullopt;
+}
+
+AudioBufferLengths AudioSystem::DspBufferLengths() const noexcept
+{
+    return backend_ != nullptr ? backend_->DspBufferLengths() : AudioBufferLengths{};
+}
+
+bool AudioSystem::ChangesDspBufferWhilePlaying() const noexcept
+{
+    return backend_ != nullptr && backend_->KeepsSoundsThroughBufferChange();
 }
 
 std::uint64_t AudioSystem::DspClock() const noexcept

@@ -75,6 +75,7 @@ public:
     [[nodiscard]] const std::vector<AudioDeviceInfo>& OutputDrivers() const noexcept override;
     [[nodiscard]] std::optional<int> ActiveDriverIndex() const noexcept override;
     [[nodiscard]] std::optional<std::string> SetOutputDriver(int driverIndex) override;
+    [[nodiscard]] std::optional<std::string> UseDefaultOutputDriver() override;
     [[nodiscard]] std::optional<int> RequestedSampleRate() const noexcept override;
     [[nodiscard]] int SampleRate() const noexcept override;
     [[nodiscard]] std::uint32_t DspBufferLength() const noexcept override;
@@ -82,6 +83,8 @@ public:
     [[nodiscard]] double EstimatedDspLatencyMilliseconds() const noexcept override;
     [[nodiscard]] std::optional<std::string> SetSampleRate(int sampleRate) override;
     [[nodiscard]] std::optional<std::string> SetDspBufferSize(std::uint32_t bufferLength, int bufferCount) override;
+    [[nodiscard]] AudioBufferLengths DspBufferLengths() const noexcept override;
+    [[nodiscard]] bool KeepsSoundsThroughBufferChange() const noexcept override { return true; }
     [[nodiscard]] std::uint64_t DspClock() const noexcept override;
     [[nodiscard]] AudioMixerClockEstimate EstimateDspClock(std::int64_t performanceCounterTicks) noexcept override;
     [[nodiscard]] std::uint32_t OutputLatencyFrames() const noexcept override;
