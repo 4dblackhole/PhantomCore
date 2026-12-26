@@ -62,6 +62,7 @@ FMOD 타입은 `Engine/Audio/Backend/Fmod` 안에만 있다. 재생·버스·효
 - clip은 디코드한 PCM을 라이브러리에 넘기고(`PcmMemory`), 라이브러리는 복사하지 않고 그 자리에서 읽는다. clip을 놓고 마지막 voice가
   끝난 뒤, 또는 백엔드가 끝날 때 라이브러리가 돌려주면 그때 메모리를 푼다.
 - 라이브러리가 블록마다 알리는 시각과 clock(`BlockObserver`)을 엔진의 `AudioMixerClockEstimator`가 받는다. clock이 멈춘 블록은 넣지 않는다.
+  stream의 종류에 맞는 섞는 방식(`AudioMixerWakes`)은 기록을 새로 시작할 때 알린다([하나의 DSP 기준 타임라인](AudioPlayback.md#하나의-dsp-기준-타임라인)).
 - 라이브러리의 `ClockEpoch`가 오르면(stream이 시작했거나 clock이 기다렸다) 추정기의 기록을 새로 시작한다. 백엔드는 라이브러리를 부른
   직후마다(`Update`, output·driver·rate·buffer 변경) 이것을 확인한다.
 - 라이브러리의 기록(`TakeRecords`)은 엔진 기록으로 간다. 라이브러리의 계약 위반은 프로그램의 `ReportContractFailure`로 간다.

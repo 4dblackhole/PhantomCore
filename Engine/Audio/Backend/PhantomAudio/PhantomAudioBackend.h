@@ -42,12 +42,16 @@ struct PhantomAudioCore final
 
 // What the library does (docs of its own: Dependencies/PhantomAudio/Docs): Automatic plays through WASAPI shared on
 // the system's default device and follows it; a lost device is opened again and NoSound stands in while nothing
-// opens; the clock, voices and buses go on across every change of stream, and the frame at a clock value is heard at
-// the same moment of the system clock whichever stream plays it.
+// opens; the clock, voices and buses go on across every change of stream, and a clock value is mixed at the same
+// moment of the system clock whichever stream plays it.
 //
 // What stays here: the engine's contracts over it (clips, voices, buses), and the clock estimator. The library tells
 // every mixed block (BlockObserver) and counts in ClockEpoch how often the clock's relation to the system clock began
 // anew; the estimator forgets its history then.
+//
+// A device's stream asks at every wake for the frames it played, NoSound and Offline for whole blocks; the estimator is
+// told which (AudioMixerWakes). Music is scheduled by the estimate and a sound that is played at once goes into the next
+// block: only a right estimate keeps the two together whatever the buffer.
 //
 // Initialize, Update, Shutdown and every setter run on one thread, the Client's; the library enters a COM apartment
 // there for the device outputs.
@@ -100,6 +104,8 @@ private:
     // After every call that can change the stream: starts the estimator's history anew when the library's clock
     // began anew, reads the devices and takes the library's records.
     void Follow();
+    // Starts the estimator's history anew for the stream that plays.
+    void ResetClockEstimate() noexcept;
     void ReadDevices();
 
     // Shared with nobody: clips, voices and buses observe it (weak_ptr) to know whether the backend still stands.

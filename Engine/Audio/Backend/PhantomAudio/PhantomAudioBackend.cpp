@@ -255,7 +255,7 @@ std::optional<std::string> PhantomAudioBackend::Initialize(const AudioConfig& co
     core_ = std::move(started);
     // The blocks mixed since the stream started were recorded before the estimator knew the rate: it starts anew.
     clockEpoch_ = core_->library.ClockEpoch();
-    clock_.Reset(core_->library.Stream().sampleRate, TicksPerSecond());
+    ResetClockEstimate();
     ReadDevices();
     core_->library.TakeRecords(&AddRecord, &records_);
     return std::nullopt;
@@ -472,10 +472,17 @@ void PhantomAudioBackend::Follow()
     if (const std::uint64_t epoch = library.ClockEpoch(); epoch != clockEpoch_)
     {
         clockEpoch_ = epoch;
-        clock_.Reset(library.Stream().sampleRate, TicksPerSecond());
+        ResetClockEstimate();
     }
     ReadDevices();
     library.TakeRecords(&AddRecord, &records_);
+}
+
+void PhantomAudioBackend::ResetClockEstimate() noexcept
+{
+    const PhantomAudio::StreamInfo stream = core_->library.Stream();
+    const bool device = stream.kind == PhantomAudio::OutputKind::Wasapi;
+    clock_.Reset(stream.sampleRate, TicksPerSecond(), device ? AudioMixerWakes::PlayedFrames : AudioMixerWakes::WholeBlocks);
 }
 
 void PhantomAudioBackend::ReadDevices()
