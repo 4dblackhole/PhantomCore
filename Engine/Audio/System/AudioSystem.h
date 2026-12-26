@@ -219,6 +219,21 @@ public:
     {
         return 0;
     }
+    // AudioSystem::SetClockCorrection. A backend that leaves its device's clock alone can only have it off.
+    [[nodiscard]] virtual bool SupportsClockCorrection() const noexcept
+    {
+        return false;
+    }
+    [[nodiscard]] virtual bool ClockCorrection() const noexcept
+    {
+        return false;
+    }
+    [[nodiscard]] virtual std::optional<std::string> SetClockCorrection(const bool corrects)
+    {
+        if (!corrects)
+            return std::nullopt;
+        return std::string(Name()) + " does not correct a device's clock.";
+    }
     [[nodiscard]] virtual std::variant<std::unique_ptr<IAudioBusBackend>, std::string> CreateBus(
         std::string_view name,
         IAudioBusBackend* parent) = 0;
@@ -322,6 +337,15 @@ public:
     // Whether SetDspBufferSize keeps what plays: the output is opened again under it and the clock goes on
     // (PhantomAudio). False for a backend whose mixer starts anew (FMOD).
     [[nodiscard]] bool ChangesDspBufferWhilePlaying() const noexcept;
+
+    // What becomes of the sound on a device whose clock runs further off the system's than the backend can match by a
+    // change of speed nobody hears (a thousandth; usual devices are off by a hundredth of that and sound the same either
+    // way). Off, as after Initialize: the sound is left whole and parts from the system clock by the rest. On: whenever
+    // it is half a millisecond off its time it is moved back there. Holds at once and for every output from then on;
+    // clips and voices may play. The reason when the backend cannot (SupportsClockCorrection).
+    [[nodiscard]] bool SupportsClockCorrection() const noexcept;
+    [[nodiscard]] bool ClockCorrection() const noexcept;
+    [[nodiscard]] std::optional<std::string> SetClockCorrection(bool corrects);
 
     [[nodiscard]] std::uint64_t DspClock() const noexcept;
     // Both clocks now. On the Offline output the QPC ticks are the mixed sound's length, not the real time.
