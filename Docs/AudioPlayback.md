@@ -18,6 +18,14 @@ Client는 이 값으로 리듬 타임라인을 DSP clock에 고정하고 모든 
 
 - 날 DSP clock은 mixer가 깨어나는 주기(WASAPI 공유 모드 약 10 ms)의 계단으로 움직인다.
   스냅샷의 `dspClock`은 최근 mixer block 기록으로 계단을 없앤 추정값이고, 그때 `smoothed`가 true다.
+- 추정값은 아무 때나 읽은 날값의 평균과 같다. 바로 낸 소리는 다음 블록에 섞여 그 자리를 얻으므로, 추정값으로 예약한 음악과의 간격이 버퍼와
+  무관하게 평균 0이다. 깨어날 때 섞는 방식이 백엔드마다 달라 추정기에 알려 준다(`AudioMixerWakes`).
+
+  | 섞는 방식 | 쓰는 곳 | 깨어난 직후 앞선 길이 |
+  | --- | --- | --- |
+  | `WholeBlocks` | FMOD, PhantomAudio의 `NoSound`·`Offline` | 목표에서 목표 + 한 블록까지 고르게 |
+  | `PlayedFrames` | PhantomAudio의 WASAPI | 늘 목표(장치가 재생한 만큼만 채움) |
+
 - 추정값은 한 mixer 안에서 줄어들지 않는다. 날값보다 최대 반 주기쯤 앞설 수 있으므로
   `SetDelay`/`startDspClock` 예약은 최소 한 mixer 주기 뒤로 잡는다.
 - 스냅샷의 `outputLatencyFrames`는 섞인 프레임이 장치에서 소리 나기까지의 프레임 수다. PhantomAudio 백엔드가 출력이 알린 값을 싣고,
