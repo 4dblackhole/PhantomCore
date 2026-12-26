@@ -22,6 +22,7 @@ namespace
         bool scenePointerInside{};
         bool sceneKey{};
         bool sceneCameToFront{};
+        bool sceneInBackground{};
         bool clientClicked{};
         bool asked{};
         int sceneUpdates{};
@@ -46,6 +47,7 @@ namespace
             seen.scenePointerInside = context.input.IsMouseInsideWindow();
             seen.sceneKey = context.input.WasKeyPressed('F');
             seen.sceneCameToFront = context.cameToFront;
+            seen.sceneInBackground = context.inBackground;
         }
         void Render(const RenderContext&) override {}
 
@@ -69,6 +71,7 @@ namespace
         bool overlayWants{};
         Button button{};
         bool cameToFront{};
+        bool inBackground{};
     };
 
     // Feeds made-up Updates from its first Render, each with a key press and the pointer inside the window.
@@ -133,7 +136,8 @@ namespace
                 throw std::runtime_error("The test client has no audio system.");
             wants_ = step.overlayWants;
             slot_.current = std::ref(seen);
-            const UpdateContext context{0.001, 1.0, 1, input, *audio, std::nullopt, step.cameToFront};
+            // Behind another window on the Updates before the one that comes to the front.
+            const UpdateContext context{0.001, 1.0, 1, input, *audio, std::nullopt, step.cameToFront, step.inBackground};
             static_cast<void>(Update(context));
             wants_ = false;
         }
@@ -200,6 +204,11 @@ int TestPointerClaim()
         const auto front = Feed({{true, Button::Up, true}, {false, Button::Up, true}, {true, Button::Up, false}});
         Require(Shielded(front[0]) && front[0].sceneCameToFront, "A claimed Update still tells the Scene the window came to the front.");
         Require(front[1].sceneCameToFront && !front[2].sceneCameToFront, "Every Update passes cameToFront on as it is.");
+        // Behind another program's window: the Scene is told on a claimed Update and on a plain one.
+        const auto behind = Feed({{true, Button::Up, false, true}, {false, Button::Up, false, true}, {false, Button::Up, true, false}});
+        Require(Shielded(behind[0]) && behind[0].sceneInBackground && behind[1].sceneInBackground,
+                "A Scene is told that the window is in the background, claimed or not.");
+        Require(!behind[2].sceneInBackground && behind[2].sceneCameToFront, "Back in front, the Scene is told so.");
         std::cout << "Pointer claim: a claimed Update reaches the Scene without the pointer, a press that began on the "
                      "Scene stays the Scene's until released.\n";
         return 0;
