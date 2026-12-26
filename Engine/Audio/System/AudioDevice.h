@@ -19,6 +19,10 @@ enum class AudioOutputBackend
     // instead of real time, so whatever schedules by them runs at that pace. For an AudioSystem of its own beside the
     // one that is heard, such as the sound of a video file.
     Offline,
+    // WASAPI with the device held alone: no other program is heard on it, and Windows' volume for this program does
+    // not reach it. Asked for by name; Automatic never chooses it. PhantomAudio plays through Wasapi in its place
+    // while the device cannot be held (ActiveOutput tells); FMOD has no such output and refuses it.
+    WasapiExclusive,
 };
 
 // A mixer buffer length that asks for the output's own (AudioConfig::dspBufferLength, AudioSystem::SetDspBufferSize).

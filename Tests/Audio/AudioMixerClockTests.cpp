@@ -274,11 +274,19 @@ namespace
         return difference;
     }
 
+    // A device held alone mixes exactly one block at every wake, as a shared one mixes what was played: the same
+    // estimate. Taken for whole blocks, a sound played at once would be scheduled half a block late.
+    static_assert(AudioMixerWakesOf(AudioOutputBackend::Wasapi) == AudioMixerWakes::PlayedFrames);
+    static_assert(AudioMixerWakesOf(AudioOutputBackend::WasapiExclusive) == AudioMixerWakes::PlayedFrames);
+    static_assert(AudioMixerWakesOf(AudioOutputBackend::NoSound) == AudioMixerWakes::WholeBlocks);
+    static_assert(AudioMixerWakesOf(AudioOutputBackend::Offline) == AudioMixerWakes::WholeBlocks);
+
     void TestPlayedFrames()
     {
-        for (const std::uint32_t period : {128U, 256U, 441U, 480U, 1024U})
+        // 144 frames is the shortest period a usual device takes when it is held alone (3 ms at 48 kHz).
+        for (const std::uint32_t period : {128U, 144U, 256U, 441U, 480U, 1024U})
         {
-            const ResidualRange exact = RunPlayedFrames(period, AudioMixerWakes::PlayedFrames);
+            const ResidualRange exact = RunPlayedFrames(period, AudioMixerWakesOf(AudioOutputBackend::WasapiExclusive));
             const ResidualRange blocks = RunPlayedFrames(period, AudioMixerWakes::WholeBlocks);
             std::cout << "wakes that mix the " << period << " frames that were played: the estimate is " << exact.MeanMilliseconds()
                       << " ms from the clock's mean, " << exact.WidthMilliseconds() << " ms wide; taken for whole blocks "

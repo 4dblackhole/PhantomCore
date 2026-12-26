@@ -176,6 +176,16 @@ public:
     [[nodiscard]] virtual std::optional<int> ActiveDriverIndex() const noexcept = 0;
     [[nodiscard]] virtual std::optional<std::string> SetOutputDriver(
         int driverIndex) = 0;
+    // AudioSystem::SetExclusiveOutputHeld. A backend that holds no device alone has nothing to let go of.
+    [[nodiscard]] virtual bool ExclusiveOutputHeld() const noexcept
+    {
+        return true;
+    }
+    [[nodiscard]] virtual std::optional<std::string> SetExclusiveOutputHeld(const bool held)
+    {
+        static_cast<void>(held);
+        return std::nullopt;
+    }
     // The output's default device instead of a chosen one.
     [[nodiscard]] virtual std::optional<std::string> UseDefaultOutputDriver()
     {
@@ -308,6 +318,13 @@ public:
     [[nodiscard]] AudioOutputBackend ActiveOutput() const noexcept;
     [[nodiscard]] std::optional<std::string> SetOutputBackend(
         AudioOutputBackend backend);
+    // Whether a device asked for with WasapiExclusive is held now; true after Initialize. False lets go of it while
+    // the request stays: Wasapi plays on it meanwhile, so other programs are heard again (a game that is not in
+    // front). True takes it again; when it cannot be taken Wasapi plays on and ActiveOutput tells. Each change opens
+    // the device anew, a short gap in the sound, and clips and voices play on. With another output asked for, and on
+    // a backend that holds no device alone, it changes nothing.
+    [[nodiscard]] bool ExclusiveOutputHeld() const noexcept;
+    [[nodiscard]] std::optional<std::string> SetExclusiveOutputHeld(bool held);
 
     [[nodiscard]] int DriverCount() const noexcept;
     [[nodiscard]] const std::vector<AudioDeviceInfo>&

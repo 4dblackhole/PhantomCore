@@ -688,6 +688,10 @@ enum class AudioOutputBackend
     // instead of real time, so whatever schedules by them runs at that pace. For an AudioSystem of its own beside the
     // one that is heard, such as the sound of a video file.
     Offline,
+    // WASAPI with the device held alone: no other program is heard on it, and Windows' volume for this program does
+    // not reach it. Asked for by name; Automatic never chooses it. PhantomAudio plays through Wasapi in its place
+    // while the device cannot be held (ActiveOutput tells); FMOD has no such output and refuses it.
+    WasapiExclusive,
 };
 
 // A mixer buffer length that asks for the output's own (AudioConfig::dspBufferLength, AudioSystem::SetDspBufferSize).
@@ -1156,6 +1160,7 @@ private:
 
 // Audio feature: backend-neutral smoothing of a block-stepped mixer clock.
 
+
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -1182,6 +1187,16 @@ enum class AudioMixerWakes
     // The frames the device played since, no more and no less: right after every wake it is ahead by the target.
     PlayedFrames
 };
+
+// How the mixer backend fills each kind of output. A device wakes the mixer and takes what it played: WASAPI shared the
+// frames of its period, WASAPI exclusive exactly one block at every wake. Both leave the clock the same way after a
+// wake, so a sound played at once is not taken for half a block late. Without a device (NoSound, Offline) whole
+// blocks are mixed by a timer or a call.
+[[nodiscard]] constexpr AudioMixerWakes AudioMixerWakesOf(const AudioOutputBackend output) noexcept
+{
+    const bool device = output == AudioOutputBackend::Wasapi || output == AudioOutputBackend::WasapiExclusive;
+    return device ? AudioMixerWakes::PlayedFrames : AudioMixerWakes::WholeBlocks;
+}
 
 // A software mixer advances its DSP clock in whole blocks whenever its
 // thread wakes, so a raw clock read paired with QPC carries up to one wake
@@ -1465,6 +1480,16 @@ public:
     [[nodiscard]] virtual std::optional<int> ActiveDriverIndex() const noexcept = 0;
     [[nodiscard]] virtual std::optional<std::string> SetOutputDriver(
         int driverIndex) = 0;
+    // AudioSystem::SetExclusiveOutputHeld. A backend that holds no device alone has nothing to let go of.
+    [[nodiscard]] virtual bool ExclusiveOutputHeld() const noexcept
+    {
+        return true;
+    }
+    [[nodiscard]] virtual std::optional<std::string> SetExclusiveOutputHeld(const bool held)
+    {
+        static_cast<void>(held);
+        return std::nullopt;
+    }
     // The output's default device instead of a chosen one.
     [[nodiscard]] virtual std::optional<std::string> UseDefaultOutputDriver()
     {
@@ -1597,6 +1622,13 @@ public:
     [[nodiscard]] AudioOutputBackend ActiveOutput() const noexcept;
     [[nodiscard]] std::optional<std::string> SetOutputBackend(
         AudioOutputBackend backend);
+    // Whether a device asked for with WasapiExclusive is held now; true after Initialize. False lets go of it while
+    // the request stays: Wasapi plays on it meanwhile, so other programs are heard again (a game that is not in
+    // front). True takes it again; when it cannot be taken Wasapi plays on and ActiveOutput tells. Each change opens
+    // the device anew, a short gap in the sound, and clips and voices play on. With another output asked for, and on
+    // a backend that holds no device alone, it changes nothing.
+    [[nodiscard]] bool ExclusiveOutputHeld() const noexcept;
+    [[nodiscard]] std::optional<std::string> SetExclusiveOutputHeld(bool held);
 
     [[nodiscard]] int DriverCount() const noexcept;
     [[nodiscard]] const std::vector<AudioDeviceInfo>&
@@ -9340,6 +9372,9 @@ struct UpdateContext
     // True for the first Update after the window came back in front of other programs' windows (another program was
     // active, or the window was minimized), as when the player returns from Explorer.
     bool cameToFront{};
+    // True while the window is behind another program's window or minimized (the stretch cameToFront ends). For what a
+    // game keeps to itself only while it is in front, such as an audio device held alone.
+    bool inBackground{};
 };
 
 // Contract implemented by a game-specific Client project.

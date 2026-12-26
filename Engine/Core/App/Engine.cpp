@@ -244,6 +244,8 @@ namespace
         // Whether the window came back in front this pass (UpdateContext::cameToFront).
         WindowFrontWatch front;
         bool cameToFront{};
+        // Whether the window is behind another program's or minimized this pass (UpdateContext::inBackground).
+        bool inBackground{};
         double totalSeconds{};
         std::uint64_t updateIndex{};
         std::uint64_t renderedFrames{};
@@ -372,7 +374,8 @@ namespace
         state.schedule.SetMode(renderRate.Mode(), state.totalSeconds);
         // Only the Render calls slow down behind another program's window.
         state.schedule.SetBackground(window.IsInBackground(), state.totalSeconds);
-        state.cameToFront = state.front.Observe(window.IsInBackground());
+        state.inBackground = window.IsInBackground();
+        state.cameToFront = state.front.Observe(state.inBackground);
         RecordModeChanges(window, renderRate, state);
         RecordBackgroundChanges(state);
     }
@@ -395,7 +398,8 @@ namespace
             input,
             audioSystem,
             state.performance,
-            state.cameToFront};
+            state.cameToFront,
+            state.inBackground};
 
         // Update is intentionally unthrottled. Rendering and FMOD use
         // independent deadlines and never sleep this loop. In the

@@ -11,7 +11,14 @@ FMOD 타입은 `Engine/Audio/Backend/Fmod` 안에만 있다. 재생·버스·효
 
 ## Output API와 driver 선택
 
-- `RequestedOutput()`은 요청(`Automatic`, `Wasapi`, `Asio`, `NoSound`, `Offline`), `ActiveOutput()`은 FMOD가 고른 실제 output이다.
+- `RequestedOutput()`은 요청(`Automatic`, `Wasapi`, `Asio`, `NoSound`, `Offline`, `WasapiExclusive`), `ActiveOutput()`은 실제 output이다.
+- `WasapiExclusive`는 장치를 혼자 쥔다(그 장치에서 다른 프로그램의 소리가 나지 않고, Windows의 프로그램 음량이 닿지 않는다).
+  이름으로 요청할 때만 열린다.
+  - PhantomAudio: 쥐지 못하면 `Wasapi`가 대신 재생하고 `RequestedOutput()`은 그대로다(`ActiveOutput()`이 `Wasapi`). 잃었을 때와
+    다시 쥐는 때의 규칙은 라이브러리의 [System](../Dependencies/PhantomAudio/Docs/System.md#출력과-장치)에 있다.
+  - FMOD: 그런 output이 없어 이유와 함께 거절한다. 시작할 때는 아래 fallback으로 간다.
+  - `SetExclusiveOutputHeld(false)`는 요청을 둔 채 장치를 놓는다(그동안 `Wasapi`로 재생). `true`로 다시 쥔다. 놓고 쥘 때마다 장치를
+    다시 열어 소리가 잠깐 끊기고 clip·voice는 이어진다. 다른 output을 요청한 동안과 FMOD에서는 아무것도 바꾸지 않는다.
 - `OutputDrivers()`는 정보를 읽은 driver와 그 index다. 읽지 못한 driver는 Debug Output에 `[PhantomCore.Audio]`를 남기고 뺀다.
 - `ActiveDriverIndex()`는 쓰는 장치가 없으면 비어 있다. `AudioConfig::driverIndex`가 비면 기본 장치를 쓴다.
 - `SetOutputBackend()`는 같은 FMOD system에서 output을 바꾼다. 요청이 지금과 같으면 아무것도 하지 않는다.
@@ -20,7 +27,7 @@ FMOD 타입은 `Engine/Audio/Backend/Fmod` 안에만 있다. 재생·버스·효
 - `UseDefaultOutputDriver()`는 고른 장치를 놓고 기본 장치로 간다. FMOD는 driver 0(그때의 시스템 기본 장치)으로 바꾸고 그 뒤 기본 장치가
   바뀌어도 따라가지 않는다. PhantomAudio는 그때부터 기본 장치를 따라간다.
 - fallback은 `AudioSystem::Initialize`의 정책이다. backend는 받은 요청만 실행한다.
-  ASIO 실패 → WASAPI 기본 장치(`fallBackToWasapi`) → NoSound(`allowNoSoundFallback`). 둘 다 기본 true다.
+  ASIO·WasapiExclusive 실패 → WASAPI 기본 장치(`fallBackToWasapi`) → NoSound(`allowNoSoundFallback`). 둘 다 기본 true다.
 - `Offline`은 장치 없이 `Update`마다 한 블록만 섞는 output이다([VideoExport](VideoExport.md#소리를-파일용으로-섞기)). fallback으로 고르지 않는다.
 - 장치 목록이 바뀌면 다음 `Update`가 목록을 다시 읽는다. 쓰던 장치(이름으로 찾음)가 있으면 유지하고(index는 바뀔 수 있음),
   없으면 driver 0(시스템 기본 장치)으로 바꾼다. 어느 경우든 엔진 기록에 `audio: …` 한 줄을 남긴다
