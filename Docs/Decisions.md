@@ -80,7 +80,7 @@
 
 | 엔진의 옛 ID | 내용 | PhantomAudio | 엔진에 남는 몫 |
 | --- | --- | --- | --- |
-| ENG-06.4 | 시계는 장치 시각, 건너뜀, clock 값 C의 소리가 들리는 시각은 stream이 바뀌어도 같다 | AUD-03.1, AUD-04.1, AUD-04.3 | clock이 멈춘 것을 clock 추정이 알아야 한다. 라이브러리가 `ClockEpoch`를 올리면 백엔드가 추정기의 기록을 새로 시작한다 |
+| ENG-06.4 | 시계는 장치 시각, 건너뜀, clock 값 C를 섞는 시각은 stream이 바뀌어도, 장치의 지연이 바뀌어도 같다 | AUD-03.1, AUD-04.1, AUD-04.3 | clock이 멈춘 것을 clock 추정이 알아야 한다. 라이브러리가 `ClockEpoch`를 올리면 백엔드가 추정기의 기록을 새로 시작한다 |
 | ENG-06.5 | sample rate는 stream의 것, voice가 살아 있으면 믹서의 rate를 지킨다 | AUD-03.2, AUD-06.1 |  |
 | ENG-06.6 | 믹서 스레드는 lock·할당·대기를 하지 않는다 | AUD-03.3 |  |
 | ENG-06.7 | 늘 stereo float로 섞는다 | AUD-03.4 |  |
