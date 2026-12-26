@@ -17,6 +17,8 @@ FMOD 타입은 `Engine/Audio/Backend/Fmod` 안에만 있다. 재생·버스·효
 - `SetOutputBackend()`는 같은 FMOD system에서 output을 바꾼다. 요청이 지금과 같으면 아무것도 하지 않는다.
   성공했을 때만 driver 목록을 다시 읽는다. 이미 로드한 clip은 그대로 쓴다.
 - `SetOutputDriver()`는 캐시한 목록으로 index를 검증한다. 목록을 다시 읽지 않는다.
+- `UseDefaultOutputDriver()`는 고른 장치를 놓고 기본 장치로 간다. FMOD는 driver 0(그때의 시스템 기본 장치)으로 바꾸고 그 뒤 기본 장치가
+  바뀌어도 따라가지 않는다. PhantomAudio는 그때부터 기본 장치를 따라간다.
 - fallback은 `AudioSystem::Initialize`의 정책이다. backend는 받은 요청만 실행한다.
   ASIO 실패 → WASAPI 기본 장치(`fallBackToWasapi`) → NoSound(`allowNoSoundFallback`). 둘 다 기본 true다.
 - `Offline`은 장치 없이 `Update`마다 한 블록만 섞는 output이다([VideoExport](VideoExport.md#소리를-파일용으로-섞기)). fallback으로 고르지 않는다.
@@ -30,6 +32,11 @@ FMOD 타입은 `Engine/Audio/Backend/Fmod` 안에만 있다. 재생·버스·효
 - `dspBufferLength`(기본 256)와 `dspBufferCount`(기본 4)는 FMOD software mixer의 buffer다.
   오디오 인터페이스 제어판의 ASIO/USB buffer는 바꿀 수 없다.
 - 실제값은 `SampleRate()`, `DspBufferLength()`, `DspBufferCount()`, `EstimatedDspLatencyMilliseconds()`로 읽는다.
+- `dspBufferLength`는 요청이다. `DspBufferLengths()`가 지금 output이 요청한 대로 여는 길이를 알려 준다: `least`부터 `step`씩 `most`까지
+  (`Opens(frames)`). `own`은 `AudioOwnDspBufferLength`(0)가 여는 길이다. FMOD는 어떤 길이든 받고 자기 길이가 없어(`own` 0)
+  0을 거절한다. PhantomAudio는 장치가 받는 길이와 장치의 기본 버퍼를 알려 준다.
+- `ChangesDspBufferWhilePlaying()`이 참이면(PhantomAudio) `SetDspBufferSize()`가 살아 있는 clip·voice·bus 아래에서 output을 다시
+  열고 clock이 이어진다. 거짓이면(FMOD) 아래 규칙대로 거절한다.
 - `SetSampleRate()`와 `SetDspBufferSize()`는 FMOD system을 다시 초기화한다. 실패하면 이전 설정으로 복구한다.
   Client 소유 clip·voice·bus·effect가 하나라도 살아 있으면 거절한다(재초기화가 native handle을 무효화하기 때문이다).
 
@@ -50,8 +57,8 @@ FMOD 타입은 `Engine/Audio/Backend/Fmod` 안에만 있다. 재생·버스·효
 
 엔진이 잇는 방식:
 
-- `AudioConfig`를 라이브러리의 `Config`로 옮겨 `System`을 시작한다. `dspBufferLength`가 블록 길이다. `dspBufferCount`는 값만 기억한다
-  (라이브러리는 버퍼 길이를 스스로 정한다).
+- `AudioConfig`를 라이브러리의 `Config`로 옮겨 `System`을 시작한다. `dspBufferLength`가 블록 길이다
+  (`AudioOwnDspBufferLength`는 라이브러리의 `DeviceBlock`이다). `dspBufferCount`는 값만 기억한다(라이브러리는 버퍼 길이를 스스로 정한다).
 - clip은 디코드한 PCM을 라이브러리에 넘기고(`PcmMemory`), 라이브러리는 복사하지 않고 그 자리에서 읽는다. clip을 놓고 마지막 voice가
   끝난 뒤, 또는 백엔드가 끝날 때 라이브러리가 돌려주면 그때 메모리를 푼다.
 - 라이브러리가 블록마다 알리는 시각과 clock(`BlockObserver`)을 엔진의 `AudioMixerClockEstimator`가 받는다. clock이 멈춘 블록은 넣지 않는다.

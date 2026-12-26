@@ -826,6 +826,54 @@ namespace
         Require(!rig.audio.CaptureClockSnapshot().smoothed, "The estimated clock must begin a new history when the stream changed.");
         Require(WaitFor(estimated), "The clock must be estimated again on the new stream.");
     }
+
+    // The mixer backend opens its output again under what plays, so its buffer changes while a clip and a voice live.
+    // It tells the output's own length and the lengths that open as asked for. FMOD starts its mixer anew for another
+    // buffer, so it refuses one while anything lives.
+    void TheBufferChangesUnderWhatPlays()
+    {
+        const TemporaryWave wave("mixer-buffer", 2, 48000, Tone(2, 48000));
+        Rig rig;
+        Start(rig, true, AudioOutputBackend::NoSound, 8);
+        Require(rig.audio.ChangesDspBufferWhilePlaying(), "The mixer backend must change its buffer while sounds live.");
+        const AudioBufferLengths lengths = rig.audio.DspBufferLengths();
+        Require(lengths.own > 0 && lengths.Opens(Block) && lengths.Opens(Block * 2),
+                "NoSound must tell its own buffer length and take any other.");
+        Load(rig, wave.path, AudioLoadMode::Sample);
+        Play(rig, AudioPlaybackSettings{});
+        const std::uint64_t before = rig.audio.CaptureClockSnapshot().dspClock;
+        Expect(rig.audio.SetDspBufferSize(Block * 2, 4), "another buffer under a live voice");
+        Require(rig.audio.DspBufferLength() == Block * 2 && rig.voice->IsPlaying(), "The voice must play on with the new buffer.");
+        Expect(rig.audio.SetDspBufferSize(AudioOwnDspBufferLength, 4), "the output's own buffer under a live voice");
+        Require(rig.audio.DspBufferLength() == lengths.own && rig.voice->IsPlaying(), "The output's own buffer must open and the voice play on.");
+        Require(rig.audio.DspBufferLengths().own == lengths.own, "The output's own length must not depend on the buffer that plays.");
+        Require(rig.audio.CaptureClockSnapshot().dspClock >= before, "The clock must go on through the changes.");
+        Require(rig.audio.SetDspBufferSize(Block, 0).has_value() && rig.audio.DspBufferLength() == lengths.own,
+                "A buffer count of 0 must be refused and change nothing.");
+        // NoSound has no device to choose, so there is no choice to let go of.
+        Expect(rig.audio.UseDefaultOutputDriver(), "the default device with none chosen");
+
+        // The output's own length asked for from the start.
+        AudioSystem own;
+        AudioConfig config;
+        config.preferredBackend = AudioOutputBackend::NoSound;
+        config.dspBufferLength = AudioOwnDspBufferLength;
+        Expect(own.Initialize(config, CreatePhantomAudioBackend, CreatePhantomAudioClipBackend), "start with the output's own buffer");
+        Require(own.DspBufferLength() == own.DspBufferLengths().own && own.DspBufferLength() > 0,
+                "Started without a length, the output's own buffer must play.");
+
+        Rig fmod;
+        Start(fmod, false, AudioOutputBackend::NoSound, 8);
+        const AudioBufferLengths any = fmod.audio.DspBufferLengths();
+        Require(!fmod.audio.ChangesDspBufferWhilePlaying() && any.own == 0, "FMOD starts its mixer anew and has no buffer length of its own.");
+        Require(any.Opens(32) && any.Opens(1024), "FMOD takes the length it is asked for.");
+        Load(fmod, wave.path, AudioLoadMode::Sample);
+        Require(fmod.audio.SetDspBufferSize(Block * 2, 4).has_value() && fmod.audio.DspBufferLength() == Block,
+                "FMOD must refuse another buffer while a clip lives.");
+        AudioSystem refused;
+        Require(refused.Initialize(config, CreateFmodAudioBackend, CreateFmodAudioClipBackend).has_value(),
+                "FMOD has no buffer length of its own to start with.");
+    }
 }
 
 int TestMixerBackend(const char* const dumpFolder)
@@ -837,6 +885,7 @@ int TestMixerBackend(const char* const dumpFolder)
         LoadingAndStretch();
         NoSoundKeepsThePace();
         TheEstimatedClockBeginsAnewWithTheStream();
+        TheBufferChangesUnderWhatPlays();
         StreamRestartAlwaysSounds();
         OutputChangeKeepsTheTimeline(false);
         OutputChangeKeepsTheTimeline(true);

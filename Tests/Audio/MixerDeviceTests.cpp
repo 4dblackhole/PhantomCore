@@ -153,6 +153,15 @@ namespace
         Expect(backend->SetDspBufferSize(128, 4), "a small buffer");
         Require(backend->DspBufferLength() == 128, "The stream must have blocks of the length asked for.");
         requireOneTimeline("after a change of the buffer");
+        // The device's own buffer, and what the device says it takes.
+        const AudioBufferLengths lengths = backend->DspBufferLengths();
+        std::cout << "  the device's own buffer is " << lengths.own << " frames; it takes " << lengths.least << " to " << lengths.most
+                  << " in steps of " << lengths.step << '\n';
+        Require(lengths.own > 0 && lengths.Opens(lengths.own) && lengths.Opens(128), "The device must tell the buffers it takes.");
+        Expect(backend->SetDspBufferSize(AudioOwnDspBufferLength, 4), "the device's own buffer");
+        Require(backend->DspBufferLength() == lengths.own, "The device's own buffer must open when no length is asked for.");
+        requireOneTimeline("on the device's own buffer");
+        Expect(backend->SetDspBufferSize(128, 4), "the small buffer again");
         if (backend->DriverCount() > 1)
         {
             // A device that does not open (nothing is plugged into it) leaves the stream that played.
@@ -163,6 +172,11 @@ namespace
             requireOneTimeline("after another device");
             Expect(backend->SetOutputDriver(0), "the first device again");
         }
+        // A chosen device is let go: the default one, first in the list, plays.
+        Expect(backend->SetOutputDriver(0), "choose the device that plays");
+        Expect(backend->UseDefaultOutputDriver(), "the default device again");
+        Require(backend->ActiveDriverIndex() == 0, "The default device must play once the choice is let go.");
+        requireOneTimeline("after letting go of the chosen device");
         Expect(backend->SetOutputBackend(AudioOutputBackend::NoSound), "NoSound");
         Require(backend->ActiveOutput() == AudioOutputBackend::NoSound && backend->DriverCount() == 0, "NoSound has no devices.");
         requireOneTimeline("after NoSound");
