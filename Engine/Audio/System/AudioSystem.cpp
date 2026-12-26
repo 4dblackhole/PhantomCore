@@ -339,6 +339,23 @@ bool AudioSystem::ChangesDspBufferWhilePlaying() const noexcept
     return backend_ != nullptr && backend_->KeepsSoundsThroughBufferChange();
 }
 
+bool AudioSystem::SupportsClockCorrection() const noexcept
+{
+    return backend_ != nullptr && backend_->SupportsClockCorrection();
+}
+
+bool AudioSystem::ClockCorrection() const noexcept
+{
+    return backend_ != nullptr && backend_->ClockCorrection();
+}
+
+std::optional<std::string> AudioSystem::SetClockCorrection(const bool corrects)
+{
+    if (backend_ == nullptr)
+        return "The audio system is not initialized.";
+    return backend_->SetClockCorrection(corrects);
+}
+
 std::uint64_t AudioSystem::DspClock() const noexcept
 {
     return backend_ != nullptr ? backend_->DspClock() : 0;
