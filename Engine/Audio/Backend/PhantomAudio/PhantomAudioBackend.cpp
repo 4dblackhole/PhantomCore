@@ -496,8 +496,7 @@ void PhantomAudioBackend::Follow()
 void PhantomAudioBackend::ResetClockEstimate() noexcept
 {
     const PhantomAudio::StreamInfo stream = core_->library.Stream();
-    const bool device = stream.kind == PhantomAudio::OutputKind::Wasapi;
-    clock_.Reset(stream.sampleRate, TicksPerSecond(), device ? AudioMixerWakes::PlayedFrames : AudioMixerWakes::WholeBlocks);
+    clock_.Reset(stream.sampleRate, TicksPerSecond(), AudioMixerWakesOf(BackendOf(stream.kind)));
 }
 
 void PhantomAudioBackend::ReadDevices()
