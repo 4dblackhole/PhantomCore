@@ -42,6 +42,7 @@ struct AudioConfig
     // Empty keeps the output driver's preferred mixer rate. Set a value only
     // when the game needs a fixed software-mixer rate.
     std::optional<int> sampleRate;
+    // AudioOwnDspBufferLength asks for the output's own length. FMOD has none and refuses it.
     std::uint32_t dspBufferLength{256};
     int dspBufferCount{4};
     // Seconds of one block of a StreamAsyncBuffered clip. Shorter ones are for tests: they change places often.
@@ -175,6 +176,11 @@ public:
     [[nodiscard]] virtual std::optional<int> ActiveDriverIndex() const noexcept = 0;
     [[nodiscard]] virtual std::optional<std::string> SetOutputDriver(
         int driverIndex) = 0;
+    // The output's default device instead of a chosen one.
+    [[nodiscard]] virtual std::optional<std::string> UseDefaultOutputDriver()
+    {
+        return "This audio backend cannot go back to the default output device.";
+    }
 
     // Empty when the driver's own rate was asked for.
     [[nodiscard]] virtual std::optional<int> RequestedSampleRate() const noexcept = 0;
@@ -187,6 +193,17 @@ public:
     [[nodiscard]] virtual std::optional<std::string> SetDspBufferSize(
         std::uint32_t bufferLength,
         int bufferCount) = 0;
+    // A backend that takes any length and has none of its own says nothing else.
+    [[nodiscard]] virtual AudioBufferLengths DspBufferLengths() const noexcept
+    {
+        return {};
+    }
+    // Whether SetDspBufferSize opens the output again under the clips, voices and buses that live. False: it starts
+    // the mixer anew, which they do not outlive.
+    [[nodiscard]] virtual bool KeepsSoundsThroughBufferChange() const noexcept
+    {
+        return false;
+    }
 
     [[nodiscard]] virtual std::uint64_t DspClock() const noexcept = 0;
     // The clock at a QPC time, without block steps when the backend can
@@ -284,6 +301,9 @@ public:
     [[nodiscard]] std::optional<int> ActiveDriverIndex() const noexcept;
     [[nodiscard]] std::optional<std::string> SetOutputDriver(
         int driverIndex);
+    // Lets go of a chosen device for the output's default one. PhantomAudio follows the system's default from then
+    // on; FMOD plays on the device that is the default now.
+    [[nodiscard]] std::optional<std::string> UseDefaultOutputDriver();
 
     // Empty when the driver's own rate was asked for, and before Initialize.
     [[nodiscard]] std::optional<int> RequestedSampleRate() const noexcept;
@@ -293,9 +313,15 @@ public:
     [[nodiscard]] double EstimatedDspLatencyMilliseconds() const noexcept;
     [[nodiscard]] std::optional<std::string> SetSampleRate(
         int sampleRate);
+    // Refused while Client-owned clips, voices, buses or effects live, unless ChangesDspBufferWhilePlaying.
     [[nodiscard]] std::optional<std::string> SetDspBufferSize(
         std::uint32_t bufferLength,
         int bufferCount);
+    // The lengths the output in use opens as asked for, and its own; before Initialize, any length and no own one.
+    [[nodiscard]] AudioBufferLengths DspBufferLengths() const noexcept;
+    // Whether SetDspBufferSize keeps what plays: the output is opened again under it and the clock goes on
+    // (PhantomAudio). False for a backend whose mixer starts anew (FMOD).
+    [[nodiscard]] bool ChangesDspBufferWhilePlaying() const noexcept;
 
     [[nodiscard]] std::uint64_t DspClock() const noexcept;
     // Both clocks now. On the Offline output the QPC ticks are the mixed sound's length, not the real time.
