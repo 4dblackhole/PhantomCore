@@ -115,8 +115,10 @@ std::optional<std::string> AudioSystem::Initialize(
         return std::nullopt;
 
     std::string combinedError = *exactError;
-    if (config.preferredBackend == AudioOutputBackend::Asio &&
-        config.fallBackToWasapi)
+    // The outputs a backend may not have: ASIO without a driver, and holding a device alone on FMOD.
+    const bool special = config.preferredBackend == AudioOutputBackend::Asio ||
+        config.preferredBackend == AudioOutputBackend::WasapiExclusive;
+    if (special && config.fallBackToWasapi)
     {
         AudioConfig fallback = config;
         fallback.preferredBackend = AudioOutputBackend::Wasapi;
@@ -265,6 +267,20 @@ std::optional<std::string> AudioSystem::SetOutputDriver(
     if (auto failed = backend_->SetOutputDriver(driverIndex))
         return failed;
     return std::nullopt;
+}
+
+bool AudioSystem::ExclusiveOutputHeld() const noexcept
+{
+    return backend_ == nullptr || backend_->ExclusiveOutputHeld();
+}
+
+std::optional<std::string> AudioSystem::SetExclusiveOutputHeld(const bool held)
+{
+    if (backend_ == nullptr)
+    {
+        return "The audio system is not initialized.";
+    }
+    return backend_->SetExclusiveOutputHeld(held);
 }
 
 std::optional<std::string> AudioSystem::UseDefaultOutputDriver()

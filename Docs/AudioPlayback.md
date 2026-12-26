@@ -24,7 +24,7 @@ Client는 이 값으로 리듬 타임라인을 DSP clock에 고정하고 모든 
   | 섞는 방식 | 쓰는 곳 | 깨어난 직후 앞선 길이 |
   | --- | --- | --- |
   | `WholeBlocks` | FMOD, PhantomAudio의 `NoSound`·`Offline` | 목표에서 목표 + 한 블록까지 고르게 |
-  | `PlayedFrames` | PhantomAudio의 WASAPI | 늘 목표(장치가 재생한 만큼만 채움) |
+  | `PlayedFrames` | PhantomAudio의 WASAPI(공유, 배제) | 늘 목표(공유는 장치가 재생한 만큼만, 배제는 깰 때마다 정확히 한 블록을 채움) |
 
 - 추정값은 한 mixer 안에서 줄어들지 않는다. 날값보다 최대 반 주기쯤 앞설 수 있으므로
   `SetDelay`/`startDspClock` 예약은 최소 한 mixer 주기 뒤로 잡는다.

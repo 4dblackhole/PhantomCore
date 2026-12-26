@@ -145,6 +145,9 @@ struct UpdateContext
     // True for the first Update after the window came back in front of other programs' windows (another program was
     // active, or the window was minimized), as when the player returns from Explorer.
     bool cameToFront{};
+    // True while the window is behind another program's window or minimized (the stretch cameToFront ends). For what a
+    // game keeps to itself only while it is in front, such as an audio device held alone.
+    bool inBackground{};
 };
 
 // Contract implemented by a game-specific Client project.

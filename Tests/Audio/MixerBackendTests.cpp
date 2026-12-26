@@ -901,6 +901,50 @@ namespace
             Require(!rig.audio.ClockCorrection(), "It can be turned off again.");
         }
     }
+
+    // Holding a device alone (WasapiExclusive), as far as it can be seen without a device. No test asks the mixer
+    // backend for WasapiExclusive: that would hold this PC's device alone and silence every other program on it. What
+    // the library does then is tested in its own repository, on steered devices.
+    void HoldingADeviceAloneWithoutADevice()
+    {
+        const TemporaryWave wave("mixer-hold", 2, 48000, Tone(2, 48000));
+        Rig rig;
+        Start(rig, true, AudioOutputBackend::NoSound, 8);
+        Load(rig, wave.path, AudioLoadMode::Sample);
+        Play(rig, AudioPlaybackSettings{});
+        Require(rig.audio.ExclusiveOutputHeld(), "A device asked for alone is held from the start.");
+        // With another output asked for the hold is only remembered: nothing opens again and the voice plays on.
+        Expect(rig.audio.SetExclusiveOutputHeld(false), "let go with NoSound asked for");
+        Require(!rig.audio.ExclusiveOutputHeld() && rig.audio.ActiveOutput() == AudioOutputBackend::NoSound && rig.voice->IsPlaying(),
+                "Letting go with another output asked for must change nothing that plays.");
+        Expect(rig.audio.SetExclusiveOutputHeld(true), "hold again");
+        Require(rig.audio.ExclusiveOutputHeld() && rig.voice->IsPlaying(), "The hold must be remembered.");
+
+        // FMOD has no such output: it refuses it by name, as a change and at the start, and has nothing to let go of.
+        Rig fmod;
+        Start(fmod, false, AudioOutputBackend::NoSound, 8);
+        const std::optional<std::string> refused = fmod.audio.SetOutputBackend(AudioOutputBackend::WasapiExclusive);
+        Require(refused && refused->find("exclusive") != std::string::npos, "FMOD must refuse WASAPI exclusive by name.");
+        Require(fmod.audio.ActiveOutput() == AudioOutputBackend::NoSound && fmod.audio.RequestedOutput() == AudioOutputBackend::NoSound,
+                "The refused output must leave FMOD's as it was.");
+        Expect(fmod.audio.SetExclusiveOutputHeld(false), "let go on FMOD");
+        Require(fmod.audio.ExclusiveOutputHeld(), "FMOD holds no device alone, so there is nothing it lets go of.");
+        // At the start the engine goes on to the next output it may fall back to. WASAPI is left out here: it would
+        // open this PC's device.
+        AudioConfig config;
+        config.preferredBackend = AudioOutputBackend::WasapiExclusive;
+        config.fallBackToWasapi = false;
+        AudioSystem started;
+        Expect(started.Initialize(config, CreateFmodAudioBackend, CreateFmodAudioClipBackend), "start FMOD asked for WASAPI exclusive");
+        Require(started.ActiveOutput() == AudioOutputBackend::NoSound, "FMOD asked for WASAPI exclusive must fall back.");
+        config.allowNoSoundFallback = false;
+        AudioSystem unstarted;
+        const std::optional<std::string> why = unstarted.Initialize(config, CreateFmodAudioBackend, CreateFmodAudioClipBackend);
+        Require(why && why->find("exclusive") != std::string::npos && !unstarted.IsInitialized(),
+                "Without a fallback FMOD asked for WASAPI exclusive must not start, and say why.");
+        Require(unstarted.ExclusiveOutputHeld() && unstarted.SetExclusiveOutputHeld(false).has_value(),
+                "An audio system that did not start refuses the change with a reason.");
+    }
 }
 
 int TestMixerBackend(const char* const dumpFolder)
@@ -913,6 +957,7 @@ int TestMixerBackend(const char* const dumpFolder)
         NoSoundKeepsThePace();
         TheEstimatedClockBeginsAnewWithTheStream();
         TheBufferChangesUnderWhatPlays();
+        HoldingADeviceAloneWithoutADevice();
         ClockCorrectionIsAChoice();
         StreamRestartAlwaysSounds();
         OutputChangeKeepsTheTimeline(false);
