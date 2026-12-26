@@ -1160,6 +1160,7 @@ private:
 
 // Audio feature: backend-neutral smoothing of a block-stepped mixer clock.
 
+
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -1186,6 +1187,16 @@ enum class AudioMixerWakes
     // The frames the device played since, no more and no less: right after every wake it is ahead by the target.
     PlayedFrames
 };
+
+// How the mixer backend fills each kind of output. A device wakes the mixer and takes what it played: WASAPI shared the
+// frames of its period, WASAPI exclusive exactly one block at every wake. Both leave the clock the same way after a
+// wake, so a sound played at once is not taken for half a block late. Without a device (NoSound, Offline) whole
+// blocks are mixed by a timer or a call.
+[[nodiscard]] constexpr AudioMixerWakes AudioMixerWakesOf(const AudioOutputBackend output) noexcept
+{
+    const bool device = output == AudioOutputBackend::Wasapi || output == AudioOutputBackend::WasapiExclusive;
+    return device ? AudioMixerWakes::PlayedFrames : AudioMixerWakes::WholeBlocks;
+}
 
 // A software mixer advances its DSP clock in whole blocks whenever its
 // thread wakes, so a raw clock read paired with QPC carries up to one wake
