@@ -2,6 +2,8 @@
 
 // Audio feature: the kinds of output and what is known of an output device.
 
+#include <cstdint>
+#include <limits>
 #include <string>
 
 namespace PhantomCore
@@ -17,6 +19,26 @@ enum class AudioOutputBackend
     // instead of real time, so whatever schedules by them runs at that pace. For an AudioSystem of its own beside the
     // one that is heard, such as the sound of a video file.
     Offline,
+};
+
+// A mixer buffer length that asks for the output's own (AudioConfig::dspBufferLength, AudioSystem::SetDspBufferSize).
+inline constexpr std::uint32_t AudioOwnDspBufferLength = 0;
+
+// The mixer buffer lengths the output in use opens as they are asked for: `least`, then every `step` frames more, up
+// to `most`. A shorter one opens `least`, one between two of them the next one up, a longer one `own`.
+struct AudioBufferLengths
+{
+    // What AudioOwnDspBufferLength opens. 0 for a backend that has no length of its own and needs one named (FMOD).
+    std::uint32_t own{};
+    std::uint32_t least{1};
+    std::uint32_t most{std::numeric_limits<std::uint32_t>::max()};
+    std::uint32_t step{1};
+
+    // Whether asking for `frames` opens a buffer of exactly that length.
+    [[nodiscard]] constexpr bool Opens(const std::uint32_t frames) const noexcept
+    {
+        return frames >= least && frames <= most && (frames - least) % step == 0;
+    }
 };
 
 struct AudioDeviceInfo

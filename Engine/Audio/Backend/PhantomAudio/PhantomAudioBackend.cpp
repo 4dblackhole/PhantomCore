@@ -14,7 +14,9 @@ namespace PhantomCore
 namespace
 {
     constexpr double MillisecondsPerSecond = 1000.0;
-    constexpr const char* BufferSizeMessage = "DSP buffer length and count must be positive.";
+    constexpr const char* BufferCountMessage = "DSP buffer count must be positive.";
+    // The library's own block is asked for by the same number as the engine's own buffer length.
+    static_assert(AudioOwnDspBufferLength == PhantomAudio::DeviceBlock);
 
     // The engine's kinds of output and the library's are the same list.
     [[nodiscard]] constexpr bool SameKind(const AudioOutputBackend engine, const PhantomAudio::OutputKind library) noexcept
@@ -226,8 +228,8 @@ PhantomAudioBackend::~PhantomAudioBackend()
 std::optional<std::string> PhantomAudioBackend::Initialize(const AudioConfig& config)
 {
     Shutdown();
-    if (config.dspBufferLength == 0 || config.dspBufferCount <= 0)
-        return BufferSizeMessage;
+    if (config.dspBufferCount <= 0)
+        return BufferCountMessage;
     if (!std::isfinite(config.streamBlockSeconds) || config.streamBlockSeconds <= 0.0)
         return "The length of a stream block must be positive.";
 
@@ -344,6 +346,15 @@ std::optional<std::string> PhantomAudioBackend::SetOutputDriver(const int driver
     return failed;
 }
 
+std::optional<std::string> PhantomAudioBackend::UseDefaultOutputDriver()
+{
+    if (core_ == nullptr)
+        return std::string(PhantomAudioGoneMessage);
+    std::optional<std::string> failed = ReasonOf(core_->library.SetDevice(PhantomAudio::NoDevice));
+    Follow();
+    return failed;
+}
+
 std::optional<int> PhantomAudioBackend::RequestedSampleRate() const noexcept
 {
     const int rate = core_ != nullptr ? core_->library.RequestedSampleRate() : PhantomAudio::DeviceRate;
@@ -386,13 +397,21 @@ std::optional<std::string> PhantomAudioBackend::SetDspBufferSize(const std::uint
 {
     if (core_ == nullptr)
         return std::string(PhantomAudioGoneMessage);
-    if (bufferLength == 0 || bufferCount <= 0)
-        return BufferSizeMessage;
+    if (bufferCount <= 0)
+        return BufferCountMessage;
     std::optional<std::string> failed = ReasonOf(core_->library.SetBlockFrames(bufferLength));
     Follow();
     if (!failed)
         bufferCount_ = bufferCount;
     return failed;
+}
+
+AudioBufferLengths PhantomAudioBackend::DspBufferLengths() const noexcept
+{
+    if (core_ == nullptr)
+        return {};
+    const PhantomAudio::StreamInfo stream = core_->library.Stream();
+    return AudioBufferLengths{stream.deviceBlockFrames, stream.leastBlockFrames, stream.mostBlockFrames, stream.blockStepFrames};
 }
 
 std::uint64_t PhantomAudioBackend::DspClock() const noexcept
