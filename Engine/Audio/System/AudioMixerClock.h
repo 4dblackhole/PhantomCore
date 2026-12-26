@@ -19,19 +19,30 @@ struct AudioMixerClockEstimate
     bool smoothed{};
 };
 
+// How a mixer fills its device when its thread wakes.
+enum class AudioMixerWakes
+{
+    // Whole blocks until it is at least its target ahead: right after a wake it is ahead by the target and up to a
+    // block more.
+    WholeBlocks,
+    // The frames the device played since, no more and no less: right after every wake it is ahead by the target.
+    PlayedFrames
+};
+
 // A software mixer advances its DSP clock in whole blocks whenever its
 // thread wakes, so a raw clock read paired with QPC carries up to one wake
 // period of error. The mixer thread records each mixed block here; any
 // thread can then ask for a smooth DSP clock at a QPC time.
 //
-// Each wake mixes whole blocks until it is a fixed target ahead of the
-// device, so right after a wake the clock leads a nominal-rate line by the
-// target plus less than one block. A wake observed late only lowers its
-// lead, so the largest lead of the last two seconds minus one block is a
-// stable estimate of the target. The estimate is that line, adjusted by half
-// a block and the mean sawtooth drop between wakes so that it matches, on
-// average, a raw read taken at a random moment. Results never decrease
-// between calls until Reset.
+// Right after a wake the clock leads a nominal-rate line by the mixer's
+// target, plus less than one block when a wake mixes whole blocks
+// (AudioMixerWakes). A wake observed late only lowers its lead, so the
+// largest lead of the last two seconds is a stable estimate of the most a
+// wake leads by. The estimate is that line, adjusted by half a block for
+// whole blocks and by the mean sawtooth drop between wakes, so that it
+// matches, on average, a raw read taken at a random moment: the place a
+// sound that is played then gets. Results never decrease between calls until
+// Reset.
 class AudioMixerClockEstimator final
 {
 public:
@@ -44,7 +55,10 @@ public:
     // Starts a new history, for example after the mixer or its device
     // changed. Call from the estimating thread. A block recorded while this
     // runs may still be kept; the consistency checks reject it if it is off.
-    void Reset(int sampleRate, std::int64_t performanceCounterFrequency) noexcept;
+    void Reset(
+        int sampleRate,
+        std::int64_t performanceCounterFrequency,
+        AudioMixerWakes wakes = AudioMixerWakes::WholeBlocks) noexcept;
     // Single producer, wait-free: the mixer thread calls this once per block
     // with the QPC time it finished the block and the clock after it.
     void RecordMixedBlock(
@@ -114,6 +128,8 @@ private:
     std::atomic<std::uint64_t> historyStart_{};
     std::atomic<int> sampleRate_{};
     std::atomic<std::int64_t> performanceCounterFrequency_{};
+    // The mean lead of a wake below the largest one, in blocks.
+    std::atomic<double> meanLeadBelowLargest_{};
     // The floor that keeps estimates monotonic across the queries of every thread: what was already answered, not
     // the estimator's value.
     std::atomic<std::uint64_t> lastEstimate_{};

@@ -239,6 +239,57 @@ namespace
         Check(std::abs(startedOver - before + Waited) < BlockLength / 4.0, "with the history started over the estimate is on the clock's new line");
         Check(std::abs(remembered - before) < BlockLength / 4.0, "with the history kept the estimate stays on the old line, ahead of the clock");
     }
+
+    // Wakes on a device's period that mix just what the device played since, with a thread that is up to a fifth of the
+    // period late: the clock stands at the target after every wake.
+    ResidualRange RunPlayedFrames(const std::uint32_t periodFrames, const AudioMixerWakes wakes)
+    {
+        const auto storage = std::make_unique<AudioMixerClockEstimator>();
+        AudioMixerClockEstimator& estimator = *storage;
+        estimator.Reset(SampleRate, TicksPerSecond, wakes);
+        const double period = static_cast<double>(periodFrames) / SampleRate;
+        std::uint32_t random = 2463534242U;
+        std::uint64_t clock = 0;
+        double nextWake = 0.0;
+        int wake = 0;
+        ResidualRange difference;
+        // Prompt wakes only: what a late one leaves the clock behind by is no part of the line.
+        for (double query = 0.0; query < 4.0; query += 0.000731)
+        {
+            while (nextWake <= query)
+            {
+                clock += periodFrames;
+                estimator.RecordMixedBlock(ToTicks(nextWake), clock);
+                ++wake;
+                random = random * 1664525U + 1013904223U;
+                const double late = (random >> 8) % 4 == 0 ? static_cast<double>((random >> 12) % 1000) / 5000.0 : 0.0;
+                nextWake = (wake + late) * period;
+            }
+            const AudioMixerClockEstimate estimate = estimator.Estimate(ToTicks(query), clock);
+            // On the mean the clock stands half a period before what it is right after a prompt wake.
+            const double mean = SampleRate * query + periodFrames / 2.0;
+            if (query >= 1.5 && estimate.smoothed)
+                difference.Add(static_cast<double>(estimate.dspClock) - mean);
+        }
+        return difference;
+    }
+
+    void TestPlayedFrames()
+    {
+        for (const std::uint32_t period : {128U, 256U, 441U, 480U, 1024U})
+        {
+            const ResidualRange exact = RunPlayedFrames(period, AudioMixerWakes::PlayedFrames);
+            const ResidualRange blocks = RunPlayedFrames(period, AudioMixerWakes::WholeBlocks);
+            std::cout << "wakes that mix the " << period << " frames that were played: the estimate is " << exact.MeanMilliseconds()
+                      << " ms from the clock's mean, " << exact.WidthMilliseconds() << " ms wide; taken for whole blocks "
+                      << blocks.MeanMilliseconds() << " ms\n";
+            Check(exact.count > 1000, "a warmed-up history is used");
+            // Late wakes keep the clock standing a little longer than the half period says.
+            Check(std::abs(exact.MeanMilliseconds()) < 0.1, "the estimate is the clock's mean whatever the period");
+            Check(std::abs(blocks.MeanMilliseconds() - exact.MeanMilliseconds() + period * 500.0 / SampleRate) < 0.05,
+                  "taken for whole blocks it would be half a block low");
+        }
+    }
 }
 
 int TestAudioMixerClockEstimator()
@@ -261,6 +312,7 @@ int TestAudioMixerClockEstimator()
         ScenarioLimits{15.0, 2.0, halfBlock1024 + 0.5});
     TestFallbacks();
     TestStandstill();
+    TestPlayedFrames();
     if (failureCount == 0)
     {
         std::cout << "Audio mixer clock estimator tests passed.\n";

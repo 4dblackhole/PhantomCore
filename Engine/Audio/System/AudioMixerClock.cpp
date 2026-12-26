@@ -28,12 +28,19 @@ namespace
     constexpr double FloorRestartSeconds = 1.0;
     // Slots the producer could overwrite during one read are never read.
     constexpr std::size_t ReaderHeadroom = 128;
+    // Wakes that mix whole blocks lead by the target and anything up to a block, evenly: half a block below the
+    // largest lead on the mean.
+    constexpr double WholeBlocksBelowLargest = 0.5;
 }
 
 void AudioMixerClockEstimator::Reset(
     const int sampleRate,
-    const std::int64_t performanceCounterFrequency) noexcept
+    const std::int64_t performanceCounterFrequency,
+    const AudioMixerWakes wakes) noexcept
 {
+    meanLeadBelowLargest_.store(
+        wakes == AudioMixerWakes::WholeBlocks ? WholeBlocksBelowLargest : 0.0,
+        std::memory_order_relaxed);
     sampleRate_.store(sampleRate, std::memory_order_relaxed);
     performanceCounterFrequency_.store(
         performanceCounterFrequency,
@@ -224,11 +231,13 @@ std::optional<double> AudioMixerClockEstimator::EstimateSmoothed(
         return std::nullopt;
     }
 
-    // The post-wake lead averages the target plus half a block. Between
+    // The post-wake lead averages the target, plus half a block when wakes mix
+    // whole blocks. Between
     // wakes the raw clock stands still while the line advances, so its time
     // average sits below that lead by rate * E[I^2] / 2E[I] for intervals I.
     const auto blockLength = static_cast<double>(summary.blockLength);
-    const double meanLead = summary.largestLead - 0.5 * blockLength;
+    const double meanLead = summary.largestLead -
+        meanLeadBelowLargest_.load(std::memory_order_relaxed) * blockLength;
     const double sawtoothDrop = samplesPerTick *
         summary.intervalSquareSum / (2.0 * summary.intervalSum);
     const double estimate = static_cast<double>(summary.newestClock) +
