@@ -357,6 +357,19 @@ std::variant<ImageLease, std::string> ScreenVisual2DManager::LeasePixelImage(
     return AddLease(std::get<ImageHandle>(made));
 }
 
+std::variant<ImageLease, std::string> ScreenVisual2DManager::LeaseCanvasImage(
+    const Visual2DCanvas& canvas, const std::uint32_t width, const std::uint32_t height)
+{
+    if (sharedImages_)
+        return sharedImages_->LeaseCanvasImage(canvas, width, height);
+    if (rendering_ == nullptr)
+        FailContract("Canvas images require an initialized Visual2D manager.");
+    std::variant<ImageHandle, std::string> made = rendering_->CreateCanvasImage(canvas, width, height);
+    if (std::string* const failure = std::get_if<std::string>(&made))
+        return std::move(*failure);
+    return AddLease(std::get<ImageHandle>(made));
+}
+
 ImageAliasLease ScreenVisual2DManager::LeaseAlias(const std::filesystem::path& path, const ImageLease& target)
 {
     if (sharedImages_)

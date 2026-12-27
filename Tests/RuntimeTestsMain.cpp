@@ -24,6 +24,7 @@
 #include "Audio/MixerStreamTests.h"
 #include "App/SceneManagerTests.h"
 #include "App/Visual2DPixelTests.h"
+#include "App/CanvasImageTests.h"
 #include "App/PixelImageTests.h"
 #include "App/FileImageTests.h"
 #include "App/ImageLoadingTests.h"
@@ -154,6 +155,8 @@ int main(int argc, char** argv)
         return TestSceneManager();
     if (argc == 2 && std::string_view(argv[1]) == "--pixel-images")
         return TestPixelImages() != 0 || TestImageSlotReuse() != 0 ? 1 : 0;
+    if (argc == 2 && std::string_view(argv[1]) == "--canvas-images")
+        return TestCanvasImages();
     if (argc == 2 && std::string_view(argv[1]) == "--file-images")
         return TestFileImages() != 0 || TestImageLoading() != 0 ? 1 : 0;
     if (argc == 2 && std::string_view(argv[1]) == "--image-leases")

@@ -61,6 +61,8 @@ public:
         ImageHandle image) const noexcept override;
     [[nodiscard]] std::variant<ImageHandle, std::string> CreatePixelImage(
         std::uint32_t width, std::uint32_t height, std::span<const std::uint8_t> rgba8) override;
+    [[nodiscard]] std::variant<ImageHandle, std::string> CreateCanvasImage(
+        const Visual2DCanvas& canvas, std::uint32_t width, std::uint32_t height) override;
     void ReleaseImage(ImageHandle image) noexcept override;
     [[nodiscard]] ReleasedImageStatistics ReleasedImages() const noexcept override;
     [[nodiscard]] std::uint64_t UnknownImageDraws() const noexcept override;
@@ -84,6 +86,8 @@ public:
         const RenderContext& context) override;
 
 private:
+    // Draws the Canvas images made since the last frame, before the frame's first Canvas that may show them.
+    void RecordCanvasImages(const RenderContext& context);
     // Records the packets the caller collected into the texture pass slot.
     void RecordCanvasTexture(Size logicalSize,
         const RenderTargetTextureHandle& target, const RenderContext& context,

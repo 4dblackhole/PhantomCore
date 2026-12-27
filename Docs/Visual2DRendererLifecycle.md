@@ -183,6 +183,23 @@ context.visual2DRendering->RenderToTexture(curvedCanvas_, panelTarget_, context)
 
 검증: `PhantomCore.Collision.Tests.exe --pixel-images`([Testing.md](Testing.md)).
 
+## 캔버스 이미지
+
+`Visual2DRenderSystem::CreateCanvasImage(canvas, width, height)`는 Canvas를 렌더 타깃에 한 번만 그려 이미지로 만든다.
+`ScreenVisual2DManager::LeaseCanvasImage`는 그 이미지의 `ImageLease`를 돌려준다. 사각형 수천 개로 된 그래프처럼 부분이 많고
+거의 바뀌지 않는 그림에 쓴다. 매 프레임 그리는 것은 이미지 한 장이다.
+
+- Canvas는 부른 때 읽는다. 바로 지워도 된다. 그림은 다음 프레임에서 그 이미지를 보일 수 있는 Canvas보다 먼저 그린다.
+- 그림이 바뀌면 새 이미지를 만들고 이전 것을 놓는다.
+- Canvas의 논리 크기가 이미지 전체에 맞는다. 화면에 1:1로 두려면 크기를 화면 픽셀로 계산해 정수 픽셀 자리에 둔다.
+- 바탕은 투명하고, 반투명한 부분은 Canvas를 바로 그린 것과 같은 색이 된다(채널마다 1 안).
+- Canvas 안의 파일 이미지는 미리 준비된 것이어야 한다. 읽는 중인 이미지는 그림에서 빠진다.
+- 이미지마다 렌더 타깃 칸 하나를 쓴다([용량](#이미지-캐시)). 크기가 0이거나 한 변이 16384를 넘거나 칸이 없으면 이유를 돌려주고 아무것도 만들지 않는다.
+- 놓으면 그 이미지를 그리던 프레임을 GPU가 끝낸 뒤 텍스처도 놓는다.
+- 텍스처가 없는 backend(테스트용 가짜)는 빈 handle을 돌려준다. 호출자는 부분을 직접 그린다.
+
+검증: `PhantomCore.Collision.Tests.exe --canvas-images`([Testing.md](Testing.md)).
+
 ## 입력 소유권
 
 `Visual2DInputRouter`는 Canvas마다 하나를 둔다([입력과 Z-Order](Visual2DArchitecture.md#입력과-z-order)).

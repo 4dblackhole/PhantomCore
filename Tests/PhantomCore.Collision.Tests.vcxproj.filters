@@ -58,6 +58,8 @@
     <ClInclude Include="App\EngineContractTests.h"><Filter>App</Filter></ClInclude>
     <ClCompile Include="App\Visual2DPixelTests.cpp"><Filter>App</Filter></ClCompile>
     <ClInclude Include="App\Visual2DPixelTests.h"><Filter>App</Filter></ClInclude>
+    <ClCompile Include="App\CanvasImageTests.cpp"><Filter>App</Filter></ClCompile>
+    <ClInclude Include="App\CanvasImageTests.h"><Filter>App</Filter></ClInclude>
     <ClCompile Include="App\PixelImageTests.cpp"><Filter>App</Filter></ClCompile>
     <ClInclude Include="App\PixelImageTests.h"><Filter>App</Filter></ClInclude>
     <ClCompile Include="App\FileImageTests.cpp"><Filter>App</Filter></ClCompile>

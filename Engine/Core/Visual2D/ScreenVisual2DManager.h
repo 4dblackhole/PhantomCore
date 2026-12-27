@@ -196,6 +196,10 @@ public:
     // textures returns an empty lease.
     [[nodiscard]] std::variant<ImageLease, std::string> LeasePixelImage(std::uint32_t width, std::uint32_t height,
                                                                         std::span<const std::uint8_t> rgba8);
+    // A Canvas drawn once into an image (see Visual2DRenderSystem::CreateCanvasImage) owned by the returned lease: the
+    // last lease that ends releases the picture. A backend without textures returns an empty lease.
+    [[nodiscard]] std::variant<ImageLease, std::string> LeaseCanvasImage(const Visual2DCanvas& canvas,
+                                                                         std::uint32_t width, std::uint32_t height);
     // Makes the path register as target's image at every fit (a fallback for a file that does not decode) while the
     // returned lease lives; target stays leased by it. Empty when the path is already registered or aliased (it keeps
     // its own image) or target is not a live lease of this manager.
