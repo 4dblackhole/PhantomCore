@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Video/Nv12Conversion.h"
 #include "Video/VideoFile.h"
 
 #include <mfidl.h>
@@ -31,8 +32,8 @@ class Mp4Encoder final
 {
 public:
     [[nodiscard]] EncodeStep Open(const std::filesystem::path& path, const VideoFileSettings& settings);
-    // The next frame: tightly packed RGBA rows of the settings' size.
-    [[nodiscard]] EncodeStep WriteFrame(std::span<const std::uint8_t> rgba);
+    // The next frame: pixels of the settings' size.
+    [[nodiscard]] EncodeStep WriteFrame(const RgbaView& rgba);
     // The next interleaved stereo samples, in whole frames (SoundChannels each).
     [[nodiscard]] EncodeStep WriteSound(std::span<const float> samples);
     // Completes the file and closes it.
@@ -43,7 +44,6 @@ private:
     [[nodiscard]] EncodeStep AddSoundStream(const VideoFileSettings& settings);
 
     Microsoft::WRL::ComPtr<IMFSinkWriter> writer_;
-    std::uint32_t sourceWidth_{};
     // The stored, even size.
     std::uint32_t width_{}, height_{};
     std::uint32_t framesPerSecond_{}, soundSampleRate_{};

@@ -6,11 +6,11 @@
 
 namespace PhantomCore::VideoDetail
 {
-// The pixels of a picture whose rows are strideWidth RGBA pixels long.
+// The RGBA pixels of a picture whose rows start rowBytes bytes apart. The last row may end with its pixels.
 struct RgbaView
 {
     std::span<const std::uint8_t> pixels;
-    std::uint32_t strideWidth{};
+    std::uint32_t rowBytes{};
 };
 
 // Bytes of an NV12 picture of an even size.

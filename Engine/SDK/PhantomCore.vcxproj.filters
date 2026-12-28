@@ -169,6 +169,7 @@
     <ClInclude Include="..\Graphics.D3D12\Renderer\FrameImageReadbackQueue.h"><Filter>Graphics.D3D12\Renderer</Filter></ClInclude>
     <ClInclude Include="..\Graphics.D3D12\Renderer\FrameTarget.h"><Filter>Graphics.D3D12\Renderer</Filter></ClInclude>
     <ClInclude Include="..\Graphics.D3D12\Renderer\FrameImageFileWriter.h"><Filter>Graphics.D3D12\Renderer</Filter></ClInclude>
+    <ClInclude Include="..\Graphics.D3D12\Renderer\ReadbackBufferPool.h"><Filter>Graphics.D3D12\Renderer</Filter></ClInclude>
     <ClInclude Include="..\Graphics.D3D12\Renderer\GpuCrashDumps.h"><Filter>Graphics.D3D12\Renderer</Filter></ClInclude>
     <ClInclude Include="..\Graphics.D3D12\Renderer\FrameDrawRecord.h"><Filter>Graphics.D3D12\Renderer</Filter></ClInclude>
     <ClInclude Include="..\Graphics.D3D12\Renderer\GpuHangTest.h"><Filter>Graphics.D3D12\Renderer</Filter></ClInclude>
@@ -277,6 +278,7 @@
     <ClCompile Include="..\Graphics.D3D12\Renderer\FrameImageReadbackQueue.cpp"><Filter>Graphics.D3D12\Renderer</Filter></ClCompile>
     <ClCompile Include="..\Graphics.D3D12\Renderer\FrameTarget.cpp"><Filter>Graphics.D3D12\Renderer</Filter></ClCompile>
     <ClCompile Include="..\Graphics.D3D12\Renderer\FrameImageFileWriter.cpp"><Filter>Graphics.D3D12\Renderer</Filter></ClCompile>
+    <ClCompile Include="..\Graphics.D3D12\Renderer\ReadbackBufferPool.cpp"><Filter>Graphics.D3D12\Renderer</Filter></ClCompile>
     <ClCompile Include="..\Core\Rendering\ImageMipChain.cpp"><Filter>Core\Rendering</Filter></ClCompile>
     <ClCompile Include="..\Core\Rendering\ImageFit.cpp"><Filter>Core\Rendering</Filter></ClCompile>
     <ClCompile Include="..\Core\Rendering\ImageFileStamp.cpp"><Filter>Core\Rendering</Filter></ClCompile>

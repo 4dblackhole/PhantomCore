@@ -38,7 +38,7 @@
 | 애플리케이션 | `Engine/Core/App` | `Run`, subsystem 생성·메인 루프·종료 순서, `RenderSchedule`, 멈춤 감시(`MainLoopWatch`) |
 | Client 계약 | `Engine/Core/Client` | `IGameClient`, `SceneGameClient`, `EngineConfig`, `EngineServices`, `UpdateContext` |
 | 진단 | `Engine/Core/Diagnostics`, `Engine/Platform.Win32/System` | `IEngineDiagnosticSink`, 장치 끊김 보고서, `CrashDumpService`, `BackgroundWork`, `ThrownExceptionWatch`; [엔진 진단 기록](EngineDiagnostics.md) |
-| 렌더 프레임 계약 | `Engine/Core/Rendering` | `RenderContext`(크기·프레임 번호·렌더 서비스·`ReadImage`·`SaveImageFile`), `ClearColor`, `RgbaImage`, `ImageFileSave`·`SaveImageFile`(PNG 쓰기) |
+| 렌더 프레임 계약 | `Engine/Core/Rendering` | `RenderContext`(크기·프레임 번호·렌더 서비스·`ReadImage`·`SaveImageFile`), `ClearColor`, `RgbaImage`, `FrameImage`(창 밖 프레임의 그림, [VideoExport](VideoExport.md)), `ImageFileSave`·`SaveImageFile`(PNG 쓰기) |
 | Scene | `Engine/Core/Scene` | `GameScene`, `SceneManager`, factory, 지연 전환, 수명 정책 |
 | 공통 시스템 | `Engine/Core/System` | `Camera`, `TransformNode`, `MeshInstance`, `HighResolutionClock`, `LazyValue`(바뀔 때만 다시 만드는 파생값. Camera 행렬·월드 행렬·Visual2D 그리기 순서가 쓴다), `ScopeGuard`(실패한 단계를 되돌리는 RAII. 성공하면 `Dismiss`) |
 | Visual2D Core | `Engine/Core/Visual2D` | backend-neutral Node·component·Canvas·입력 라우팅·키보드 포커스·입력칸·겹침 층·Surface, `ScreenVisual2DManager`. 컨트롤은 `Controls/`(공통 스타일, 스크롤 영역, 스크롤바, 목록, 드롭다운, 버튼 스타일, 스위치, 탭 묶음, 슬라이더, 숫자 상자(정수·실수, 끌기·휠·↑↓·입력), 팝업 메뉴, 툴팁, 흐르는 글자, 대화상자 틀 `Modal`). 글 폭 추정·줄바꿈은 `Text/TextWrap`, 검색 비교(소문자·한글 자모·낱말)는 `Text/SearchText` |

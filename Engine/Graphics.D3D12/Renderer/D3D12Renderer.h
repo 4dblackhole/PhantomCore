@@ -73,10 +73,11 @@ public:
     // Closes/submits that list, presents without VSync, and marks the
     // current frame resource with the fence value that protects it.
     void EndFrame();
-    [[nodiscard]] std::shared_future<RgbaImage> RenderImage(
+    [[nodiscard]] std::shared_future<FrameImage> RenderImage(
         WindowResolution size, const ClearColor& clearColor,
         const std::function<void(const RenderContext&)>& draw) override;
     void Finish() override;
+    [[nodiscard]] OffscreenImageBuffers ImageBuffers() const noexcept override;
     void WaitForGpu();
     // What a frame does for the images still being read (their uploads), while no frame is drawn: a minimized window
     // records none, and a loading screen behind it must still end.

@@ -76,6 +76,7 @@
     <ClInclude Include="Renderer\FrameImageReadbackQueue.h" />
     <ClInclude Include="Renderer\FrameTarget.h" />
     <ClInclude Include="Renderer\FrameImageFileWriter.h" />
+    <ClInclude Include="Renderer\ReadbackBufferPool.h" />
     <ClInclude Include="Renderer\GpuCrashDumps.h" />
     <ClInclude Include="Renderer\FrameDrawRecord.h" />
     <ClInclude Include="Renderer\GpuHangTest.h" />
@@ -97,6 +98,7 @@
     <ClCompile Include="Renderer\FrameImageReadbackQueue.cpp" />
     <ClCompile Include="Renderer\FrameTarget.cpp" />
     <ClCompile Include="Renderer\FrameImageFileWriter.cpp" />
+    <ClCompile Include="Renderer\ReadbackBufferPool.cpp" />
     <ClCompile Include="Renderer\GpuCrashDumps.cpp" />
     <ClCompile Include="Renderer\FrameDrawRecord.cpp" />
     <ClCompile Include="Renderer\FrameFence.cpp" />

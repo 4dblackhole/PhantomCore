@@ -8345,7 +8345,13 @@ struct MipLevel final
 
 // ===== BEGIN Engine\Core\Rendering\ImageReadback.h =====
 
+#include <Contract/ContractFailure.h>
+
+#include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <span>
+#include <utility>
 #include <vector>
 
 // CPU-owned image of a completed frame. Pixels are tightly packed RGBA bytes,
@@ -8358,6 +8364,73 @@ struct RgbaImage final
     std::uint32_t width{};
     std::uint32_t height{};
     std::vector<std::uint8_t> pixels;
+};
+
+// The image of a completed off-screen frame (IOffscreenRenderer::RenderImage), read where it already is instead of
+// copied into an RgbaImage. The bytes are RgbaImage's, but a row starts every RowBytes() bytes, which may be more than
+// the Width() * 4 bytes of its pixels. The image keeps the memory its pixels are in. For a frame of the renderer that
+// is a readback buffer of the graphics device, which goes back to the renderer for a later frame when the image goes:
+// hold an image only while it is read, and let every image go before the engine ends. Any thread may read an image
+// and let it go.
+class FrameImage final
+{
+public:
+    // What the pixels of an image are in; it goes with the image.
+    class Memory
+    {
+    public:
+        Memory() = default;
+        virtual ~Memory() = default;
+        Memory(const Memory&) = delete;
+        Memory& operator=(const Memory&) = delete;
+    };
+
+    // An image of pixels the caller made. Pixels that are not width * height * 4 bytes are a broken contract.
+    explicit FrameImage(RgbaImage image) : width_(image.width), height_(image.height), rowBytes_(image.width * PixelBytes)
+    {
+        if (image.pixels.size() != static_cast<std::size_t>(rowBytes_) * height_)
+            FailContract("A frame image needs four bytes for every pixel.");
+        auto own = std::make_unique<OwnPixels>(std::move(image.pixels));
+        pixels_ = own->pixels;
+        memory_ = std::move(own);
+    }
+    // An image of the pixels in `memory`: `pixels` begins with the first row and ends with the last row's pixels.
+    FrameImage(const std::uint32_t width, const std::uint32_t height, const std::uint32_t rowBytes,
+        const std::span<const std::uint8_t> pixels, std::unique_ptr<Memory> memory) noexcept
+        : width_(width), height_(height), rowBytes_(rowBytes), pixels_(pixels), memory_(std::move(memory))
+    {
+    }
+    FrameImage(FrameImage&&) noexcept = default;
+    FrameImage& operator=(FrameImage&&) noexcept = default;
+    FrameImage(const FrameImage&) = delete;
+    FrameImage& operator=(const FrameImage&) = delete;
+
+    [[nodiscard]] std::uint32_t Width() const noexcept { return width_; }
+    [[nodiscard]] std::uint32_t Height() const noexcept { return height_; }
+    // Bytes from the start of one row to the start of the next.
+    [[nodiscard]] std::uint32_t RowBytes() const noexcept { return rowBytes_; }
+    // Every row, from the first row's start to the end of the last row's pixels.
+    [[nodiscard]] std::span<const std::uint8_t> Pixels() const noexcept { return pixels_; }
+    // The Width() * 4 bytes of one row; `row` is below Height().
+    [[nodiscard]] std::span<const std::uint8_t> Row(const std::uint32_t row) const noexcept
+    {
+        return pixels_.subspan(static_cast<std::size_t>(row) * rowBytes_, static_cast<std::size_t>(width_) * PixelBytes);
+    }
+
+private:
+    static constexpr std::uint32_t PixelBytes = 4;
+    struct OwnPixels final : Memory
+    {
+        explicit OwnPixels(std::vector<std::uint8_t> bytes) noexcept : pixels(std::move(bytes)) {}
+        const std::vector<std::uint8_t> pixels;
+    };
+
+    std::uint32_t width_{};
+    std::uint32_t height_{};
+    std::uint32_t rowBytes_{};
+    // Views memory_.
+    std::span<const std::uint8_t> pixels_;
+    std::unique_ptr<Memory> memory_;
 };
 
 } // namespace PhantomCore
@@ -8496,27 +8569,47 @@ private:
 // ===== BEGIN Engine\Core\Rendering\OffscreenRendering.h =====
 
 
+#include <cstdint>
 #include <functional>
 #include <future>
 
 namespace PhantomCore
 {
+// The readback buffers of the images RenderImage gives, for diagnostics.
+struct OffscreenImageBuffers final
+{
+    // With an image that is still held or still drawn.
+    std::uint32_t held{};
+    // Waiting for the next frame.
+    std::uint32_t idle{};
+    // Made since the engine started.
+    std::uint64_t made{};
+};
+
 // Draws frames into a picture of their own instead of the window: the same passes, so the pixels are those a window of
 // that size would show. EngineServices::offscreen lends it. For pictures nobody watches being made, such as the frames
 // of a video file; it goes on while the window is minimized. Calls belong to the game-loop thread.
 class IOffscreenRenderer
 {
 public:
+    // Image buffers kept idle at most; one more that comes back is released.
+    static constexpr std::uint32_t MaxIdleImageBuffers = 16;
+
     virtual ~IOffscreenRenderer() = default;
 
     // Runs draw once with the RenderContext of a new frame of this size (as IGameClient::Render gets the window's) and
     // submits it. Call it outside Render, where no frame is open. An empty size, or one past the largest texture, is a
     // broken contract. The image completes like RenderContext::ReadImage's: at a later frame, the window's or one drawn
     // here, or at Finish. Consecutive frames of one size share a target, which stays until Finish.
-    [[nodiscard]] virtual std::shared_future<RgbaImage> RenderImage(
+    // The image is read in the buffer the GPU copied it to (FrameImage): a frame takes a buffer no image holds and
+    // makes one only when there is none, so let an image go once it is read. A caller that draws faster than its
+    // images are read waits before the next frame, as VideoFileWriter::TakesFrame tells.
+    [[nodiscard]] virtual std::shared_future<FrameImage> RenderImage(
         WindowResolution size, const ClearColor& clearColor, const std::function<void(const RenderContext&)>& draw) = 0;
-    // Waits for the GPU, completes every image asked for and lets the target go: the end of a series of frames.
+    // Waits for the GPU, completes every image asked for and lets the target and the idle image buffers go: the end of
+    // a series of frames. A buffer whose image is let go later is not kept either.
     virtual void Finish() = 0;
+    [[nodiscard]] virtual OffscreenImageBuffers ImageBuffers() const noexcept = 0;
 
     // Lends this object to Borrowed (see BorrowAnchor).
     [[nodiscard]] const BorrowAnchor& Borrows() const noexcept { return borrows_; }
@@ -8576,17 +8669,19 @@ struct VideoFileResult final
     std::string_view step;
 };
 
-// A picture for one video frame, already completed (RenderContext::ReadImage, IOffscreenRenderer::RenderImage).
-// Shared because one picture may stand in several frames and the writer's thread reads it after the caller let go.
-using VideoPicture = std::shared_future<RgbaImage>;
+// A picture for one video frame, already completed: IOffscreenRenderer::RenderImage's, or a FrameImage of the caller's
+// own pixels. Shared because one picture may stand in several frames and the writer's thread reads it after the caller
+// let go. The writer lets its copy go when the frame is written, which is when a picture nobody else holds gives its
+// buffer back to the renderer.
+using VideoPicture = std::shared_future<FrameImage>;
 
 // Writes one video file on a thread of its own: it takes frames and sound in the order they play, and the caller polls
 // how far it is. Every call belongs to the thread that made it.
 class VideoFileWriter final
 {
 public:
-    // Frames that may wait at once. Each keeps its picture in memory, so the caller stops drawing while TakesFrame is
-    // false.
+    // Frames that may wait at once. Each keeps its picture, and with it the renderer's buffer, so the caller stops
+    // drawing while TakesFrame is false.
     static constexpr std::size_t MaxWaitingFrames = 8;
 
     // Settings that cannot describe a video (no size, no rate) are a broken contract.
