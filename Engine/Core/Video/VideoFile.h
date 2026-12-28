@@ -47,17 +47,19 @@ struct VideoFileResult final
     std::string_view step;
 };
 
-// A picture for one video frame, already completed (RenderContext::ReadImage, IOffscreenRenderer::RenderImage).
-// Shared because one picture may stand in several frames and the writer's thread reads it after the caller let go.
-using VideoPicture = std::shared_future<RgbaImage>;
+// A picture for one video frame, already completed: IOffscreenRenderer::RenderImage's, or a FrameImage of the caller's
+// own pixels. Shared because one picture may stand in several frames and the writer's thread reads it after the caller
+// let go. The writer lets its copy go when the frame is written, which is when a picture nobody else holds gives its
+// buffer back to the renderer.
+using VideoPicture = std::shared_future<FrameImage>;
 
 // Writes one video file on a thread of its own: it takes frames and sound in the order they play, and the caller polls
 // how far it is. Every call belongs to the thread that made it.
 class VideoFileWriter final
 {
 public:
-    // Frames that may wait at once. Each keeps its picture in memory, so the caller stops drawing while TakesFrame is
-    // false.
+    // Frames that may wait at once. Each keeps its picture, and with it the renderer's buffer, so the caller stops
+    // drawing while TakesFrame is false.
     static constexpr std::size_t MaxWaitingFrames = 8;
 
     // Settings that cannot describe a video (no size, no rate) are a broken contract.

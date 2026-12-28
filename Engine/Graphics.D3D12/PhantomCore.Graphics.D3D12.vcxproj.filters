@@ -4,6 +4,7 @@
     <ClInclude Include="Renderer\FrameImageReadbackQueue.h"><Filter>Renderer</Filter></ClInclude>
     <ClInclude Include="Renderer\FrameTarget.h"><Filter>Renderer</Filter></ClInclude>
     <ClInclude Include="Renderer\FrameImageFileWriter.h"><Filter>Renderer</Filter></ClInclude>
+    <ClInclude Include="Renderer\ReadbackBufferPool.h"><Filter>Renderer</Filter></ClInclude>
     <ClInclude Include="Renderer\GpuCrashDumps.h"><Filter>Renderer</Filter></ClInclude>
     <ClInclude Include="Renderer\FrameDrawRecord.h"><Filter>Renderer</Filter></ClInclude>
     <ClInclude Include="Renderer\GpuHangTest.h"><Filter>Renderer</Filter></ClInclude>
@@ -12,6 +13,7 @@
     <ClCompile Include="Renderer\FrameImageReadbackQueue.cpp"><Filter>Renderer</Filter></ClCompile>
     <ClCompile Include="Renderer\FrameTarget.cpp"><Filter>Renderer</Filter></ClCompile>
     <ClCompile Include="Renderer\FrameImageFileWriter.cpp"><Filter>Renderer</Filter></ClCompile>
+    <ClCompile Include="Renderer\ReadbackBufferPool.cpp"><Filter>Renderer</Filter></ClCompile>
     <ClCompile Include="Renderer\GpuCrashDumps.cpp"><Filter>Renderer</Filter></ClCompile>
     <ClCompile Include="Renderer\FrameDrawRecord.cpp"><Filter>Renderer</Filter></ClCompile>
     <ClCompile Include="Renderer\FrameFence.cpp"><Filter>Renderer</Filter></ClCompile>

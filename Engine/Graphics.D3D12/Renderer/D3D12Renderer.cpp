@@ -505,7 +505,7 @@ void D3D12Renderer::EndFrame()
     CloseFrame();
 }
 
-std::shared_future<RgbaImage> D3D12Renderer::RenderImage(const WindowResolution size, const ClearColor& clearColor,
+std::shared_future<FrameImage> D3D12Renderer::RenderImage(const WindowResolution size, const ClearColor& clearColor,
     const std::function<void(const RenderContext&)>& draw)
 {
     const bool empty = size.width == 0 || size.height == 0;
@@ -523,7 +523,7 @@ std::shared_future<RgbaImage> D3D12Renderer::RenderImage(const WindowResolution 
     }
     OpenFrame();
     const RenderContext context = BeginDrawing(offscreen_->Target(), clearColor);
-    std::shared_future<RgbaImage> image = context.ReadImage();
+    std::shared_future<FrameImage> image = imageReadbacks_->RequestFrameImage(context.renderIndex);
     draw(context);
     RecordSubmissions(*openFrame_);
     gpuCrashDumps_.Mark(D3D12Detail::GpuCrashMarker::FrameEnd);
@@ -545,6 +545,12 @@ void D3D12Renderer::Finish()
         FailContract("Off-screen frames cannot finish while a frame is open.");
     WaitForGpu();
     offscreen_.reset();
+    imageReadbacks_->ReleaseIdleFrameImageBuffers();
+}
+
+OffscreenImageBuffers D3D12Renderer::ImageBuffers() const noexcept
+{
+    return imageReadbacks_ ? imageReadbacks_->FrameImageBuffers() : OffscreenImageBuffers{};
 }
 
 // The diagnostics test hook: one draw the GPU never finishes, into the back

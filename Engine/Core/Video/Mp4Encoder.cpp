@@ -1,7 +1,5 @@
 #include "Video/Mp4Encoder.h"
 
-#include "Video/Nv12Conversion.h"
-
 #include <Windows.h>
 #include <codecapi.h>
 #include <mfapi.h>
@@ -123,7 +121,6 @@ namespace
 
 EncodeStep Mp4Encoder::Open(const std::filesystem::path& path, const VideoFileSettings& settings)
 {
-    sourceWidth_ = settings.size.width;
     width_ = settings.size.width & ~1U;
     height_ = settings.size.height & ~1U;
     framesPerSecond_ = settings.framesPerSecond;
@@ -182,14 +179,14 @@ EncodeStep Mp4Encoder::AddSoundStream(const VideoFileSettings& settings)
     return steps.Outcome();
 }
 
-EncodeStep Mp4Encoder::WriteFrame(const std::span<const std::uint8_t> rgba)
+EncodeStep Mp4Encoder::WriteFrame(const RgbaView& rgba)
 {
     ComPtr<IMFSample> sample;
     const std::size_t bytes = Nv12Bytes(width_, height_);
     Steps steps("Write a video frame");
     steps.Then([&] {
              return MakeSample(bytes, TimeOf(frames_, framesPerSecond_), TimeOf(frames_ + 1, framesPerSecond_),
-                 [&](BYTE* const data) { ConvertToNv12({rgba, sourceWidth_}, width_, height_, {data, bytes}); }, sample);
+                 [&](BYTE* const data) { ConvertToNv12(rgba, width_, height_, {data, bytes}); }, sample);
          })
         .Then([&] { return writer_->WriteSample(videoStream_, sample.Get()); });
     ++frames_;

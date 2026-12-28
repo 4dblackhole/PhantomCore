@@ -73,9 +73,9 @@ namespace
 void ConvertToNv12(const RgbaView& source, const std::uint32_t width, const std::uint32_t height,
     const std::span<std::uint8_t> target)
 {
-    const std::size_t stride = source.strideWidth * PixelBytes;
+    const std::size_t stride = source.rowBytes, rowPixels = width * PixelBytes;
     const bool even = width % 2 == 0 && height % 2 == 0;
-    const bool covered = width <= source.strideWidth && source.pixels.size() >= stride * height;
+    const bool covered = rowPixels <= stride && source.pixels.size() >= stride * (height - 1) + rowPixels;
     if (!even || !covered || target.size() < Nv12Bytes(width, height))
         FailContract("An NV12 picture needs an even size inside its source and room for its bytes.");
     const Matrix matrix = UsesHdColors(height) ? Bt709 : Bt601;

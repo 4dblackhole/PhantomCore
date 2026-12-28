@@ -156,6 +156,7 @@
     <ClInclude Include="..\Graphics.D3D12\Renderer\FrameImageReadbackQueue.h" />
     <ClInclude Include="..\Graphics.D3D12\Renderer\FrameTarget.h" />
     <ClInclude Include="..\Graphics.D3D12\Renderer\FrameImageFileWriter.h" />
+    <ClInclude Include="..\Graphics.D3D12\Renderer\ReadbackBufferPool.h" />
     <ClInclude Include="..\Graphics.D3D12\Renderer\GpuCrashDumps.h" />
     <ClInclude Include="..\Graphics.D3D12\Renderer\FrameDrawRecord.h" />
     <ClInclude Include="..\Graphics.D3D12\Renderer\GpuHangTest.h" />
@@ -276,6 +277,7 @@
     <ClCompile Include="..\Graphics.D3D12\Renderer\FrameImageReadbackQueue.cpp" />
     <ClCompile Include="..\Graphics.D3D12\Renderer\FrameTarget.cpp" />
     <ClCompile Include="..\Graphics.D3D12\Renderer\FrameImageFileWriter.cpp" />
+    <ClCompile Include="..\Graphics.D3D12\Renderer\ReadbackBufferPool.cpp" />
     <ClCompile Include="..\Graphics.D3D12\Renderer\GpuCrashDumps.cpp" />
     <ClCompile Include="..\Graphics.D3D12\Renderer\FrameDrawRecord.cpp" />
     <ClCompile Include="..\Graphics.D3D12\Renderer\FrameFence.cpp" />

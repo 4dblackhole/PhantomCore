@@ -44,14 +44,18 @@ namespace
         return {VideoFileOutcome::Failed, static_cast<std::int32_t>(result), step};
     }
 
-    void Mix(const RgbaImage& from, const RgbaImage& to, const float share, std::vector<std::uint8_t>& mixed)
+    // `mixed` gets tightly packed rows. The two pictures have one size.
+    void Mix(const FrameImage& from, const FrameImage& to, const float share, std::vector<std::uint8_t>& mixed)
     {
         constexpr int Whole = 256;
         const int upper = static_cast<int>(std::clamp(share, 0.0F, 1.0F) * Whole + 0.5F), lower = Whole - upper;
-        mixed.resize(from.pixels.size());
-        std::ranges::transform(from.pixels, to.pixels, mixed.begin(), [=](const int below, const int above) {
-            return static_cast<std::uint8_t>((below * lower + above * upper + Whole / 2) / Whole);
-        });
+        const std::size_t rowBytes = from.Row(0).size();
+        mixed.resize(rowBytes * from.Height());
+        for (std::uint32_t row = 0; row < from.Height(); ++row)
+            std::ranges::transform(from.Row(row), to.Row(row), mixed.begin() + static_cast<std::ptrdiff_t>(row * rowBytes),
+                [=](const int below, const int above) {
+                    return static_cast<std::uint8_t>((below * lower + above * upper + Whole / 2) / Whole);
+                });
     }
 }
 
@@ -131,7 +135,12 @@ private:
         {
             if (std::holds_alternative<EndJob>(*job))
                 return Complete(encoder, file);
+            const bool frame = std::holds_alternative<FrameJob>(*job);
             const VideoDetail::EncodeStep failed = std::visit([&](const auto& kind) { return Encode(encoder, kind); }, *job);
+            // The pictures go before their frame stops waiting, so the frame the caller draws next finds their buffers.
+            job.reset();
+            if (frame)
+                CountWritten();
             if (failed)
                 return Failure(failed->result, failed->step);
         }
@@ -159,25 +168,27 @@ private:
         return job;
     }
 
-    [[nodiscard]] const RgbaImage& Sized(const RgbaImage& picture) const
+    [[nodiscard]] const FrameImage& Sized(const FrameImage& picture) const
     {
-        if (WindowResolution{picture.width, picture.height} != settings_.size)
+        if (WindowResolution{picture.Width(), picture.Height()} != settings_.size)
             FailContract("A video frame needs a picture of the file's size.");
         return picture;
     }
     [[nodiscard]] VideoDetail::EncodeStep Encode(VideoDetail::Mp4Encoder& encoder, const FrameJob& job)
     {
-        const RgbaImage& picture = Sized(job.picture.get());
-        std::span<const std::uint8_t> pixels = picture.pixels;
+        const FrameImage& picture = Sized(job.picture.get());
+        VideoDetail::RgbaView pixels{picture.Pixels(), picture.RowBytes()};
         if (job.over.valid())
         {
             Mix(picture, Sized(job.over.get()), job.share, mixed_);
-            pixels = mixed_;
+            pixels = {mixed_, static_cast<std::uint32_t>(picture.Row(0).size())};
         }
-        const VideoDetail::EncodeStep failed = encoder.WriteFrame(pixels);
+        return encoder.WriteFrame(pixels);
+    }
+    void CountWritten() noexcept
+    {
         writtenFrames_.fetch_add(1, std::memory_order_relaxed);
         waitingFrames_.fetch_sub(1, std::memory_order_relaxed);
-        return failed;
     }
     [[nodiscard]] static VideoDetail::EncodeStep Encode(VideoDetail::Mp4Encoder& encoder, const SoundJob& job)
     {
