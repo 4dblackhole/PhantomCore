@@ -5334,6 +5334,10 @@ public:
     // textures returns an empty lease.
     [[nodiscard]] std::variant<ImageLease, std::string> LeasePixelImage(std::uint32_t width, std::uint32_t height,
                                                                         std::span<const std::uint8_t> rgba8);
+    // A Canvas drawn once into an image (see Visual2DRenderSystem::CreateCanvasImage) owned by the returned lease: the
+    // last lease that ends releases the picture. A backend without textures returns an empty lease.
+    [[nodiscard]] std::variant<ImageLease, std::string> LeaseCanvasImage(const Visual2DCanvas& canvas,
+                                                                         std::uint32_t width, std::uint32_t height);
     // Makes the path register as target's image at every fit (a fallback for a file that does not decode) while the
     // returned lease lives; target stays leased by it. Empty when the path is already registered or aliased (it keeps
     // its own image) or target is not a live lease of this manager.
@@ -8730,7 +8734,22 @@ public:
     {
         return ImageHandle{};
     }
-    // Releases an image made by CreatePixelImage or LoadImageFile; unknown handles are ignored. An image still being
+    // Draws canvas once into an image of its own, width x height target pixels, for a picture made of many parts that
+    // seldom changes: a graph of thousands of rectangles is then one image to draw. The Canvas is read now and can go
+    // at once; the picture is drawn with the next frame, before anything that shows it. A changed picture is a new
+    // image. The Canvas's logical size covers the whole image. Its own images must be ready (ImageStatus): one that is
+    // still being read is missing from the picture for good.
+    // The picture starts transparent and lies on whatever is below it as the Canvas itself would.
+    // Call on the engine thread. It lives until ReleaseImage or renderer shutdown; its texture goes once the GPU has
+    // finished the frames that show it. The reason is returned and nothing is made for an empty size, a side longer
+    // than 16384, or while the texture heap has no descriptor for it (TextureManager::CreateRenderTargetTexture). A
+    // backend without textures (a test fake) returns an empty handle; draw the parts themselves then.
+    [[nodiscard]] virtual std::variant<ImageHandle, std::string> CreateCanvasImage(
+        const Visual2DCanvas&, std::uint32_t, std::uint32_t)
+    {
+        return ImageHandle{};
+    }
+    // Releases an image made by CreatePixelImage, CreateCanvasImage or LoadImageFile; unknown handles are ignored. An image still being
     // read is not read any further.
     // Frames already submitted keep sampling it, so its slot is reused only after the GPU has finished
     // them and the frame being recorded (a pixel slot by a pixel image, a file slot by the next file load). Packets

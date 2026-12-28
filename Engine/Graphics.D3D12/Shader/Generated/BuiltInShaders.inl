@@ -322,7 +322,9 @@ struct VisualInstance
     uint TextureIndex;
     // ImageDuotone as PackedDuotone (Visual2DRendering.cpp): the dark colour, the light colour and the levels.
     uint3 Duotone;
-    uint3 Padding;
+    // 1 when the texture's colours are multiplied by their alpha already.
+    uint Premultiplied;
+    uint2 Padding;
 };
 
 StructuredBuffer<VisualInstance> VisualInstances : register(t0);
@@ -340,6 +342,7 @@ struct ImagePixelInput
     nointerpolation float CornerRadiusLocal : TEXCOORD4;
     float2 RoundedPosition : TEXCOORD5;
     nointerpolation uint3 Duotone : TEXCOORD6;
+    nointerpolation uint Premultiplied : TEXCOORD7;
 };
 
 ImagePixelInput ImageVSMain(
@@ -373,6 +376,7 @@ ImagePixelInput ImageVSMain(
     output.Color = visual.Color;
     output.TextureIndex = visual.TextureIndex;
     output.Duotone = visual.Duotone;
+    output.Premultiplied = visual.Premultiplied;
     output.ClipRectPixels = visual.ClipRectPixels;
     output.RoundedRectLocal = visual.RoundedRectLocal;
     output.CornerRadiusLocal = visual.CornerRadiusLocal;
@@ -430,9 +434,14 @@ float4 ImagePSMain(ImagePixelInput input) : SV_TARGET
         return input.Color;
     }
 
-    const float4 texel = VisualTextures[NonUniformResourceIndex(input.TextureIndex)].Sample(
+    float4 texel = VisualTextures[NonUniformResourceIndex(input.TextureIndex)].Sample(
         VisualSampler,
         input.Uv);
+    // The blend multiplies by alpha, so a texture that did it already gets its own colour back first.
+    if (input.Premultiplied != 0u)
+    {
+        texel.rgb = saturate(texel.rgb / max(texel.a, PackedUnitStep));
+    }
     if ((input.Duotone.z & DuotoneEnabled) != 0u)
     {
         return DuotoneColor(texel, input.Duotone) * input.Color;

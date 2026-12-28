@@ -327,7 +327,9 @@ struct D3D12Visual2DRenderer::Impl
         std::uint32_t textureIndex{NoTextureIndex};
         // ImagePacket::duotone as ImagePSMain reads it; all zero draws the image's own colours.
         PackedDuotone duotone{};
-        std::uint32_t padding[3]{};
+        // 1 for a texture whose colours are multiplied by their alpha already: a canvas image.
+        std::uint32_t premultiplied{};
+        std::uint32_t padding[2]{};
     };
 
     static_assert(sizeof(RectangleInstance) == 144);
@@ -357,6 +359,17 @@ struct D3D12Visual2DRenderer::Impl
         TextureSetHandle textures;
         // Pixel pages hold CreatePixelImage textures; file images never share them.
         bool pixels{};
+        // The render target of a canvas image (CreateCanvasImage), the only texture of its page. A page whose image
+        // is gone is empty and waits in canvasSlots for the next one.
+        RenderTargetTextureHandle canvas{};
+    };
+
+    // A canvas image whose picture is not drawn yet: what its Canvas held when it was made.
+    struct UndrawnCanvasImage
+    {
+        std::uint32_t pageIndex{};
+        Size logicalSize{};
+        std::vector<DrawPacket> commands;
     };
 
     // A released image slot (pixel or file) waits until the GPU finished every frame that could sample it: until the
@@ -823,6 +836,8 @@ struct D3D12Visual2DRenderer::Impl
         fileImagePage.reset();
         pixelSlots.Clear();
         fileSlots.Clear();
+        canvasSlots.Clear();
+        undrawnCanvasImages.clear();
         renderTargetsInFlight = {};
         nextImageHandle = 1;
         planeWithoutTargetMark.Release();
@@ -1230,7 +1245,7 @@ struct D3D12Visual2DRenderer::Impl
 
     // The slots whose last frame the GPU has finished are free again. Asked when a slot is wanted, so they come back
     // also while nothing is rendered (a minimized window).
-    void ReclaimRetiredSlots(ImageSlotPool& pool) const
+    void ReclaimRetiredSlots(ImageSlotPool& pool) const noexcept
     {
         if (!pool.HasRetired())
             return;
@@ -1298,6 +1313,52 @@ struct D3D12Visual2DRenderer::Impl
         return ImageHandle{handleValue};
     }
 
+    [[nodiscard]] std::variant<ImageHandle, std::string> CreateCanvasImage(
+        const Visual2DCanvas& canvas, const std::uint32_t width, const std::uint32_t height)
+    {
+        if (!initialized || meshRendering == nullptr)
+            FailContract("Creating a canvas image requires an initialized renderer.");
+        // The size follows the caller's window and layout: one that no texture has is a reason.
+        const bool sized = std::min(width, height) > 0 && std::max(width, height) <= D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
+        if (!sized)
+            return std::string("A canvas image needs sides of 1..16384.");
+        ReclaimCanvasPages();
+        std::variant<RenderTargetTextureHandle, std::string> made =
+            meshRendering->Textures().CreateRenderTargetTexture(width, height);
+        if (std::string* const failure = std::get_if<std::string>(&made))
+            return std::move(*failure);
+        ImagePage page;
+        page.canvas = std::get<RenderTargetTextureHandle>(std::move(made));
+        page.textures = page.canvas->Textures();
+        UndrawnCanvasImage undrawn;
+        undrawn.logicalSize = canvas.LogicalSize();
+        canvas.CollectDrawList(undrawn.commands);
+        if (canvasSlots.free.empty())
+        {
+            canvasSlots.AddSlot();
+            imagePages.emplace_back();
+            canvasSlots.free.push_back({static_cast<std::uint32_t>(imagePages.size() - 1), 0});
+        }
+        const ImageResource resource = canvasSlots.free.back();
+        undrawn.pageIndex = resource.pageIndex;
+        undrawnCanvasImages.push_back(std::move(undrawn));
+        canvasSlots.free.pop_back();
+        imagePages[resource.pageIndex] = std::move(page);
+        const std::uint64_t handleValue = nextImageHandle++;
+        imagesByHandle.emplace(handleValue, LiveImage{resource, std::nullopt});
+        return ImageHandle{handleValue};
+    }
+
+    // The textures of the canvas images whose last frame the GPU has finished go.
+    void ReclaimCanvasPages() noexcept
+    {
+        if (!canvasSlots.HasRetired())
+            return;
+        ReclaimRetiredSlots(canvasSlots);
+        for (const ImageResource slot : canvasSlots.free)
+            imagePages[slot.pageIndex] = {};
+    }
+
     void ReleaseImage(const ImageHandle image) noexcept
     {
         if (!image)
@@ -1310,6 +1371,15 @@ struct D3D12Visual2DRenderer::Impl
         const std::uint64_t reusableAt = frameFence->LastUseValue();
         std::optional<FileImageKey> fileKey = std::move(found->second.fileKey);
         imagesByHandle.erase(found);
+        if (imagePages[resource.pageIndex].canvas)
+        {
+            // A picture nobody will see needs no drawing.
+            std::erase_if(undrawnCanvasImages, [resource](const UndrawnCanvasImage& undrawn) {
+                return undrawn.pageIndex == resource.pageIndex;
+            });
+            RetireSlot(resource, canvasSlots, reusableAt);
+            return;
+        }
         if (!fileKey)
         {
             RetireSlot(resource, pixelSlots, reusableAt);
@@ -1858,7 +1928,8 @@ struct D3D12Visual2DRenderer::Impl
             transform,
             {image.uvScale.x, -image.uvScale.y, image.uvOffset.x, image.uvOffset.y + image.uvScale.y},
             placed.clip, {0.0F, 0.0F, bounds.width, bounds.height}, CornerRadius(image.cornerRadius, bounds),
-            found->second.slot.textureIndex, image.duotone ? Pack(*image.duotone) : PackedDuotone{}});
+            found->second.slot.textureIndex, image.duotone ? Pack(*image.duotone) : PackedDuotone{},
+            imagePages[found->second.slot.pageIndex].canvas ? 1U : 0U});
     }
 
     void AddText(const CanvasTarget& target, const DrawPacket& packet, const TextPacket& text,
@@ -2004,6 +2075,10 @@ struct D3D12Visual2DRenderer::Impl
     ImageSlotPool pixelSlots;
     // Released slots of the file pages, which a later LoadImageFile fills before it appends.
     ImageSlotPool fileSlots;
+    // The pages of released canvas images, one image a page.
+    ImageSlotPool canvasSlots;
+    // In the order they were made, so one that shows another is drawn after it.
+    std::vector<UndrawnCanvasImage> undrawnCanvasImages;
     // File slots without a user whose textures are kept for the next load of their path. A slot is in use
     // (fileSlotUses), kept here, or in fileSlots.
     ReleasedImageCache releasedImages;
@@ -2116,6 +2191,27 @@ std::variant<ImageHandle, std::string> D3D12Visual2DRenderer::CreatePixelImage(
     return implementation_->CreatePixelImage(width, height, rgba8);
 }
 
+std::variant<ImageHandle, std::string> D3D12Visual2DRenderer::CreateCanvasImage(
+    const Visual2DCanvas& canvas, const std::uint32_t width, const std::uint32_t height)
+{
+    return implementation_->CreateCanvasImage(canvas, width, height);
+}
+
+void D3D12Visual2DRenderer::RecordCanvasImages(const RenderContext& context)
+{
+    Impl& state = *implementation_;
+    if (state.undrawnCanvasImages.empty())
+        return;
+    // Taken out first: a pass that throws is not tried again with half of its picture.
+    std::vector<Impl::UndrawnCanvasImage> undrawn = std::exchange(state.undrawnCanvasImages, {});
+    for (Impl::UndrawnCanvasImage& image : undrawn)
+    {
+        state.textureDrawing.commands.swap(image.commands);
+        const Impl::RecordedPackets recorded(state.textureDrawing.commands);
+        RecordCanvasTexture(image.logicalSize, state.imagePages[image.pageIndex].canvas, context, false);
+    }
+}
+
 void D3D12Visual2DRenderer::ReleaseImage(const ImageHandle image) noexcept
 {
     implementation_->ReleaseImage(image);
@@ -2150,6 +2246,7 @@ void D3D12Visual2DRenderer::BeginScreenFrame(
     targets.renderIndex = renderIndex;
     implementation_->ReleaseScreenCanvases();
     implementation_->BeginPlanes();
+    implementation_->ReclaimCanvasPages();
     implementation_->screenRenderIndex = renderIndex;
     implementation_->AdvanceImageLoads(FrameImageUploadTime);
 }
@@ -2168,6 +2265,7 @@ void D3D12Visual2DRenderer::SubmitScreen(
     {
         FailContract("The D3D12 Visual2D renderer is not initialized for this context.");
     }
+    RecordCanvasImages(context);
 
     if (state.screenCanvasCount == state.screenCanvases.size())
     {
@@ -2234,6 +2332,7 @@ void D3D12Visual2DRenderer::SubmitPlane(
     if (!IsPositiveFinite(canvasSize) || canvasSize.width > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION ||
         canvasSize.height > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION)
         FailContract("The world Canvas exceeds the texture dimensions.");
+    RecordCanvasImages(context);
     canvas.CollectDrawList(state.textureDrawing.commands);
     const Impl::RecordedPackets recorded(state.textureDrawing.commands);
     if (recorded.packets.empty()) return;
@@ -2292,6 +2391,7 @@ void D3D12Visual2DRenderer::RenderToTexture(
     const RenderContext& context)
 {
     Impl& state = *implementation_;
+    RecordCanvasImages(context);
     canvas.CollectDrawList(state.textureDrawing.commands);
     const Impl::RecordedPackets recorded(state.textureDrawing.commands);
     RecordCanvasTexture(canvas.LogicalSize(), target, context, false);
