@@ -6,8 +6,12 @@
 #include <chrono>
 #include <cmath>
 #include <iostream>
+#include <limits>
+#include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -108,23 +112,49 @@ namespace
         return content;
     }
 
+    // The hint times of a game; a style without them shows its hints at once.
+    [[nodiscard]] TooltipStyle Timed()
+    {
+        TooltipStyle style;
+        style.delaySeconds = 0.5;
+        style.warmSeconds = 0.3;
+        style.warmDelaySeconds = 0.06;
+        return style;
+    }
+
+    // One Update of a Scene with hints: the pointer at a place (none outside the window), then the hints.
+    void Rest(Screen& screen, Tooltip& tip, const double seconds, const std::optional<Point> at,
+              const InputState& input = {}, const bool enabled = true)
+    {
+        PointerInput pointer;
+        pointer.available = at.has_value();
+        pointer.position = at.value_or(Point{});
+        pointer.elapsedSeconds = seconds;
+        screen.pointer.Process(screen.canvas, pointer);
+        tip.Update(input, screen.pointer, enabled);
+    }
+    void Rest(Screen& screen, Tooltip& tip, const double seconds, const Visual2DNode& on, const InputState& input = {},
+              const bool enabled = true)
+    {
+        Rest(screen, tip, seconds, CenterOf(on), input, enabled);
+    }
+
     void TestTooltipTiming()
     {
         Screen screen;
         Visual2DNode& alpha = CreateButton(screen.canvas.Root(), {-100, 0, 80, 30}, L"A", "Alpha");
         Visual2DNode& beta = CreateButton(screen.canvas.Root(), {0, 0, 80, 30}, L"B", "Beta");
-        Tooltip tip(screen.canvas, {});
+        Tooltip tip(screen.canvas, Timed());
         tip.Set(alpha, Hint(L"Alpha"));
         tip.Set(beta, Hint(L"Beta"));
-        const InputState none;
-        tip.Update(0.3, none, alpha.Id());
-        tip.Update(0.1, none, std::nullopt);
-        tip.Update(0.4, none, alpha.Id());
+        Rest(screen, tip, 0.3, alpha);
+        Rest(screen, tip, 0.1, std::nullopt);
+        Rest(screen, tip, 0.4, alpha);
         Check(!tip.IsShown(), "Leaving before half a second and coming back starts the wait again");
-        tip.Update(0.11, none, alpha.Id());
+        Rest(screen, tip, 0.11, alpha);
         Check(tip.ShownTarget() == alpha.Id(), "After half a second on a control its hint shows");
-        tip.Update(0.0, none, beta.Id());
-        tip.Update(0.07, none, beta.Id());
+        Rest(screen, tip, 0.0, beta);
+        Rest(screen, tip, 0.07, beta);
         Check(tip.ShownTarget() == beta.Id(), "Moving straight to the next control shows its hint at once");
 
         // A press, a wheel turn and a key each hide the hint, and it stays hidden on that control.
@@ -137,28 +167,27 @@ namespace
                 InputStateTestAccess::Wheel(input, 1);
             else
                 InputStateTestAccess::Key(input, true, 1);
-            tip.Update(0.0, input, beta.Id());
+            Rest(screen, tip, 0.0, beta, input);
             Check(!tip.IsShown(), "A press, the wheel or a key hides the hint");
-            tip.Update(1.0, none, beta.Id());
+            Rest(screen, tip, 1.0, beta);
             Check(!tip.IsShown(), "A dismissed hint stays hidden on the same control");
-            tip.Update(0.0, none, alpha.Id());
-            tip.Update(0.6, none, alpha.Id());
-            tip.Update(0.0, none, beta.Id());
-            tip.Update(0.07, none, beta.Id());
+            Rest(screen, tip, 0.0, alpha);
+            Rest(screen, tip, 0.6, alpha);
+            Rest(screen, tip, 0.0, beta);
+            Rest(screen, tip, 0.07, beta);
             Check(tip.ShownTarget() == beta.Id(), "Coming back from another control shows the hint again");
         }
-        tip.Update(0.0, none, beta.Id(), false);
+        Rest(screen, tip, 0.0, beta, {}, false);
         Check(!tip.IsShown(), "A covered screen shows no hint");
     }
 
     void TestTooltipPlacement()
     {
         Screen screen;
-        Tooltip tip(screen.canvas, {});
-        const InputState none;
+        Tooltip tip(screen.canvas, Timed());
         const auto showOn = [&](const Visual2DNode& node) {
-            tip.Update(0.0, none, std::nullopt);
-            tip.Update(1.0, none, node.Id());
+            Rest(screen, tip, 0.0, std::nullopt);
+            Rest(screen, tip, 1.0, node);
             return tip.PlateBounds().value_or(Rect{});
         };
         Visual2DNode& middle = CreateButton(screen.canvas.Root(), {-40, 0, 80, 30}, L"", "Middle");
@@ -215,13 +244,13 @@ namespace
               "A chord's join and an alternative's join keep their fixed widths");
 
         // A style whose arrow is larger than the plate keeps the arrow inside it (no inverted range).
-        TooltipStyle tight;
+        TooltipStyle tight = Timed();
         tight.arrowSize = 40.0F;
         tight.paddingX = tight.paddingY = 0.0F;
         Tooltip small(screen.canvas, tight);
         small.Set(middle, Hint(L"x"));
-        small.Update(0.0, none, std::nullopt);
-        small.Update(1.0, none, middle.Id());
+        Rest(screen, small, 0.0, std::nullopt);
+        Rest(screen, small, 1.0, middle);
         Check(small.IsShown(), "A hint whose arrow is larger than its plate still shows");
         small.Hide();
 
@@ -238,43 +267,48 @@ namespace
         static_cast<void>(showOn(middle));
         static_cast<void>(screen.canvas.Root().RemoveChild(middle.Id()));
         screen.canvas.Update(0.0);
-        tip.Update(0.0, none, std::nullopt);
+        Rest(screen, tip, 0.0, std::nullopt);
         Check(!tip.IsShown() && screen.canvas.Overlays().OpenCount() == 0, "A removed control's hint closes");
         static_cast<void>(showOn(bottom));
         screen.canvas.Overlays().CloseAll();
-        tip.Update(0.0, none, bottom.Id());
+        Rest(screen, tip, 0.0, bottom);
         Check(!tip.IsShown(), "Closing every overlay hides the hint");
-        tip.Update(0.1, none, bottom.Id());
+        Rest(screen, tip, 0.1, bottom);
         Check(tip.IsShown(), "The hint comes back on the same control after the short delay");
     }
 
     // Lines inside a control that keeps the pointer (a card's title), ancestor lookup and the plate's exact size.
     void TestTooltipLines()
     {
-        Visual2DCanvas canvas;
-        Tooltip tip(canvas, {});
+        Screen screen;
+        Visual2DCanvas& canvas = screen.canvas;
+        Tooltip tip(canvas, Timed());
         Visual2DNode& card = CreateButton(canvas.Root(), {-200, 0, 300, 60}, L"", "Card");
         Visual2DNode& title = CreateLabel(card, {20, 30, 200, 20}, L"Title", "Title");
         Visual2DNode& other = CreateButton(canvas.Root(), {200, 0, 80, 40}, L"", "Other");
-        Visual2DNode& child = CreateSprite(other, {0, 0, 10, 10}, {}, "Child");
+        Visual2DNode& child = CreateButton(other, {0, 0, 10, 10}, L"", "Child");
         tip.SetLine(title, Hint(L"Title - Alias"));
-        const InputState idle;
         const Point overTitle{-150, 40}, belowTitle{-150, 10};
-        tip.Update(0.6, idle, card.Id());
-        Check(!tip.IsShown(), "A line hint needs the pointer position");
-        tip.Update(0.6, idle, card.Id(), true, overTitle);
+        Rest(screen, tip, 0.6, std::nullopt);
+        Check(!tip.IsShown(), "A line hint needs the pointer");
+        Rest(screen, tip, 0.6, overTitle);
         Check(tip.ShownTarget() == title.Id(), "Resting on the line inside the pointed card shows its hint");
-        tip.Update(0.016, idle, card.Id(), true, belowTitle);
+        Rest(screen, tip, 0.016, belowTitle);
         Check(!tip.IsShown(), "Leaving the line hides its hint while the card stays pointed");
-        tip.Update(0.6, idle, other.Id(), true, overTitle);
-        Check(!tip.IsShown(), "A line shows nothing when the pointed control does not hold it");
+        Visual2DNode& cover = CreateButton(canvas.Root(), {-200, 0, 300, 60}, L"", "Cover");
+        screen.pointer.InvalidateHitTest();
+        Rest(screen, tip, 0.6, overTitle);
+        Check(screen.pointer.HoveredNode() == cover.Id() && !tip.IsShown(),
+              "A line shows nothing when the pointed control does not hold it");
+        static_cast<void>(canvas.Root().RemoveChild(cover.Id()));
+        screen.pointer.InvalidateHitTest();
         tip.Clear();
-        tip.Update(0.6, idle, card.Id(), true, overTitle);
+        Rest(screen, tip, 0.6, overTitle);
         Check(!tip.IsShown() && tip.HintCount() == 0, "Clearing forgets every hint");
 
         tip.Set(other, Hint(L"Other"));
-        tip.Update(0.0, idle, std::nullopt);
-        tip.Update(0.6, idle, child.Id());
+        Rest(screen, tip, 0.0, std::nullopt);
+        Rest(screen, tip, 0.6, child);
         Check(tip.ShownTarget() == other.Id(), "A pointed child shows its nearest hinted ancestor's hint");
         const TooltipStyle style{};
         const Rect plate = tip.PlateBounds().value_or(Rect{});
@@ -325,12 +359,11 @@ namespace
     void TestTooltipBands()
     {
         Screen screen;
-        Tooltip tip(screen.canvas, {});
+        Tooltip tip(screen.canvas, Timed());
         const TooltipStyle style{};
-        const InputState none;
         const auto showOn = [&](const Visual2DNode& node) {
-            tip.Update(0.0, none, std::nullopt);
-            tip.Update(1.0, none, node.Id());
+            Rest(screen, tip, 0.0, std::nullopt);
+            Rest(screen, tip, 1.0, node);
             return tip.PlateBounds().value_or(Rect{});
         };
         const std::vector<Color> fills{{1, 1, 1, 1}, {0, 1, 1, 1}, {0, 1, 0, 1}, {1, 0.75F, 0, 1}, {0.25F, 0, 1, 1}};
@@ -753,12 +786,459 @@ namespace
         Check(ShortenText(L"\U0001F600\U0001F600", 10.0F, 15.0F) == L"\u2026", "A pair is never cut in half");
     }
 
+    // A pointer at rest costs no search, and the hint still follows its control. Only what comes under the pointer needs
+    // the hit test.
+    void TestTooltipLooksOnlyAfterChanges()
+    {
+        Screen screen;
+        Tooltip tip(screen.canvas, Timed());
+        Visual2DNode& card = CreateButton(screen.canvas.Root(), {-200, 0, 300, 60}, L"", "Card");
+        Visual2DNode& title = CreateLabel(card, {20, 30, 200, 20}, L"Title", "Title");
+        Visual2DNode& alpha = CreateButton(screen.canvas.Root(), {200, 0, 80, 30}, L"A", "Alpha");
+        tip.SetLine(title, Hint(L"Title - Alias"));
+        tip.Set(alpha, Hint(L"Alpha"));
+        const Point overTitle{-150, 40}, belowTitle{-150, 10};
+
+        // On a control without a hint (the card below its title).
+        Rest(screen, tip, 0.1, belowTitle);
+        const Rect titleBounds{20, 30, 200, 20};
+        title.SetBounds({20, 0, 200, 20});
+        Rest(screen, tip, 5.0, belowTitle);
+        Check(!tip.IsShown(), "Over a control without a hint the pointer at rest looks for none");
+        screen.pointer.InvalidateHitTest();
+        Rest(screen, tip, 0.6, belowTitle);
+        Check(tip.ShownTarget() == title.Id(), "A line moved under the pointer shows its hint after the hit test");
+        title.SetBounds(titleBounds);
+
+        // While it waits.
+        Rest(screen, tip, 1.0, std::nullopt);
+        Rest(screen, tip, 0.1, overTitle);
+        title.SetBounds({20, 32, 200, 20});
+        Rest(screen, tip, 0.41, overTitle);
+        Check(tip.ShownTarget() == title.Id(), "A line that moves under the pointer keeps its hint's wait");
+        title.SetBounds({20, 5, 200, 20});
+        Rest(screen, tip, 0.0, overTitle);
+        Check(!tip.IsShown(), "A line that moves away from the pointer takes its hint at once");
+        title.SetBounds(titleBounds);
+        screen.pointer.InvalidateHitTest();
+        Rest(screen, tip, 1.0, overTitle);
+        title.SetVisible(false);
+        Rest(screen, tip, 0.0, overTitle);
+        Check(!tip.IsShown(), "A line hidden under the pointer takes its hint at once");
+        title.SetVisible(true);
+        title.SetBounds(titleBounds);
+
+        // While it shows.
+        Rest(screen, tip, 1.0, std::nullopt);
+        Rest(screen, tip, 0.6, alpha);
+        const Point overAlpha = CenterOf(alpha);
+        const Rect placed = tip.PlateBounds().value_or(Rect{});
+        alpha.SetBounds({200, 10, 80, 30});
+        Rest(screen, tip, 0.0, overAlpha);
+        Check(tip.PlateBounds().value_or(Rect{}).y == placed.y + 10.0F, "A shown hint follows its control at once");
+        alpha.SetBounds({200, 100, 80, 30});
+        screen.pointer.InvalidateHitTest();
+        Rest(screen, tip, 0.0, overAlpha);
+        Check(!tip.IsShown(), "A control scrolled away from the pointer takes its hint with it");
+
+        // Hints given, changed and taken away under a pointer at rest, and a cover that comes and goes.
+        const Point overCard{50, 10};
+        Rest(screen, tip, 1.0, overCard);
+        tip.Set(card, Hint(L"Card"));
+        Rest(screen, tip, 0.0, overCard);
+        Rest(screen, tip, 0.5, overCard);
+        Check(tip.ShownTarget() == card.Id(), "A hint given under the pointer shows after its time");
+        tip.Set(card, {});
+        Rest(screen, tip, 0.0, overCard);
+        Check(!tip.IsShown(), "A hint taken away closes");
+        tip.Set(card, Hint(L"Card"));
+        Rest(screen, tip, 1.0, overCard, {}, false);
+        Check(!tip.IsShown(), "A covered control shows no hint");
+        Rest(screen, tip, 0.4, overCard);
+        const bool waits = !tip.IsShown();
+        Rest(screen, tip, 0.11, overCard);
+        Check(waits && tip.IsShown(), "Uncovered, the hint waits its full time again");
+
+        // The control removed while its hint waits and while it shows, without a word to the router.
+        Rest(screen, tip, 1.0, std::nullopt);
+        Visual2DNode& gone = CreateButton(screen.canvas.Root(), {200, -200, 80, 30}, L"", "Gone");
+        tip.Set(gone, Hint(L"Gone"));
+        const Point overGone = CenterOf(gone);
+        Rest(screen, tip, 0.4, overGone);
+        static_cast<void>(screen.canvas.Root().RemoveChild(gone.Id()));
+        Rest(screen, tip, 1.0, overGone);
+        Check(!tip.IsShown(), "A control removed while its hint waits shows none");
+        Visual2DNode& next = CreateButton(screen.canvas.Root(), {200, -200, 80, 30}, L"", "Next");
+        tip.Set(next, Hint(L"Next"));
+        screen.pointer.InvalidateHitTest();
+        Rest(screen, tip, 0.6, overGone);
+        const bool shown = tip.ShownTarget() == next.Id();
+        static_cast<void>(screen.canvas.Root().RemoveChild(next.Id()));
+        Rest(screen, tip, 0.0, overGone);
+        Check(shown && !tip.IsShown(), "A control removed under its shown hint closes it");
+    }
+
+    // The node's receiver: a button's own, or a new one.
+    [[nodiscard]] PointerReceiverComponent& ReceiverOf(Visual2DNode& node)
+    {
+        auto* receiver = node.GetComponent<PointerReceiverComponent>();
+        return receiver != nullptr ? *receiver : node.AddComponent<PointerReceiverComponent>();
+    }
+
+    // What the pointer's stays told, in order.
+    struct Dwells
+    {
+        std::vector<NodeId> told;
+
+        // A node that hears its stays; seconds as SetDwellSeconds takes them.
+        PointerReceiverComponent& Listen(Visual2DNode& node, const std::optional<double> seconds)
+        {
+            PointerReceiverComponent& receiver = ReceiverOf(node);
+            receiver.SetHandler(
+                [this](Visual2DNode& owner, const PointerEvent& event, std::vector<Action>&) {
+                    if (event.Type() == PointerEventType::Dwell)
+                        told.push_back(owner.Id());
+                });
+            receiver.SetDwellSeconds(seconds);
+            return receiver;
+        }
+        // What was told since the last call.
+        [[nodiscard]] std::vector<NodeId> Take()
+        {
+            return std::exchange(told, {});
+        }
+    };
+
+    // A component of its own with a time, beside a node's PointerReceiverComponent (a node has one of each type).
+    class SecondListener final : public Visual2DComponent
+    {
+    public:
+        SecondListener(Dwells& dwells, const double seconds) : dwells_(dwells), seconds_(seconds)
+        {
+        }
+        void OnPointerDwell(const PointerEvent&, std::vector<Action>&) override
+        {
+            dwells_.told.push_back(Owner().Id());
+        }
+        [[nodiscard]] std::optional<double> DwellSeconds() const noexcept override
+        {
+            return seconds_;
+        }
+
+    private:
+        Dwells& dwells_;
+        double seconds_;
+    };
+
+    void Stay(Screen& screen, const double seconds, const std::optional<Point> at)
+    {
+        PointerInput pointer;
+        pointer.available = at.has_value();
+        pointer.position = at.value_or(Point{});
+        pointer.elapsedSeconds = seconds;
+        screen.pointer.Process(screen.canvas, pointer);
+    }
+
+    // Times: the boundary, once per stay, parents and children at their own times, and the times that mean at once.
+    void TestDwellTimes()
+    {
+        Dwells dwells;
+        Screen screen;
+        Visual2DNode& bar = CreateButton(screen.canvas.Root(), {-200, -100, 200, 200}, L"", "Bar");
+        Visual2DNode& one = CreateButton(bar, {0, 100, 200, 100}, L"", "One");
+        Visual2DNode& two = CreateButton(bar, {0, 0, 200, 100}, L"", "Two");
+        static_cast<void>(dwells.Listen(bar, 0.25));
+        PointerReceiverComponent& receiver = dwells.Listen(one, 0.5);
+        const Point overOne = CenterOf(one), overTwo = CenterOf(two), outside{300, 0};
+        using Told = std::vector<NodeId>;
+
+        Stay(screen, 0.0, overOne);
+        Stay(screen, 0.249, overOne);
+        Check(dwells.Take().empty(), "Before its time a stay tells nothing");
+        Stay(screen, 0.002, overOne);
+        Check(dwells.Take() == Told{bar.Id()}, "At its time the parent hears the stay, the child not yet");
+        Stay(screen, 0.25, overOne);
+        Check(dwells.Take() == Told{one.Id()}, "The child hears the stay at its own time");
+        for (int update = 0; update < 100; ++update)
+            Stay(screen, 1.0, overOne);
+        Check(dwells.Take().empty(), "A stay is told once however long it lasts");
+        Stay(screen, 0.0, outside);
+        Stay(screen, 0.0, overOne);
+        Stay(screen, 10.0, overOne);
+        Check(dwells.Take() == Told{one.Id(), bar.Id()}, "After a long frame each hears once, the inner one first");
+
+        // Moving from child to child keeps the parent's stay and starts the child's.
+        Stay(screen, 0.0, outside);
+        Stay(screen, 0.0, overOne);
+        Stay(screen, 0.2, overOne);
+        Stay(screen, 0.04, overTwo);
+        Stay(screen, 0.02, Point{overTwo.x + 5.0F, overTwo.y});
+        Check(dwells.Take() == Told{bar.Id()}, "The parent's stay goes on from child to child");
+        Stay(screen, 0.0, overOne);
+        Stay(screen, 0.49, overOne);
+        const bool early = !dwells.Take().empty();
+        Stay(screen, 0.02, overOne);
+        Check(!early && dwells.Take() == Told{one.Id()}, "The child's stay starts again when the pointer comes back");
+
+        // Outside the window and back.
+        Stay(screen, 0.0, std::nullopt);
+        Stay(screen, 5.0, std::nullopt);
+        Stay(screen, 0.0, overOne);
+        Stay(screen, 0.3, overOne);
+        Check(dwells.Take() == Told{bar.Id()}, "The time outside the window does not count");
+
+        // At once: 0, below zero and not a number. Never: no time.
+        for (const double at : {0.0, -1.0, std::numeric_limits<double>::quiet_NaN()})
+        {
+            Stay(screen, 0.0, outside);
+            receiver.SetDwellSeconds(at);
+            Stay(screen, 0.0, overOne);
+            Check(dwells.Take() == Told{one.Id()}, "A time of 0 or less is reached as the pointer arrives");
+            Stay(screen, 0.0, overOne);
+            Check(dwells.Take().empty(), "and is told once");
+        }
+        receiver.SetDwellSeconds(std::nullopt);
+        Stay(screen, 0.0, outside);
+        Stay(screen, 100.0, overOne);
+        Check(dwells.Take() == Told{bar.Id()}, "A node without a time hears nothing");
+
+        // Two components of one node, each at its own time.
+        static_cast<void>(dwells.Listen(two, 0.1));
+        two.AddComponent<SecondListener>(dwells, 0.2);
+        Stay(screen, 0.0, outside);
+        Stay(screen, 0.0, overTwo);
+        Stay(screen, 0.15, overTwo);
+        Check(dwells.Take() == Told{two.Id()}, "The first component of a node hears its time");
+        Stay(screen, 0.06, overTwo);
+        Check(dwells.Take() == Told{two.Id()}, "The second component of the node hears its own time");
+
+        // A caller that gives no time.
+        Stay(screen, 0.0, outside);
+        dwells.told.clear();
+        for (int update = 0; update < 1000; ++update)
+            screen.Pointer(overOne, false, false, false);
+        Check(dwells.Take().empty(), "Without elapsed time nothing is told");
+    }
+
+    // The time changed while the pointer stays.
+    void TestDwellTimeChanges()
+    {
+        Dwells dwells;
+        Screen screen;
+        Visual2DNode& node = CreateButton(screen.canvas.Root(), {-50, -50, 100, 100}, L"", "Node");
+        PointerReceiverComponent& receiver = dwells.Listen(node, 1.0);
+        const Point over = CenterOf(node);
+        Stay(screen, 0.0, over);
+        Stay(screen, 0.5, over);
+        receiver.SetDwellSeconds(0.4);
+        screen.pointer.InvalidateHitTest();
+        Stay(screen, 0.0, over);
+        Check(dwells.Take().size() == 1, "A shorter time that the stay already reached is told at the hit test");
+        receiver.SetDwellSeconds(0.2);
+        screen.pointer.InvalidateHitTest();
+        Stay(screen, 0.1, over);
+        Check(dwells.Take().empty(), "A still shorter one is not told again");
+        receiver.SetDwellSeconds(0.8);
+        screen.pointer.InvalidateHitTest();
+        Stay(screen, 0.1, over);
+        const bool early = !dwells.Take().empty();
+        Stay(screen, 0.11, over);
+        Check(!early && dwells.Take().size() == 1, "A later time is told when the same stay reaches it");
+        receiver.SetDwellSeconds(std::nullopt);
+        screen.pointer.InvalidateHitTest();
+        Stay(screen, 5.0, over);
+        receiver.SetDwellSeconds(0.3);
+        screen.pointer.InvalidateHitTest();
+        Stay(screen, 0.1, over);
+        Stay(screen, 0.1, over);
+        const bool anew = dwells.Take().empty();
+        Stay(screen, 0.11, over);
+        Check(anew && dwells.Take().size() == 1, "A time given after none starts a new stay");
+    }
+
+    // The node goes, hides, is disabled, scrolls away or is covered during the stay; presses and wheel turns.
+    void TestDwellInterruptions()
+    {
+        Dwells dwells;
+        Screen screen;
+        // A panel that takes no pointer itself: only its node does.
+        Visual2DNode& panel = CreatePanel(screen.canvas.Root(), {-200, -200, 400, 400}, "Panel");
+        Visual2DNode& node = CreateButton(panel, {150, 150, 100, 100}, L"", "Node");
+        static_cast<void>(dwells.Listen(node, 0.3));
+        static_cast<void>(dwells.Listen(panel, 0.3));
+        const Point over = CenterOf(node);
+        // Whether the node and the panel around it both hear; one without the other fails.
+        const auto told = [&](const double seconds) {
+            Stay(screen, seconds, over);
+            const std::size_t heard = dwells.Take().size();
+            Check(heard != 1, "The node and the panel around it hear the same stay");
+            return heard == 2;
+        };
+        const auto arrive = [&] {
+            Stay(screen, 0.0, Point{600, 300});
+            Stay(screen, 0.0, over);
+            Stay(screen, 0.2, over);
+            dwells.told.clear();
+        };
+        for (Visual2DNode* const turned : {&node, &panel})
+        {
+            for (const bool hides : {true, false})
+            {
+                const auto set = [&](const bool on) {
+                    hides ? turned->SetVisible(on) : turned->SetEnabled(on);
+                };
+                arrive();
+                set(false);
+                Check(!told(1.0), "A node hidden or disabled under the pointer hears no stay");
+                set(true);
+                screen.pointer.InvalidateHitTest();
+                static_cast<void>(told(0.0));
+                Check(!told(0.29) && told(0.02), "Shown again it hears a whole new stay");
+            }
+        }
+        arrive();
+        node.SetPosition({600.0F, 0.0F});
+        screen.pointer.InvalidateHitTest();
+        Check(!told(1.0), "A node scrolled away from the pointer hears no stay");
+        node.SetPosition({150.0F, 150.0F});
+
+        arrive();
+        const OverlayId cover = screen.canvas.Overlays().Open(
+            panel.Id(), std::make_unique<Visual2DNode>(screen.canvas.Root().NodeIds(), "Cover"), {});
+        Visual2DNode& scrim = CreateButton(*screen.canvas.Overlays().Content(cover), {-640, -360, 1280, 720}, L"", "Scrim");
+        screen.pointer.InvalidateHitTest();
+        Check(!told(1.0) && screen.pointer.HoveredNode() == scrim.Id(), "A covered node hears no stay");
+        static_cast<void>(screen.canvas.Overlays().Close(cover));
+        screen.canvas.Update(0.0);
+        screen.pointer.InvalidateHitTest();
+        static_cast<void>(told(0.0));
+        Check(!told(0.29) && told(0.02), "Uncovered it hears a whole new stay");
+
+        // A press, its release and a wheel turn keep the stay: the pointer did not leave.
+        arrive();
+        screen.Click(over);
+        PointerInput wheel;
+        wheel.position = over;
+        wheel.wheelDelta = 1.0F;
+        screen.pointer.Process(screen.canvas, wheel);
+        Check(told(0.11), "A click and a wheel turn do not start the stay again");
+
+        arrive();
+        screen.pointer.Reset(screen.canvas);
+        Check(!told(0.29) && told(0.02), "A Reset starts the stay again");
+
+        arrive();
+        static_cast<void>(panel.RemoveChild(node.Id()));
+        Check(!told(1.0), "A node removed during its stay hears nothing");
+        Check(!screen.pointer.HoveredNode().has_value() || screen.canvas.FindNode(*screen.pointer.HoveredNode()) == nullptr,
+              "and is found no more");
+    }
+
+    // Handlers that remove their node or its parent, open an overlay, hide, or reset the router.
+    void TestDwellHandlers()
+    {
+        for (int kind = 0; kind < 5; ++kind)
+        {
+            Dwells dwells;
+            Screen screen;
+            Visual2DNode& root = screen.canvas.Root();
+            Visual2DNode& panel = CreateButton(root, {-200, -200, 400, 400}, L"", "Panel");
+            Visual2DNode& node = CreateButton(panel, {150, 150, 100, 100}, L"", "Node");
+            static_cast<void>(dwells.Listen(panel, 0.1));
+            const NodeId panelId = panel.Id(), nodeId = node.Id();
+            const Point over = CenterOf(node);
+            int calls = 0;
+            const auto act = [&](Visual2DNode& owner, const PointerEvent& event, std::vector<Action>&) {
+                if (event.Type() != PointerEventType::Dwell)
+                    return;
+                ++calls;
+                if (kind == 0)
+                    static_cast<void>(panel.RemoveChild(owner.Id()));
+                else if (kind == 1)
+                    static_cast<void>(root.RemoveChild(panelId));
+                else if (kind == 2)
+                    static_cast<void>(event.overlays->Open(
+                        owner.Id(), std::make_unique<Visual2DNode>(root.NodeIds(), "Popup"), {}));
+                else if (kind == 3)
+                    panel.SetVisible(false);
+                else
+                    screen.pointer.Reset(screen.canvas);
+            };
+            ReceiverOf(node).SetHandler(act);
+            ReceiverOf(node).SetDwellSeconds(0.1);
+            Stay(screen, 0.0, over);
+            Stay(screen, 0.2, over);
+            const std::size_t panelCalls = dwells.Take().size();
+            Check(calls == 1 && panelCalls == (kind == 2 ? 1U : 0U),
+                  "A handler may remove, hide, open or reset; only a node still under the pointer hears after it");
+            Check((screen.canvas.FindNode(nodeId) == nullptr) == (kind < 2), "A removed node is gone after the Process");
+            screen.canvas.Update(0.0);
+            Stay(screen, 0.05, over);
+            Check(calls == 1, "and nothing is told twice");
+        }
+    }
+
+    // Short stress: the deepest chain of listeners, many arrivals, and a pointer at rest over a large tree.
+    void TestDwellStress()
+    {
+        using Clock = std::chrono::steady_clock;
+        const auto milliseconds = [](const Clock::time_point since) {
+            return std::chrono::duration<double, std::milli>(Clock::now() - since).count();
+        };
+        constexpr std::size_t Depth = 100;
+        constexpr int Arrivals = 2000, Updates = 100000, Crowd = 20000;
+        Dwells dwells;
+        Screen screen;
+        Visual2DNode* node = &CreateButton(screen.canvas.Root(), {-50, -50, 100, 100}, L"", "Level");
+        static_cast<void>(dwells.Listen(*node, 0.1));
+        for (std::size_t level = 1; level < Depth; ++level)
+        {
+            node = &CreateButton(*node, {0, 0, 100, 100}, L"", "Level");
+            static_cast<void>(dwells.Listen(*node, 0.1));
+        }
+        const auto arrivals = Clock::now();
+        bool all = true;
+        for (int arrival = 0; arrival < Arrivals; ++arrival)
+        {
+            Stay(screen, 0.0, Point{300, 0});
+            Stay(screen, 0.0, Point{0, 0});
+            Stay(screen, 0.2, Point{0, 0});
+            all = all && dwells.Take().size() == Depth;
+        }
+        Check(all, "Every one of a hundred nested listeners hears every stay once");
+        const double arrivalMs = milliseconds(arrivals);
+
+        Tooltip tip(screen.canvas, Timed());
+        for (int index = 0; index < Crowd; ++index)
+            static_cast<void>(CreateSprite(screen.canvas.Root(), {300, 300, 1, 1}, {}, "Crowd"));
+        Visual2DNode& hinted = CreateButton(screen.canvas.Root(), {-300, 0, 80, 30}, L"", "Hinted");
+        tip.Set(hinted, Hint(L"Hinted"));
+        Rest(screen, tip, 0.0, hinted);
+        Rest(screen, tip, 0.6, hinted);
+        const Point over = CenterOf(hinted);
+        const auto still = Clock::now();
+        for (int update = 0; update < Updates; ++update)
+            Rest(screen, tip, 0.00001, over);
+        const double stillMs = milliseconds(still);
+        // Against searches of the same tree on this PC and build: one in every Update would take far longer.
+        constexpr int Searches = 200;
+        constexpr double SmallShare = 0.1;
+        const auto searches = Clock::now();
+        bool found = true;
+        for (int search = 0; search < Searches; ++search)
+            found = found && screen.canvas.FindNode(hinted.Id()) != nullptr;
+        const double searchMs = milliseconds(searches) / Searches * Updates;
+        Check(found && tip.IsShown() && stillMs < searchMs * SmallShare, "A pointer at rest searches no tree");
+        std::cout << "Dwell stress: " << Arrivals << " arrivals over " << Depth << " listeners " << arrivalMs << " ms, "
+                  << Updates << " Updates at rest over " << Crowd << " nodes " << stillMs << " ms (a search in each: " << searchMs << " ms)" << std::endl;
+    }
+
     // Short stress: a thousand hinted controls registered and removed, and many shows.
     void TestStress()
     {
         using Clock = std::chrono::steady_clock;
         Screen screen;
-        Tooltip tip(screen.canvas, {});
+        Tooltip tip(screen.canvas, Timed());
         std::vector<NodeId> nodes;
         for (int index = 0; index < 1000; ++index)
         {
@@ -769,11 +1249,10 @@ namespace
         const auto start = Clock::now();
         for (const NodeId id : nodes)
             tip.Set(*screen.canvas.FindNode(id), Hint(L"Hint"));
-        const InputState none;
         for (std::size_t index = 0; index < nodes.size(); ++index)
         {
-            tip.Update(0.0, none, std::nullopt);
-            tip.Update(0.6, none, nodes[index]);
+            Rest(screen, tip, 0.0, std::nullopt);
+            Rest(screen, tip, 0.6, *screen.canvas.FindNode(nodes[index]));
         }
         const bool shown = tip.IsShown() && screen.canvas.Overlays().OpenCount() == 1;
         for (const NodeId id : nodes)
@@ -792,11 +1271,17 @@ int TestVisual2DHints()
     TestTooltipPlacement();
     TestTooltipLines();
     TestTooltipBands();
+    TestTooltipLooksOnlyAfterChanges();
+    TestDwellTimes();
+    TestDwellTimeChanges();
+    TestDwellInterruptions();
+    TestDwellHandlers();
+    TestDwellStress();
     TestPopupMenu();
     TestMarquee();
     TestWrap();
     TestStress();
     if (failures == 0)
-        std::cout << "Visual2D hints: tooltip, popup menu, marquee, text wrap and stress passed." << std::endl;
+        std::cout << "Visual2D hints: tooltip, dwell, popup menu, marquee, text wrap and stress passed." << std::endl;
     return failures;
 }

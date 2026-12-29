@@ -179,6 +179,8 @@ public:
     explicit PointerReceiverComponent(PointerHandler handler = {}, PointerHandler wheelHandler = {});
     void SetHandler(PointerHandler handler);
     void SetWheelHandler(PointerHandler wheelHandler);
+    // Given, handler also gets a Dwell event once the pointer stayed this long (Visual2DComponent::DwellSeconds).
+    void SetDwellSeconds(std::optional<double> seconds) noexcept;
     // Every other pointer event goes to the one handler.
     void OnPointerEnter(const PointerEvent& event, std::vector<Action>& actions) override;
     void OnPointerLeave(const PointerEvent& event, std::vector<Action>& actions) override;
@@ -187,12 +189,15 @@ public:
     void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions) override;
     void OnPointerRelease(const PointerEvent& event, std::vector<Action>& actions) override;
     void OnPointerClick(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPointerDwell(const PointerEvent& event, std::vector<Action>& actions) override;
+    [[nodiscard]] std::optional<double> DwellSeconds() const noexcept override;
     [[nodiscard]] bool UsesWheel() const noexcept override;
 
 private:
     void Forward(const PointerEvent& event, std::vector<Action>& actions);
     PointerHandler handler_;
     PointerHandler wheelHandler_;
+    std::optional<double> dwellSeconds_;
 };
 
 using AnimationHandler = std::function<void(Visual2DNode&, double)>;

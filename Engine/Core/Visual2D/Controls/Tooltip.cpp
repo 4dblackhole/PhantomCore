@@ -3,6 +3,7 @@
 #include "Text/TextWrap.h"
 #include "Visual2D/Visual2DCanvas.h"
 #include "Visual2D/Visual2DComponents.h"
+#include "Visual2D/Visual2DInputRouter.h"
 #include "Visual2D/Visual2DWidgets.h"
 
 #include <algorithm>
@@ -68,6 +69,17 @@ namespace
         return EstimateTextWidth(text->Text(), size, HintShares);
     }
 
+    // The widths of the texts in node as the renderer measured them, added up (0 for one it did not measure yet).
+    [[nodiscard]] float MeasuredWidths(const Visual2DNode& node) noexcept
+    {
+        const auto* text = node.GetComponent<TextVisualComponent>();
+        const std::optional<Size> measured = text != nullptr ? text->MeasuredSize() : std::nullopt;
+        float widths = measured.has_value() ? measured->width : 0.0F;
+        for (const auto& child : node.Children())
+            widths += MeasuredWidths(*child);
+        return widths;
+    }
+
     [[nodiscard]] Visual2DNode* Named(Visual2DNode& parent, const std::string_view name) noexcept
     {
         for (const auto& child : parent.Children())
@@ -131,8 +143,8 @@ void Tooltip::Set(const Visual2DNode& target, TooltipContent content)
     const NodeId id = target.Id();
     if (content.Empty())
     {
-        hints_.erase(id);
-        lines_.erase(id);
+        if (hints_.erase(id) + lines_.erase(id) != 0)
+            ++hintRevision_;
         if (armed_ == id)
             Hide();
         return;
@@ -142,6 +154,7 @@ void Tooltip::Set(const Visual2DNode& target, TooltipContent content)
         return;
     const bool shownHere = IsShown() && armed_ == id;
     hints_.insert_or_assign(id, std::move(content));
+    ++hintRevision_;
     if (shownHere)
         Show();
 }
@@ -150,25 +163,26 @@ void Tooltip::SetLine(const Visual2DNode& line, TooltipContent content)
 {
     const bool empty = content.Empty();
     Set(line, std::move(content));
-    if (!empty)
-        lines_.insert(line.Id());
+    if (!empty && lines_.insert(line.Id()).second)
+        ++hintRevision_;
 }
 
-std::optional<NodeId> Tooltip::ResolveTarget(const std::optional<NodeId> hovered,
-                                             const std::optional<Point> pointer) const
+const Visual2DNode* Tooltip::ResolveTarget(const Visual2DInputRouter& pointer) const
 {
+    const std::optional<NodeId> hovered = pointer.HoveredNode();
     if (!hovered.has_value())
-        return std::nullopt;
+        return nullptr;
     for (const Visual2DNode* node = canvas_->FindNode(*hovered); node != nullptr; node = node->Parent())
     {
         const NodeId id = node->Id();
         if (!lines_.contains(id) && hints_.contains(id))
-            return id;
+            return node;
     }
-    return pointer.has_value() ? ResolveLine(*hovered, *pointer) : std::nullopt;
+    const std::optional<Point> position = pointer.PointerPosition();
+    return position.has_value() ? ResolveLine(*hovered, *position) : nullptr;
 }
 
-std::optional<NodeId> Tooltip::ResolveLine(const NodeId hovered, const Point pointer) const
+const Visual2DNode* Tooltip::ResolveLine(const NodeId hovered, const Point pointer) const
 {
     for (const NodeId id : lines_)
     {
@@ -177,20 +191,42 @@ std::optional<NodeId> Tooltip::ResolveLine(const NodeId hovered, const Point poi
             continue;
         // The pointed control must hold the line, so a control drawn over it hides its hint.
         if (line->BoundsInCanvas().Contains(pointer) && Holds(*line, hovered))
-            return id;
+            return line;
     }
-    return std::nullopt;
+    return nullptr;
 }
 
-void Tooltip::Update(const double elapsedSeconds, const InputState& input, const std::optional<NodeId> hovered,
-                     const bool enabled, const std::optional<Point> pointer)
+Tooltip::Place Tooltip::PlaceOf(const Visual2DNode& node)
 {
-    const double elapsed = std::max(elapsedSeconds, 0.0);
-    clock_ += elapsed;
+    return {node.BoundsInCanvas(), node.IsVisible()};
+}
+
+bool Tooltip::FollowTarget(const Visual2DInputRouter& pointer, const bool enabled)
+{
+    const auto stands = [this] {
+        const Place now = PlaceOf(*target_);
+        const Rect& at = now.bounds;
+        const Rect& was = targetPlace_.bounds;
+        const bool there = at.x == was.x && at.y == was.y && now.visible == targetPlace_.visible;
+        return there && at.width == was.width && at.height == was.height;
+    };
+    const Seen now{pointer.HitTestRevision(), canvas_->Root().NodeIds().Removals(), hintRevision_, enabled};
+    if (seen_ == now && (target_ == nullptr || stands()))
+        return false;
+    seen_ = now;
+    target_ = enabled ? ResolveTarget(pointer) : nullptr;
+    targetPlace_ = target_ != nullptr ? PlaceOf(*target_) : Place{};
+    return true;
+}
+
+void Tooltip::Update(const InputState& input, const Visual2DInputRouter& pointer, const bool enabled)
+{
+    clock_ = pointer.ClockSeconds();
     // The layer may have closed the plate (its target left the tree, or the Scene closed every overlay).
     if (overlay_.has_value() && Plate() == nullptr)
         Hide();
-    const std::optional<NodeId> target = enabled ? ResolveTarget(hovered, pointer) : std::nullopt;
+    const bool changed = FollowTarget(pointer, enabled);
+    const std::optional<NodeId> target = target_ != nullptr ? std::optional<NodeId>{target_->Id()} : std::nullopt;
     // A press, the wheel or a key hides the hint until the pointer moves to another control.
     if (Dismisses(input))
     {
@@ -211,16 +247,19 @@ void Tooltip::Update(const double elapsedSeconds, const InputState& input, const
         armed_ = target;
         const bool warm = hiddenAt_.has_value() && clock_ - *hiddenAt_ < style_.warmSeconds;
         waitSeconds_ = warm ? style_.warmDelaySeconds : style_.delaySeconds;
+        // The time that brought the pointer here counts, as in the router's Dwell events.
+        armedAt_ = clock_ - pointer.ElapsedInLastProcess();
     }
     if (!IsShown())
     {
-        waitSeconds_ -= elapsed;
-        if (waitSeconds_ <= 0.0)
+        if (clock_ - armedAt_ >= waitSeconds_)
             Show();
         return;
     }
-    // The control may move (scrolling), and the first frame used estimated text widths.
-    Layout();
+    // The control may have moved (scrolling), and the first frame used estimated text widths.
+    const Visual2DNode* const plate = Plate();
+    if (changed || plate == nullptr || MeasuredWidths(*plate) != shownWidths_)
+        Layout();
 }
 
 void Tooltip::Hide() noexcept
@@ -239,6 +278,7 @@ void Tooltip::Clear() noexcept
     Hide();
     hints_.clear();
     lines_.clear();
+    ++hintRevision_;
     dismissed_.reset();
 }
 
@@ -336,6 +376,7 @@ void Tooltip::Build(const TooltipContent& content)
     {
         // No layer to open into: try again after the delay, not every frame.
         overlay_.reset();
+        armedAt_ = clock_;
         waitSeconds_ = style_.delaySeconds;
         return;
     }
@@ -353,6 +394,7 @@ void Tooltip::Layout()
         Hide();
         return;
     }
+    shownWidths_ = MeasuredWidths(*root);
     const TooltipScale& scale = shownLarge_ ? style_.large : style_.regular;
     Visual2DNode* label = Named(*root, LabelName);
     Visual2DNode* note = Named(*root, NoteName);

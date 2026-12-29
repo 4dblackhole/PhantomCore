@@ -19,11 +19,14 @@ void Visual2DInputRouter::Process(
     pressedInLastProcess_ = input.leftButtonPressed;
     lastPressedNode_.reset();
     previousPointer_ = PointerSnapshot{input.position, input.available};
+    elapsedSeconds_ = std::max(0.0, input.elapsedSeconds);
+    clockSeconds_ += elapsedSeconds_;
 
     // The unlimited Update loop commonly observes the same pointer state
     // thousands of times between OS input messages. Preserve hover and
     // capture without traversing the Canvas or emitting synthetic moves.
-    if (!refreshHitTest && !hasTransientInput)
+    const bool hitTests = refreshHitTest || hasTransientInput;
+    if (!hitTests && !DwellDue())
     {
         return;
     }
@@ -31,6 +34,11 @@ void Visual2DInputRouter::Process(
     // tree but stay alive, as in Canvas Update; each step finds its node again by id and skips a removed one.
     Visual2DNode::RemovalScope removals(canvas.root_, false);
     const Pass pass{canvas, removals.Context(), input};
+    if (!hitTests)
+    {
+        DispatchDwells(pass);
+        return;
+    }
 
     // Keep the cache dirty if a user hit-test callback throws.
     hitTestInvalidated_ = true;
@@ -44,6 +52,7 @@ void Visual2DInputRouter::Process(
         }
     }
     hitTestInvalidated_ = false;
+    ++hitTestRevision_;
 
     ChangeHovered(pass, hitId);
     DispatchWheel(pass, hitId);
@@ -66,6 +75,9 @@ void Visual2DInputRouter::Process(
         DispatchMove(pass, capturedId.has_value() ? capturedId : hitId);
     }
     DispatchRelease(pass, hitId, capturedId);
+    // Last, so that a time a handler of this Process gave or took away counts.
+    FollowStays(canvas);
+    DispatchDwells(pass);
 }
 
 void Visual2DInputRouter::Reset(Visual2DCanvas& canvas) noexcept
@@ -83,7 +95,10 @@ void Visual2DInputRouter::Reset(Visual2DCanvas& canvas) noexcept
     previousPointer_.reset();
     pressedInLastProcess_ = false;
     lastPressedNode_.reset();
+    stays_.clear();
+    nextDwell_.reset();
     hitTestInvalidated_ = true;
+    ++hitTestRevision_;
 }
 
 void Visual2DInputRouter::InvalidateHitTest() noexcept
@@ -109,6 +124,27 @@ bool Visual2DInputRouter::PressedInLastProcess() const noexcept
 std::optional<NodeId> Visual2DInputRouter::LastPressedNode() const noexcept
 {
     return lastPressedNode_;
+}
+
+std::optional<Point> Visual2DInputRouter::PointerPosition() const noexcept
+{
+    const bool available = previousPointer_.has_value() && previousPointer_->available;
+    return available ? std::optional<Point>{previousPointer_->position} : std::nullopt;
+}
+
+std::uint64_t Visual2DInputRouter::HitTestRevision() const noexcept
+{
+    return hitTestRevision_;
+}
+
+double Visual2DInputRouter::ClockSeconds() const noexcept
+{
+    return clockSeconds_;
+}
+
+double Visual2DInputRouter::ElapsedInLastProcess() const noexcept
+{
+    return elapsedSeconds_;
 }
 
 Visual2DNode* Visual2DInputRouter::Find(Visual2DCanvas& canvas, const std::optional<NodeId> id) noexcept
@@ -137,14 +173,15 @@ void Visual2DInputRouter::Dispatch(
     const PointerEvent::Kind kind)
 {
     // Indexed by the kind, which is in PointerEventType order.
-    static constexpr std::array<Visual2DNode::PointerCallback, 7> callbacks{
+    static constexpr std::array<Visual2DNode::PointerCallback, 8> callbacks{
         &Visual2DComponent::OnPointerEnter,
         &Visual2DComponent::OnPointerLeave,
         &Visual2DComponent::OnPointerMove,
         &Visual2DComponent::OnPointerWheel,
         &Visual2DComponent::OnPointerPress,
         &Visual2DComponent::OnPointerRelease,
-        &Visual2DComponent::OnPointerClick};
+        &Visual2DComponent::OnPointerClick,
+        &Visual2DComponent::DispatchDwell};
     static_assert(std::variant_size_v<PointerEvent::Kind> == callbacks.size());
     const PointerInput& input = pass.input;
     const Point local = node.MapCanvasPointToLocal(input.position).value_or(Point{});
@@ -165,6 +202,11 @@ void Visual2DInputRouter::ChangeHovered(const Pass& pass, const std::optional<No
     }
     if (Visual2DNode* previous = Find(pass.canvas, hovered_))
     {
+        // Hidden or disabled, itself or with an ancestor: which nodes went is not known, so every stay ends.
+        if (!previous->IsHovered())
+        {
+            stays_.clear();
+        }
         previous->SetHovered(false);
         Dispatch(pass, *previous, PointerEvent::Leave{});
     }
@@ -281,6 +323,62 @@ void Visual2DInputRouter::DispatchRelease(
         }
         captured_.reset();
     }
+}
+
+void Visual2DInputRouter::FollowStays(Visual2DCanvas& canvas)
+{
+    followed_.clear();
+    nextDwell_.reset();
+    for (const Visual2DNode* node = Find(canvas, hovered_); node != nullptr; node = node->Parent())
+    {
+        const NodeId id = node->Id();
+        const auto known = std::ranges::find(stays_, id, &Stay::node);
+        const Stay stay = known != stays_.end() ? *known : Stay{id, clockSeconds_ - elapsedSeconds_};
+        bool dwells = false;
+        for (const auto& component : node->components_)
+        {
+            const std::optional<double> time = component->DwellTime();
+            if (!time.has_value())
+                continue;
+            dwells = true;
+            const double due = stay.since + *time;
+            if (!stay.reportedSeconds.has_value() || *time > *stay.reportedSeconds)
+                nextDwell_ = std::min(nextDwell_.value_or(due), due);
+        }
+        if (dwells)
+            followed_.push_back(stay);
+    }
+    stays_.swap(followed_);
+}
+
+void Visual2DInputRouter::DispatchDwells(const Pass& pass)
+{
+    if (!DwellDue())
+    {
+        return;
+    }
+    // A handler may remove or hide nodes, and may Reset this router: each step looks at the list and the nodes anew.
+    for (std::size_t index = 0; index < stays_.size(); ++index)
+    {
+        const Visual2DNode* const hovered = Find(pass.canvas, hovered_);
+        if (hovered == nullptr || !hovered->IsHovered())
+        {
+            // What the pointer is on is known again after the next hit test.
+            nextDwell_.reset();
+            return;
+        }
+        Stay& stay = stays_[index];
+        const PointerEvent::Dwell event{clockSeconds_ - stay.since, stay.reportedSeconds};
+        stay.reportedSeconds = event.staySeconds;
+        if (Visual2DNode* const node = Find(pass.canvas, stay.node))
+            Dispatch(pass, *node, event);
+    }
+    FollowStays(pass.canvas);
+}
+
+bool Visual2DInputRouter::DwellDue() const noexcept
+{
+    return nextDwell_.has_value() && clockSeconds_ >= *nextDwell_;
 }
 
 } // namespace PhantomCore
