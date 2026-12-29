@@ -69,10 +69,6 @@ if (-not ((Get-Command cl -ErrorAction SilentlyContinue) -and (Get-Command msbui
     Enter-VsDevShell -VsInstallPath $install -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64' | Out-Null
     Set-Location $engineRoot
 }
-if (-not $env:FMOD_ROOT) {
-    $defaultFmod = 'C:\Program Files (x86)\FMOD SoundSystem\FMOD Studio API Windows'
-    if (Test-Path -LiteralPath (Join-Path $defaultFmod 'api\core\inc\fmod.hpp')) { $env:FMOD_ROOT = $defaultFmod }
-}
 
 $script:RepoRoot = $engineRoot
 . (Join-Path $PSScriptRoot 'VerifyLock.ps1')

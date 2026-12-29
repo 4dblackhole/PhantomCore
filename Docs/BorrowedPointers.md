@@ -48,7 +48,6 @@
 | 오디오 | `AudioSystem`, `AudioPlaybackManager` |
 | 창·입력·실행 | `IWindowSize`(`IWindowControl` 포함), `ITextInputHost`, `InputState`, `IRenderRateControl`, `CrashDumpService` |
 | 장면·변환 | `TransformNode`, `GameScene`, `EngineServices` |
-| FMOD 백엔드 | `FmodSystemGeneration`, `IFmodSeekSource` |
 
 - 인터페이스(`IWindowSize`, `ITextInputHost`, `IRenderRateControl`, `Visual2DRenderSystem`)는 앵커를 인터페이스에 둔다. 구현은 따로
   할 일이 없고, 검사는 구현의 멤버가 소멸한 뒤에 한다.

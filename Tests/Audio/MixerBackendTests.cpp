@@ -1,10 +1,12 @@
 #include "MixerBackendTests.h"
 
+#include "AudioBackends.h"
 #include "TemporaryWave.h"
 
 #include "PhantomCore.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -33,9 +35,7 @@ namespace
     constexpr float Amplitude = 0.5F;
     // A sample below this is silence when looking for where a sound starts.
     constexpr float Audible = 0.01F;
-    // A difference above this (-60 dBFS) counts as one a listener could notice.
-    constexpr float Noticeable = 0.001F;
-    // Frames after a change that are compared apart: both mixers ramp there, each its own way.
+    // Frames after a change that are compared apart: a ramp or a filter's edge is there.
     constexpr std::uint64_t TransitionFrames = 1024;
 
     void Require(const bool condition, const std::string& message)
@@ -70,16 +70,14 @@ namespace
         std::size_t originFrame{};
     };
 
-    void Start(Rig& rig, const bool mixer, const AudioOutputBackend output, const int voices)
+    void Start(Rig& rig, const TestedBackend& backend, const AudioOutputBackend output, const int voices)
     {
         AudioConfig config;
         config.preferredBackend = output;
         config.dspBufferLength = Block;
         config.maxVirtualChannels = voices;
         config.mixObserver = &rig.record;
-        const auto failed = mixer ? rig.audio.Initialize(config, CreatePhantomAudioBackend, CreatePhantomAudioClipBackend)
-                                  : rig.audio.Initialize(config, CreateFmodAudioBackend, CreateFmodAudioClipBackend);
-        if (failed)
+        if (const auto failed = rig.audio.Initialize(config, backend.system, backend.clip))
             throw std::runtime_error(*failed);
     }
 
@@ -105,21 +103,38 @@ namespace
             throw std::runtime_error(std::string(what) + ": " + *failed);
     }
 
-    // A cosine on every channel, a fifth apart, so a sound's first sample is its loudest and channels differ.
+    // A cosine on every channel, a fifth apart, so a sound's first sample is its loudest and channels differ. `place` is
+    // a frame of the file, or a place between two.
+    [[nodiscard]] double ToneAt(const std::uint16_t channel, const std::uint32_t rate, const double place)
+    {
+        const double hertz = 1000.0 * std::pow(1.5, channel);
+        return std::cos(2.0 * std::numbers::pi * hertz * place / rate) * Amplitude;
+    }
+
     [[nodiscard]] std::vector<std::int16_t> Tone(const std::uint16_t channels, const std::uint32_t rate)
     {
         std::vector<std::int16_t> samples(static_cast<std::size_t>(rate) * channels);
         for (std::size_t frame = 0; frame < rate; ++frame)
         {
             for (std::uint16_t channel = 0; channel < channels; ++channel)
-            {
-                const double hertz = 1000.0 * std::pow(1.5, channel);
-                const double value = std::cos(2.0 * std::numbers::pi * hertz * static_cast<double>(frame) / rate);
-                samples[frame * channels + channel] = static_cast<std::int16_t>(value * Amplitude * 32767.0);
-            }
+                samples[frame * channels + channel] =
+                    static_cast<std::int16_t>(std::lround(ToneAt(channel, rate, static_cast<double>(frame)) * 32767.0));
         }
         return samples;
     }
+
+    // The file's own samples, but for their rounding (of six channels together).
+    constexpr double SameSamples = -84.0;
+
+    // A stretch of the script in which the file is heard: from which place, how fast, and how loud. A
+    // change of loudness reaches `last` with the stretch's last frame, in equal steps.
+    struct Heard
+    {
+        std::uint64_t from{}, to{};
+        double place{};
+        double speed{1.0};
+        double first{1.0}, last{1.0};
+    };
 
     struct Scenario
     {
@@ -131,17 +146,18 @@ namespace
         std::function<void(Rig&, std::uint32_t)> step;
         // Script times (frames) where something changes.
         std::vector<std::uint64_t> changes;
-        // The most the two backends may differ, in dBFS: away from the changes, and near them (0: only reported).
-        double steadyLimit{-90.0};
-        double changingLimit{0.0};
+        // What must be heard. Stretches that overlap sound together.
+        std::vector<Heard> wanted;
+        // The most the mix may be off near the changes, in dBFS. Away from them it is SameSamples.
+        double changingLimit{SameSamples};
     };
-    // The same samples from both backends.
-    constexpr double SameSamples = -90.0;
-    // Linear interpolation against a windowed sinc on a 1 kHz and a 1.5 kHz tone at half scale.
-    constexpr double ResampledLimit = -45.0;
-    // Two 64-frame ramps that start on the same frame.
-    constexpr double RampLimit = -40.0;
+    // Where a resampled sound begins, the filter reaches into the silence before it: at the file's own speed, and at 1.5
+    // times it.
+    constexpr double ResampledEdge = -35.0, FasterEdge = -20.0;
     constexpr std::uint32_t ScenarioBlocks = 60;
+    constexpr std::uint64_t ScenarioFrames = static_cast<std::uint64_t>(ScenarioBlocks) * Block;
+    // Every change of loudness takes this long.
+    constexpr std::uint64_t RampFrames = 64;
 
     [[nodiscard]] AudioPlaybackSettings At(const Rig& rig, const std::uint64_t time)
     {
@@ -151,12 +167,12 @@ namespace
     }
 
     // The stereo frames the script made, from its time 0.
-    [[nodiscard]] std::vector<float> Run(const Scenario& scenario, const bool mixer)
+    [[nodiscard]] std::vector<float> Run(const Scenario& scenario, const TestedBackend& backend)
     {
-        const TemporaryWave wave(std::string("parity-") + (mixer ? "m" : "f"), scenario.channels, scenario.rate,
+        const TemporaryWave wave(std::string("script-") + backend.name, scenario.channels, scenario.rate,
                                  Tone(scenario.channels, scenario.rate));
         Rig rig;
-        Start(rig, mixer, AudioOutputBackend::Offline, 64);
+        Start(rig, backend, AudioOutputBackend::Offline, 64);
         Require(rig.audio.SampleRate() == Rate, "Offline must open at 48000 Hz.");
         Load(rig, wave.path, scenario.mode);
         rig.audio.Update();
@@ -191,36 +207,76 @@ namespace
         return -1;
     }
 
+    // How much of each of the file's channels the left and the right speaker play: mono 3 dB down on both; of 5.1 the
+    // centre and the side's surround 3 dB down on top of the front, and no low-frequency channel.
+    constexpr double Half = std::numbers::sqrt2 / 2.0;
+    using Speakers = std::array<double, 2>;
+    [[nodiscard]] std::span<const Speakers> SpeakersOf(const std::uint16_t channels)
+    {
+        static constexpr std::array<Speakers, 1> Mono{{{Half, Half}}};
+        static constexpr std::array<Speakers, 2> Stereo{{{1.0, 0.0}, {0.0, 1.0}}};
+        static constexpr std::array<Speakers, 6> Surround{{{1.0, 0.0}, {0.0, 1.0}, {Half, Half}, {0.0, 0.0}, {Half, 0.0}, {0.0, Half}}};
+        if (channels == 1)
+            return Mono;
+        return channels == 2 ? std::span<const Speakers>(Stereo) : std::span<const Speakers>(Surround);
+    }
+
+    // The mix a script must give, stereo.
+    [[nodiscard]] std::vector<float> Wanted(const Scenario& scenario)
+    {
+        std::vector<double> mix(static_cast<std::size_t>(ScenarioFrames) * 2);
+        const std::span<const Speakers> speakers = SpeakersOf(scenario.channels);
+        for (const Heard& heard : scenario.wanted)
+        {
+            const double length = static_cast<double>(heard.to - heard.from);
+            for (std::uint64_t frame = heard.from; frame < heard.to; ++frame)
+            {
+                const double into = static_cast<double>(frame - heard.from);
+                const double gain = heard.first + (heard.last - heard.first) * (into + 1.0) / length;
+                for (std::uint16_t channel = 0; channel < scenario.channels; ++channel)
+                {
+                    const double value = gain * ToneAt(channel, scenario.rate, heard.place + into * heard.speed);
+                    mix[frame * 2] += value * speakers[channel][0];
+                    mix[frame * 2 + 1] += value * speakers[channel][1];
+                }
+            }
+        }
+        std::vector<float> wanted(mix.size());
+        std::ranges::transform(mix, wanted.begin(), [](const double value) { return static_cast<float>(value); });
+        return wanted;
+    }
+
     struct Difference
     {
-        long long fmodOnset{}, mixerOnset{};
+        long long wantedOnset{}, onset{};
         // The largest difference away from the changes, and near them.
         float steady{}, changing{};
-        // Frames that differ noticeably.
-        std::size_t noticeable{};
-        float fmodPeak{}, mixerPeak{};
     };
 
-    [[nodiscard]] Difference Compare(const Scenario& scenario, const std::vector<float>& fmod,
-                                     const std::vector<float>& mixer)
+    [[nodiscard]] Difference Compare(const Scenario& scenario, const std::vector<float>& wanted,
+                                     const std::vector<float>& made)
     {
-        Difference difference{Onset(fmod), Onset(mixer)};
-        for (std::size_t frame = 0; frame < fmod.size() / 2; ++frame)
+        Difference difference{Onset(wanted), Onset(made)};
+        for (std::size_t frame = 0; frame < wanted.size() / 2; ++frame)
         {
-            const float left = std::abs(fmod[frame * 2] - mixer[frame * 2]);
-            const float right = std::abs(fmod[frame * 2 + 1] - mixer[frame * 2 + 1]);
+            const float left = std::abs(wanted[frame * 2] - made[frame * 2]);
+            const float right = std::abs(wanted[frame * 2 + 1] - made[frame * 2 + 1]);
             const float off = std::max(left, right);
             const bool nearChange = std::ranges::any_of(scenario.changes, [frame](const std::uint64_t change)
             {
                 return frame + 16 >= change && frame < change + TransitionFrames;
             });
-            (nearChange ? difference.changing : difference.steady) =
-                std::max(nearChange ? difference.changing : difference.steady, off);
-            difference.noticeable += off > Noticeable ? 1 : 0;
-            difference.fmodPeak = std::max(difference.fmodPeak, std::abs(fmod[frame * 2]));
-            difference.mixerPeak = std::max(difference.mixerPeak, std::abs(mixer[frame * 2]));
+            float& most = nearChange ? difference.changing : difference.steady;
+            most = std::max(most, off);
         }
         return difference;
+    }
+
+    // The place of a sound started at 1000, and a change of its loudness, at a script time.
+    [[nodiscard]] constexpr double After(const std::uint64_t time) { return static_cast<double>(time - 1000); }
+    [[nodiscard]] constexpr Heard Ramp(const std::uint64_t time, const double from, const double to)
+    {
+        return {time, time + RampFrames, After(time), 1.0, from, to};
     }
 
     [[nodiscard]] std::vector<Scenario> Scenarios()
@@ -230,27 +286,27 @@ namespace
             if (block == 0)
                 Play(rig, At(rig, 1000));
         };
+        const std::vector<Heard> whole{{1000, ScenarioFrames}};
         std::vector<Scenario> scenarios;
-        scenarios.push_back({"scheduled start, stereo 48000", 2, 48000, AudioLoadMode::Sample, scheduled, {1000}});
-        scenarios.back().changingLimit = SameSamples;
-        scenarios.push_back({"scheduled start, mono 48000", 1, 48000, AudioLoadMode::Sample, scheduled, {1000}});
-        scenarios.back().changingLimit = SameSamples;
-        scenarios.push_back({"scheduled start, six channels", 6, 48000, AudioLoadMode::Sample, scheduled, {1000}});
-        scenarios.back().changingLimit = SameSamples;
-        // FMOD resamples by linear interpolation and the mixer with a windowed sinc, so these two differ by the
-        // error of the interpolation.
-        scenarios.push_back({"resampled from 44100", 2, 44100, AudioLoadMode::Sample, scheduled, {1000}});
-        scenarios.back().steadyLimit = ResampledLimit;
-        scenarios.push_back({"stream, scheduled start", 2, 48000, AudioLoadMode::Stream, scheduled, {1000}});
-        scenarios.back().changingLimit = SameSamples;
+        scenarios.push_back({"scheduled start, stereo 48000", 2, 48000, AudioLoadMode::Sample, scheduled, {1000},
+                             whole});
+        scenarios.push_back({"scheduled start, mono 48000", 1, 48000, AudioLoadMode::Sample, scheduled, {1000},
+                             whole});
+        scenarios.push_back({"scheduled start, six channels", 6, 48000, AudioLoadMode::Sample, scheduled, {1000},
+                             whole});
+        scenarios.push_back({"resampled from 44100", 2, 44100, AudioLoadMode::Sample, scheduled, {1000},
+                             {{1000, ScenarioFrames, 0.0, 44100.0 / 48000.0}}});
+        scenarios.back().changingLimit = ResampledEdge;
+        scenarios.push_back({"stream, scheduled start", 2, 48000, AudioLoadMode::Stream, scheduled, {1000},
+                             whole});
         scenarios.push_back({"start at once", 2, 48000, AudioLoadMode::Sample,
                              [](Rig& rig, const std::uint32_t block)
                              {
                                  if (block == 2)
                                      Play(rig, AudioPlaybackSettings{});
                              },
-                             {2 * Block}});
-        scenarios.back().changingLimit = SameSamples;
+                             {2 * Block},
+                             {{2 * Block, ScenarioFrames}}});
         scenarios.push_back({"start position 250 ms", 2, 48000, AudioLoadMode::Sample,
                              [](Rig& rig, const std::uint32_t block)
                              {
@@ -260,7 +316,8 @@ namespace
                                  settings.startPositionMicroseconds = 250'000;
                                  Play(rig, settings);
                              },
-                             {1000}});
+                             {1000},
+                             {{1000, ScenarioFrames, 12000.0}}});
         scenarios.push_back({"end clock", 2, 48000, AudioLoadMode::Sample,
                              [](Rig& rig, const std::uint32_t block)
                              {
@@ -270,8 +327,8 @@ namespace
                                  settings.endDspClock = rig.origin + 5000;
                                  Play(rig, settings);
                              },
-                             {1000, 5000}});
-        scenarios.back().changingLimit = SameSamples;
+                             {1000, 5000},
+                             {{1000, 5000}}});
         scenarios.push_back({"pitch 1.5", 2, 48000, AudioLoadMode::Sample,
                              [](Rig& rig, const std::uint32_t block)
                              {
@@ -281,8 +338,9 @@ namespace
                                  settings.pitch = 1.5F;
                                  Play(rig, settings);
                              },
-                             {1000}});
-        scenarios.back().steadyLimit = ResampledLimit;
+                             {1000},
+                             {{1000, ScenarioFrames, 0.0, 1.5}}});
+        scenarios.back().changingLimit = FasterEdge;
         scenarios.push_back({"volume change", 2, 48000, AudioLoadMode::Sample,
                              [scheduled](Rig& rig, const std::uint32_t block)
                              {
@@ -290,8 +348,8 @@ namespace
                                  if (block == 20)
                                      Expect(rig.voice->SetVolume(0.25F), "volume");
                              },
-                             {1000, 20 * Block}});
-        scenarios.back().changingLimit = RampLimit;
+                             {1000, 20 * Block},
+                             {{1000, 20 * Block}, Ramp(20 * Block, 1.0, 0.25), {20 * Block + RampFrames, ScenarioFrames, After(20 * Block + RampFrames), 1.0, 0.25, 0.25}}});
         scenarios.push_back({"pause and resume", 2, 48000, AudioLoadMode::Sample,
                              [scheduled](Rig& rig, const std::uint32_t block)
                              {
@@ -301,7 +359,8 @@ namespace
                                  if (block == 30)
                                      Expect(rig.voice->SetPaused(false), "resume");
                              },
-                             {1000, 20 * Block, 30 * Block}});
+                             {1000, 20 * Block, 30 * Block},
+                             {{1000, 20 * Block}, Ramp(20 * Block, 1.0, 0.0), {30 * Block, 30 * Block + RampFrames, After(20 * Block), 1.0, 0.0, 1.0}, {30 * Block + RampFrames, ScenarioFrames, After(20 * Block + RampFrames)}}});
         scenarios.push_back({"stop", 2, 48000, AudioLoadMode::Sample,
                              [scheduled](Rig& rig, const std::uint32_t block)
                              {
@@ -309,7 +368,8 @@ namespace
                                  if (block == 20)
                                      Expect(rig.voice->Stop(), "stop");
                              },
-                             {1000, 20 * Block}});
+                             {1000, 20 * Block},
+                             {{1000, 20 * Block}, Ramp(20 * Block, 1.0, 0.0)}});
         scenarios.push_back({"sample restart (tail goes on)", 2, 48000, AudioLoadMode::Sample,
                              [scheduled](Rig& rig, const std::uint32_t block)
                              {
@@ -317,8 +377,8 @@ namespace
                                  if (block == 20)
                                      Expect(rig.voice->Restart(At(rig, 21 * Block), nullptr), "restart");
                              },
-                             {1000, 21 * Block}});
-        scenarios.back().changingLimit = SameSamples;
+                             {1000, 21 * Block},
+                             {{1000, ScenarioFrames}, {21 * Block, ScenarioFrames}}});
         scenarios.push_back({"stream restart (place moves)", 2, 48000, AudioLoadMode::Stream,
                              [scheduled](Rig& rig, const std::uint32_t block)
                              {
@@ -329,8 +389,8 @@ namespace
                                  settings.startPositionMicroseconds = 500'000;
                                  Expect(rig.voice->Restart(settings, nullptr), "restart");
                              },
-                             {1000, 20 * Block}});
-        scenarios.back().changingLimit = SameSamples;
+                             {1000, 20 * Block},
+                             {{1000, 20 * Block}, {20 * Block, ScenarioFrames, 24000.0}}});
         scenarios.push_back({"bus volume and mute", 2, 48000, AudioLoadMode::Sample,
                              [](Rig& rig, const std::uint32_t block)
                              {
@@ -348,13 +408,11 @@ namespace
                                  if (block == 40)
                                      Expect(rig.bus->SetMuted(false), "unmute");
                              },
-                             {1000, 20 * Block, 30 * Block, 40 * Block}});
-        scenarios.back().changingLimit = RampLimit;
+                             {1000, 20 * Block, 30 * Block, 40 * Block},
+                             {{1000, 20 * Block}, Ramp(20 * Block, 1.0, 0.5), {20 * Block + RampFrames, 30 * Block, After(20 * Block + RampFrames), 1.0, 0.5, 0.5}, Ramp(30 * Block, 0.5, 0.0), Ramp(40 * Block, 0.0, 0.5), {40 * Block + RampFrames, ScenarioFrames, After(40 * Block + RampFrames), 1.0, 0.5, 0.5}}});
         return scenarios;
     }
 
-    // Runs every script through both backends and prints how far the mixes are apart. What the two are known to do
-    // alike is required; the rest is a number to read.
     void Dump(const char* const folder, const char* const backend, const Scenario& scenario,
               const std::vector<float>& made)
     {
@@ -367,26 +425,32 @@ namespace
         file.write(reinterpret_cast<const char*>(made.data()), static_cast<std::streamsize>(made.size() * sizeof(float)));
     }
 
-    void CompareWithFmod(const char* const dumpFolder)
+    // Runs every script and holds its mix against the one computed from the file (Wanted), and prints how far they are
+    // apart. The rules it is computed by are the mixer's own (PhantomAudio's Docs/Mixer.md). They were checked against a
+    // second mixer while the engine still had one: on 2026-12-30 (engine 5e5dcb1) FMOD 2.03.15 gave the same mix for the
+    // same scripts. Every sound began on its frame, and away from the changes the two were within -84 dBFS of the
+    // computed one, FMOD's resampler (linear) within -50. Only FMOD's fades of a pause, a stop and a start at a position
+    // ran later than the mixer's.
+    void EveryScriptGivesItsMix(const char* const dumpFolder)
     {
         std::cout << std::fixed << std::setprecision(1);
         for (const Scenario& scenario : Scenarios())
         {
-            const std::vector<float> fmod = Run(scenario, false);
-            const std::vector<float> mixer = Run(scenario, true);
-            Dump(dumpFolder, "fmod", scenario, fmod);
-            Dump(dumpFolder, "mixer", scenario, mixer);
-            const Difference difference = Compare(scenario, fmod, mixer);
-            std::cout << "parity | " << scenario.name << " | onset FMOD " << difference.fmodOnset << ", mixer "
-                      << difference.mixerOnset << " | steady " << Decibels(difference.steady) << " dBFS | near changes "
-                      << Decibels(difference.changing) << " dBFS | frames over -60 dBFS " << difference.noticeable
-                      << " | peak FMOD " << Decibels(difference.fmodPeak) << ", mixer " << Decibels(difference.mixerPeak)
-                      << " dBFS\n";
-            const std::string name = scenario.name;
-            Require(std::abs(difference.fmodOnset - difference.mixerOnset) <= 2, name + ": the sound must start on the same frame.");
-            Require(Decibels(difference.steady) <= scenario.steadyLimit, name + ": the mixes must be alike away from the changes.");
-            const bool changesAlike = scenario.changingLimit == 0.0 || Decibels(difference.changing) <= scenario.changingLimit;
-            Require(changesAlike, name + ": the mixes must be alike near the changes.");
+            const std::vector<float> wanted = Wanted(scenario);
+            Dump(dumpFolder, "wanted", scenario, wanted);
+            for (const TestedBackend& backend : TestedBackends)
+            {
+                const std::vector<float> made = Run(scenario, backend);
+                Dump(dumpFolder, backend.name, scenario, made);
+                const Difference difference = Compare(scenario, wanted, made);
+                std::cout << "script | " << scenario.name << " | " << backend.name << " | onset " << difference.onset << " for "
+                          << difference.wantedOnset << " | steady " << Decibels(difference.steady) << " dBFS | near changes "
+                          << Decibels(difference.changing) << " dBFS\n";
+                const std::string name = std::string(backend.name) + ", " + scenario.name;
+                Require(difference.onset == difference.wantedOnset, name + ": the sound must start on its frame.");
+                Require(Decibels(difference.steady) <= SameSamples, name + ": the mix must be the computed one.");
+                Require(Decibels(difference.changing) <= scenario.changingLimit, name + ": the mix must be the computed one near the changes.");
+            }
         }
     }
 
@@ -399,8 +463,9 @@ namespace
                                     if (block == 0)
                                         Play(rig, At(rig, 1000));
                                 },
-                                {1000}};
-        const std::vector<float> made = Run(scenario, true);
+                                {1000},
+                                {}};
+        const std::vector<float> made = Run(scenario, PhantomAudioTestedBackend);
         Require(Onset(made) == 1000, "A scheduled sound must start on its sample, not at " + std::to_string(Onset(made)));
         const std::vector<std::int16_t> tone = Tone(2, 48000);
         for (std::size_t sample = 0; sample < 4000; ++sample)
@@ -415,7 +480,7 @@ namespace
         const TemporaryWave wave("mixer-limits", 2, 48000, Tone(2, 48000));
         constexpr int Voices = 8;
         Rig rig;
-        Start(rig, true, AudioOutputBackend::Offline, Voices);
+        Start(rig, PhantomAudioTestedBackend, AudioOutputBackend::Offline, Voices);
         Require(rig.audio.BackendName() == "PhantomAudio" && rig.audio.DriverCount() == 0, "The mixer backend must be in use.");
         Load(rig, wave.path, AudioLoadMode::Sample);
 
@@ -485,7 +550,7 @@ namespace
     {
         const TemporaryWave wave("mixer-load", 2, 44100, Tone(2, 44100));
         Rig rig;
-        Start(rig, true, AudioOutputBackend::Offline, 64);
+        Start(rig, PhantomAudioTestedBackend, AudioOutputBackend::Offline, 64);
 
         // An async load is ready after some polls, and its duration is the file's.
         Load(rig, wave.path, AudioLoadMode::StreamAsyncBuffered);
@@ -798,7 +863,7 @@ namespace
     void NoSoundKeepsThePace()
     {
         Rig rig;
-        Start(rig, true, AudioOutputBackend::NoSound, 64);
+        Start(rig, PhantomAudioTestedBackend, AudioOutputBackend::NoSound, 64);
         Require(rig.audio.ActiveOutput() == AudioOutputBackend::NoSound, "NoSound must open.");
         const std::uint64_t before = rig.audio.CaptureClockSnapshot().dspClock;
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -816,7 +881,7 @@ namespace
     void TheEstimatedClockBeginsAnewWithTheStream()
     {
         Rig rig;
-        Start(rig, true, AudioOutputBackend::NoSound, 8);
+        Start(rig, PhantomAudioTestedBackend, AudioOutputBackend::NoSound, 8);
         const auto estimated = [&] {
             rig.audio.Update();
             return rig.audio.CaptureClockSnapshot().smoothed;
@@ -828,13 +893,12 @@ namespace
     }
 
     // The mixer backend opens its output again under what plays, so its buffer changes while a clip and a voice live.
-    // It tells the output's own length and the lengths that open as asked for. FMOD starts its mixer anew for another
-    // buffer, so it refuses one while anything lives.
+    // It tells the output's own length and the lengths that open as asked for.
     void TheBufferChangesUnderWhatPlays()
     {
         const TemporaryWave wave("mixer-buffer", 2, 48000, Tone(2, 48000));
         Rig rig;
-        Start(rig, true, AudioOutputBackend::NoSound, 8);
+        Start(rig, PhantomAudioTestedBackend, AudioOutputBackend::NoSound, 8);
         Require(rig.audio.ChangesDspBufferWhilePlaying(), "The mixer backend must change its buffer while sounds live.");
         const AudioBufferLengths lengths = rig.audio.DspBufferLengths();
         Require(lengths.own > 0 && lengths.Opens(Block) && lengths.Opens(Block * 2),
@@ -861,22 +925,10 @@ namespace
         Expect(own.Initialize(config, CreatePhantomAudioBackend, CreatePhantomAudioClipBackend), "start with the output's own buffer");
         Require(own.DspBufferLength() == own.DspBufferLengths().own && own.DspBufferLength() > 0,
                 "Started without a length, the output's own buffer must play.");
-
-        Rig fmod;
-        Start(fmod, false, AudioOutputBackend::NoSound, 8);
-        const AudioBufferLengths any = fmod.audio.DspBufferLengths();
-        Require(!fmod.audio.ChangesDspBufferWhilePlaying() && any.own == 0, "FMOD starts its mixer anew and has no buffer length of its own.");
-        Require(any.Opens(32) && any.Opens(1024), "FMOD takes the length it is asked for.");
-        Load(fmod, wave.path, AudioLoadMode::Sample);
-        Require(fmod.audio.SetDspBufferSize(Block * 2, 4).has_value() && fmod.audio.DspBufferLength() == Block,
-                "FMOD must refuse another buffer while a clip lives.");
-        AudioSystem refused;
-        Require(refused.Initialize(config, CreateFmodAudioBackend, CreateFmodAudioClipBackend).has_value(),
-                "FMOD has no buffer length of its own to start with.");
     }
 
-    // Whether the sound is moved back to its time on a device whose clock is far off: PhantomAudio's to choose at any
-    // time, with sounds playing, and kept across outputs. FMOD has no such thing and says so.
+    // Whether the sound is moved back to its time on a device whose clock is far off: the program's to choose at
+    // any time, with sounds playing, and kept across outputs.
     void ClockCorrectionIsAChoice()
     {
         {
@@ -884,22 +936,17 @@ namespace
             Require(!stopped.SupportsClockCorrection() && stopped.SetClockCorrection(true).has_value(),
                     "A system that was not initialized corrects nothing.");
         }
-        for (const bool mixer : {false, true})
-        {
-            Rig rig;
-            Start(rig, mixer, AudioOutputBackend::NoSound, 8);
-            auto bus = rig.audio.CreateBus("Held", nullptr);
-            Require(std::holds_alternative<std::unique_ptr<AudioBus>>(bus), "A bus must be made.");
-            Require(!rig.audio.ClockCorrection(), "The correction is off until the program asks for it.");
-            Require(rig.audio.SupportsClockCorrection() == mixer, "Only PhantomAudio corrects a device's clock.");
-            const std::optional<std::string> refused = rig.audio.SetClockCorrection(true);
-            Require(refused.has_value() != mixer && rig.audio.ClockCorrection() == mixer, "It is turned on, or refused with a reason.");
-            Require(!refused || refused->find("FMOD") != std::string::npos, "The reason must name who refuses.");
-            Expect(rig.audio.SetOutputBackend(AudioOutputBackend::Offline), "to Offline");
-            Require(rig.audio.ClockCorrection() == mixer, "Another output keeps the choice.");
-            Expect(rig.audio.SetClockCorrection(false), "turn it off");
-            Require(!rig.audio.ClockCorrection(), "It can be turned off again.");
-        }
+        Rig rig;
+        Start(rig, PhantomAudioTestedBackend, AudioOutputBackend::NoSound, 8);
+        auto bus = rig.audio.CreateBus("Held", nullptr);
+        Require(std::holds_alternative<std::unique_ptr<AudioBus>>(bus), "A bus must be made.");
+        Require(rig.audio.SupportsClockCorrection() && !rig.audio.ClockCorrection(), "The correction is off until the program asks for it.");
+        Expect(rig.audio.SetClockCorrection(true), "turn it on");
+        Require(rig.audio.ClockCorrection(), "It is turned on.");
+        Expect(rig.audio.SetOutputBackend(AudioOutputBackend::Offline), "to Offline");
+        Require(rig.audio.ClockCorrection(), "Another output keeps the choice.");
+        Expect(rig.audio.SetClockCorrection(false), "turn it off");
+        Require(!rig.audio.ClockCorrection(), "It can be turned off again.");
     }
 
     // Holding a device alone (WasapiExclusive), as far as it can be seen without a device. No test asks the mixer
@@ -909,7 +956,7 @@ namespace
     {
         const TemporaryWave wave("mixer-hold", 2, 48000, Tone(2, 48000));
         Rig rig;
-        Start(rig, true, AudioOutputBackend::NoSound, 8);
+        Start(rig, PhantomAudioTestedBackend, AudioOutputBackend::NoSound, 8);
         Load(rig, wave.path, AudioLoadMode::Sample);
         Play(rig, AudioPlaybackSettings{});
         Require(rig.audio.ExclusiveOutputHeld(), "A device asked for alone is held from the start.");
@@ -919,31 +966,6 @@ namespace
                 "Letting go with another output asked for must change nothing that plays.");
         Expect(rig.audio.SetExclusiveOutputHeld(true), "hold again");
         Require(rig.audio.ExclusiveOutputHeld() && rig.voice->IsPlaying(), "The hold must be remembered.");
-
-        // FMOD has no such output: it refuses it by name, as a change and at the start, and has nothing to let go of.
-        Rig fmod;
-        Start(fmod, false, AudioOutputBackend::NoSound, 8);
-        const std::optional<std::string> refused = fmod.audio.SetOutputBackend(AudioOutputBackend::WasapiExclusive);
-        Require(refused && refused->find("exclusive") != std::string::npos, "FMOD must refuse WASAPI exclusive by name.");
-        Require(fmod.audio.ActiveOutput() == AudioOutputBackend::NoSound && fmod.audio.RequestedOutput() == AudioOutputBackend::NoSound,
-                "The refused output must leave FMOD's as it was.");
-        Expect(fmod.audio.SetExclusiveOutputHeld(false), "let go on FMOD");
-        Require(fmod.audio.ExclusiveOutputHeld(), "FMOD holds no device alone, so there is nothing it lets go of.");
-        // At the start the engine goes on to the next output it may fall back to. WASAPI is left out here: it would
-        // open this PC's device.
-        AudioConfig config;
-        config.preferredBackend = AudioOutputBackend::WasapiExclusive;
-        config.fallBackToWasapi = false;
-        AudioSystem started;
-        Expect(started.Initialize(config, CreateFmodAudioBackend, CreateFmodAudioClipBackend), "start FMOD asked for WASAPI exclusive");
-        Require(started.ActiveOutput() == AudioOutputBackend::NoSound, "FMOD asked for WASAPI exclusive must fall back.");
-        config.allowNoSoundFallback = false;
-        AudioSystem unstarted;
-        const std::optional<std::string> why = unstarted.Initialize(config, CreateFmodAudioBackend, CreateFmodAudioClipBackend);
-        Require(why && why->find("exclusive") != std::string::npos && !unstarted.IsInitialized(),
-                "Without a fallback FMOD asked for WASAPI exclusive must not start, and say why.");
-        Require(unstarted.ExclusiveOutputHeld() && unstarted.SetExclusiveOutputHeld(false).has_value(),
-                "An audio system that did not start refuses the change with a reason.");
     }
 }
 
@@ -962,7 +984,7 @@ int TestMixerBackend(const char* const dumpFolder)
         StreamRestartAlwaysSounds();
         OutputChangeKeepsTheTimeline(false);
         OutputChangeKeepsTheTimeline(true);
-        CompareWithFmod(dumpFolder);
+        EveryScriptGivesItsMix(dumpFolder);
         std::cout << "Mixer backend passed.\n";
         return 0;
     }

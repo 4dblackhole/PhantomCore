@@ -16,14 +16,14 @@
 ## 경계
 
 - 재사용 가능한 Windows 게임 엔진 코드만 둔다. 게임 전용 자산, Scene ID, 게임 규칙, Client 비공개 구현을 넣지 않는다.
-- C++20, Visual Studio 2022, Win32, DirectX 12. FMOD는 backend-neutral 오디오 API 뒤에 둔다.
+- C++20, Visual Studio 2022, Win32, DirectX 12. 소리 라이브러리는 backend-neutral 오디오 API 뒤에 둔다.
 - 사용 프로젝트는 `Engine/SDK/PhantomCore.vcxproj` 하나다. `PhantomCore.lib`를 빌드하고 단일 공개 헤더 `PhantomCore.h`를 생성한다.
-- 공개 API에 FMOD·D3D12 구현 전용 타입을 노출하지 않는다.
+- 공개 API에 D3D12·PhantomAudio 구현 전용 타입을 노출하지 않는다.
 - 공개 헤더와 선언 순서는 `Engine/SDK/PublicHeaders.props` 한 곳에 적는다. 생성된 `Engine/SDK/PhantomCore.h`를 손으로 고치지 않는다.
 - `Shared/`는 엔진 기능 가운데 엔진 구현 없이 쓰는 헤더를 둔다. 지금은 헤더 하나 `Shared/Contract/ContractFailure.h`(`FailContract`)다.
   표준 라이브러리만 include하고, 엔진을 쓰는 프로그램과 도메인 라이브러리가 엔진 구현 없이 `Shared`를 include 경로로 쓴다.
   공개 헤더에서는 꺾쇠로 include한다(`#include <Contract/ContractFailure.h>`: `PhantomCore.h`에 복사되지 않고 그 파일을 include한다).
-- FMOD SDK 파일·import library·런타임 DLL을 커밋하지 않는다.
+- 외부 SDK의 파일·import library·런타임 DLL을 커밋하지 않는다.
 - 자체 믹서·출력·장치 따라가기는 PhantomAudio 저장소(서브모듈 `Dependencies/PhantomAudio`)가 소유한다. 서브모듈 체크아웃에서 고치지 않고
   그 저장소에서 고친 뒤 gitlink를 병합된 `main` 커밋으로 올린다. 엔진은 `PhantomAudio.h`와 lib만 쓰고, 그 타입은
   `Engine/Audio/Backend/PhantomAudio` 밖으로 내보내지 않는다.
@@ -66,7 +66,7 @@ Client의 코드 구조 원칙을 그대로 적용한다(새 코드와 기존 �
 
 - 엔진을 바꾸면 `PhantomCore.sln`을 Debug·Release x64로 MSVC Code Analysis와 함께 다시 빌드한다. 새 진단은 실패다.
 - 두 테스트 실행 파일을 두 구성 모두 돌린다.
-  - `bin/CpuTests/x64/<Configuration>/PhantomCore.Cpu.Tests.exe`: FMOD 없이 빌드되고 CPU CI도 돌린다.
+  - `bin/CpuTests/x64/<Configuration>/PhantomCore.Cpu.Tests.exe`: 소리 백엔드 없이 빌드되고 CPU CI도 돌린다.
   - `bin/x64/<Configuration>/PhantomCore.Collision.Tests.exe`: 인자 없이 한 번, 이어서 `Docs/Testing.md`의 장치 옵션마다
     별도 프로세스로 한 번씩.
 - 테스트는 `PhantomCore.h`만 include한다.

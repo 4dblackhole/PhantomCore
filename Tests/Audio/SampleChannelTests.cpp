@@ -1,4 +1,5 @@
 #include "PhantomCore.h"
+#include "AudioBackends.h"
 #include "AudioResults.h"
 #include "SampleChannelTests.h"
 #include "TemporaryWave.h"
@@ -119,7 +120,7 @@ namespace
     }
 
     // A restart right around the end of the sound must be heard. Rewinding a channel the mixer was just ending
-    // was silent: FMOD accepted every call and released the channel at the next update. Restarts sweep the end of
+    // would be silent though every call is accepted. Restarts sweep the end of
     // the sound in quarter milliseconds, as the manager makes them: only while the voice still reports playing.
     void VerifyRestartAroundEnd(AudioSystem& audio)
     {
@@ -265,24 +266,23 @@ namespace
         audio.Update();
         Require(voice->SoundingChannels() == 0, "Resuming plays the held start to the end, with no cut-off tail.");
 
-        // A restart that fails after starting its channel (a position past the end) stops that channel: nothing is
-        // left paused to sound later from the start. The earlier tail plays on, and the voice still works.
+        // A restart that is refused (a position past the end) leaves nothing paused to sound later from the start. The
+        // earlier tail plays on, and the voice still works.
         voice = Start(*clip);
         AudioPlaybackSettings pastEnd;
         pastEnd.startPositionMicroseconds = static_cast<std::uint64_t>(LongToneMilliseconds) * 1000;
         Require(!Done(voice->Restart(pastEnd, nullptr), error) && !error.empty(), "A restart past the end fails.");
         audio.Update();
-        Require(voice->SoundingChannels() == 1, "The failed restart's channel is stopped; the earlier one plays on.");
-        // The failed start took a slot, so the next start takes the earlier tail's slot, as a third start would.
+        Require(voice->SoundingChannels() == 1, "The refused restart starts nothing; the earlier one plays on.");
         Restart(*voice);
         audio.Update();
         Require(voice->PreparationState() == AudioPreparationStatus{AudioPreparationState::Ready} &&
-                    voice->SoundingChannels() == 1,
-                "The same voice restarts again after the failure.");
+                    voice->SoundingChannels() == SampleChannelRingSize,
+                "The same voice restarts again after the refusal, beside the earlier tail.");
         Require(Done(voice->SetPaused(false), error), error);
         SleepFor(SettleMilliseconds);
         audio.Update();
-        Require(voice->SoundingChannels() == 0, "Nothing from the failed restart sounds later.");
+        Require(voice->SoundingChannels() == 0, "Nothing from the refused restart sounds later.");
     }
 
     // The manager keeps one ID for a voice whose restarts sound on several channels, and the bus of every start the
@@ -332,35 +332,68 @@ namespace
         Require(Done(voice->Stop(), error), error);
     }
 
-    // Many restarts as Buzz ticks make them: never more channels than the limit, and the cost of one restart.
+    // Until the mixer has mixed `blocks` more, which is when what was stopped gives its place back.
+    void WaitForBlocks(AudioSystem& audio, const std::uint64_t blocks)
+    {
+        const std::uint64_t wanted = audio.DspClock() + blocks * audio.DspBufferLength();
+        const auto deadline = std::chrono::steady_clock::now() + SeekTimeout;
+        while (audio.DspClock() < wanted)
+        {
+            Require(std::chrono::steady_clock::now() < deadline, "The mixer must go on.");
+            SleepFor(PollMilliseconds);
+        }
+        audio.Update();
+    }
+
+    // Many restarts as Buzz ticks make them, but far faster: never more channels than the limit, and the cost of one
+    // restart. A stopped channel is free again once the mixer mixed a block, so within one block there are only as many
+    // starts as the mixer has voices: the starts past them are refused with a reason, and nothing that sounds is cut.
     void VerifyStress(AudioSystem& audio)
     {
-        constexpr int Restarts = 3000;
+        constexpr int Rounds = 30;
+        constexpr int RestartsPerRound = 100;
         constexpr int BurstRestarts = 1000;
-        const auto wave = Tone("stress", ShortToneMilliseconds);
+        const auto wave = Tone("stress", LongToneMilliseconds);
         auto clip = LoadReady(audio, wave, AudioLoadMode::SampleAsync);
         auto voice = Start(*clip);
         std::size_t most = 0;
-        const auto begin = std::chrono::steady_clock::now();
-        for (int restart = 0; restart < Restarts; ++restart)
+        std::chrono::steady_clock::duration spent{};
+        for (int round = 0; round < Rounds; ++round)
         {
-            Restart(*voice);
-            audio.Update();
-            most = std::max(most, voice->SoundingChannels());
+            const auto begin = std::chrono::steady_clock::now();
+            for (int restart = 0; restart < RestartsPerRound; ++restart)
+            {
+                Restart(*voice);
+                audio.Update();
+                most = std::max(most, voice->SoundingChannels());
+            }
+            spent += std::chrono::steady_clock::now() - begin;
+            WaitForBlocks(audio, 2);
         }
-        const auto elapsed = std::chrono::steady_clock::now() - begin;
-        for (int restart = 0; restart < BurstRestarts; ++restart)
-            Restart(*voice);
-        audio.Update();
         Require(most == SampleChannelRingSize && voice->SoundingChannels() == SampleChannelRingSize,
                 "Repeated restarts keep two channels, most " + std::to_string(most) + ".");
+
+        int refused = 0;
         std::string error;
+        for (int restart = 0; restart < BurstRestarts; ++restart)
+        {
+            if (Done(voice->Restart({}, nullptr), error))
+                continue;
+            ++refused;
+            Require(!error.empty(), "A refused restart must have a reason.");
+        }
+        Require(voice->SoundingChannels() == SampleChannelRingSize, "A burst past the mixer's voices cuts nothing that sounds.");
+        WaitForBlocks(audio, 2);
+        Restart(*voice);
+        audio.Update();
+        Require(voice->SoundingChannels() == SampleChannelRingSize, "After a block the voice restarts again.");
         Require(Done(voice->Stop(), error), error);
         audio.Update();
         Require(voice->SoundingChannels() == 0, "Stop after the stress leaves no channel.");
-        const auto microseconds = std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count();
-        std::cout << Restarts << " restarts with an update after each: " << microseconds / Restarts
-                  << " us each on average.\n";
+        const auto microseconds = std::chrono::duration_cast<std::chrono::microseconds>(spent).count();
+        std::cout << Rounds * RestartsPerRound << " restarts with an update after each: "
+                  << microseconds / (Rounds * RestartsPerRound) << " us each on average. " << refused << " of " << BurstRestarts
+                  << " in one burst refused.\n";
     }
 }
 
@@ -368,19 +401,22 @@ int TestSampleChannels()
 {
     try
     {
-        AudioSystem audio;
-        AudioConfig config;
-        config.preferredBackend = AudioOutputBackend::NoSound;
-        std::string error;
-        Require(Done(audio.Initialize(config, CreateFmodAudioBackend, CreateFmodAudioClipBackend), error), error);
-        VerifyRestartAroundEnd(audio);
-        VerifyRing(audio);
-        VerifyChannelControl(audio);
-        VerifyPausedRestarts(audio);
-        VerifyManager(audio);
-        VerifyStream(audio);
-        VerifyStress(audio);
-        audio.Shutdown();
+        for (const TestedBackend& backend : TestedBackends)
+        {
+            std::cout << backend.name << '\n';
+            AudioSystem audio;
+            AudioConfig config;
+            config.preferredBackend = AudioOutputBackend::NoSound;
+            std::string error;
+            Require(Done(audio.Initialize(config, backend.system, backend.clip), error), error);
+            VerifyRestartAroundEnd(audio);
+            VerifyRing(audio);
+            VerifyChannelControl(audio);
+            VerifyPausedRestarts(audio);
+            VerifyManager(audio);
+            VerifyStream(audio);
+            VerifyStress(audio);
+        }
     }
     catch (const std::exception& failure)
     {

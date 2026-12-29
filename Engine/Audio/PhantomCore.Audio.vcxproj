@@ -62,7 +62,7 @@
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
-      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)..\Platform.Win32;$(FmodIncludeDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)..\Platform.Win32;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <WarningLevel>Level4</WarningLevel>
       <SDLCheck>true</SDLCheck>
@@ -77,9 +77,6 @@
     <ClInclude Include="System\AudioMixerClock.h" />
     <ClInclude Include="System\AudioPlaybackManager.h" />
     <ClInclude Include="System\AudioSystem.h" />
-    <ClInclude Include="Backend\Fmod\FmodAudioBackend.h" />
-    <ClInclude Include="Backend\Fmod\FmodAudioBus.h" />
-    <ClInclude Include="Backend\Fmod\FmodAudioClip.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="System\AudioPlayback.cpp" />
@@ -92,13 +89,7 @@
     <ClInclude Include="Processing\StretchedVoice.h" />
     <ClCompile Include="System\AudioPlaybackManager.cpp" />
     <ClCompile Include="System\AudioSystem.cpp" />
-    <ClCompile Include="Backend\Fmod\FmodAudioBackend.cpp" />
-    <ClCompile Include="Backend\Fmod\FmodAudioBus.cpp" />
-    <ClCompile Include="Backend\Fmod\FmodAudioClip.cpp" />
   </ItemGroup>
-  <Target Name="EnsureFmodSdk" BeforeTargets="PrepareForBuild">
-    <Error Condition="!Exists('$(FmodIncludeDir)\fmod.hpp')" Text="FMOD Core API was not found. Set FMOD_ROOT or pass /p:FmodRoot=&quot;path to FMOD Studio API Windows&quot;." />
-  </Target>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <Import Project="Backend\PhantomAudio\PhantomAudio.targets" />
   <ImportGroup Label="ExtensionTargets" />
@@ -108,7 +99,6 @@
     <ClInclude Include="Decode\PcmBlockStream.h" />
     <ClInclude Include="Decode\BackgroundRelease.h" />
     <ClInclude Include="Decode\Submodules\PcmDecoders.h" />
-    <ClInclude Include="Backend\Fmod\FmodPcmClip.h" />
     <ClCompile Include="Decode\AudioPcmDecoder.cpp" />
     <ClCompile Include="Decode\PcmBlockStream.cpp" />
     <ClCompile Include="Decode\PcmSourceLoad.cpp" />
@@ -119,7 +109,6 @@
     <ClCompile Include="Decode\Submodules\VorbisDecode.cpp"><AdditionalOptions>/external:I&quot;$(ProjectDir)ThirdParty\stb&quot; %(AdditionalOptions)</AdditionalOptions><ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel></ClCompile>
     <ClCompile Include="Decode\Submodules\VorbisSeekable.cpp"><AdditionalOptions>/external:I&quot;$(ProjectDir)ThirdParty\stb&quot; %(AdditionalOptions)</AdditionalOptions><ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel></ClCompile>
     <ClCompile Include="Decode\Submodules\MediaFoundationDecode.cpp" />
-    <ClCompile Include="Backend\Fmod\FmodPcmClip.cpp" />
     <ClCompile Include="ThirdParty\DrMp3.cpp"><AdditionalOptions>/external:I&quot;$(ProjectDir)ThirdParty\dr_libs&quot; %(AdditionalOptions)</AdditionalOptions><ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel><PrecompiledHeader>NotUsing</PrecompiledHeader><EnablePREfast>false</EnablePREfast><PREfastProjectDirectory /><PREfastRulesetDirectories /><PREfastRulesetFile /><WarningLevel>TurnOffAllWarnings</WarningLevel></ClCompile>
     <ClCompile Include="ThirdParty\StbVorbis.cpp"><AdditionalOptions>/external:I&quot;$(ProjectDir)ThirdParty\stb&quot; %(AdditionalOptions)</AdditionalOptions><ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel><PrecompiledHeader>NotUsing</PrecompiledHeader><EnablePREfast>false</EnablePREfast><PREfastProjectDirectory /><PREfastRulesetDirectories /><PREfastRulesetFile /><WarningLevel>TurnOffAllWarnings</WarningLevel></ClCompile>
   </ItemGroup>
@@ -139,10 +128,5 @@
     <None Include="ThirdParty\Signalsmith\signalsmith-stretch\LICENSE.txt" />
     <None Include="ThirdParty\Signalsmith\signalsmith-stretch\README.md" />
     <ClInclude Include="ThirdParty\Signalsmith\signalsmith-stretch\signalsmith-stretch.h" />
-  </ItemGroup>
-  <ItemGroup>
-    <ClInclude Include="Backend\Fmod\FmodError.h" />
-  </ItemGroup>
-  <ItemGroup>
   </ItemGroup>
 </Project>

@@ -20,6 +20,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace PhantomCore;
@@ -40,9 +41,8 @@ namespace
     constexpr double SilenceDecibels = -90.0;
     // Two measurements of the same setting.
     constexpr double SameSetting = 0.05;
-    // The two backends' filters with one setting, where either leaves something to hear.
-    constexpr double SameFilter = 1.5;
-    constexpr double Heard = -40.0;
+    // A filter against the levels it is known to leave, which are given to a tenth.
+    constexpr double SameFilter = 0.2;
 
     constexpr float FirstCutoffHz = 5000.0F, FirstWetDecibels = -6.0F;
     constexpr float LowestCutoffHz = 10.0F, HighestCutoffHz = 22000.0F;
@@ -272,14 +272,9 @@ namespace
         for (const Bounds& effect : Effects)
         {
             const auto made = Add(*rig.bus, effect.type);
-            Require(made->SetParameter(AudioEffectParameter::Ratio, 2.0F).has_value(), "A parameter of another effect must be refused.");
-        }
-        for (const AudioEffectType type : {AudioEffectType::Compressor, AudioEffectType::Delay})
-        {
-            std::string error;
-            const auto made = Made(rig.bus->AddEffect(type), error);
-            Require((made != nullptr) == (backend.system == FmodBackend.system), std::string(backend.name) + ": the compressor and the delay.");
-            Require(made != nullptr || !error.empty(), "What is refused must have a reason.");
+            const AudioEffectParameter other = effect.parameter == AudioEffectParameter::CutoffHz ? AudioEffectParameter::WetLevelDb
+                                                                                                  : AudioEffectParameter::CutoffHz;
+            Require(made->SetParameter(other, 2.0F).has_value(), "A parameter of another effect must be refused.");
         }
     }
 
@@ -377,31 +372,33 @@ namespace
         RequireSame(Settled(rig), Levels{}, std::string(backend.name) + ": the sound after every effect is gone");
     }
 
-    // The same settings through both: the filters must be the same to the ear.
-    void TheFiltersAgree(const TemporaryWave& wave)
+    // How loud each filter leaves the tones, in dB.
+    struct Filtered
     {
-        constexpr std::array Cutoffs{300.0F, 1000.0F, 3000.0F, 8000.0F, 16000.0F};
+        float cutoffHz;
+        Levels levels;
+    };
+    // Measured on 2026-12-30 (engine 5e5dcb1), when the engine still had two backends: FMOD 2.03.15 and PhantomAudio gave
+    // these same values to a tenth of a decibel. What is too quiet to hear stands as the silence it was measured as.
+    constexpr std::array LowPassed{
+        Filtered{300.0F, {-10.4, -90.0, -90.0}}, Filtered{1000.0F, {0.0, -48.9, -90.0}}, Filtered{3000.0F, {0.0, -10.7, -56.1}},
+        Filtered{8000.0F, {0.0, 0.0, -19.1}}, Filtered{16000.0F, {0.0, 0.0, -0.1}}};
+    constexpr std::array HighPassed{
+        Filtered{300.0F, {1.2, 0.0, 0.0}}, Filtered{1000.0F, {-15.3, 0.3, 0.0}}, Filtered{3000.0F, {-35.1, 1.2, 0.2}},
+        Filtered{8000.0F, {-53.7, -12.5, 1.1}}, Filtered{16000.0F, {-72.8, -32.3, -8.5}}};
+
+    void TheFiltersSoundAsMeasured(const TestedBackend& backend, const TemporaryWave& wave)
+    {
         std::cout << std::fixed << std::setprecision(1);
-        for (const Bounds& effect : std::span(Effects).first(2))
+        for (const auto& [effect, table] : {std::pair{Effects[0], std::span<const Filtered>(LowPassed)},
+                                            std::pair{Effects[1], std::span<const Filtered>(HighPassed)}})
         {
-            for (const float cutoff : Cutoffs)
+            for (const Filtered& wanted : table)
             {
-                const Setting setting{effect.type, effect.parameter, cutoff};
-                const Levels fmod = Hear(FmodBackend, wave, setting);
-                const Levels own = Hear(PhantomAudioTestedBackend, wave, setting);
-                std::cout << effect.name << ' ' << cutoff << " Hz: FMOD";
-                for (const double level : fmod)
-                    std::cout << ' ' << level;
-                std::cout << ", PhantomAudio";
-                for (const double level : own)
-                    std::cout << ' ' << level;
-                std::cout << " dB\n";
-                for (std::size_t tone = 0; tone < Tones.size(); ++tone)
-                {
-                    const bool heard = std::max(fmod[tone], own[tone]) > Heard;
-                    Require(!heard || std::abs(fmod[tone] - own[tone]) <= SameFilter,
-                            std::string("The backends' filters must sound alike: ") + effect.name + " " + std::to_string(cutoff));
-                }
+                const Levels heard = Hear(backend, wave, Setting{effect.type, effect.parameter, wanted.cutoffHz});
+                const std::string what = std::string(backend.name) + " " + effect.name + " at " + std::to_string(wanted.cutoffHz) + " Hz";
+                std::cout << what << ": " << Text(heard) << '\n';
+                Require(Apart(heard, wanted.levels) <= SameFilter, what + " must leave " + Text(wanted.levels) + "and left " + Text(heard));
             }
         }
     }
@@ -431,8 +428,8 @@ int TestBusEffects()
         run("tail", [&] { TheRoomRingsOnBehindAMutedBus(backend, wave); });
         run("endings", [&] { AnyOrderOfEndingIsSafe(backend, wave); });
         run("many", [&] { ManyEffectsComeAndGo(backend, wave); });
+        run("filters", [&] { TheFiltersSoundAsMeasured(backend, wave); });
     }
-    run("both alike", [&] { TheFiltersAgree(wave); });
     std::cout << (failures == 0 ? "Bus effects passed.\n" : "Bus effects failed.\n");
     return failures == 0 ? 0 : 1;
 }

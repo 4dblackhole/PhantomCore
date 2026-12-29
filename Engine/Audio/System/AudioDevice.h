@@ -21,7 +21,7 @@ enum class AudioOutputBackend
     Offline,
     // WASAPI with the device held alone: no other program is heard on it, and Windows' volume for this program does
     // not reach it. Asked for by name; Automatic never chooses it. PhantomAudio plays through Wasapi in its place
-    // while the device cannot be held (ActiveOutput tells); FMOD has no such output and refuses it.
+    // while the device cannot be held (ActiveOutput tells).
     WasapiExclusive,
 };
 
@@ -32,7 +32,7 @@ inline constexpr std::uint32_t AudioOwnDspBufferLength = 0;
 // to `most`. A shorter one opens `least`, one between two of them the next one up, a longer one `own`.
 struct AudioBufferLengths
 {
-    // What AudioOwnDspBufferLength opens. 0 for a backend that has no length of its own and needs one named (FMOD).
+    // What AudioOwnDspBufferLength opens. 0 for a backend that has no length of its own and needs one named.
     std::uint32_t own{};
     std::uint32_t least{1};
     std::uint32_t most{std::numeric_limits<std::uint32_t>::max()};

@@ -16,9 +16,6 @@
     <Filter Include="Backend">
       <UniqueIdentifier>{30333333-3333-4333-8333-333333333332}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Backend\Fmod">
-      <UniqueIdentifier>{30333333-3333-4333-8333-333333333333}</UniqueIdentifier>
-    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="System\AudioSystem.h">
@@ -26,15 +23,6 @@
     </ClInclude>
     <ClInclude Include="System\AudioPlaybackManager.h">
       <Filter>System</Filter>
-    </ClInclude>
-    <ClInclude Include="Backend\Fmod\FmodAudioBackend.h">
-      <Filter>Backend\Fmod</Filter>
-    </ClInclude>
-    <ClInclude Include="Backend\Fmod\FmodAudioBus.h">
-      <Filter>Backend\Fmod</Filter>
-    </ClInclude>
-    <ClInclude Include="Backend\Fmod\FmodAudioClip.h">
-      <Filter>Backend\Fmod</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
@@ -56,15 +44,6 @@
     <ClCompile Include="System\AudioPlaybackManager.cpp">
       <Filter>System</Filter>
     </ClCompile>
-    <ClCompile Include="Backend\Fmod\FmodAudioBackend.cpp">
-      <Filter>Backend\Fmod</Filter>
-    </ClCompile>
-    <ClCompile Include="Backend\Fmod\FmodAudioBus.cpp">
-      <Filter>Backend\Fmod</Filter>
-    </ClCompile>
-    <ClCompile Include="Backend\Fmod\FmodAudioClip.cpp">
-      <Filter>Backend\Fmod</Filter>
-    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Decode\AudioPcmDecoder.h"><Filter>Decode</Filter></ClInclude>
@@ -72,7 +51,6 @@
     <ClInclude Include="Decode\PcmBlockStream.h"><Filter>Decode</Filter></ClInclude>
     <ClInclude Include="Decode\BackgroundRelease.h"><Filter>Decode</Filter></ClInclude>
     <ClInclude Include="Decode\Submodules\PcmDecoders.h"><Filter>Decode\Submodules</Filter></ClInclude>
-    <ClInclude Include="Backend\Fmod\FmodPcmClip.h"><Filter>Backend\Fmod</Filter></ClInclude>
     <ClCompile Include="Decode\AudioPcmDecoder.cpp"><Filter>Decode</Filter></ClCompile>
     <ClCompile Include="Decode\PcmBlockStream.cpp"><Filter>Decode</Filter></ClCompile>
     <ClCompile Include="Decode\PcmSourceLoad.cpp"><Filter>Decode</Filter></ClCompile>
@@ -84,7 +62,6 @@
     <ClCompile Include="Decode\Submodules\VorbisDecode.cpp"><Filter>Decode\Submodules</Filter></ClCompile>
     <ClCompile Include="Decode\Submodules\VorbisSeekable.cpp"><Filter>Decode\Submodules</Filter></ClCompile>
     <ClCompile Include="Decode\Submodules\MediaFoundationDecode.cpp"><Filter>Decode\Submodules</Filter></ClCompile>
-    <ClCompile Include="Backend\Fmod\FmodPcmClip.cpp"><Filter>Backend\Fmod</Filter></ClCompile>
     <ClCompile Include="ThirdParty\DrMp3.cpp"><Filter>ThirdParty</Filter></ClCompile>
     <ClCompile Include="ThirdParty\StbVorbis.cpp"><Filter>ThirdParty</Filter></ClCompile>
     <Filter Include="Decode" />
@@ -115,7 +92,6 @@
     <Filter Include="ThirdParty\Signalsmith\signalsmith-stretch" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="Backend\Fmod\FmodError.h"><Filter>Backend\Fmod</Filter></ClInclude>
   </ItemGroup>
   <ItemGroup>
   </ItemGroup>

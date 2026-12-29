@@ -35,7 +35,7 @@ namespace
         std::optional<int> refuse;
     };
 
-    // A SampleChannel over a ProbeState the test owns; the ring only borrows it, as it borrows FMOD's channels.
+    // A SampleChannel over a ProbeState the test owns; the ring only borrows it, as it borrows a backend's channels.
     class ProbeChannel
     {
     public:

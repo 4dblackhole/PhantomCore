@@ -401,7 +401,7 @@ namespace
             state.cameToFront,
             state.inBackground};
 
-        // Update is intentionally unthrottled. Rendering and FMOD use
+        // Update is intentionally unthrottled. Rendering and audio use
         // independent deadlines and never sleep this loop. In the
         // Unlimited render mode every Update is followed by one Render.
         const bool keepRunning = client.Update(updateContext);
@@ -759,7 +759,7 @@ static int RunClient(std::unique_ptr<IGameClient> client,
         if (config.diagnostics.sink != nullptr)
             diagnosticSink = *config.diagnostics.sink;
         // The Win32 main thread owns the message pump and must remain an
-        // STA so COM-based ASIO drivers can be created by FMOD.
+        // STA: the COM objects it makes expect one.
         const ComApartment comApartment(
             COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
 

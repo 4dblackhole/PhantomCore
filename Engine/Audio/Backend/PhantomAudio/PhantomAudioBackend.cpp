@@ -73,7 +73,7 @@ namespace
         PhantomAudio::EffectKind kind;
         AudioEffectParameter parameter;
         PhantomAudio::EffectParameter libraryParameter;
-        // What the parameter is until the Client sets it: the same as behind the FMOD backend. The library's own first
+        // What the parameter is until the Client sets it, by the engine's contract. The library's own first
         // values leave the sound as it is.
         float first;
     };
@@ -183,7 +183,7 @@ namespace
                 return std::string(PhantomAudioGoneMessage);
             const auto entry = std::ranges::find(Effects, type, &EffectEntry::type);
             if (entry == Effects.end())
-                return "The PhantomAudio backend has low-pass, high-pass and reverb effects only.";
+                return "The PhantomAudio backend has no such effect.";
             const PhantomAudio::Made<PhantomAudio::EffectId> made = library->AddEffect(id_, entry->kind);
             if (made.failure != nullptr)
                 return std::string(made.failure);

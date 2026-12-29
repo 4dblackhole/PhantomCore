@@ -1,4 +1,5 @@
 #include "VideoExportTests.h"
+#include "../Audio/AudioBackends.h"
 #include "../Audio/TemporaryWave.h"
 #include "ContractCases.h"
 #include "PhantomCore.h"
@@ -264,9 +265,9 @@ namespace
         return config;
     }
 
-    void Start(AudioSystem& audio, const AudioConfig& config)
+    void Start(AudioSystem& audio, const TestedBackend& backend, const AudioConfig& config)
     {
-        if (const auto failed = audio.Initialize(config, CreateFmodAudioBackend, CreateFmodAudioClipBackend))
+        if (const auto failed = audio.Initialize(config, backend.system, backend.clip))
             throw std::runtime_error(*failed);
     }
 
@@ -278,17 +279,17 @@ namespace
         return samples;
     }
 
-    void OfflineSoundIsExact()
+    void OfflineSoundIsExact(const TestedBackend& backend)
     {
         const TemporaryWave wave("offline", 1, Rate, Click());
         // A heard (here: silent, real-time) system runs beside it, as in the game.
         AudioSystem heard;
         AudioConfig heardConfig;
         heardConfig.preferredBackend = AudioOutputBackend::NoSound;
-        Start(heard, heardConfig);
+        Start(heard, backend, heardConfig);
         MixRecord record;
         AudioSystem audio;
-        Start(audio, OfflineConfig(record));
+        Start(audio, backend, OfflineConfig(record));
         Require(audio.ActiveOutput() == AudioOutputBackend::Offline && audio.SampleRate() == Rate, "Offline must open at its own rate.");
         Require(audio.DriverCount() == 0 && audio.OutputDrivers().empty(), "Offline has no devices.");
         auto loaded = audio.LoadSound(wave.path, AudioLoadMode::Sample);
@@ -332,7 +333,7 @@ namespace
             static_cast<double>(end.performanceCounterFrequency);
         Require(std::abs(clock - static_cast<double>(end.dspClock - start.dspClock) / Rate) < 1e-6,
                 "Offline snapshots must count mixed sound.");
-        std::cout << "10 s mixed in " << seconds << " s.\n";
+        std::cout << backend.name << ": 10 s mixed in " << seconds << " s.\n";
         voices.clear();
     }
 
@@ -1465,7 +1466,11 @@ int TestOffscreenFrames()
 
 int TestOfflineAudio()
 {
-    return Report("Offline audio", OfflineSoundIsExact);
+    return Report("Offline audio", []
+    {
+        for (const TestedBackend& backend : TestedBackends)
+            OfflineSoundIsExact(backend);
+    });
 }
 
 int TestVideoFiles(const char* const kept)

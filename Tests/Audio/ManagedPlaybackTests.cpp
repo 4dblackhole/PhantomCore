@@ -1,11 +1,15 @@
 #include "ManagedPlaybackTests.h"
 #include "PhantomCore.h"
+#include <cstdint>
+#include <filesystem>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
+#include <vector>
 
 using namespace PhantomCore;
 
@@ -137,6 +141,114 @@ namespace
         AudioLoadMode)
     {
         return std::make_unique<TestClip>();
+    }
+
+    // A backend with nothing but what IAudioBackend asks of every one: no exclusive output, no buffer of its own, a
+    // mixer that starts anew for another buffer or rate, a device clock it leaves alone.
+    class PlainBackend final : public IAudioBackend
+    {
+    public:
+        std::optional<std::string> Initialize(const AudioConfig& config) override
+        {
+            return SetOutputBackend(config.preferredBackend);
+        }
+        void Update() override {}
+        void Shutdown() noexcept override {}
+        std::string_view Name() const noexcept override { return "Plain"; }
+        AudioOutputBackend RequestedOutput() const noexcept override { return output_; }
+        AudioOutputBackend ActiveOutput() const noexcept override { return output_; }
+        std::optional<std::string> SetOutputBackend(const AudioOutputBackend backend) override
+        {
+            if (backend == AudioOutputBackend::WasapiExclusive)
+                return "Plain has no WASAPI exclusive output.";
+            output_ = backend;
+            return std::nullopt;
+        }
+        int DriverCount() const noexcept override { return 0; }
+        const std::vector<AudioDeviceInfo>& OutputDrivers() const noexcept override { return drivers_; }
+        std::optional<int> ActiveDriverIndex() const noexcept override { return std::nullopt; }
+        std::optional<std::string> SetOutputDriver(int) override { return "Plain has no device."; }
+        std::optional<int> RequestedSampleRate() const noexcept override { return std::nullopt; }
+        int SampleRate() const noexcept override { return rate_; }
+        std::uint32_t DspBufferLength() const noexcept override { return buffer_; }
+        int DspBufferCount() const noexcept override { return 1; }
+        double EstimatedDspLatencyMilliseconds() const noexcept override { return 0.0; }
+        std::optional<std::string> SetSampleRate(const int rate) override
+        {
+            rate_ = rate;
+            return std::nullopt;
+        }
+        std::optional<std::string> SetDspBufferSize(const std::uint32_t length, int) override
+        {
+            buffer_ = length;
+            return std::nullopt;
+        }
+        std::uint64_t DspClock() const noexcept override { return Clock; }
+        std::variant<std::unique_ptr<IAudioBusBackend>, std::string> CreateBus(std::string_view, IAudioBusBackend*) override
+        {
+            return "Plain has no buses.";
+        }
+        static constexpr std::uint64_t Clock = 12345;
+
+    private:
+        AudioOutputBackend output_{AudioOutputBackend::NoSound};
+        std::vector<AudioDeviceInfo> drivers_;
+        int rate_{48000};
+        std::uint32_t buffer_{256};
+    };
+
+    std::unique_ptr<IAudioBackend> CreatePlainBackend()
+    {
+        return std::make_unique<PlainBackend>();
+    }
+
+    // What AudioSystem does for a backend that leaves everything optional as it is.
+    void TestPlainBackend()
+    {
+        AudioSystem audio;
+        AudioConfig config;
+        config.preferredBackend = AudioOutputBackend::NoSound;
+        Check(!audio.Initialize(config, &CreatePlainBackend, &CreateTestClip) && audio.BackendName() == "Plain",
+              "A backend with nothing optional starts.");
+        const AudioBufferLengths lengths = audio.DspBufferLengths();
+        Check(lengths.own == 0 && lengths.Opens(32) && lengths.Opens(1024), "It has no buffer of its own and takes any length.");
+        Check(!audio.ChangesDspBufferWhilePlaying(), "Its mixer starts anew for another buffer.");
+        auto clip = Made(audio.LoadSound("sound.wav"));
+        Check(clip != nullptr, "A clip loads.");
+        Check(audio.SetDspBufferSize(512, 1).has_value() && audio.DspBufferLength() == 256, "Another buffer is refused while a clip lives.");
+        Check(audio.SetSampleRate(44100).has_value() && audio.SampleRate() == 48000, "And so is another rate.");
+        clip.reset();
+        Check(!audio.SetDspBufferSize(512, 1) && audio.DspBufferLength() == 512, "Without a clip the buffer changes.");
+        Check(!audio.SetSampleRate(44100) && audio.SampleRate() == 44100, "And so does the rate.");
+
+        Check(!audio.SupportsClockCorrection() && !audio.ClockCorrection(), "It does not correct a device's clock.");
+        const auto uncorrected = audio.SetClockCorrection(true);
+        Check(uncorrected && uncorrected->find("Plain") != std::string::npos, "The refusal names who refuses.");
+        Check(!audio.SetClockCorrection(false), "Turning off what is off is no failure.");
+        const AudioClockSnapshot clock = audio.CaptureClockSnapshot();
+        Check(clock.dspClock == PlainBackend::Clock && !clock.smoothed && clock.outputLatencyFrames == 0,
+              "Its clock is told as it is, and no latency.");
+
+        const auto refused = audio.SetOutputBackend(AudioOutputBackend::WasapiExclusive);
+        Check(refused && audio.RequestedOutput() == AudioOutputBackend::NoSound, "A refused output leaves the one before.");
+        Check(audio.ExclusiveOutputHeld() && !audio.SetExclusiveOutputHeld(false) && audio.ExclusiveOutputHeld(),
+              "It holds no device alone, so there is nothing it lets go of.");
+        Check(audio.UseDefaultOutputDriver().has_value(), "Without devices there is no default one to go back to.");
+
+        config.preferredBackend = AudioOutputBackend::WasapiExclusive;
+        AudioSystem shared;
+        Check(!shared.Initialize(config, &CreatePlainBackend, &CreateTestClip) && shared.ActiveOutput() == AudioOutputBackend::Wasapi,
+              "Asked for an output it has not, the engine goes on to WASAPI.");
+        config.fallBackToWasapi = false;
+        AudioSystem silent;
+        Check(!silent.Initialize(config, &CreatePlainBackend, &CreateTestClip) && silent.ActiveOutput() == AudioOutputBackend::NoSound,
+              "Without that, to no sound.");
+        config.allowNoSoundFallback = false;
+        AudioSystem unstarted;
+        const auto why = unstarted.Initialize(config, &CreatePlainBackend, &CreateTestClip);
+        Check(why && why->find("exclusive") != std::string::npos && !unstarted.IsInitialized(), "Without either it does not start, and says why.");
+        Check(unstarted.ExclusiveOutputHeld() && unstarted.SetExclusiveOutputHeld(false).has_value(),
+              "An audio system that did not start refuses the change with a reason.");
     }
 
     void TestManagedAudioPlayback()
@@ -271,6 +383,7 @@ int TestManagedPlayback()
 {
     failureCount = 0;
     TestManagedAudioPlayback();
+    TestPlainBackend();
     if (failureCount != 0) return 1;
     std::cout << "All managed audio playback tests passed.\n";
     return 0;

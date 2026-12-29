@@ -5,7 +5,7 @@
 | 부분 | API | 소스 |
 | --- | --- | --- |
 | 창 밖에 그리기 | `IOffscreenRenderer`(`EngineServices::offscreen`) | `Core/Rendering/OffscreenRendering.h`, `D3D12Renderer` |
-| 소리를 파일용으로 섞기 | `AudioOutputBackend::Offline` | `Audio/System`, `Audio/Backend/Fmod` |
+| 소리를 파일용으로 섞기 | `AudioOutputBackend::Offline` | `Audio/System`, `Audio/Backend/PhantomAudio` |
 | MP4 쓰기 | `VideoFileWriter` | `Core/Video` |
 
 ## 창 밖에 그리기
