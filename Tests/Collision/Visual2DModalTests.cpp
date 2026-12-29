@@ -223,12 +223,17 @@ namespace
         Visual2DNode& box = CreateDropdown(dialog.Panel(), {10, 200, 200, 30}, {L"Item one", L"Item two"}, {}, "Box");
         Visual2DNode& hinted = CreateButton(dialog.Panel(), {300, 200, 100, 30}, L"Hinted", "Hinted");
         dialog.Open();
-        screen.Click(CenterOf(box));
         Tooltip tip(screen.canvas, {});
         TooltipContent hint;
         hint.label = L"Hint text";
         tip.Set(hinted, hint);
-        tip.Update(1.0, InputState{}, hinted.Id());
+        PointerInput rest;
+        rest.position = CenterOf(hinted);
+        rest.elapsedSeconds = 1.0;
+        screen.pointer.Process(screen.canvas, rest);
+        tip.Update(InputState{}, screen.pointer);
+        // The hint stays while its Update is not called; the list would take the pointer.
+        screen.Click(CenterOf(box));
         screen.canvas.Update(0.0);
         const auto packets = screen.canvas.BuildDrawList();
         const std::size_t dialogAt = DrawnAt(packets, L"Dialog text"), listAt = DrawnAt(packets, L"Item two");

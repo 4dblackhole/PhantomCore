@@ -371,6 +371,7 @@ enum class PointerEventType : std::uint8_t
     Press,
     Release,
     Click,
+    Dwell,
 };
 
 enum class PointerButton : std::uint8_t
@@ -410,7 +411,21 @@ struct PointerEvent
     {
         PointerButton button{PointerButton::Left};
     };
-    using Kind = std::variant<Enter, Leave, Move, Wheel, Press, Release, Click>;
+    // The pointer stayed on the node (or a node inside it) for the time a component of it gave (DwellSeconds). A
+    // stay calls every component once, in the event that first reaches its time.
+    struct Dwell
+    {
+        // How long the pointer stayed, and how long it had when the event before went out (empty for the first).
+        double staySeconds{};
+        std::optional<double> reportedSeconds;
+
+        [[nodiscard]] bool Reaches(const double seconds) const noexcept
+        {
+            const bool reported = reportedSeconds.has_value() && seconds <= *reportedSeconds;
+            return seconds <= staySeconds && !reported;
+        }
+    };
+    using Kind = std::variant<Enter, Leave, Move, Wheel, Press, Release, Click, Dwell>;
 
     Kind kind;
     Point canvasPosition{};
@@ -442,7 +457,7 @@ struct PointerEvent
         return wheel != nullptr ? std::optional<float>{wheel->delta} : std::nullopt;
     }
 };
-static_assert(std::variant_size_v<PointerEvent::Kind> == static_cast<std::size_t>(PointerEventType::Click) + 1);
+static_assert(std::variant_size_v<PointerEvent::Kind> == static_cast<std::size_t>(PointerEventType::Dwell) + 1);
 
 // Names the kinds of Action, in the order of Action::Change.
 enum class ActionType : std::uint8_t
@@ -591,6 +606,18 @@ public:
     virtual void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions);
     virtual void OnPointerRelease(const PointerEvent& event, std::vector<Action>& actions);
     virtual void OnPointerClick(const PointerEvent& event, std::vector<Action>& actions);
+    // The pointer stayed for DwellSeconds. Unlike the others it is called only on a component that gives a time.
+    virtual void OnPointerDwell(const PointerEvent& event, std::vector<Action>& actions);
+    // How long the pointer must stay on this component's node, or on a node inside it, before OnPointerDwell; empty
+    // (unless a component overrides it) for never.
+    // - Called once per stay. Several components, on one node or on ancestors, are each called at their own time.
+    // - Moving inside the node keeps the stay. Leaving it ends the stay, and so does the pointed node when it or an
+    //   ancestor is hidden or disabled.
+    // - 0 or less is reached in the Process the pointer arrives in.
+    // - The router reads it when it hit tests. A time changed during a stay counts from the stay's start: one already
+    //   reached is called at the next hit test, and a component already called is called again only for a later
+    //   time. A hit test that finds no time on the node forgets its stay, and a time given after that starts anew.
+    [[nodiscard]] virtual std::optional<double> DwellSeconds() const noexcept;
     // The node stopped being pressed however that happened: a release, the input router's Reset, or the node
     // hidden or disabled. A component that holds a drag ends it here. Does nothing unless a component overrides it.
     virtual void OnPressEnded() noexcept;
@@ -620,6 +647,11 @@ protected:
 
 private:
     friend class Visual2DNode;
+    friend class Visual2DInputRouter;
+    // DwellSeconds with a time below zero as zero.
+    [[nodiscard]] std::optional<double> DwellTime() const noexcept;
+    // The router's callback for a Dwell event: calls OnPointerDwell when this component's time is one it reports.
+    void DispatchDwell(const PointerEvent& event, std::vector<Action>& actions);
     // The node that holds this component. A removed component is destroyed while that node is still alive,
     // deferred removals included (DestroyRetired destroys components before nodes).
     Borrowed<Visual2DNode> owner_;

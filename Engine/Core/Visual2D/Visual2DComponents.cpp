@@ -512,6 +512,16 @@ void PointerReceiverComponent::SetWheelHandler(PointerHandler wheelHandler)
     wheelHandler_ = std::move(wheelHandler);
 }
 
+void PointerReceiverComponent::SetDwellSeconds(const std::optional<double> seconds) noexcept
+{
+    dwellSeconds_ = seconds;
+}
+
+std::optional<double> PointerReceiverComponent::DwellSeconds() const noexcept
+{
+    return dwellSeconds_;
+}
+
 bool PointerReceiverComponent::UsesWheel() const noexcept
 {
     return static_cast<bool>(wheelHandler_);
@@ -551,6 +561,11 @@ void PointerReceiverComponent::OnPointerRelease(const PointerEvent& event, std::
 }
 
 void PointerReceiverComponent::OnPointerClick(const PointerEvent& event, std::vector<Action>& actions)
+{
+    Forward(event, actions);
+}
+
+void PointerReceiverComponent::OnPointerDwell(const PointerEvent& event, std::vector<Action>& actions)
 {
     Forward(event, actions);
 }
