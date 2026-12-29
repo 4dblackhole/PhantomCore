@@ -62,7 +62,7 @@
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
-      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)..\Core;$(ProjectDir)..\Platform.Win32;$(ProjectDir)..\Graphics.D3D12;$(ProjectDir)..\Audio;$(ProjectDir)..\Collision;$(ProjectDir)..\Geometry;$(FmodIncludeDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(ProjectDir)..\Core;$(ProjectDir)..\Platform.Win32;$(ProjectDir)..\Graphics.D3D12;$(ProjectDir)..\Audio;$(ProjectDir)..\Collision;$(ProjectDir)..\Geometry;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;UNICODE;_UNICODE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <WarningLevel>Level4</WarningLevel>
       <SDLCheck>true</SDLCheck>
@@ -99,9 +99,6 @@
     <ClInclude Include="..\Audio\System\AudioMixerClock.h" />
     <ClInclude Include="..\Audio\System\AudioPlaybackManager.h" />
     <ClInclude Include="..\Audio\System\AudioSystem.h" />
-    <ClInclude Include="..\Audio\Backend\Fmod\FmodAudioBackend.h" />
-    <ClInclude Include="..\Audio\Backend\Fmod\FmodAudioBus.h" />
-    <ClInclude Include="..\Audio\Backend\Fmod\FmodAudioClip.h" />
     <ClInclude Include="..\Collision\Query\Collision.h" />
     <ClInclude Include="..\Geometry\Shape\Vertex.h" />
     <ClInclude Include="..\Geometry\Shape\Shape.h" />
@@ -230,9 +227,6 @@
     <ClCompile Include="..\Audio\Backend\PhantomAudio\PhantomAudioBackend.cpp" />
     <ClCompile Include="..\Audio\Backend\PhantomAudio\PhantomAudioClip.cpp" />
     <None Include="..\Audio\Backend\PhantomAudio\PhantomAudio.targets" />
-    <ClCompile Include="..\Audio\Backend\Fmod\FmodAudioBackend.cpp" />
-    <ClCompile Include="..\Audio\Backend\Fmod\FmodAudioBus.cpp" />
-    <ClCompile Include="..\Audio\Backend\Fmod\FmodAudioClip.cpp" />
     <ClCompile Include="..\Collision\Query\Collision.cpp" />
     <ClCompile Include="..\Geometry\Shape\Shape.cpp" />
     <ClCompile Include="..\Geometry\Primitive\RectangleShape.cpp" />
@@ -338,9 +332,6 @@
     <Copy SourceFiles="$(ProjectDir)PhantomCore.h" DestinationFiles="$(OutDir)PhantomCore.h" SkipUnchangedFiles="true" />
     <Delete Files="$(OutDir)shaders\ColoredCube.hlsl;$(OutDir)shaders\UnlitVertexColorInstanced.hlsl;$(OutDir)shaders\UnlitVertexColorTextureArrayInstanced.hlsl;$(OutDir)shaders\Text.hlsl" />
   </Target>
-  <Target Name="EnsureFmodSdk" BeforeTargets="PrepareForBuild">
-    <Error Condition="!Exists('$(FmodIncludeDir)\fmod.hpp')" Text="FMOD Core API was not found. Set FMOD_ROOT or pass /p:FmodRoot=&quot;path to FMOD Studio API Windows&quot;." />
-  </Target>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <Import Project="..\Audio\Backend\PhantomAudio\PhantomAudio.targets" />
   <ImportGroup Label="ExtensionTargets" />
@@ -350,7 +341,6 @@
     <ClInclude Include="..\Audio\Decode\PcmBlockStream.h" />
     <ClInclude Include="..\Audio\Decode\BackgroundRelease.h" />
     <ClInclude Include="..\Audio\Decode\Submodules\PcmDecoders.h" />
-    <ClInclude Include="..\Audio\Backend\Fmod\FmodPcmClip.h" />
     <ClCompile Include="..\Audio\Decode\AudioPcmDecoder.cpp" />
     <ClCompile Include="..\Audio\Decode\PcmBlockStream.cpp" />
     <ClCompile Include="..\Audio\Decode\PcmSourceLoad.cpp" />
@@ -361,7 +351,6 @@
     <ClCompile Include="..\Audio\Decode\Submodules\VorbisDecode.cpp"><AdditionalOptions>/external:I&quot;$(ProjectDir)..\Audio\ThirdParty\stb&quot; %(AdditionalOptions)</AdditionalOptions><ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel></ClCompile>
     <ClCompile Include="..\Audio\Decode\Submodules\VorbisSeekable.cpp"><AdditionalOptions>/external:I&quot;$(ProjectDir)..\Audio\ThirdParty\stb&quot; %(AdditionalOptions)</AdditionalOptions><ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel></ClCompile>
     <ClCompile Include="..\Audio\Decode\Submodules\MediaFoundationDecode.cpp" />
-    <ClCompile Include="..\Audio\Backend\Fmod\FmodPcmClip.cpp" />
     <ClCompile Include="..\Audio\ThirdParty\DrMp3.cpp"><AdditionalOptions>/external:I&quot;$(ProjectDir)..\Audio\ThirdParty\dr_libs&quot; %(AdditionalOptions)</AdditionalOptions><ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel><PrecompiledHeader>NotUsing</PrecompiledHeader><EnablePREfast>false</EnablePREfast><PREfastProjectDirectory /><PREfastRulesetDirectories /><PREfastRulesetFile /><WarningLevel>TurnOffAllWarnings</WarningLevel></ClCompile>
     <ClCompile Include="..\Audio\ThirdParty\StbVorbis.cpp"><AdditionalOptions>/external:I&quot;$(ProjectDir)..\Audio\ThirdParty\stb&quot; %(AdditionalOptions)</AdditionalOptions><ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel><PrecompiledHeader>NotUsing</PrecompiledHeader><EnablePREfast>false</EnablePREfast><PREfastProjectDirectory /><PREfastRulesetDirectories /><PREfastRulesetFile /><WarningLevel>TurnOffAllWarnings</WarningLevel></ClCompile>
   </ItemGroup>
@@ -392,11 +381,6 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\Core\Visual2D\ImageCacheKey.h" />
-  </ItemGroup>
-  <ItemGroup>
-    <ClInclude Include="..\Audio\Backend\Fmod\FmodError.h" />
-  </ItemGroup>
-  <ItemGroup>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\Math\Math.h" />

@@ -11,11 +11,6 @@
 #pragma comment(lib, "dxguid.lib")
 #pragma comment(lib, "windowscodecs.lib")
 #pragma comment(lib, "dwrite.lib")
-#if defined(_DEBUG)
-#pragma comment(lib, "fmodL_vc.lib")
-#else
-#pragma comment(lib, "fmod_vc.lib")
-#endif
 #endif
 
 // ===== BEGIN Engine\Platform.Win32\System\ContractFailureReport.h =====
@@ -319,7 +314,7 @@ class ComApartment final
 {
 public:
     // Require every call site to choose an apartment deliberately. Some
-    // COM-backed APIs, including FMOD ASIO enumeration, require an STA.
+    // COM-backed APIs require an STA.
     // Throws when the thread cannot enter it (the engine's start, which reports the failure); a thread already in
     // another model is a broken contract (FailContract).
     explicit ComApartment(unsigned long concurrencyModel);
@@ -690,7 +685,7 @@ enum class AudioOutputBackend
     Offline,
     // WASAPI with the device held alone: no other program is heard on it, and Windows' volume for this program does
     // not reach it. Asked for by name; Automatic never chooses it. PhantomAudio plays through Wasapi in its place
-    // while the device cannot be held (ActiveOutput tells); FMOD has no such output and refuses it.
+    // while the device cannot be held (ActiveOutput tells).
     WasapiExclusive,
 };
 
@@ -701,7 +696,7 @@ inline constexpr std::uint32_t AudioOwnDspBufferLength = 0;
 // to `most`. A shorter one opens `least`, one between two of them the next one up, a longer one `own`.
 struct AudioBufferLengths
 {
-    // What AudioOwnDspBufferLength opens. 0 for a backend that has no length of its own and needs one named (FMOD).
+    // What AudioOwnDspBufferLength opens. 0 for a backend that has no length of its own and needs one named.
     std::uint32_t own{};
     std::uint32_t least{1};
     std::uint32_t most{std::numeric_limits<std::uint32_t>::max()};
@@ -921,8 +916,6 @@ enum class AudioEffectType : std::uint8_t
 {
     LowPass,
     HighPass,
-    Compressor,
-    Delay,
     Reverb,
 };
 
@@ -930,20 +923,10 @@ enum class AudioEffectType : std::uint8_t
 // not apply to an effect are rejected by the backend with an error.
 enum class AudioEffectParameter : std::uint8_t
 {
+    // Of the two filters.
     CutoffHz,
-    Resonance,
-    ThresholdDb,
-    Ratio,
-    AttackMilliseconds,
-    ReleaseMilliseconds,
-    DelayMilliseconds,
-    DecayTimeMilliseconds,
-    EarlyDelayMilliseconds,
-    LateDelayMilliseconds,
+    // Of the reverb.
     WetLevelDb,
-    DryLevelDb,
-    DiffusionPercent,
-    DensityPercent,
 };
 
 struct AudioPlaybackSettings
@@ -1346,7 +1329,7 @@ struct AudioConfig
     // Empty keeps the output driver's preferred mixer rate. Set a value only
     // when the game needs a fixed software-mixer rate.
     std::optional<int> sampleRate;
-    // AudioOwnDspBufferLength asks for the output's own length. FMOD has none and refuses it.
+    // AudioOwnDspBufferLength asks for the output's own length. A backend without one refuses it.
     std::uint32_t dspBufferLength{256};
     int dspBufferCount{4};
     // Seconds of one block of a StreamAsyncBuffered clip. Shorter ones are for tests: they change places often.
@@ -1363,7 +1346,7 @@ struct AudioConfig
 };
 
 // A backend-specific clip owns one native sound object. The Client owns
-// the public AudioClip wrapper, while FMOD and other implementation types
+// the public AudioClip wrapper, while the backend's implementation types
 // remain outside the generated SDK header.
 enum class AudioClipLoadState { Loading, Ready, Playing };
 // Where loading is, or why it failed.
@@ -1559,17 +1542,10 @@ using AudioClipBackendFactory = std::variant<std::unique_ptr<IAudioClipBackend>,
     const std::filesystem::path& path,
     AudioLoadMode loadMode);
 
-[[nodiscard]] std::unique_ptr<IAudioBackend> CreateFmodAudioBackend();
-[[nodiscard]] std::variant<std::unique_ptr<IAudioClipBackend>, std::string>
-    CreateFmodAudioClipBackend(
-        IAudioBackend& backend,
-        const std::filesystem::path& path,
-        AudioLoadMode loadMode);
-
-// PhantomAudio (the audio library of its own repository: a mixer, WASAPI shared, NoSound and Offline outputs) in place
-// of FMOD, given to AudioSystem::Initialize as a pair. Automatic plays through WASAPI shared on the system's default
-// device, follows that device when the system's default changes, and opens again when a device is lost (NoSound stands
-// in while nothing opens). Buses take no effects yet. Every clip is decoded whole into memory.
+// PhantomAudio (the audio library of its own repository: a mixer, WASAPI shared and exclusive, NoSound and Offline
+// outputs), the backend AudioSystem::Initialize takes when it is given none. Automatic plays through WASAPI shared on
+// the system's default device, follows that device when the system's default changes, and opens again when a device is
+// lost (NoSound stands in while nothing opens).
 [[nodiscard]] std::unique_ptr<IAudioBackend> CreatePhantomAudioBackend();
 [[nodiscard]] std::variant<std::unique_ptr<IAudioClipBackend>, std::string>
     CreatePhantomAudioClipBackend(
@@ -1594,6 +1570,7 @@ public:
         return borrows_;
     }
 
+    // Without factories it runs on PhantomAudio. With a clip factory alone, that factory's clips play on it.
     [[nodiscard]] std::optional<std::string> Initialize(
         const AudioConfig& config,
         AudioBackendFactory backendFactory,
@@ -1638,7 +1615,7 @@ public:
     [[nodiscard]] std::optional<std::string> SetOutputDriver(
         int driverIndex);
     // Lets go of a chosen device for the output's default one. PhantomAudio follows the system's default from then
-    // on; FMOD plays on the device that is the default now.
+    // on.
     [[nodiscard]] std::optional<std::string> UseDefaultOutputDriver();
 
     // Empty when the driver's own rate was asked for, and before Initialize.
@@ -1656,7 +1633,7 @@ public:
     // The lengths the output in use opens as asked for, and its own; before Initialize, any length and no own one.
     [[nodiscard]] AudioBufferLengths DspBufferLengths() const noexcept;
     // Whether SetDspBufferSize keeps what plays: the output is opened again under it and the clock goes on
-    // (PhantomAudio). False for a backend whose mixer starts anew (FMOD).
+    // (PhantomAudio). False for a backend whose mixer starts anew.
     [[nodiscard]] bool ChangesDspBufferWhilePlaying() const noexcept;
 
     // What becomes of the sound on a device whose clock runs further off the system's than the backend can match by a

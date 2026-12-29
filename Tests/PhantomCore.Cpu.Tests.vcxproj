@@ -204,7 +204,7 @@
     <ClCompile Include="..\Engine\Platform.Win32\Input\Input.cpp" />
     <ClCompile Include="..\Engine\Audio\System\AudioMixerClock.cpp" />
   </ItemGroup>
-  <!-- Compile the same CPU implementations; no SDK project, backend, or FMOD runtime. -->
+  <!-- Compile the same CPU implementations; no SDK project or backend. -->
   <Import Project="..\Engine\SDK\PublicHeaders.props" />
   <Target Name="GenerateCpuPublicHeader" BeforeTargets="ClCompile" Inputs="$(ProjectDir)..\Engine\SDK\GenerateCoreHeader.ps1;$(ProjectDir)..\Engine\SDK\PublicHeaders.props;@(CorePublicHeader->'$(ProjectDir)..\%(Identity)')" Outputs="$(IntDir)GenerateCoreHeader.stamp;$(CpuPublicHeader)">
     <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(ProjectDir)..\Engine\SDK\GenerateCoreHeader.ps1&quot; -RepositoryRoot &quot;$(ProjectDir)..&quot; -OutputPath &quot;$(CpuPublicHeader)&quot;" />

@@ -1,6 +1,5 @@
 #include "System/AudioSystem.h"
 
-#include "Backend/Fmod/FmodAudioBackend.h"
 
 #include <Windows.h>
 
@@ -10,11 +9,6 @@
 
 namespace PhantomCore
 {
-std::unique_ptr<IAudioBackend> CreateFmodAudioBackend()
-{
-    return std::make_unique<FmodAudioBackend>();
-}
-
 AudioClip::AudioClip(
     AudioCreationKey<AudioSystem>,
     std::unique_ptr<IAudioClipBackend> implementation,
@@ -102,11 +96,11 @@ std::optional<std::string> AudioSystem::Initialize(
     const AudioBackendFactory selectedBackendFactory =
         backendFactory != nullptr
             ? backendFactory
-            : &CreateFmodAudioBackend;
+            : &CreatePhantomAudioBackend;
     clipFactory_ = clipFactory != nullptr
         ? clipFactory
         : (backendFactory == nullptr
-            ? &CreateFmodAudioClipBackend
+            ? &CreatePhantomAudioClipBackend
             : nullptr);
     liveObjectCount_ = std::make_shared<std::atomic_size_t>(0);
 
@@ -115,7 +109,7 @@ std::optional<std::string> AudioSystem::Initialize(
         return std::nullopt;
 
     std::string combinedError = *exactError;
-    // The outputs a backend may not have: ASIO without a driver, and holding a device alone on FMOD.
+    // The outputs a backend may not have: ASIO, and holding a device alone.
     const bool special = config.preferredBackend == AudioOutputBackend::Asio ||
         config.preferredBackend == AudioOutputBackend::WasapiExclusive;
     if (special && config.fallBackToWasapi)
@@ -192,7 +186,7 @@ void AudioSystem::ReleaseRetiredClips()
 void AudioSystem::Shutdown() noexcept
 {
     // Finish retired native sound I/O while its loader/system is alive.
-    // Closing FMOD first can wait on an unfinished async seek indefinitely.
+    // Closing the backend first would leave their reads without it.
     // Runtime retirement still polls; only final shutdown and ReleaseRetiredClips may wait here.
     retiredClips_.clear();
     if (backend_ != nullptr)

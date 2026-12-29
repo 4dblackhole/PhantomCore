@@ -4,14 +4,13 @@
 
 #include <array>
 
-// The audio backends, for tests that hold every one of them to the same contract.
+// The audio backends, for tests that hold every one of them to the same contract. A new one is added here.
 struct TestedBackend
 {
     const char* name;
     PhantomCore::AudioBackendFactory system;
     PhantomCore::AudioClipBackendFactory clip;
 };
-inline constexpr TestedBackend FmodBackend{"FMOD", PhantomCore::CreateFmodAudioBackend, PhantomCore::CreateFmodAudioClipBackend};
 inline constexpr TestedBackend PhantomAudioTestedBackend{"PhantomAudio", PhantomCore::CreatePhantomAudioBackend,
                                                          PhantomCore::CreatePhantomAudioClipBackend};
-inline constexpr std::array TestedBackends{FmodBackend, PhantomAudioTestedBackend};
+inline constexpr std::array TestedBackends{PhantomAudioTestedBackend};

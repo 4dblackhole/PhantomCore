@@ -44,10 +44,10 @@ jobs:
       - uses: microsoft/setup-msbuild@30375c66a4eea26614e0d39710365f22f8b0af57 # v3
         with:
           msbuild-architecture: x64
-      - name: Build CPU tests without FMOD
+      - name: Build CPU tests
         shell: pwsh
         run: |
-          msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=${{ matrix.configuration }} /p:Platform=x64 /p:RunCodeAnalysis=true "/p:FmodRoot=$env:RUNNER_TEMP/no-fmod-sdk" /v:minimal
+          msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=${{ matrix.configuration }} /p:Platform=x64 /p:RunCodeAnalysis=true /v:minimal
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run CPU tests
         shell: pwsh

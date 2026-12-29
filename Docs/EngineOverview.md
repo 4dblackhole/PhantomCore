@@ -13,7 +13,7 @@
   GitHub PR diff에서는 생성 파일로 접힌다(`.gitattributes`, [ENG-01.4](Decisions.md#eng-01-경계와-공개-면)).
 - 공개 헤더 목록과 선언 순서는 `Engine/SDK/PublicHeaders.props` 한 곳에 둔다(생성기와 MSBuild가 공유, [ENG-01.6](Decisions.md#eng-01-경계와-공개-면)).
   경로는 저장소 루트 기준, 조건 없음. 생성기가 내부 include를 지우므로 선언 순서가 곧 의존 순서다.
-- 공개 API에 FMOD·D3D12 타입을 노출하지 않는다. FMOD는 기본 오디오 backend일 뿐이다([ENG-01.3](Decisions.md#eng-01-경계와-공개-면)).
+- 공개 API에 D3D12·PhantomAudio 타입을 노출하지 않는다([ENG-01.3](Decisions.md#eng-01-경계와-공개-면)).
 - 게임 규칙, Scene ID, 게임 asset, 화면 전환 정책은 Client 저장소에 둔다([ENG-01.1](Decisions.md#eng-01-경계와-공개-면)).
 
 ## 2. 5분 시작 경로
@@ -45,7 +45,7 @@
 | 글자 편집 | `Engine/Core/Text` | 순수 편집 버퍼·키 표·글자 경계·caret 위치(의존 없음) |
 | 수학 | `Engine/Math` | `Float2/3/4`, `Float4x4`, 행렬·좌표 변환; [Math](Math.md) |
 | 입력·창·시스템 | `Engine/Platform.Win32` (`Input`, `Window`, `System`) | HWND·메시지 펌프, 포인터 모양, Raw Input(Virtual-Key, QPC), 글자·IME 이벤트와 `ITextInputHost`, 실행 경로; [WindowControl](WindowControl.md) |
-| 오디오 | `Engine/Audio` (`System`, `Backend/Fmod`, `Backend/PhantomAudio`, `Decode`, `Processing`, `ThirdParty`), `Dependencies/PhantomAudio`(서브모듈) | backend-neutral `AudioSystem`, FMOD backend, PhantomAudio backend(자체 믹서와 출력은 그 저장소에 있다), PCM 디코딩, 속도 변환 |
+| 오디오 | `Engine/Audio` (`System`, `Backend/PhantomAudio`, `Decode`, `Processing`, `ThirdParty`), `Dependencies/PhantomAudio`(서브모듈) | backend-neutral `AudioSystem`, PhantomAudio backend(자체 믹서와 출력은 그 저장소에 있다), PCM 디코딩, 속도 변환 |
 | 충돌 | `Engine/Collision/Query` | 렌더러와 무관한 stateless 질의 |
 | Geometry | `Engine/Geometry` (`Shape`, `Primitive`) | `Shape`, 정점, 사각형·곡면·정육면체·구 |
 | D3D12 Graphics | `Engine/Graphics.D3D12` (`Renderer`, `Mesh`, `Texture`, `Text`, `Visual2D`, `Shader`) | device·swap chain·프레임 자원, mesh/material, texture, text, Visual2D 그리기, 내장 셰이더 |
@@ -96,7 +96,7 @@ Client wWinMain → Run(unique_ptr<IGameClient>)
 소유 규칙:
 
 - `Run`이 지역 객체로 `D3D12Renderer`, `AudioSystem`, `InputState`, `Win32Window`를 소유하고 Client를 `unique_ptr`로 받는다.
-- `D3D12Renderer`가 `MeshRenderSystem`·`TextRenderSystem`·`Visual2DRenderSystem`을, `AudioSystem`이 backend(`FmodAudioBackend`)를 소유한다.
+- `D3D12Renderer`가 `MeshRenderSystem`·`TextRenderSystem`·`Visual2DRenderSystem`을, `AudioSystem`이 backend(`PhantomAudioBackend`)를 소유한다.
 - `SceneGameClient`가 `SceneManager`, `AudioPlaybackManager`, `ScreenVisual2DManager`를 소유한다.
 - 실행이 실패하면 GPU 완료를 시도한 뒤 Client와 오디오를 정리한다. GPU 대기도 실패하면 원래 오류를 보존하고 정리를 계속한다.
 - `EngineServices`의 참조는 Initialize부터 Shutdown 시작까지 유효한 빌린 참조다. Scene은 사본을 보관할 수 있으나 해제하지 않고,
@@ -165,7 +165,7 @@ Client wWinMain → Run(unique_ptr<IGameClient>)
 - 글자 이벤트는 `EngineServices::textInput`(`ITextInputHost`, 창 없으면 null)이 활성일 때만 기록된다. 활성이 아니면
   IME를 창에서 떼어 한글·일본어 모드여도 게임 화면에 조합이 생기지 않는다. 입력칸 포커스는
   [Visual2D 키보드 포커스](Visual2DArchitecture.md#키보드-포커스와-입력칸)가 호스트를 켜고 끈다.
-- 음악 동기화의 기준은 FMOD DSP clock이다. QPC와 DSP clock의 보정은 `AudioSystem` 뒤에 둔다([AudioPlayback](AudioPlayback.md)).
+- 음악 동기화의 기준은 믹서의 DSP clock이다. QPC와 DSP clock의 보정은 `AudioSystem` 뒤에 둔다([AudioPlayback](AudioPlayback.md)).
 
 FPS/UPS·draw 수 통계는 [PerformanceStatistics](PerformanceStatistics.md).
 
@@ -236,10 +236,9 @@ Client `Docs/Features/Visual2DGuide.md`(게임 코드에서 쓰는 법). 엔진 
 
 ## 9. 오디오
 
-`AudioSystem`이 공개 facade이고 기본 구현은 `FmodAudioBackend`다. PhantomAudio 백엔드(`PhantomAudioBackend`)는 factory를 주면 쓴다. wav·음악 clip은 Client가 소유한다.
-FMOD SDK와 DLL은 저장소에 없으며 배포 게임이 FMOD 라이선스 요건을 지켜야 한다.
+`AudioSystem`이 공개 facade이고 구현은 `PhantomAudioBackend`다. 다른 백엔드(시험의 가짜 백엔드)는 factory로 준다. wav·음악 clip은 Client가 소유한다.
 
-- [AudioOutput](AudioOutput.md): output API(AUTO/WASAPI/ASIO), 장치 선택, DSP buffer, PhantomAudio 백엔드가 라이브러리에 잇는 방식.
+- [AudioOutput](AudioOutput.md): output API(AUTO/WASAPI), 장치 선택, DSP buffer, PhantomAudio 백엔드가 라이브러리에 잇는 방식.
 - [AudioPlayback](AudioPlayback.md): Clip·Voice, 비동기 로딩, DSP 예약 재생, bus·effect, clock snapshot, PCM 디코딩, 속도 변환,
   `SceneGameClient::AudioPlayback()`의 Scene 사이 재생 관리.
 
@@ -260,7 +259,7 @@ Client가 배포하는 글꼴은 라이선스 파일을 함께 둔다. 글꼴 �
 | --- | --- |
 | 게임 규칙, 판정, 결과, Scene ID, 게임 Scene·위젯 배치·문구·asset | Client |
 | 재사용 가능한 엔진 기능 | [3절](#3-전체-구조와-주요-기능)의 소유 폴더 |
-| backend-neutral 오디오 API / FMOD 호출 | `Engine/Audio/System` / `Engine/Audio/Backend/Fmod` |
+| backend-neutral 오디오 API / 믹서에 잇는 코드 | `Engine/Audio/System` / `Engine/Audio/Backend/PhantomAudio` |
 | PhantomAudio 백엔드([잇는 방식](AudioOutput.md#phantomaudio-백엔드)) / 두 백엔드가 함께 쓰는 clip 로드 | `Engine/Audio/Backend/PhantomAudio` / `Engine/Audio/Decode/PcmSourceLoad` |
 | 자체 믹서, 출력(WASAPI 공유 포함), 장치 따라가기 | `Dependencies/PhantomAudio`(별도 저장소, 문서도 거기) |
 | Visual2D Node·입력 정책 / D3D12 그리기 | `Engine/Core/Visual2D` / `Engine/Graphics.D3D12/Visual2D` |
@@ -280,7 +279,7 @@ API별 구현은 그 backend 프로젝트에 둔다.
 | [EngineDiagnostics](EngineDiagnostics.md) | 엔진 기록, 장치 끊김 보고서, 치명적 오류, 멈춤 감시, 크래시 덤프 |
 | [PerformanceStatistics](PerformanceStatistics.md) | FPS/UPS·draw 수·루프 시간·그래픽 메모리 표본 |
 | [WindowControl](WindowControl.md) | 창 크기·모드·위치, 포인터 모양, 글자·IME 입력 호스트 |
-| [AudioOutput](AudioOutput.md) | FMOD, WASAPI/ASIO, 장치, DSP buffer |
+| [AudioOutput](AudioOutput.md) | output(WASAPI, `NoSound`, `Offline`), 장치, DSP buffer |
 | [AudioPlayback](AudioPlayback.md) | DSP 예약 재생, bus, voice, effect |
 | [Collision](Collision.md) | 충돌 타입과 질의 계약 |
 | [TextRendering](TextRendering.md) | 글꼴·글자·glyph atlas 수명 |

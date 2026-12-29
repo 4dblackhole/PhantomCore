@@ -5,8 +5,8 @@
 | 프로젝트(`Tests/`) | 산출물 | 필요한 것 | 용도 |
 | --- | --- | --- | --- |
 | `PhantomCore.Cpu.Tests` | `bin/CpuTests/x64/<구성>/` | MSVC v143, Windows SDK | CPU 계약. [CPU CI](../.github/workflows/cpu-tests.yml)가 실행 |
-| `PhantomCore.Collision.Tests` | `bin/x64/<구성>/` | FMOD SDK, GPU·오디오 장치 | 통합 SDK와 장치 경로 |
-| `PhantomCore.StressClient` | `bin/x64/<구성>/` | FMOD SDK, GPU | 스트레스. 검증 절차 밖 |
+| `PhantomCore.Collision.Tests` | `bin/x64/<구성>/` | GPU·오디오 장치 | 통합 SDK와 장치 경로 |
+| `PhantomCore.StressClient` | `bin/x64/<구성>/` | GPU | 스트레스. 검증 절차 밖 |
 
 ## CPU 테스트
 
@@ -29,8 +29,8 @@
   보고 줄과 함께 멈추고 먼저 리셋하면 통과. 엔진 대상: 노드·Canvas 빌림 수, null 포인터 빌림, Update 중 자기 제거, 빌린 노드·부모
   제거·Update 중 미뤄진 제거·Canvas 소멸 위반, 노드 1만·2만 개를 빌리고 놓는 시간이 거의 선형, 그 뒤 Canvas가 모두 없앰).
   계약 위반([계약 위반 시험](#계약-위반-시험)의 CPU 표).
-- SDK 프로젝트를 참조하지 않고 엔진 CPU 소스를 직접 빌드한다. FMOD와 장치를 쓰지 않는다. 본문은 통합 테스트와 공유한다.
-- CPU CI는 Debug·Release·QA에서 없는 `FmodRoot`로 빌드·실행하고 스타일 검사도 돌린다. 실제 GPU·오디오 검증을 대신하지 않는다.
+- SDK 프로젝트를 참조하지 않고 엔진 CPU 소스를 직접 빌드한다. 소리 백엔드와 장치를 쓰지 않는다. 본문은 통합 테스트와 공유한다.
+- CPU CI는 Debug·Release·QA를 빌드·실행하고 스타일 검사도 돌린다. 실제 GPU·오디오 검증을 대신하지 않는다.
 - CPU 소스를 더하면 이 프로젝트의 소스·필터 목록도 고친다. 장치가 필요한 검사는 통합 테스트에 둔다.
 
 ```powershell
@@ -40,7 +40,7 @@ msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=Debug
 
 ## 장치 통합 테스트
 
-`PhantomCore.Collision.Tests.exe`를 인자 없이 한 번(CPU 검사 + FMOD NoSound 재생 관리), 이어서 옵션마다 별도 프로세스로 한 번씩 돌린다.
+`PhantomCore.Collision.Tests.exe`를 인자 없이 한 번(CPU 검사 + `NoSound` 재생 관리, 선택 기능이 없는 가짜 백엔드), 이어서 옵션마다 별도 프로세스로 한 번씩 돌린다.
 다른 빌드·테스트가 PC를 쓰는 동안에는 돌리지 않는다.
 계약 위반 시험은 [아래 표](#계약-위반-시험)다.
 
@@ -79,13 +79,13 @@ msbuild Tests/PhantomCore.Cpu.Tests.vcxproj /m /t:Rebuild /p:Configuration=Debug
 | `--thrown-exceptions` | `ThrownExceptionWatch` 계수·기록 |
 | `--crash-dump` | 자식 프로세스를 여섯 방법으로 죽여 덤프·통지 확인(noexcept 함수 안의 메모리 부족 → `std::terminate` 포함), 보관 한도, 크래시 원인 글(덤프 comment·통지, 처음 글만), 검사하는 구성(Debug·QA)의 빌림 위반 원인. 임시 폴더 사용 |
 | `--pcm-blocks [경로]` | 칸으로 나눠 푼 PCM이 통째로 푼 것과 샘플까지 같은지, 이동·멈춤·해제, `BackgroundRelease::WaitUntilIdle`이 넘긴 값이 모두 없어진 뒤 돌아옴(200회), 둘째 칸에서 디코딩이 멈추는 가짜 reader(실패 이유·`bad_alloc`)로 `Current`가 이유를 주고 더 읽히지 않음 |
-| `--block-playback [경로]` | 두 백엔드에서: 칸 단위 실제 재생이 원본과 샘플까지 같은지, 2배속. 로딩이 멈춘 음원(깨진 데이터, 메모리 부족)이 첫 칸에서·옮겨 가기를 기다리는 동안·재생 중에 이유를 알리고 `Loading`에 머물지 않는지. 3분쯤 |
-| `--sample-channels` | 샘플 voice의 다시 시작: 소리 끝 ±8 ms를 0.25 ms씩 훑어 아직 재생 중일 때 다시 시작하면 모두 울림(채널을 되감으면 빠짐), 1~6번 시작에 울리는 채널 1·2·2·2·2·2(세 번째부터 가장 오래된 칸을 멈춤), 멈춤·일시정지·음량·피치가 앞 채널에도 닿음, 다시 시작의 피치·버스는 새 채널에만, 일시정지된 voice의 다시 시작은 멈춘 앞 꼬리를 남기지 않음, 위치를 지정한 일시정지 다시 시작은 새 채널만 붙잡음, 새 채널을 연 뒤 실패한 다시 시작은 그 채널을 멈춤, manager의 ID 하나와 앞 꼬리의 bus 보관, 스트림은 채널 하나, 다시 시작 3,000회와 한 번에 1,000회 뒤 채널 2개. NoSound 출력이라 소리가 나지 않음 |
-| `--audio-pcm [경로]` | PCM 디코딩·속도 변환, 반복 디코드, 속도 변환한 재생과 자리 옮기기(두 백엔드), 비동기 Clip 로딩 취소(던진 예외 0개), 깨진 데이터(잘린 머리, ID3 크기, Ogg·MP3·Media Foundation 오류)와 PCM 없는 WAV가 디코더·seek reader·블록 스트림·Clip 모드마다 이유로 끝남(던진 예외 0개), `ReleaseRetiredClips` 뒤 바로 파일 이동·삭제(블록 재생·디코딩 중 Clip, 25회) |
+| `--block-playback [경로]` | 칸 단위 실제 재생이 원본과 샘플까지 같은지, 2배속. 로딩이 멈춘 음원(깨진 데이터, 메모리 부족)이 첫 칸에서·옮겨 가기를 기다리는 동안·재생 중에 이유를 알리고 `Loading`에 머물지 않는지. 3분쯤 |
+| `--sample-channels` | 샘플 voice의 다시 시작: 소리 끝 ±8 ms를 0.25 ms씩 훑어 아직 재생 중일 때 다시 시작하면 모두 울림(채널을 되감으면 빠짐), 1~6번 시작에 울리는 채널 1·2·2·2·2·2(세 번째부터 가장 오래된 칸을 멈춤), 멈춤·일시정지·음량·피치가 앞 채널에도 닿음, 다시 시작의 피치·버스는 새 채널에만, 일시정지된 voice의 다시 시작은 멈춘 앞 꼬리를 남기지 않음, 위치를 지정한 일시정지 다시 시작은 새 채널만 붙잡음, 거절된 다시 시작은 아무것도 시작하지 않고 앞 꼬리를 그대로 둠, manager의 ID 하나와 앞 꼬리의 bus 보관, 스트림은 채널 하나, 다시 시작 3,000회 뒤 채널 2개, 한 블록 안의 1,000회는 믹서의 voice 수를 넘으면 이유와 함께 거절되고 울리던 소리는 그대로이며 다음 블록부터 다시 됨. NoSound 출력이라 소리가 나지 않음 |
+| `--audio-pcm [경로]` | PCM 디코딩·속도 변환, 반복 디코드, 속도 변환한 재생과 자리 옮기기, 비동기 Clip 로딩 취소(던진 예외 0개), 깨진 데이터(잘린 머리, ID3 크기, Ogg·MP3·Media Foundation 오류)와 PCM 없는 WAV가 디코더·seek reader·블록 스트림·Clip 모드마다 이유로 끝남(던진 예외 0개), `ReleaseRetiredClips` 뒤 바로 파일 이동·삭제(블록 재생·디코딩 중 Clip, 25회) |
 | `--offscreen-frames` | 창 밖의 프레임이 같은 크기의 창과 픽셀까지 같은지(겹친 Canvas, 반투명, 글자), 창 프레임 사이에 다른 크기로 400장, `Finish`가 모든 그림을 완료. 그림의 readback 버퍼: 늦게 읽는 스레드와 오래 쥔 그림을 두고 3000장(크기 변경 포함)에서 그림이 바뀌지 않고 버퍼를 다시 씀, 버퍼의 그림으로 쓴 영상이 `ReadImage` 복사본으로 쓴 영상과 같음(섞은 프레임, 48장에 쓰는 그림), 쉬는 버퍼의 한도, 취소·놓기·실패한 파일 30번 뒤 남는 버퍼 없음, 장치를 잃은 뒤에도 쥔 그림을 읽음 |
-| `--mixer-backend [폴더]` | PhantomAudio 백엔드(`Offline`): 예약한 소리가 그 샘플에서 파일 값 그대로, voice 한도와 거절, 시작·정지 5천 번, 같은 소리 다시 시작 5천 번, clip 해제와 종료 뒤의 호출, 비동기 로드·속도 변환·취소, `NoSound`가 시스템 시계의 속도로 섞음, `NoSound`에서 블록 길이를 바꾼 직후 clock snapshot이 날값(`smoothed` false)이고 뒤에 다시 추정값(stream이 바뀌면 추정기의 기록을 새로 시작), 믹서에서 막 끝난 stream voice를 update 없이 40번 다시 시작해 41번 모두 소리 남, output을 바꾸는 동안 600 ms가 흘러도 clock이 시스템 시계를 따르고 울리던 voice는 clock대로·일시정지된 voice는 제자리. 같은 재생 순서 15개를 FMOD와 이 백엔드로 섞어 차이(시작 샘플, dBFS)를 줄마다 출력하고, 같아야 하는 것(시작 프레임, 변화가 없는 구간, 같은 길이의 ramp)을 요구. 폴더를 주면 두 결과를 raw stereo float로 남김 살아 있는 voice 아래의 buffer 변경과 output의 자기 길이(`AudioOwnDspBufferLength`), FMOD는 그때 거절 장치 없이 볼 수 있는 `WasapiExclusive`: 놓기·쥐기를 기억함, FMOD는 이름으로 거절하고 시작할 때 fallback |
-| `--mixer-streams` | PhantomAudio 백엔드의 칸 단위 clip: `Offline`에서 가장 빨리 섞어도 모든 샘플이 원본과 같음, 2배속, 아무 자리로 다시 시작 300번, 기다리는 동안 바꾼 음량·일시정지·시작 clock, 두 번째 voice, clip이 먼저 끝난 voice, 실시간으로 자리 옮기기 12번, 네 상태에서 놓은 60개의 파일을 바로 옮기고 핸들 수가 그대로. 이어서 5·15분 음원의 준비 시간·메모리·이동 시간을 두 백엔드에서 측정(실패 조건 아님) |
-| `--bus-effects` | bus 효과의 계약을 FMOD와 PhantomAudio 백엔드에서 같은 시험으로(`Offline`): 처음 값, 범위 밖의 값, 소리를 바꾸지 않는 끝, bypass와 해제 뒤 원래 소리, 없는 파라미터·효과의 거절, mute한 bus의 잔향, bus·`AudioSystem`이 먼저 끝나는 순서, 만들기·바꾸기·놓기 2,000번과 64개 한꺼번에, 두 백엔드의 필터가 1.5 dB 안에서 같음 |
+| `--mixer-backend [폴더]` | PhantomAudio 백엔드(`Offline`): 예약한 소리가 그 샘플에서 파일 값 그대로, voice 한도와 거절, 시작·정지 5천 번, 같은 소리 다시 시작 5천 번, clip 해제와 종료 뒤의 호출, 비동기 로드·속도 변환·취소, `NoSound`가 시스템 시계의 속도로 섞음, `NoSound`에서 블록 길이를 바꾼 직후 clock snapshot이 날값(`smoothed` false)이고 뒤에 다시 추정값(stream이 바뀌면 추정기의 기록을 새로 시작), 믹서에서 막 끝난 stream voice를 update 없이 40번 다시 시작해 41번 모두 소리 남, output을 바꾸는 동안 600 ms가 흘러도 clock이 시스템 시계를 따르고 울리던 voice는 clock대로·일시정지된 voice는 제자리. 재생 순서 15개의 소리가 음원의 샘플과 믹서 규칙(시작·끝 clock, 64 프레임 ramp, 채널)으로 계산한 값과 같은지, 차이(시작 샘플, dBFS)를 줄마다 출력. 폴더를 주면 계산한 값과 결과를 raw stereo float로 남김. 살아 있는 voice 아래의 buffer 변경과 output의 자기 길이(`AudioOwnDspBufferLength`). 장치 없이 볼 수 있는 `WasapiExclusive`: 놓기·쥐기를 기억함 |
+| `--mixer-streams` | PhantomAudio 백엔드의 칸 단위 clip: `Offline`에서 가장 빨리 섞어도 모든 샘플이 원본과 같음, 2배속, 아무 자리로 다시 시작 300번, 기다리는 동안 바꾼 음량·일시정지·시작 clock, 두 번째 voice, clip이 먼저 끝난 voice, 실시간으로 자리 옮기기 12번, 네 상태에서 놓은 60개의 파일을 바로 옮기고 핸들 수가 그대로. 이어서 5·15분 음원의 준비 시간·메모리·이동 시간을 측정(실패 조건 아님) |
+| `--bus-effects` | bus 효과의 계약(`Offline`): 처음 값, 범위 밖의 값, 소리를 바꾸지 않는 끝, bypass와 해제 뒤 원래 소리, 없는 파라미터·효과의 거절, mute한 bus의 잔향, bus·`AudioSystem`이 먼저 끝나는 순서, 만들기·바꾸기·놓기 2,000번과 64개 한꺼번에, 필터마다 cutoff 다섯에서 음 셋의 크기가 정해진 값과 1.5 dB 안에서 같음 |
 | `--mixer-device` | PhantomAudio 백엔드의 장치, 엔진의 계약으로: `Asio`는 이름과 함께 거절되고 fallback이 `NoSound`에서 끝남. 이 PC의 장치에서(작은 사인파 소리가 남): 기본 장치가 열리고 목록의 첫째, clock snapshot에 지연이 실림, 블록 길이·장치·`NoSound`·다시 장치로 바꿔도 voice가 살고 clock과 rate가 이어지며 clock이 시스템 시계의 0.8~1.2배 속도, 기록에 재생 중인 stream이 남음, 장치가 받는 buffer 길이(`DspBufferLengths`)와 장치의 자기 buffer, 고른 장치를 놓고 기본 장치로(`UseDefaultOutputDriver`). 장치가 없으면 그 부분을 건너뜀을 출력. 조종하는 장치로 하는 시험(기본 장치 따라가기, 섞는 시각, 재생 중 옮겨 감)은 PhantomAudio의 `system-devices`다 |
 | `--offline-audio` | `Offline` output: `Update`마다 한 블록, 예약한 소리가 그 샘플에서 시작, 스냅샷이 섞은 길이를 셈, 다른 `AudioSystem`과 함께 실행 |
 | `--video-files [경로]` | MP4를 써서 다시 읽음: 프레임 수·첫 시각 0·색·섞은 프레임, 한 프레임 섬광과 클릭의 시각 차, 홀수 크기, 취소 20번 뒤 남는 파일 없음, 있는 파일 보존, 만들 수 없는 폴더, 대기 프레임이 가득 찬 채 실패한 파일의 `TakesFrame`, 반쪽 frame 소리(계약 위반), 창 크기별 속도. 경로를 주면 확인한 영상을 남김 |

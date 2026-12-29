@@ -6,22 +6,21 @@
 
 1. `Engine/SDK/PhantomCore.vcxproj`를 프로젝트 참조로 추가한다.
 2. **C/C++ > 일반 > 추가 포함 디렉터리**에 `Engine/SDK`를 추가한다.
-3. Client 소스는 `#include "PhantomCore.h"` 하나만 쓴다. 기능별 원본 헤더나 FMOD·D3D12 구현 헤더를 include하지 않는다.
+3. Client 소스는 `#include "PhantomCore.h"` 하나만 쓴다. 기능별 원본 헤더나 D3D12·PhantomAudio 구현 헤더를 include하지 않는다.
 
-- `PhantomCore.h`의 자동 링크 지시문이 `PhantomCore.lib`, D3D12·DXGI·WIC·DirectWrite, FMOD import library를 연결한다.
+- `PhantomCore.h`의 자동 링크 지시문이 `PhantomCore.lib`, D3D12·DXGI·WIC·DirectWrite를 연결한다.
   끄려면 `PHANTOMCORE_NO_AUTOLINK`를 정의하고 직접 링크한다.
-- FMOD import library를 찾도록 `Directory.Build.props`의 `FmodRoot` 탐색 설정을 유지한다.
 
 ## 빌드 산출물만 전달하는 방법
 
 같은 구성의 `PhantomCore.h`와 `PhantomCore.lib`를 준다. 소비 프로젝트는 헤더 폴더를 추가 포함 디렉터리에,
-lib 폴더와 FMOD x64 import library 폴더를 추가 라이브러리 디렉터리에 넣는다.
+lib 폴더를 추가 라이브러리 디렉터리에 넣는다.
 
-| 구성 | FMOD | CRT |
-| --- | --- | --- |
-| Debug | `fmodL_vc.lib` / `fmodL.dll` | `/MDd` |
-| Release | `fmod_vc.lib` / `fmod.dll` | `/MT`(정적) |
-| QA | `fmod_vc.lib` / `fmod.dll` | `/MT`(정적), `PHANTOMCORE_CHECK_BORROWS=1` |
+| 구성 | CRT |
+| --- | --- |
+| Debug | `/MDd` |
+| Release | `/MT`(정적) |
+| QA | `/MT`(정적), `PHANTOMCORE_CHECK_BORROWS=1` |
 
 엔진과 소비 프로젝트의 구성·CRT를 맞춘다(섞으면 LNK2038). `Directory.Build.props`가 Release·QA 엔진 전체에 `/MT`를 지정하므로
 그 결과물은 Visual C++ 재배포 패키지가 필요 없다. QA는 [빌림 검사](BorrowedPointers.md#검사-구성)를 켠 Release이고,
@@ -37,7 +36,6 @@ Release·QA의 lib는 `/GL`로 만든다. 소비 프로젝트는 `/LTCG`로 링�
 
 ## 런타임에 별도로 필요한 파일
 
-- FMOD 런타임 DLL과 FMOD 라이선스·표기 요건에 따른 문서
 - Client의 게임 asset, 글꼴과 그 글꼴의 라이선스 문서
 
 공통 D3D12 셰이더는 `PhantomCore.lib`에 내장된다. 엔진 HLSL 파일은 배포하지 않는다.

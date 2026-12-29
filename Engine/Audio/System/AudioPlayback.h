@@ -46,8 +46,6 @@ enum class AudioEffectType : std::uint8_t
 {
     LowPass,
     HighPass,
-    Compressor,
-    Delay,
     Reverb,
 };
 
@@ -55,20 +53,10 @@ enum class AudioEffectType : std::uint8_t
 // not apply to an effect are rejected by the backend with an error.
 enum class AudioEffectParameter : std::uint8_t
 {
+    // Of the two filters.
     CutoffHz,
-    Resonance,
-    ThresholdDb,
-    Ratio,
-    AttackMilliseconds,
-    ReleaseMilliseconds,
-    DelayMilliseconds,
-    DecayTimeMilliseconds,
-    EarlyDelayMilliseconds,
-    LateDelayMilliseconds,
+    // Of the reverb.
     WetLevelDb,
-    DryLevelDb,
-    DiffusionPercent,
-    DensityPercent,
 };
 
 struct AudioPlaybackSettings

@@ -25,9 +25,9 @@
 - **ENG-01.1** 재사용 가능한 엔진 코드만 둔다. 게임 규칙, Scene ID, 게임 자산, 화면 전환 정책은 Client 저장소에 둔다.
   기준은 "다른 게임에서도 같은 뜻으로 재사용되는가"다.
 - **ENG-01.2** Client에 주는 것은 `Engine/SDK/PhantomCore.vcxproj`(정적 라이브러리 `PhantomCore.lib`) 하나와 공개 헤더 `PhantomCore.h` 하나다.
-- **ENG-01.3** 공개 API에 FMOD·D3D12 구현 전용 타입을 노출하지 않는다. FMOD는 backend-neutral 오디오 API 뒤에 둔다.
+- **ENG-01.3** 공개 API에 D3D12·PhantomAudio 구현 전용 타입을 노출하지 않는다. 소리 라이브러리는 backend-neutral 오디오 API 뒤에 둔다.
 - **ENG-01.4** 생성 헤더 `PhantomCore.h`는 커밋한다. 생성 파일 표시(`.gitattributes`)와 CI의 생성 결과 일치 검사를 둔다.
-- **ENG-01.5** (구현 선택) FMOD SDK 파일·import library·런타임 DLL을 커밋하지 않는다.
+- **ENG-01.5** (구현 선택) 외부 SDK의 파일·import library·런타임 DLL을 커밋하지 않는다.
 - **ENG-01.6** (구현 선택) 공개 헤더 목록과 선언 순서는 `Engine/SDK/PublicHeaders.props` 한 곳에 적는다.
 
 상세: [EngineOverview](EngineOverview.md#1-가장-먼저-알아야-할-것), [EngineIntegration](EngineIntegration.md).
@@ -73,8 +73,9 @@
 
 - **ENG-06.1** Visual2D의 노드·컴포넌트·입력 라우팅·9개 앵커·surface UV 매핑은 backend-neutral이다. D3D12 그리기는 `Engine/Graphics.D3D12/Visual2D`에 둔다.
 - **ENG-06.2** (구현 선택) 월드 표시는 `Visual2DCanvas`를 조합하고 상속하지 않는다.
-- **ENG-06.3** 자체 믹서와 출력은 PhantomAudio(별도 저장소)에 있고, 엔진은 그것을 FMOD와 나란한 백엔드(`Backend/PhantomAudio`)로 쓴다.
-  기본 백엔드는 FMOD다. 기본을 바꾸거나 FMOD를 빼는 것은 사용자 결정이 먼저다.
+- **ENG-06.3** 자체 믹서와 출력은 PhantomAudio(별도 저장소)에 있고, 엔진은 그것을 하나뿐인 백엔드(`Backend/PhantomAudio`)로 쓴다.
+  백엔드 인터페이스(`IAudioBackend`, factory 두 개)는 구현이 하나여도 둔다: 시험이 가짜 백엔드를 주고, ASIO가 들어올 자리다.
+  FMOD는 쓰지 않는다. 배포하는 게임에 로고와 크레딧을 요구하기 때문이다. ASIO 출력은 PhantomAudio의 7단계에서 넣는다.
 
 믹서·출력·장치의 결정(ENG-06.4~06.14)은 코드와 함께 PhantomAudio의 [Decisions](../Dependencies/PhantomAudio/Docs/Decisions.md)로 갔다.
 
@@ -85,7 +86,7 @@
 | ENG-06.6 | 믹서 스레드는 lock·할당·대기를 하지 않는다 | AUD-03.3 |  |
 | ENG-06.7 | 늘 stereo float로 섞는다 | AUD-03.4 |  |
 | ENG-06.8 | 가득이면 거절하고 울리던 소리를 끊지 않는다 | AUD-03.5 |  |
-| ENG-06.9 | 출력이 블록마다 지연을 알린다 | AUD-04.2 | 라이브러리가 알린 지연을 clock snapshot(`outputLatencyFrames`)에 싣는다. 지연을 알 수 없는 백엔드(FMOD)와 `Offline`은 0이고 `NoSound`는 자기 버퍼에 쌓인 길이다 |
+| ENG-06.9 | 출력이 블록마다 지연을 알린다 | AUD-04.2 | 라이브러리가 알린 지연을 clock snapshot(`outputLatencyFrames`)에 싣는다. 지연을 알 수 없는 백엔드와 `Offline`은 0이고 `NoSound`는 자기 버퍼에 쌓인 길이다 |
 | ENG-06.10 | 받아들인 시작은 반드시 소리가 난다 | AUD-03.6 |  |
 | ENG-06.11 | 건너뛴 프레임은 울리던 voice만 옮긴다 | AUD-03.7 |  |
 | ENG-06.12 | 기본 장치를 따라가고 고른 장치를 지킨다 | AUD-06.2 |  |
@@ -94,8 +95,8 @@
 
 - **ENG-06.15** 엔진은 PhantomAudio를 서브모듈(`Dependencies/PhantomAudio`)로 고정하고 그 안에서 빌드해, 나온 헤더와 lib만 쓴다.
   엔진 커밋 하나가 빌드에 든 라이브러리의 판을 정해야 검증한 것과 배포한 것이 같다. `PhantomCore.lib`가 `PhantomAudio.lib`를 담아
-  엔진을 쓰는 프로그램은 lib 하나만 링크한다. 라이브러리의 타입은 `Backend/PhantomAudio` 밖으로 나오지 않는다(FMOD와 같다).
-  디코드·속도 변환·칸 단위 읽기와 clock 추정기는 엔진에 둔다: FMOD 백엔드와 함께 쓰는 것이라 한 벌이어야 한다.
+  엔진을 쓰는 프로그램은 lib 하나만 링크한다. 라이브러리의 타입은 `Backend/PhantomAudio` 밖으로 나오지 않는다.
+  디코드·속도 변환·칸 단위 읽기와 clock 추정기는 엔진에 둔다: 어느 백엔드에서도 같은 PCM과 같은 clock을 내야 하는 일이다.
 
 상세: [Visual2DArchitecture](Visual2DArchitecture.md), [AudioPlayback](AudioPlayback.md), [AudioOutput](AudioOutput.md#phantomaudio-백엔드).
 
