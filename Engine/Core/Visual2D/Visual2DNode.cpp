@@ -186,6 +186,30 @@ void Visual2DComponent::OnPointerClick(const PointerEvent&, std::vector<Action>&
 {
 }
 
+void Visual2DComponent::OnPointerDwell(const PointerEvent&, std::vector<Action>&)
+{
+}
+
+std::optional<double> Visual2DComponent::DwellSeconds() const noexcept
+{
+    return std::nullopt;
+}
+
+std::optional<double> Visual2DComponent::DwellTime() const noexcept
+{
+    const std::optional<double> seconds = DwellSeconds();
+    // A time that is not a number is reached at once, like one below zero.
+    return seconds.has_value() ? std::optional<double>{std::max(0.0, *seconds)} : std::nullopt;
+}
+
+void Visual2DComponent::DispatchDwell(const PointerEvent& event, std::vector<Action>& actions)
+{
+    const auto* dwell = std::get_if<PointerEvent::Dwell>(&event.kind);
+    const std::optional<double> time = DwellTime();
+    if (dwell != nullptr && time.has_value() && dwell->Reaches(*time))
+        OnPointerDwell(event, actions);
+}
+
 void Visual2DComponent::OnPressEnded() noexcept
 {
 }

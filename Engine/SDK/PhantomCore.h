@@ -4137,6 +4137,7 @@ enum class PointerEventType : std::uint8_t
     Press,
     Release,
     Click,
+    Dwell,
 };
 
 enum class PointerButton : std::uint8_t
@@ -4176,7 +4177,21 @@ struct PointerEvent
     {
         PointerButton button{PointerButton::Left};
     };
-    using Kind = std::variant<Enter, Leave, Move, Wheel, Press, Release, Click>;
+    // The pointer stayed on the node (or a node inside it) for the time a component of it gave (DwellSeconds). A
+    // stay calls every component once, in the event that first reaches its time.
+    struct Dwell
+    {
+        // How long the pointer stayed, and how long it had when the event before went out (empty for the first).
+        double staySeconds{};
+        std::optional<double> reportedSeconds;
+
+        [[nodiscard]] bool Reaches(const double seconds) const noexcept
+        {
+            const bool reported = reportedSeconds.has_value() && seconds <= *reportedSeconds;
+            return seconds <= staySeconds && !reported;
+        }
+    };
+    using Kind = std::variant<Enter, Leave, Move, Wheel, Press, Release, Click, Dwell>;
 
     Kind kind;
     Point canvasPosition{};
@@ -4208,7 +4223,7 @@ struct PointerEvent
         return wheel != nullptr ? std::optional<float>{wheel->delta} : std::nullopt;
     }
 };
-static_assert(std::variant_size_v<PointerEvent::Kind> == static_cast<std::size_t>(PointerEventType::Click) + 1);
+static_assert(std::variant_size_v<PointerEvent::Kind> == static_cast<std::size_t>(PointerEventType::Dwell) + 1);
 
 // Names the kinds of Action, in the order of Action::Change.
 enum class ActionType : std::uint8_t
@@ -4357,6 +4372,18 @@ public:
     virtual void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions);
     virtual void OnPointerRelease(const PointerEvent& event, std::vector<Action>& actions);
     virtual void OnPointerClick(const PointerEvent& event, std::vector<Action>& actions);
+    // The pointer stayed for DwellSeconds. Unlike the others it is called only on a component that gives a time.
+    virtual void OnPointerDwell(const PointerEvent& event, std::vector<Action>& actions);
+    // How long the pointer must stay on this component's node, or on a node inside it, before OnPointerDwell; empty
+    // (unless a component overrides it) for never.
+    // - Called once per stay. Several components, on one node or on ancestors, are each called at their own time.
+    // - Moving inside the node keeps the stay. Leaving it ends the stay, and so does the pointed node when it or an
+    //   ancestor is hidden or disabled.
+    // - 0 or less is reached in the Process the pointer arrives in.
+    // - The router reads it when it hit tests. A time changed during a stay counts from the stay's start: one already
+    //   reached is called at the next hit test, and a component already called is called again only for a later
+    //   time. A hit test that finds no time on the node forgets its stay, and a time given after that starts anew.
+    [[nodiscard]] virtual std::optional<double> DwellSeconds() const noexcept;
     // The node stopped being pressed however that happened: a release, the input router's Reset, or the node
     // hidden or disabled. A component that holds a drag ends it here. Does nothing unless a component overrides it.
     virtual void OnPressEnded() noexcept;
@@ -4386,6 +4413,11 @@ protected:
 
 private:
     friend class Visual2DNode;
+    friend class Visual2DInputRouter;
+    // DwellSeconds with a time below zero as zero.
+    [[nodiscard]] std::optional<double> DwellTime() const noexcept;
+    // The router's callback for a Dwell event: calls OnPointerDwell when this component's time is one it reports.
+    void DispatchDwell(const PointerEvent& event, std::vector<Action>& actions);
     // The node that holds this component. A removed component is destroyed while that node is still alive,
     // deferred removals included (DestroyRetired destroys components before nodes).
     Borrowed<Visual2DNode> owner_;
@@ -5572,6 +5604,8 @@ public:
     explicit PointerReceiverComponent(PointerHandler handler = {}, PointerHandler wheelHandler = {});
     void SetHandler(PointerHandler handler);
     void SetWheelHandler(PointerHandler wheelHandler);
+    // Given, handler also gets a Dwell event once the pointer stayed this long (Visual2DComponent::DwellSeconds).
+    void SetDwellSeconds(std::optional<double> seconds) noexcept;
     // Every other pointer event goes to the one handler.
     void OnPointerEnter(const PointerEvent& event, std::vector<Action>& actions) override;
     void OnPointerLeave(const PointerEvent& event, std::vector<Action>& actions) override;
@@ -5580,12 +5614,15 @@ public:
     void OnPointerPress(const PointerEvent& event, std::vector<Action>& actions) override;
     void OnPointerRelease(const PointerEvent& event, std::vector<Action>& actions) override;
     void OnPointerClick(const PointerEvent& event, std::vector<Action>& actions) override;
+    void OnPointerDwell(const PointerEvent& event, std::vector<Action>& actions) override;
+    [[nodiscard]] std::optional<double> DwellSeconds() const noexcept override;
     [[nodiscard]] bool UsesWheel() const noexcept override;
 
 private:
     void Forward(const PointerEvent& event, std::vector<Action>& actions);
     PointerHandler handler_;
     PointerHandler wheelHandler_;
+    std::optional<double> dwellSeconds_;
 };
 
 using AnimationHandler = std::function<void(Visual2DNode&, double)>;
@@ -6907,6 +6944,7 @@ private:
 // rests on a control with a hint, at once when the pointer moves straight from one hint to the next, and hides on a
 // press, a wheel turn or a key (and stays hidden on that control until the pointer leaves it). It is drawn in its
 // Canvas's overlay layer (Hint tier) and takes no pointer: what lies under it still gets the pointer.
+// The input router measures the time and tells when to look for the control again, so a pointer at rest costs no search.
 
 
 #include <cstdint>
@@ -6920,6 +6958,7 @@ private:
 namespace PhantomCore
 {
 class Visual2DCanvas;
+class Visual2DInputRouter;
 
 // Where the plate goes: under its control (above it when there is no room), or to its right (under it when there is
 // no room there).
@@ -7023,10 +7062,10 @@ struct TooltipStyle
     float margin{8.0F};
     float arrowSize{10.0F};
     // Seconds the pointer rests before a hint appears; after a hint hid, the next one within warmSeconds appears
-    // after warmDelaySeconds.
-    double delaySeconds{0.5};
-    double warmSeconds{0.3};
-    double warmDelaySeconds{0.06};
+    // after warmDelaySeconds. The game sets them; left at 0 a hint appears at once.
+    double delaySeconds{};
+    double warmSeconds{};
+    double warmDelaySeconds{};
 };
 
 // The hints of one Canvas. The Canvas is borrowed and must outlive this; the plate belongs to the overlay layer.
@@ -7047,12 +7086,14 @@ public:
     // The same content again changes nothing, so a shown plate is not rebuilt.
     void Set(const Visual2DNode& target, TooltipContent content);
     // Hints a line inside a control that keeps the pointer itself (a card's title): it shows while the pointer is
-    // over the line and the pointed control holds it. Needs the pointer in Update.
+    // over the line and the pointed control holds it.
     void SetLine(const Visual2DNode& line, TooltipContent content);
-    // hovered: the node under the pointer (the input router's). enabled is false while the hinted controls are
-    // covered. pointer (Canvas coordinates) is needed only for lines.
-    void Update(double elapsedSeconds, const InputState& input, std::optional<NodeId> hovered, bool enabled = true,
-                std::optional<Point> pointer = std::nullopt);
+    // Call after pointer's Process, whose elapsedSeconds is the time a hint waits. pointer: the router of this Canvas.
+    // enabled is false while the hinted controls are covered.
+    // The control is looked for, and a shown plate laid out, only after pointer hit tested, a hint or enabled changed, a
+    // node left the tree or the control found last moved, grew, hid or showed; the plate also when its texts were
+    // measured. So a control or line that came under a pointer at rest needs pointer's InvalidateHitTest.
+    void Update(const InputState& input, const Visual2DInputRouter& pointer, bool enabled = true);
     void Hide() noexcept;
     // Forgets every hint, for a host that rebuilds its controls.
     void Clear() noexcept;
@@ -7064,9 +7105,30 @@ public:
     [[nodiscard]] std::size_t HintCount() const noexcept;
 
 private:
-    [[nodiscard]] std::optional<NodeId> ResolveTarget(std::optional<NodeId> hovered,
-                                                      std::optional<Point> pointer) const;
-    [[nodiscard]] std::optional<NodeId> ResolveLine(NodeId hovered, Point pointer) const;
+    // What the target and the plate's place were last found from.
+    struct Seen
+    {
+        std::uint64_t hitTests{};
+        std::uint64_t removals{};
+        std::uint64_t hints{};
+        bool enabled{};
+
+        [[nodiscard]] friend bool operator==(const Seen&, const Seen&) = default;
+    };
+
+    // Where a control was when it was found.
+    struct Place
+    {
+        Rect bounds{};
+        bool visible{};
+    };
+
+    // The node whose hint the pointer is on; null for none.
+    [[nodiscard]] const Visual2DNode* ResolveTarget(const Visual2DInputRouter& pointer) const;
+    [[nodiscard]] const Visual2DNode* ResolveLine(NodeId hovered, Point pointer) const;
+    // Finds the target again when something it depends on changed; returns whether it did.
+    [[nodiscard]] bool FollowTarget(const Visual2DInputRouter& pointer, bool enabled);
+    [[nodiscard]] static Place PlaceOf(const Visual2DNode& node);
     [[nodiscard]] Visual2DNode* Plate() noexcept;
     void Show();
     // Builds the plate's parts for the content and lays them out beside the target.
@@ -7079,14 +7141,25 @@ private:
     std::map<NodeId, TooltipContent> hints_;
     // Hinted lines that take no pointer themselves (SetLine).
     std::set<NodeId> lines_;
+    // Counts changes of hints_ and lines_.
+    std::uint64_t hintRevision_{};
+    // Empty before the first Update.
+    std::optional<Seen> seen_;
+    // The control or line whose hint the pointer is on, as FollowTarget last found it; null for none. It is read only
+    // while no node left the tree since (Seen::removals), as in the overlay layer.
+    const Visual2DNode* target_{};
+    Place targetPlace_{};
     std::optional<NodeId> armed_;
     std::optional<NodeId> dismissed_;
     std::optional<OverlayId> overlay_;
-    double waitSeconds_{};
+    // The router's clock in the last Update, when the pointer came to armed_, and how long its hint waits.
     double clock_{};
+    double armedAt_{};
+    double waitSeconds_{};
     // When a shown hint last hid; empty until one did, so the first hint waits the full delay.
     std::optional<double> hiddenAt_;
-    // The shown content's size and side.
+    // The shown content's size and side, and the text widths the plate was laid out with.
+    float shownWidths_{};
     bool shownLarge_{};
     TooltipSide shownSide_{TooltipSide::Below};
     // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
@@ -7286,7 +7359,9 @@ private:
 // ===== BEGIN Engine\Core\Visual2D\Visual2DInputRouter.h =====
 
 
+#include <cstdint>
 #include <optional>
+#include <vector>
 
 
 namespace PhantomCore
@@ -7300,9 +7375,12 @@ struct PointerInput
     bool leftButtonReleased{};
     float wheelDelta{};
     std::int64_t timestampTicks{};
+    // The time since the last Process, which measures how long the pointer stays. A caller that leaves it at 0 gets
+    // no Dwell event (but for a time of 0) and no Tooltip.
+    double elapsedSeconds{};
 };
 
-// Converts pointer snapshots into hover, capture, release and click events.
+// Converts pointer snapshots into hover, capture, release, click and dwell events.
 class Visual2DInputRouter final
 {
 public:
@@ -7324,6 +7402,14 @@ public:
     // keyboard router moves the focus by them.
     [[nodiscard]] bool PressedInLastProcess() const noexcept;
     [[nodiscard]] std::optional<NodeId> LastPressedNode() const noexcept;
+    // The pointer of the last Process in Canvas coordinates; empty without one.
+    [[nodiscard]] std::optional<Point> PointerPosition() const noexcept;
+    // Changes with every hit test and Reset. While it stays the same so do the pointer, the hovered node and, as
+    // far as InvalidateHitTest was called, the place of everything under the pointer.
+    [[nodiscard]] std::uint64_t HitTestRevision() const noexcept;
+    // The sum of every Process's elapsedSeconds, and the last one's.
+    [[nodiscard]] double ClockSeconds() const noexcept;
+    [[nodiscard]] double ElapsedInLastProcess() const noexcept;
 
 private:
     struct PointerSnapshot
@@ -7357,8 +7443,29 @@ private:
     void EndCapture(const Pass& pass, std::optional<NodeId> hitId);
     void DispatchRelease(const Pass& pass, std::optional<NodeId> hitId, std::optional<NodeId> capturedId);
 
+    // The pointer's stay on one node that gives a dwell time: the clock when it came, and how long the stay was when
+    // its components were last called (empty before that).
+    struct Stay
+    {
+        NodeId node{};
+        double since{};
+        std::optional<double> reportedSeconds;
+    };
+    // Lists the stays of the hovered node and its ancestors, the known ones kept, and the clock of the next event.
+    void FollowStays(Visual2DCanvas& canvas);
+    void DispatchDwells(const Pass& pass);
+    [[nodiscard]] bool DwellDue() const noexcept;
+
     std::optional<NodeId> hovered_;
     std::optional<NodeId> captured_;
+    // From the hovered node up. followed_ is the list FollowStays makes next, kept so that neither allocates anew.
+    std::vector<Stay> stays_;
+    std::vector<Stay> followed_;
+    // The clock of the next Dwell event; empty when every stay is told or nobody listens.
+    std::optional<double> nextDwell_;
+    double clockSeconds_{};
+    double elapsedSeconds_{};
+    std::uint64_t hitTestRevision_{};
     // The pointer of the last Process; empty before the first one and after Reset.
     std::optional<PointerSnapshot> previousPointer_;
     bool hitTestInvalidated_{true};

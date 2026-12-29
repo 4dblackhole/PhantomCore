@@ -4,6 +4,7 @@
 // rests on a control with a hint, at once when the pointer moves straight from one hint to the next, and hides on a
 // press, a wheel turn or a key (and stays hidden on that control until the pointer leaves it). It is drawn in its
 // Canvas's overlay layer (Hint tier) and takes no pointer: what lies under it still gets the pointer.
+// The input router measures the time and tells when to look for the control again, so a pointer at rest costs no search.
 
 #include "Visual2D/Controls/ControlStyle.h"
 #include "Visual2D/Visual2DOverlayLayer.h"
@@ -19,6 +20,7 @@
 namespace PhantomCore
 {
 class Visual2DCanvas;
+class Visual2DInputRouter;
 
 // Where the plate goes: under its control (above it when there is no room), or to its right (under it when there is
 // no room there).
@@ -122,10 +124,10 @@ struct TooltipStyle
     float margin{8.0F};
     float arrowSize{10.0F};
     // Seconds the pointer rests before a hint appears; after a hint hid, the next one within warmSeconds appears
-    // after warmDelaySeconds.
-    double delaySeconds{0.5};
-    double warmSeconds{0.3};
-    double warmDelaySeconds{0.06};
+    // after warmDelaySeconds. The game sets them; left at 0 a hint appears at once.
+    double delaySeconds{};
+    double warmSeconds{};
+    double warmDelaySeconds{};
 };
 
 // The hints of one Canvas. The Canvas is borrowed and must outlive this; the plate belongs to the overlay layer.
@@ -146,12 +148,14 @@ public:
     // The same content again changes nothing, so a shown plate is not rebuilt.
     void Set(const Visual2DNode& target, TooltipContent content);
     // Hints a line inside a control that keeps the pointer itself (a card's title): it shows while the pointer is
-    // over the line and the pointed control holds it. Needs the pointer in Update.
+    // over the line and the pointed control holds it.
     void SetLine(const Visual2DNode& line, TooltipContent content);
-    // hovered: the node under the pointer (the input router's). enabled is false while the hinted controls are
-    // covered. pointer (Canvas coordinates) is needed only for lines.
-    void Update(double elapsedSeconds, const InputState& input, std::optional<NodeId> hovered, bool enabled = true,
-                std::optional<Point> pointer = std::nullopt);
+    // Call after pointer's Process, whose elapsedSeconds is the time a hint waits. pointer: the router of this Canvas.
+    // enabled is false while the hinted controls are covered.
+    // The control is looked for, and a shown plate laid out, only after pointer hit tested, a hint or enabled changed, a
+    // node left the tree or the control found last moved, grew, hid or showed; the plate also when its texts were
+    // measured. So a control or line that came under a pointer at rest needs pointer's InvalidateHitTest.
+    void Update(const InputState& input, const Visual2DInputRouter& pointer, bool enabled = true);
     void Hide() noexcept;
     // Forgets every hint, for a host that rebuilds its controls.
     void Clear() noexcept;
@@ -163,9 +167,30 @@ public:
     [[nodiscard]] std::size_t HintCount() const noexcept;
 
 private:
-    [[nodiscard]] std::optional<NodeId> ResolveTarget(std::optional<NodeId> hovered,
-                                                      std::optional<Point> pointer) const;
-    [[nodiscard]] std::optional<NodeId> ResolveLine(NodeId hovered, Point pointer) const;
+    // What the target and the plate's place were last found from.
+    struct Seen
+    {
+        std::uint64_t hitTests{};
+        std::uint64_t removals{};
+        std::uint64_t hints{};
+        bool enabled{};
+
+        [[nodiscard]] friend bool operator==(const Seen&, const Seen&) = default;
+    };
+
+    // Where a control was when it was found.
+    struct Place
+    {
+        Rect bounds{};
+        bool visible{};
+    };
+
+    // The node whose hint the pointer is on; null for none.
+    [[nodiscard]] const Visual2DNode* ResolveTarget(const Visual2DInputRouter& pointer) const;
+    [[nodiscard]] const Visual2DNode* ResolveLine(NodeId hovered, Point pointer) const;
+    // Finds the target again when something it depends on changed; returns whether it did.
+    [[nodiscard]] bool FollowTarget(const Visual2DInputRouter& pointer, bool enabled);
+    [[nodiscard]] static Place PlaceOf(const Visual2DNode& node);
     [[nodiscard]] Visual2DNode* Plate() noexcept;
     void Show();
     // Builds the plate's parts for the content and lays them out beside the target.
@@ -178,14 +203,25 @@ private:
     std::map<NodeId, TooltipContent> hints_;
     // Hinted lines that take no pointer themselves (SetLine).
     std::set<NodeId> lines_;
+    // Counts changes of hints_ and lines_.
+    std::uint64_t hintRevision_{};
+    // Empty before the first Update.
+    std::optional<Seen> seen_;
+    // The control or line whose hint the pointer is on, as FollowTarget last found it; null for none. It is read only
+    // while no node left the tree since (Seen::removals), as in the overlay layer.
+    const Visual2DNode* target_{};
+    Place targetPlace_{};
     std::optional<NodeId> armed_;
     std::optional<NodeId> dismissed_;
     std::optional<OverlayId> overlay_;
-    double waitSeconds_{};
+    // The router's clock in the last Update, when the pointer came to armed_, and how long its hint waits.
     double clock_{};
+    double armedAt_{};
+    double waitSeconds_{};
     // When a shown hint last hid; empty until one did, so the first hint waits the full delay.
     std::optional<double> hiddenAt_;
-    // The shown content's size and side.
+    // The shown content's size and side, and the text widths the plate was laid out with.
+    float shownWidths_{};
     bool shownLarge_{};
     TooltipSide shownSide_{TooltipSide::Below};
     // Last member, so it is checked first when this object goes: no Borrowed may still point at it.

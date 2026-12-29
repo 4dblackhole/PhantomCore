@@ -57,7 +57,7 @@ Update는 노드의 컴포넌트 목록을 먼저, 자식 목록을 나중에 �
 
 ## 입력과 Z-Order
 
-- `Visual2DInputRouter`는 Canvas hit test 결과를 enter, leave, press, move, release, click, wheel 이벤트로 바꾼다.
+- `Visual2DInputRouter`는 Canvas hit test 결과를 enter, leave, press, move, release, click, wheel, dwell 이벤트로 바꾼다.
 - 누른 노드는 release까지 capture된다. 드래그가 영역 밖에서도 이어진다.
 - 한 `Process`에 release와 press가 함께 오면(Update 하나가 둘 사이보다 길 때) 앞선 `Process`부터 눌려 있던 capture를 먼저
   끝낸다(move, release, 그 노드 위면 click). 그 뒤 press를 보내고, 버튼이 아직 눌려 있으면(`leftButtonDown`) 새 capture는 다음
@@ -66,6 +66,15 @@ Update는 노드의 컴포넌트 목록을 먼저, 자식 목록을 나중에 �
 - Router는 hover와 capture 상태를 가지므로 Canvas마다 하나를 둔다. Canvas를 지우기 전에 `Reset(canvas)`한다.
 - 같은 포인터 스냅샷이 되풀이되면 hit test와 move 이벤트를 생략한다. 포인터가 멈춘 동안 상호작용 노드를 옮기거나
   크기를 바꿨으면 `InvalidateHitTest()`를 부른다.
+- dwell은 포인터가 항목에 정한 시간만큼 머문 것이다. 항목은 노드이고 그 안의 노드 위도 같은 항목이다.
+  - 등록: 컴포넌트가 `DwellSeconds()`로 시간을 준다. `PointerReceiverComponent`는 `SetDwellSeconds(초)`다. 시간은 게임이 정하고
+    엔진에는 기본값이 없다. 시간을 준 컴포넌트만 `OnPointerDwell`(처리기에는 `PointerEvent::Dwell`)을 받는다.
+  - 머무는 동안 한 번 받는다. 프레임이 길게 끊겨도 한 번이다. 부모와 자식, 한 노드의 컴포넌트 여럿이 저마다 자기 시간에 받고,
+    한꺼번에 되면 안쪽부터다.
+  - 항목 안에서 움직이기, 누르기, 휠은 시간을 끊지 않는다. 나가기(창 밖 포함), 가리킨 노드가 숨거나 꺼짐, `Reset`은 끊는다.
+  - 0 이하는 포인터가 들어온 `Process`에서 받는다. 머무는 중에 시간을 바꾸면 다음 hit test부터 쓴다(뜻은 `DwellSeconds` 선언).
+  - 시간은 Router가 `PointerInput::elapsedSeconds`를 더해 잰다. 이 값을 주지 않는 Router에서는 0 이하로 정한 것 말고는
+    dwell이 오지 않고 툴팁도 뜨지 않는다.
 - 각 부모는 stacking context 하나다. 형제는 `ZIndex` 오름차순, 같은 값은 삽입 순서로 그린다. hit test는 그 역순이다.
 - Canvas 사이의 순서는 [두 단계 Z-Order](Visual2DPerformanceAndOwnership.md#두-단계-z-order)에 있다.
 - `PressedInLastProcess()`와 `LastPressedNode()`는 마지막 `Process`의 왼쪽 누르기와 그 누르기가 맞힌 노드다.
@@ -290,8 +299,13 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
 `Hint` 단에 판을 연다. 판은 포인터를 받지 않는다. 단축키 글을 칩으로 나누는 규칙은 게임의 것이고 엔진은 칩과 사이 글을 그린다.
 칩 사이는 `TooltipJoin`(묶음 `Chord`, 대안 `Alternative`)이고 그 글과 폭은 스타일 값이다(기본 "+" 8, "/" 14).
 
-- 포인터가 힌트 있는 컨트롤(또는 자식)에 `delaySeconds`(0.5초) 머물면 뜬다. 힌트가 사라진 지 `warmSeconds`(0.3초) 안에 다른
-  컨트롤로 옮기면 `warmDelaySeconds`(0.06초) 뒤에 뜬다.
+- 포인터가 힌트 있는 컨트롤(또는 자식)에 `delaySeconds` 머물면 뜬다. 힌트가 사라진 지 `warmSeconds` 안에 다른 컨트롤로 옮기면
+  `warmDelaySeconds` 뒤에 뜬다. 세 값은 게임이 스타일에 정한다(기본 0: 바로 뜸).
+- `Update(input, pointer, enabled)`는 Router의 `Process` 뒤에 부르고, 시간은 그 Router의 `ClockSeconds()`로 잰다. dwell 이벤트를 받지
+  않는 까닭은 `SetLine`의 줄이 포인터를 받지 않고, 기다릴 시간이 포인터가 온 순간에 정해지기 때문이다.
+- 힌트를 찾고 판의 자리를 잡는 것은 바뀐 때뿐이다: Router가 hit test를 함(`HitTestRevision()`), 힌트나 `enabled`가 바뀜,
+  노드가 트리에서 빠짐, 찾아 둔 컨트롤의 자리·크기·보임이 바뀜, 판의 글이 측정됨(판 자리만). 멈춘 포인터 아래로 새로 들어온
+  컨트롤이나 줄의 힌트는 `InvalidateHitTest()`를 불러야 나온다.
 - 누르기·휠·키는 판을 숨기고, 포인터가 다른 컨트롤로 갈 때까지 그 컨트롤에서 다시 뜨지 않는다. `enabled`가 거짓이면 숨긴다.
 - 자리: 컨트롤 아래 `offset`, 아래 자리가 없으면 위. `Right`는 컨트롤 오른쪽(자리가 없으면 아래). 화면 끝 `margin` 안에 둔다.
   화살표는 컨트롤 가운데를 가리킨다.

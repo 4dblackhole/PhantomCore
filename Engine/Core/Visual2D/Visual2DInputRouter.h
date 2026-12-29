@@ -2,7 +2,9 @@
 
 #include "Visual2D/Visual2DCanvas.h"
 
+#include <cstdint>
 #include <optional>
+#include <vector>
 
 
 namespace PhantomCore
@@ -16,9 +18,12 @@ struct PointerInput
     bool leftButtonReleased{};
     float wheelDelta{};
     std::int64_t timestampTicks{};
+    // The time since the last Process, which measures how long the pointer stays. A caller that leaves it at 0 gets
+    // no Dwell event (but for a time of 0) and no Tooltip.
+    double elapsedSeconds{};
 };
 
-// Converts pointer snapshots into hover, capture, release and click events.
+// Converts pointer snapshots into hover, capture, release, click and dwell events.
 class Visual2DInputRouter final
 {
 public:
@@ -40,6 +45,14 @@ public:
     // keyboard router moves the focus by them.
     [[nodiscard]] bool PressedInLastProcess() const noexcept;
     [[nodiscard]] std::optional<NodeId> LastPressedNode() const noexcept;
+    // The pointer of the last Process in Canvas coordinates; empty without one.
+    [[nodiscard]] std::optional<Point> PointerPosition() const noexcept;
+    // Changes with every hit test and Reset. While it stays the same so do the pointer, the hovered node and, as
+    // far as InvalidateHitTest was called, the place of everything under the pointer.
+    [[nodiscard]] std::uint64_t HitTestRevision() const noexcept;
+    // The sum of every Process's elapsedSeconds, and the last one's.
+    [[nodiscard]] double ClockSeconds() const noexcept;
+    [[nodiscard]] double ElapsedInLastProcess() const noexcept;
 
 private:
     struct PointerSnapshot
@@ -73,8 +86,29 @@ private:
     void EndCapture(const Pass& pass, std::optional<NodeId> hitId);
     void DispatchRelease(const Pass& pass, std::optional<NodeId> hitId, std::optional<NodeId> capturedId);
 
+    // The pointer's stay on one node that gives a dwell time: the clock when it came, and how long the stay was when
+    // its components were last called (empty before that).
+    struct Stay
+    {
+        NodeId node{};
+        double since{};
+        std::optional<double> reportedSeconds;
+    };
+    // Lists the stays of the hovered node and its ancestors, the known ones kept, and the clock of the next event.
+    void FollowStays(Visual2DCanvas& canvas);
+    void DispatchDwells(const Pass& pass);
+    [[nodiscard]] bool DwellDue() const noexcept;
+
     std::optional<NodeId> hovered_;
     std::optional<NodeId> captured_;
+    // From the hovered node up. followed_ is the list FollowStays makes next, kept so that neither allocates anew.
+    std::vector<Stay> stays_;
+    std::vector<Stay> followed_;
+    // The clock of the next Dwell event; empty when every stay is told or nobody listens.
+    std::optional<double> nextDwell_;
+    double clockSeconds_{};
+    double elapsedSeconds_{};
+    std::uint64_t hitTestRevision_{};
     // The pointer of the last Process; empty before the first one and after Reset.
     std::optional<PointerSnapshot> previousPointer_;
     bool hitTestInvalidated_{true};
