@@ -48,6 +48,7 @@ struct TextFieldStyle
 // Reports TextChanged, TextSubmitted (Enter) and TextCanceled (Escape, which also gives up the focus) actions.
 // Clicks place the caret, a drag selects, a double click selects a word. Ctrl+A/C/X/V, Shift+Delete,
 // Ctrl+Insert, Shift+Insert, arrows, Home and End edit as in a Windows edit box; Tab does nothing.
+// A search box (SetSearchBox) differs: see there.
 class TextFieldComponent final : public Visual2DComponent
 {
 public:
@@ -70,6 +71,12 @@ public:
     void SelectAll();
     // Whether Enter also gives up the focus after its TextSubmitted, as a form's number box does; off by default.
     void SetSubmitReleasesFocus(bool releases) noexcept;
+    // A box a screen keeps focused to type a search into while its own keys work, off by default. The caret stays at
+    // the end: the arrows, Home and End do not move it and a press neither places it nor selects. Enter and Escape
+    // report nothing and keep the focus, and with the arrows they are the screen's (KeyboardResult::Captures is
+    // false for them) unless the IME composed in that Update. The placeholder shows while empty, focused or not.
+    void SetSearchBox(bool searchBox);
+    [[nodiscard]] bool IsSearchBox() const noexcept;
     // Gives the focus up in the next keyboard turn, as after a drag: for a screen that starts another keyboard edit
     // of its own. Nothing while the field has no focus.
     void ReleaseFocus() noexcept;
@@ -88,6 +95,7 @@ public:
     void OnPointerMove(const PointerEvent& event, std::vector<Action>& actions) override;
     [[nodiscard]] bool AcceptsKeyboardFocus() const noexcept override;
     [[nodiscard]] bool ComposesText() const noexcept override;
+    [[nodiscard]] bool LeavesScreenKeys() const noexcept override;
     void OnKeyboardFocusGained(KeyboardContext& context, std::vector<Action>& actions) override;
     void OnKeyboardFocusLost(bool commitComposition, KeyboardContext& context, std::vector<Action>& actions) override;
     void OnKeyboardTurn(KeyboardContext& context, std::vector<Action>& actions) override;
@@ -177,6 +185,9 @@ private:
     // ReleaseFocus gives the focus up in the next keyboard turn.
     bool releasePending_{};
     bool submitReleasesFocus_{};
+    bool searchBox_{};
+    // The IME composed in this keyboard turn, so the turn's screen keys are its own.
+    bool imeTurn_{};
 };
 
 } // namespace PhantomCore

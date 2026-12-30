@@ -2,6 +2,7 @@
 
 #include "Text/TextBoundaries.h"
 #include "Text/TextEditCommands.h"
+#include "Visual2D/Visual2DKeyboardRouter.h"
 
 #include <algorithm>
 #include <array>
@@ -19,6 +20,15 @@ namespace
     constexpr float CaretHeightScale = 1.25F;
     // An empty text has one place for the caret, at the start of the line.
     constexpr std::array<CaretStop, 1> EmptyTextStops{};
+    // Win32 VK_HOME and VK_END: with the screen keys, what a search box does not edit with.
+    constexpr std::uint16_t HomeKey = 0x24;
+    constexpr std::uint16_t EndKey = 0x23;
+
+    [[nodiscard]] bool SearchBoxIgnores(const std::uint16_t virtualKey) noexcept
+    {
+        const bool caretKey = virtualKey == HomeKey || virtualKey == EndKey;
+        return caretKey || KeyboardResult::IsScreenKey(virtualKey);
+    }
 
     template <class... Handlers>
     struct Overloaded : Handlers...
@@ -190,6 +200,11 @@ void TextFieldComponent::OnPointerPress(const PointerEvent& event, std::vector<A
         imeCancelPending_ = true;
         ShowText();
     }
+    if (searchBox_)
+    {
+        Finish(std::move(result), nullptr, actions);
+        return;
+    }
     const std::optional<std::size_t> index = IndexAt(event.localPosition);
     const bool doubleClick = lastPress_.has_value() && IsDoubleClick(*lastPress_, event.localPosition);
     lastPress_ = PressRecord{clock_, event.localPosition};
@@ -207,7 +222,7 @@ void TextFieldComponent::OnPointerPress(const PointerEvent& event, std::vector<A
 
 void TextFieldComponent::OnPointerMove(const PointerEvent& event, std::vector<Action>& actions)
 {
-    if (!Owner().IsPressed() || IsComposing())
+    if (searchBox_ || !Owner().IsPressed() || IsComposing())
         return;
     const std::optional<std::size_t> index = IndexAt(event.localPosition);
     if (!index.has_value())
@@ -221,6 +236,22 @@ void TextFieldComponent::OnPointerMove(const PointerEvent& event, std::vector<Ac
 void TextFieldComponent::SetSubmitReleasesFocus(const bool releases) noexcept
 {
     submitReleasesFocus_ = releases;
+}
+
+void TextFieldComponent::SetSearchBox(const bool searchBox)
+{
+    searchBox_ = searchBox;
+    ShowText();
+}
+
+bool TextFieldComponent::IsSearchBox() const noexcept
+{
+    return searchBox_;
+}
+
+bool TextFieldComponent::LeavesScreenKeys() const noexcept
+{
+    return searchBox_ && !imeTurn_ && !IsComposing();
 }
 
 void TextFieldComponent::ReleaseFocus() noexcept
@@ -275,6 +306,7 @@ void TextFieldComponent::OnKeyboardFocusLost(const bool commitComposition, Keybo
 void TextFieldComponent::OnKeyboardTurn(KeyboardContext& context, std::vector<Action>&)
 {
     pixelScale_ = context.placement.pixelScale;
+    imeTurn_ = IsComposing();
     if (std::exchange(releasePending_, false))
     {
         context.releaseFocus = true;
@@ -308,14 +340,17 @@ void TextFieldComponent::OnTextInput(const TextInputEvent& event, KeyboardContex
                 Finish(std::move(result), context.host, actions);
             },
             [&](const TextInputEvent::CompositionUpdate& update) {
+                imeTurn_ = true;
                 Finish(buffer_.UpdateComposition({update.text, update.cursor, update.targetBegin, update.targetEnd}),
                        context.host, actions);
             },
             [&](const TextInputEvent::CompositionCommit& commit) {
+                imeTurn_ = true;
                 Finish(buffer_.CommitComposition(commit.text), context.host, actions);
             },
             // An end without a result (Escape in the IME) drops what is left.
             [&](const TextInputEvent::CompositionEnd&) {
+                imeTurn_ = true;
                 Finish(buffer_.CancelComposition(), context.host, actions);
             },
             [&](const TextInputEvent::WindowDeactivated&) {
@@ -332,7 +367,8 @@ void TextFieldComponent::OnTextInput(const TextInputEvent& event, KeyboardContex
 void TextFieldComponent::HandleEditKey(const TextInputEvent::EditKey& key, KeyboardContext& context,
                                        std::vector<Action>& actions)
 {
-    if (key.alt)
+    const bool screens = searchBox_ && SearchBoxIgnores(key.virtualKey);
+    if (key.alt || screens)
         return;
     const std::optional<TextEditOperation> operation =
         FindTextEditOperation({key.virtualKey, key.control, key.shift});
@@ -474,7 +510,8 @@ void TextFieldComponent::ShowText()
     buffer_.BuildShownText(shown_);
     parts.text.SetFont(FontFor(shown_));
     parts.text.SetText(shown_);
-    parts.placeholder.Owner().SetVisible(shown_.empty() && !focused_);
+    const bool hinting = !focused_ || searchBox_;
+    parts.placeholder.Owner().SetVisible(shown_.empty() && hinting);
     Layout();
 }
 

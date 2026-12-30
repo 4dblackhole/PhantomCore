@@ -4,6 +4,7 @@
 #include <Windows.h>
 
 #include <algorithm>
+#include <array>
 #include <iostream>
 #include <optional>
 #include <string>
@@ -469,6 +470,80 @@ namespace
         FieldOf(named).SetText(L"abc한");
         Check(fontOf(L"abc한") == L"Korean", "Hangul in the text switches the font");
     }
+
+    // A search box: the caret stays at the end and the screen keys stay the Scene's, except while the IME composes.
+    void TestSearchBox()
+    {
+        Screen screen;
+        Visual2DNode& node = CreateTextField(screen.canvas.Root(), {100, 300, 300, 40});
+        TextFieldComponent& field = FieldOf(node);
+        field.SetPlaceholder(L"search");
+        field.SetSearchBox(true);
+        const auto shows = [&screen](const std::wstring_view value) {
+            return std::ranges::any_of(screen.canvas.BuildDrawList(), [value](const DrawPacket& packet) {
+                const auto* text = std::get_if<TextPacket>(&packet.content);
+                return text != nullptr && text->text->value == value;
+            });
+        };
+        static_cast<void>(screen.keyboard.Focus(screen.canvas, node.Id(), &screen.host));
+        Check(field.IsSearchBox() && shows(L"search"), "A focused empty search box shows its placeholder");
+
+        const KeyboardResult typed = screen.Keys({Char(U'a'), Char(U' '), Char(U'b')});
+        screen.Measure();
+        Check(field.Text() == L"a b" && !shows(L"search"), "A search box takes characters, a space among them");
+        Check(typed.captured && typed.leavesScreenKeys && typed.Captures('A') && typed.Captures(VK_SPACE),
+              "Typed keys are the box's");
+        constexpr std::array<std::uint16_t, 6> screenKeys{VK_RETURN, VK_ESCAPE, VK_LEFT, VK_UP, VK_RIGHT, VK_DOWN};
+        for (const std::uint16_t key : screenKeys)
+            Check(KeyboardResult::IsScreenKey(key) && !typed.Captures(key), "Screen keys are the Scene's");
+        Check(typed.Captures(VK_HOME) && typed.Captures(VK_END) && typed.Captures(VK_DELETE),
+              "Other editing keys stay the box's");
+
+        screen.actions.clear();
+        static_cast<void>(screen.Keys({Key(VK_LEFT), Key(VK_LEFT, true), Key(VK_LEFT, false, true), Key(VK_HOME),
+                                       Key(VK_HOME, false, true), Key(VK_RETURN), Key(VK_ESCAPE)}));
+        Check(field.Caret() == 3 && field.SelectionStart() == field.SelectionEnd(),
+              "No key moves the caret from the end or selects from it");
+        Check(field.HasKeyboardFocus() && field.Text() == L"a b" && screen.Count(ActionType::TextSubmitted) == 0 &&
+                  screen.Count(ActionType::TextCanceled) == 0,
+              "Enter and Escape report nothing and keep the focus");
+
+        screen.Click(AtIndex(node, 0));
+        screen.Click(AtIndex(node, 0));
+        screen.pointer.Process(screen.canvas, {AtIndex(node, 2), true, true, true, false});
+        static_cast<void>(screen.Keys());
+        screen.pointer.Process(screen.canvas, {AtIndex(node, 0), true, true, false, false});
+        screen.pointer.Process(screen.canvas, {AtIndex(node, 0), true, false, false, true});
+        static_cast<void>(screen.Keys());
+        Check(field.Caret() == 3 && field.SelectionStart() == field.SelectionEnd(),
+              "A press, a drag and a double click leave the caret at the end");
+
+        // The IME keeps the screen keys for as long as it composes, and for the turn that ends the composition.
+        Check(!screen.Keys({Compose(L"ㅎ")}).leavesScreenKeys, "A turn that starts a composition keeps them");
+        Check(screen.Keys().Captures(VK_DOWN), "So does a turn while composing");
+        Check(screen.Keys({Commit(L"한"), {TextInputEvent::CompositionEnd{}}, Key(VK_RETURN)}).Captures(VK_RETURN),
+              "And the turn whose Enter ended the composition");
+        Check(!screen.Keys().Captures(VK_RETURN) && field.Text() == L"a b한", "The next turn leaves them again");
+        static_cast<void>(screen.Keys({Compose(L"ㄱ")}));
+        Check(screen.Keys({Compose(L""), {TextInputEvent::CompositionEnd{}}, Key(VK_ESCAPE)}).Captures(VK_ESCAPE),
+              "An Escape that cancels a composition is the IME's");
+        static_cast<void>(screen.Keys({Compose(L"ㄴ")}));
+        screen.Click(AtIndex(node, 0));
+        Check(!field.IsComposing() && field.Text() == L"a b한ㄴ" && field.Caret() == 5,
+              "A press commits a composition and the caret stays at the end");
+
+        static_cast<void>(screen.Keys({Key('A', true), Char(U'x'), Char(U' '), Char(U'y')}));
+        Check(field.Text() == L"x y", "Select all and typing replace the search");
+        static_cast<void>(screen.Keys({Key(VK_BACK, true)}));
+        Check(field.Text() == L"x ", "Ctrl+Backspace deletes a word");
+        field.SetText(L"");
+        Check(shows(L"search"), "The placeholder returns with the empty text");
+
+        field.SetSearchBox(false);
+        const KeyboardResult plain = screen.Keys();
+        Check(!plain.leavesScreenKeys && plain.Captures(VK_RETURN) && !shows(L"search"),
+              "A plain field keeps every editing key and hides its placeholder while focused");
+    }
 }
 
 int TestVisual2DTextField()
@@ -485,7 +560,8 @@ int TestVisual2DTextField()
     TestNumberFieldAndFonts();
     TestLateCommits();
     TestKeysAndClusters();
+    TestSearchBox();
     if (failures == 0)
-        std::cout << "Visual2D text field: focus, IME, clipboard, mouse, window and fonts passed.\n";
+        std::cout << "Visual2D text field: focus, IME, clipboard, mouse, window, fonts and search box passed.\n";
     return failures;
 }

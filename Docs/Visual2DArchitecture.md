@@ -98,7 +98,7 @@ Scene이 값 멤버로 하나 두고, Update마다 포인터 router의 `Process`
 pointer.Process(canvas, pointerInput);
 const KeyboardCanvas canvases[]{{&canvas, &pointer, screenOrigin}};
 const KeyboardResult keys = keyboard.Process(canvases, {input.TextEvents(), services.textInput});
-if (!keys.captured) HandleSceneShortcuts();   // Raw WasKeyPressed
+if (WasKeyPressed(key) && !keys.Captures(key)) HandleSceneShortcut(key);   // Raw keys
 for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmitted, TextCanceled, FocusChanged
 ```
 
@@ -115,10 +115,12 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
   router 소멸자도 포커스가 있으면 `Deactivate`한다(Canvas는 만지지 않는다).
 - `captured`는 Process 시작 때 포커스가 있었거나 이번에 생겼으면 참이다. 한 번의 Escape가 "입력칸 나가기"와
   "패널 닫기"로 두 번 쓰이지 않는다.
+- Scene은 키마다 `Captures(key)`를 묻는다. F1~F24는 늘 Scene의 것이다. 검색칸은 화면 키(Enter, Escape, ←→↑↓)도
+  Scene에 남긴다(`leavesScreenKeys`).
 - 포커스 노드의 Canvas는 포커스 동안 살아 있어야 한다. Canvas를 지우기 전에 `Reset()`(조합 버림)한다.
   `Focus(canvas, node, host)`·`Blur()`(확정)는 Client가 직접 포커스를 옮길 때 쓴다.
 - 컴포넌트 콜백: `AcceptsKeyboardFocus`, `OnKeyboardFocusGained`, `OnKeyboardFocusLost(commitComposition)`,
-  `OnKeyboardTurn`(Process마다 이벤트 전에 한 번), `OnTextInput`. `KeyboardContext`(호스트, Canvas의 창 배치,
+  `OnKeyboardTurn`(Process마다 이벤트 전에 한 번), `OnTextInput`, `LeavesScreenKeys`(이벤트 뒤에 한 번). `KeyboardContext`(호스트, Canvas의 창 배치,
   `releaseFocus`)는 Process 스택에만 산다.
 - 액션: `TextChanged`(확정 글이 바뀜), `TextSubmitted`(Enter, 포커스 유지; `SetSubmitReleasesFocus(true)`면 포커스 해제), `TextCanceled`(조합 없는 Escape, 포커스 해제),
   `FocusChanged{gained}`(router가 낸다).
@@ -132,6 +134,12 @@ for (const Action& action : canvas.TakeActions()) ...  // TextChanged, TextSubmi
   우클릭 메뉴는 없다.
 - 단어 경계는 글자·숫자(한글·가나·한자 포함) / 공백 / 문장부호가 바뀌는 곳이다. Ctrl+←→는 공백을 먼저 건너뛴다.
 - 커서는 렌더러가 게시한 caret stop(클러스터 경계)으로만 움직인다. stop이 없으면 코드 포인트 경계다.
+- 검색칸(`SetSearchBox(true)`)은 화면이 포커스를 늘 두고 자기 키를 함께 쓰는 입력칸이다.
+  - 커서는 늘 글 끝이다. ←→·Home·End는 커서를 옮기지 않고, 누르기·끌기·더블클릭은 커서를 놓거나 선택하지 않는다
+    (누르기는 조합만 확정한다). Ctrl+A·붙여넣기·Ctrl+Backspace 같은 편집 키는 그대로다.
+  - Enter·Escape는 액션을 내지 않고 포커스를 유지한다. 방향키와 함께 Scene의 키다. 그 Update에 IME가 조합했으면
+    (조합 중이었거나, 조합을 시작·확정·취소했으면) 그 Update의 화면 키는 IME의 것이다.
+  - 빈 글이면 포커스가 있어도 안내 글을 보인다.
 - 끌어서 바꾸는 숫자는 입력칸이 아니라 [숫자 상자](#버튼스위치탭슬라이더숫자-상자)다.
 - 컴포넌트는 `OnKeyboardTurn`에서도 `releaseFocus`로 포커스를 놓을 수 있다. `ReleaseFocus()`는 화면이 다른 키보드 편집을
   시작할 때 다음 키보드 차례에 포커스를 놓게 한다. 서로게이트 쌍은 쪼개지 않는다.
