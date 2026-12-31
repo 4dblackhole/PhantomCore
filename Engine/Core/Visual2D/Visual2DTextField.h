@@ -105,13 +105,13 @@ private:
     // The child nodes that draw the field, found again by id (a game may remove them; they are then rebuilt).
     struct Parts
     {
-        Visual2DNode& content;
-        Visual2DNode& selection;
-        TextVisualComponent& text;
-        TextVisualComponent& placeholder;
-        Visual2DNode& compositionLine;
-        Visual2DNode& targetLine;
-        Visual2DNode& caret;
+        Visual2DNode& content;            // style-allow(reference-member): found for one call
+        Visual2DNode& selection;          // style-allow(reference-member): found for one call
+        TextVisualComponent& text;        // style-allow(reference-member): found for one call
+        TextVisualComponent& placeholder; // style-allow(reference-member): found for one call
+        Visual2DNode& compositionLine;    // style-allow(reference-member): found for one call
+        Visual2DNode& targetLine;         // style-allow(reference-member): found for one call
+        Visual2DNode& caret;              // style-allow(reference-member): found for one call
     };
     struct PartIds
     {

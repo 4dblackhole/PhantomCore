@@ -132,7 +132,7 @@ namespace
         }
         void Initialize(const EngineServices &services) override
         {
-            rendering_ = &services.visual2DRendering;
+            rendering_ = services.visual2DRendering.Get();
             static_cast<void>(CreatePanel(canvas_.Root(), {-32, -32, 32, 32}));
             // The first upload takes the command allocator made at start; the ones after it need their own.
             if (options_.imageAfterRemoval)

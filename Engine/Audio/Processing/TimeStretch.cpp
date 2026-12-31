@@ -15,7 +15,8 @@ namespace
         std::size_t channels, offset;
         struct Channel
         {
-            const Input &input; std::size_t channel;
+            const Input &input; // style-allow(reference-member): one read by the stretcher
+            std::size_t channel;
             float operator[](int index) const
             {
                 const auto frame = input.offset + static_cast<std::size_t>(index);

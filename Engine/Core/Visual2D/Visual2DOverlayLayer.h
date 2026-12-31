@@ -138,7 +138,8 @@ private:
 
     // The Canvas root, borrowed from the Canvas that owns this layer and declares the root before it.
     Borrowed<Visual2DNode> root_;
-    std::vector<Action>& actions_; // The Canvas's actions, borrowed the same way.
+    // The Canvas's actions, borrowed the same way.
+    std::vector<Action>& actions_; // style-allow(reference-member): the owning Canvas's; a vector has no anchor
     std::optional<NodeId> layer_;
     std::vector<Entry> entries_;
     OverlayId nextId_{1};

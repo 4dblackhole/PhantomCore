@@ -378,7 +378,7 @@ namespace
         float cutoffHz;
         Levels levels;
     };
-    // Measured on 2026-12-30 (engine 5e5dcb1), when the engine still had two backends: FMOD 2.03.15 and PhantomAudio gave
+    // Measured on 2026-12-30 (engine f1b7887), when the engine still had two backends: FMOD 2.03.15 and PhantomAudio gave
     // these same values to a tenth of a decibel. What is too quiet to hear stands as the silence it was measured as.
     constexpr std::array LowPassed{
         Filtered{300.0F, {-10.4, -90.0, -90.0}}, Filtered{1000.0F, {0.0, -48.9, -90.0}}, Filtered{3000.0F, {0.0, -10.7, -56.1}},

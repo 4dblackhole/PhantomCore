@@ -102,7 +102,8 @@ public:
     [[nodiscard]] static std::size_t Running(std::span<RunningBackgroundWork> running) noexcept;
 
 private:
-    const std::string_view name_; // Static storage, as the constructor requires.
+    // style-allow(reference-member): static storage, as the constructor requires
+    const std::string_view name_;
     const std::int64_t startTicks_;
     // The table row it shows in; empty when the table was full.
     const std::optional<std::size_t> slot_;

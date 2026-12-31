@@ -83,8 +83,7 @@ private:
     std::uint32_t width_{};
     std::uint32_t height_{};
     std::uint32_t rowBytes_{};
-    // Views memory_.
-    std::span<const std::uint8_t> pixels_;
+    std::span<const std::uint8_t> pixels_; // style-allow(reference-member): views memory_, this object's own
     std::unique_ptr<Memory> memory_;
 };
 

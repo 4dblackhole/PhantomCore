@@ -20,7 +20,8 @@
 
 - `BorrowAnchor`를 마지막 멤버로 두고 `const BorrowAnchor& Borrows() const noexcept`로 돌려준다(`Lendable`).
   마지막 멤버는 가장 먼저 소멸하므로, 검사할 때 이름 같은 나머지 멤버가 아직 살아 있다.
-- 검사하지 않는 구성에서 크기가 늘지 않도록 `[[msvc::no_unique_address]]`로 선언한다.
+- 검사하지 않는 구성에서 크기가 늘지 않도록 `[[msvc::no_unique_address]]`로 선언한다. 멤버가 앵커뿐인 인터페이스는 예외로,
+  MSVC가 구현 객체마다 8바이트를 더한다(앱에 몇 개뿐인 객체라 그대로 둔다).
 - 객체를 복사·이동하면 새 객체이므로 빌림이 없고, 원본은 자기 빌림을 그대로 갖는다. 객체에 대입해도 자기 빌림은 그대로다.
 - 보고에 쓰는 이름(`Name()`)은 `BorrowAnchor`를 가진 클래스나 그 기반의 멤버여야 한다. 기반에 앵커를 두면 파생 클래스의 멤버가
   먼저 소멸한 뒤 검사하므로, 앵커는 이름을 따로 복사해 두지 않는다(검사 구성에서도 대상마다 할당하지 않는다).
@@ -44,19 +45,23 @@
 
 | 영역 | 타입 |
 | --- | --- |
-| Visual2D | `Visual2DNode`, `Visual2DCanvas`, `ScreenVisual2DManager`, `Visual2DInputRouter`, `Tooltip`, `Visual2DRenderSystem` |
-| 오디오 | `AudioSystem`, `AudioPlaybackManager` |
-| 창·입력·실행 | `IWindowSize`(`IWindowControl` 포함), `ITextInputHost`, `InputState`, `IRenderRateControl`, `CrashDumpService` |
+| Visual2D | `Visual2DNode`, `NodeIdSource`, `Visual2DCanvas`, `ScreenVisual2DManager`, `Visual2DInputRouter`, `Tooltip`, `Visual2DRenderSystem` |
+| 그리기 | `MeshRenderSystem`, `TextRenderSystem`, `TextRenderStatistics`, `IOffscreenRenderer` |
+| 오디오 | `AudioSystem`, `AudioPlaybackManager`, `BackgroundRelease` |
+| 창·입력·실행 | `IWindowSize`(`IWindowControl` 포함), `ITextInputHost`, `InputState`, `IRenderRateControl`, `CrashDumpService`, `IGameClient`, `IEngineDiagnosticSink` |
 | 장면·변환 | `TransformNode`, `GameScene`, `EngineServices` |
 
-- 인터페이스(`IWindowSize`, `ITextInputHost`, `IRenderRateControl`, `Visual2DRenderSystem`)는 앵커를 인터페이스에 둔다. 구현은 따로
+- 인터페이스(`IWindowSize`, `ITextInputHost`, `IRenderRateControl`, `Visual2DRenderSystem`, `IGameClient`, `IEngineDiagnosticSink`)는 앵커를 인터페이스에 둔다. 구현은 따로
   할 일이 없고, 검사는 구현의 멤버가 소멸한 뒤에 한다.
 - 엔진 안의 빌림도 `Borrowed`다: `ScreenCanvasHandle`·`ImageLease`·`ImageAliasLease`의 관리자, 관리자의 `Visual2DRenderSystem`,
   `Modal`·`Tooltip`의 Canvas, 키보드 포커스의 Canvas와 입력 호스트, 겹침 층의 Canvas 루트, `Win32Window`·입력 호스트의 `InputState`.
 - 소유자를 가리키는 위쪽 포인터(노드의 `Parent()`, 컴포넌트의 `Owner()`, `TransformNode`의 부모)와 `Modal`의 scrim도 `Borrowed`다.
   `~Visual2DNode`가 컴포넌트와 자식을 먼저 정리해 빌림이 앵커 검사보다 먼저 끝나도록 순서를 맞춘다.
   `Visual2DOverlayLayer`의 `ownerNode`는 제거 뒤에 다시 찾는 캐시라서 raw pointer다.
-- `EngineServices`의 앵커는 집합체(aggregate) 초기화를 유지하려고 공개 멤버다.
+- `EngineServices`와 `TextRenderStatistics`의 앵커는 집합체(aggregate) 초기화를 유지하려고 공개 멤버다.
+- `EngineServices`가 빌려 주는 `meshRendering`·`textRendering`·`visual2DRendering`·`audio`·`window`는 `Borrowed`이고 비어 있지 않다.
+  `Run`이 다섯 개를 모두 채우며, `EngineServices`를 직접 만드는 테스트도 모두 채운다.
+- 노드마다 `NodeIdSource`를 하나씩 빌린다. 노드 수에 비례하는 빌림은 이것과 부모(`Parent()`)다.
 
 ## 위반과 보고
 

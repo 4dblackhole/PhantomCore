@@ -55,7 +55,7 @@ private:
         Quiet& operator=(const Quiet&) = delete;
 
     private:
-        Win32TextInputHost& host_;
+        Win32TextInputHost& host_; // style-allow(reference-member): a guard inside one call of the host
         bool previous_{};
     };
 

@@ -145,7 +145,7 @@ namespace
 
     private:
         HGLOBAL memory_{};
-        std::span<wchar_t> characters_;
+        std::span<wchar_t> characters_; // style-allow(reference-member): memory_'s, while this lock lives
     };
 }
 

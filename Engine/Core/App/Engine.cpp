@@ -263,7 +263,7 @@ namespace
         std::optional<PerformanceStatistics> performance;
         // Diagnostics: the last values recorded, so only a change adds a line.
         // The Client's sink or Run's null sink; both outlive the loop.
-        IEngineDiagnosticSink& diagnosticSink;
+        Borrowed<IEngineDiagnosticSink> diagnosticSink;
         std::string recordedRefreshRate;
         std::string recordedSize;
         WindowMode recordedWindowMode{};
@@ -289,12 +289,12 @@ namespace
         if (window.Mode() != state.recordedWindowMode)
         {
             state.recordedWindowMode = window.Mode();
-            Record(state.diagnosticSink, std::string("window mode: ") + Name(state.recordedWindowMode));
+            Record(*state.diagnosticSink, std::string("window mode: ") + Name(state.recordedWindowMode));
         }
         if (renderRate.Mode() != state.recordedRenderRate)
         {
             state.recordedRenderRate = renderRate.Mode();
-            Record(state.diagnosticSink, std::string("render rate: ") + Name(state.recordedRenderRate));
+            Record(*state.diagnosticSink, std::string("render rate: ") + Name(state.recordedRenderRate));
         }
     }
 
@@ -319,7 +319,7 @@ namespace
             : std::string("render rate: foreground");
         if (state.backgroundChangesSinceRecord > 1)
             line += " (" + std::to_string(state.backgroundChangesSinceRecord) + " focus changes)";
-        Record(state.diagnosticSink, line);
+        Record(*state.diagnosticSink, line);
         state.backgroundChangesSinceRecord = 0;
         state.nextBackgroundRecordSeconds = state.totalSeconds + BackgroundRecordQuietSeconds;
     }
@@ -330,7 +330,7 @@ namespace
         if (text.skippedGlyphs == 0 || state.skippedGlyphsRecorded)
             return;
         state.skippedGlyphsRecorded = true;
-        Record(state.diagnosticSink, "text: every glyph atlas page (" + std::to_string(text.atlasPages) +
+        Record(*state.diagnosticSink, "text: every glyph atlas page (" + std::to_string(text.atlasPages) +
             ") is in use, so " + std::to_string(text.skippedGlyphs) + " glyphs of one frame were not drawn");
     }
 
@@ -348,7 +348,7 @@ namespace
             // The window reports its size once at start; only a new size is news.
             if (std::string size = Size(newSize.width, newSize.height); size != state.recordedSize)
             {
-                Record(state.diagnosticSink, "window size: " + size);
+                Record(*state.diagnosticSink, "window size: " + size);
                 state.recordedSize = std::move(size);
             }
             renderer.Resize(newSize.width, newSize.height);
@@ -361,7 +361,7 @@ namespace
             // The window reports its rate once at start; only a new value is news.
             if (std::string rate = Hertz(newRefreshRate); rate != state.recordedRefreshRate)
             {
-                Record(state.diagnosticSink, "display: " + rate);
+                Record(*state.diagnosticSink, "display: " + rate);
                 state.recordedRefreshRate = std::move(rate);
             }
             if (!OverridesRenderRate(config))
@@ -420,7 +420,7 @@ namespace
 
         audioSystem.Update();
         for (const auto& line : audioSystem.TakeRecords())
-            Record(state.diagnosticSink, "audio: " + line);
+            Record(*state.diagnosticSink, "audio: " + line);
         AdvanceDeadline(
             state.nextAudioUpdateTime,
             state.audioInterval,
@@ -570,23 +570,23 @@ namespace
             : window_(window),
               client_(client)
         {
-            window_.ListenForSessionEnd(this);
+            window_->ListenForSessionEnd(this);
         }
         ~SessionEndRelay()
         {
-            window_.ListenForSessionEnd(nullptr);
+            window_->ListenForSessionEnd(nullptr);
         }
         SessionEndRelay(const SessionEndRelay&) = delete;
         SessionEndRelay& operator=(const SessionEndRelay&) = delete;
 
         void OnSessionEnding() noexcept override
         {
-            client_.OnSessionEnding();
+            client_->OnSessionEnding();
         }
 
     private:
-        Win32Window& window_;
-        IGameClient& client_;
+        Borrowed<Win32Window> window_;
+        Borrowed<IGameClient> client_;
     };
 
     void RunMainLoop(

@@ -146,9 +146,9 @@ namespace
         {
             offscreen_ = services.offscreen;
             clear_ = GetEngineConfig().clearColor;
-            window_.Initialize(services.visual2DRendering, WindowSize);
-            same_.Initialize(services.visual2DRendering, WindowSize);
-            other_.Initialize(services.visual2DRendering, OtherSize);
+            window_.Initialize(*services.visual2DRendering, WindowSize);
+            same_.Initialize(*services.visual2DRendering, WindowSize);
+            other_.Initialize(*services.visual2DRendering, OtherSize);
         }
         bool Update(const UpdateContext&) override
         {
@@ -968,7 +968,7 @@ namespace
         {
             offscreen_ = services.offscreen;
             clear_ = GetEngineConfig().clearColor;
-            picture_.Initialize(services.visual2DRendering, PaddedSize);
+            picture_.Initialize(*services.visual2DRendering, PaddedSize);
             lentWriter_.emplace(VideoFileSettings{lentPath_, PaddedSize});
             copiedWriter_.emplace(VideoFileSettings{copiedPath_, PaddedSize});
         }

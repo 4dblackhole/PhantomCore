@@ -51,9 +51,9 @@ namespace
         [[nodiscard]] std::span<const std::byte> Bytes() const noexcept { return bytes_; }
 
     private:
-        IMFMediaBuffer& buffer_;
+        IMFMediaBuffer& buffer_; // style-allow(reference-member): one sample's lock on the stack
         HRESULT result_{};
-        std::span<const std::byte> bytes_;
+        std::span<const std::byte> bytes_; // style-allow(reference-member): buffer_'s bytes while this lock lives
     };
 }
 

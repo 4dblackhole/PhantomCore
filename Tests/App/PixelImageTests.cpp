@@ -52,7 +52,7 @@ namespace
         }
         void Initialize(const EngineServices &services) override
         {
-            rendering_ = &services.visual2DRendering;
+            rendering_ = services.visual2DRendering.Get();
             // A size the pixels do not fit is a reason, as a full set of slots is; nothing is made.
             const auto short_ = Pixels({{255, 0, 0}});
             const bool emptyRefused = std::holds_alternative<std::string>(rendering_->CreatePixelImage(0, 1, {}));
@@ -189,7 +189,7 @@ namespace
         }
         void Initialize(const EngineServices &services) override
         {
-            rendering_ = &services.visual2DRendering;
+            rendering_ = services.visual2DRendering.Get();
             constexpr float Half = static_cast<float>(Extent) / 2, Side = static_cast<float>(Extent) / Columns;
             for (std::uint32_t cell = 0; cell < Cells; ++cell)
             {
@@ -282,7 +282,7 @@ namespace
                 for (int copy = 0; copy < 2; ++copy)
                     pixels.insert(pixels.end(), colour.begin(), colour.end());
             const auto image = std::get<ImageHandle>(
-                services.visual2DRendering.CreatePixelImage(static_cast<std::uint32_t>(Colours.size() * 2), 1, pixels));
+                services.visual2DRendering->CreatePixelImage(static_cast<std::uint32_t>(Colours.size() * 2), 1, pixels));
             sprite_ = CreateSprite(canvas_.Root(), {-64, -64, 128, 128}, image).GetComponent<SpriteVisualComponent>();
             sprite_->SetTint({1, 1, 1, 1});
             sprite_->SetDuotone(Levelled);

@@ -67,9 +67,9 @@ private:
     // calls, and the pointer snapshot. It lives on the stack of Process.
     struct Pass
     {
-        Visual2DCanvas& canvas;
-        Visual2DNode::RemovalContext& removals;
-        const PointerInput& input;
+        Visual2DCanvas& canvas;                  // style-allow(reference-member): one Process call
+        Visual2DNode::RemovalContext& removals;  // style-allow(reference-member): one Process call
+        const PointerInput& input;               // style-allow(reference-member): one Process call
     };
     static void Dispatch(
         const Pass& pass,

@@ -104,7 +104,7 @@ private:
     [[nodiscard]] static bool CopyPixels(PendingImage& pending);
 
     // Borrowed: D3D12Renderer owns the device and destroys this queue first.
-    ID3D12Device& device_;
+    ID3D12Device& device_; // style-allow(reference-member): a COM object has no anchor; as said above
     // Declared before frames_ so it outlives the saves the slots still hold.
     FrameImageFileWriter writer_;
     // Shared with the frame images, which know it weakly (PooledReadback): an image let go on another thread gives

@@ -25,9 +25,9 @@ void SceneGameClient::Initialize(const EngineServices& services)
         FailContract("SceneGameClient is already initialized.");
 
     screenVisuals_.Initialize(
-        services.visual2DRendering,
-        {static_cast<float>(services.window.ClientSize().width),
-            static_cast<float>(services.window.ClientSize().height)});
+        *services.visual2DRendering,
+        {static_cast<float>(services.window->ClientSize().width),
+            static_cast<float>(services.window->ClientSize().height)});
     scenes_.Initialize(services);
     // A failed start releases what it made, then the real error goes on to Run. A derived Client may have created
     // root-level resources in its initialization hook before a later step throws. Shutdown's resets of initialized_

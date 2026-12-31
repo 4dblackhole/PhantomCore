@@ -90,9 +90,9 @@ namespace
         }
         void Initialize(const EngineServices &services) override
         {
-            textures_ = &services.meshRendering.Textures();
-            rendering_ = &services.visual2DRendering;
-            mesh_ = services.meshRendering.CreateMesh<VertexPositionUvColor>(RectangleShape{});
+            textures_ = &services.meshRendering->Textures();
+            rendering_ = services.visual2DRendering.Get();
+            mesh_ = services.meshRendering->CreateMesh<VertexPositionUvColor>(RectangleShape{});
             camera_.SetOrthographic(4, 2, .1F, 10);
             CreateSprite(redCanvas_.Root(), {-8, -8, 16, 16})
                 .GetComponent<SpriteVisualComponent>()->SetTint({1, 0, 0, 1});
@@ -218,7 +218,7 @@ namespace
         }
         void Initialize(const EngineServices& services) override
         {
-            auto& textures = services.meshRendering.Textures();
+            auto& textures = services.meshRendering->Textures();
             bool filled = false;
             auto live = FillDescriptorHeap(textures, filled);
             Require(filled && !live.empty(), "The new heap must fill with live targets.");
@@ -260,7 +260,7 @@ namespace
         }
         void Initialize(const EngineServices& services) override
         {
-            textures_ = &services.meshRendering.Textures();
+            textures_ = &services.meshRendering->Textures();
             imagePath_ = WriteWhiteBitmap("phantomcore-full-heap-");
             while (textures_->DescriptorUsage().blocksInUse < textures_->DescriptorUsage().blockCapacity)
                 sets_.push_back(RequireTextures(textures_->TryCreateTextureSet(1, 1, Pixel)));
@@ -268,8 +268,8 @@ namespace
             const std::array paths{imagePath_};
             bool refused = IsReason(textures_->TryCreateTextureSet(1, 1, Pixel));
             refused = refused && IsReason(textures_->TryLoadTextureSet(paths));
-            refused = refused && IsReason(services.visual2DRendering.CreatePixelImage(1, 1, Pixel));
-            report_.refusedEveryWay = refused && IsReason(services.visual2DRendering.LoadImageFile(imagePath_));
+            refused = refused && IsReason(services.visual2DRendering->CreatePixelImage(1, 1, Pixel));
+            report_.refusedEveryWay = refused && IsReason(services.visual2DRendering->LoadImageFile(imagePath_));
             Require(textures_->DescriptorUsage().blocksInUse == full, "A refused set must not take a block.");
             sets_.pop_back();
         }
@@ -321,7 +321,7 @@ namespace
             config.audio.preferredBackend = AudioOutputBackend::NoSound;
             return config;
         }
-        void Initialize(const EngineServices& services) override { initialize_(services.meshRendering.Textures()); }
+        void Initialize(const EngineServices& services) override { initialize_(services.meshRendering->Textures()); }
         bool Update(const UpdateContext&) override { return false; }
         void Render(const RenderContext&) override {}
         void OnResize(std::uint32_t, std::uint32_t) override {}

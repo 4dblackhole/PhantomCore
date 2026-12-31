@@ -28,13 +28,14 @@ namespace
     struct PcmOwner
     {
         DecodedPcm pcm;
-        // Lives in the core beside the library that hands this back, and longer than it.
-        BackgroundRelease& release;
+        // Lives in the core beside the library that hands this back, and longer than it. The library calls ReleasePcm
+        // on the thread that calls it; the anchor locks its list anyway.
+        Borrowed<BackgroundRelease> release;
     };
     void ReleasePcm(void* const owner) noexcept
     {
         const std::unique_ptr<PcmOwner> held(static_cast<PcmOwner*>(owner));
-        held->release.Take(std::move(held->pcm.samples));
+        held->release->Take(std::move(held->pcm.samples));
     }
 
     // A file read in blocks, as the library's stream. The library calls Prepare and Copy on its own thread until the

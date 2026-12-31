@@ -67,9 +67,9 @@ public:
 private:
     struct Parts
     {
-        Visual2DNode& value;
-        Visual2DNode& arrowLeft;
-        Visual2DNode& arrowRight;
+        Visual2DNode& value;      // style-allow(reference-member): found for one call
+        Visual2DNode& arrowLeft;  // style-allow(reference-member): found for one call
+        Visual2DNode& arrowRight; // style-allow(reference-member): found for one call
     };
 
     [[nodiscard]] Parts EnsureParts();

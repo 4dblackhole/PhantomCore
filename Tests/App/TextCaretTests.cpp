@@ -48,7 +48,7 @@ namespace
         }
         void Initialize(const EngineServices& services) override
         {
-            TextRenderSystem& text = services.textRendering;
+            TextRenderSystem& text = *services.textRendering;
             TextDrawCommand command;
             command.style.font = std::get<FontHandle>(text.TryLoadSystemFont(L"Segoe UI"));
             command.style.fontSizePixels = 24.0F;

@@ -237,8 +237,8 @@ namespace
         void Initialize(const EngineServices &services) override
         {
             constexpr std::array<std::uint8_t, 4> red{255, 0, 0, 255};
-            const ImageHandle image = std::get<ImageHandle>(services.visual2DRendering.CreatePixelImage(1, 1, red));
-            target_ = RequireRenderTarget(services.visual2DRendering.CreateCanvasRenderTarget(64, 64));
+            const ImageHandle image = std::get<ImageHandle>(services.visual2DRendering->CreatePixelImage(1, 1, red));
+            target_ = RequireRenderTarget(services.visual2DRendering->CreateCanvasRenderTarget(64, 64));
             for (auto *canvas : {&screen_, &texture_})
             {
                 for (int index = 0; index < 3; ++index)

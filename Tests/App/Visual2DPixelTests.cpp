@@ -102,11 +102,11 @@ namespace
         void Initialize(const EngineServices& services) override
         {
             const TextFont font{TextFontSource::System, L"Segoe UI"};
-            const auto image = RequireImage(services.visual2DRendering.LoadImageFile(imagePath_));
+            const auto image = RequireImage(services.visual2DRendering->LoadImageFile(imagePath_));
             // The first frame is compared: the image is read and uploaded before it.
-            services.visual2DRendering.FinishImageLoads();
+            services.visual2DRendering->FinishImageLoads();
             if (test_.directText)
-                directFont_ = std::get<FontHandle>(services.textRendering.TryLoadSystemFont(L"Segoe UI"));
+                directFont_ = std::get<FontHandle>(services.textRendering->TryLoadSystemFont(L"Segoe UI"));
             for (const auto& layer : test_.layers)
             {
                 auto& root = canvases_.at(layer.canvas).Root();
@@ -127,8 +127,8 @@ namespace
             }
             if (test_.world)
             {
-                mesh_ = services.meshRendering.CreateMesh<VertexPositionColor>(RectangleShape{});
-                material_ = services.meshRendering.CreateMaterial(BuiltInMaterial::UnlitVertexColor);
+                mesh_ = services.meshRendering->CreateMesh<VertexPositionColor>(RectangleShape{});
+                material_ = services.meshRendering->CreateMaterial(BuiltInMaterial::UnlitVertexColor);
                 camera_.SetOrthographic(2, 2, .1F, 10);
             }
         }
@@ -228,16 +228,16 @@ namespace
             // Internal child Z must not create depth layers outside the flat panel.
             const auto position = overlay.Transform().Position();
             overlay.Transform().SetPosition(position.x, position.y, 100000.0F);
-            CreateSprite(root, {8, 8, 12, 12}, RequireImage(services.visual2DRendering.LoadImageFile(imagePath_)))
+            CreateSprite(root, {8, 8, 12, 12}, RequireImage(services.visual2DRendering->LoadImageFile(imagePath_)))
                 .GetComponent<SpriteVisualComponent>()->SetTint(Green);
-            services.visual2DRendering.FinishImageLoads();
+            services.visual2DRendering->FinishImageLoads();
             auto& label = CreateLabel(root, {-10, -10, 20, 20}, L"M");
             auto& text = *label.GetComponent<TextVisualComponent>();
             text.SetFont({TextFontSource::System, L"Segoe UI"});
             text.SetFontSize(18);
             text.SetTextColor(White);
-            mesh_ = services.meshRendering.CreateMesh<VertexPositionColor>(RectangleShape{1, 1});
-            material_ = services.meshRendering.CreateMaterial(BuiltInMaterial::UnlitVertexColor);
+            mesh_ = services.meshRendering->CreateMesh<VertexPositionColor>(RectangleShape{1, 1});
+            material_ = services.meshRendering->CreateMaterial(BuiltInMaterial::UnlitVertexColor);
             camera_.SetOrthographic(4, 2, .1F, 10);
         }
         bool Update(const UpdateContext&) override { return true; }
@@ -465,7 +465,7 @@ namespace
                 }
             for (std::size_t at = 3; at < rgba.size(); at += 4)
                 rgba[at] = 255;
-            image_ = std::get<ImageHandle>(services.visual2DRendering.CreatePixelImage(Width, Height, rgba));
+            image_ = std::get<ImageHandle>(services.visual2DRendering->CreatePixelImage(Width, Height, rgba));
             CreatePanel(canvas_.Root(), {-32, -32, 64, 64}).GetComponent<SpriteVisualComponent>()->SetTint({0, 0, 0, 1});
             canvas_.Root().CreateChild("Turned").AddComponent<TurnedImageVisual>(image_, turn_);
         }

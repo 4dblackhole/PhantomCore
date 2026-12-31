@@ -69,7 +69,7 @@ namespace
         }
         void Initialize(const EngineServices &services) override
         {
-            fixture_.font = std::get<FontHandle>(services.textRendering.TryLoadSystemFont(L"Segoe UI"));
+            fixture_.font = std::get<FontHandle>(services.textRendering->TryLoadSystemFont(L"Segoe UI"));
         }
         bool Update(const UpdateContext &) override
         {
@@ -170,7 +170,7 @@ namespace
         }
         void Initialize(const EngineServices &services) override
         {
-            visuals_ = &services.visual2DRendering;
+            visuals_ = services.visual2DRendering.Get();
             // Logical bounds: 100 units are 75 pixels in this window.
             label_ = &AddItem(Anchor::TopLeft, {10, -60, 240, 50}, TextAlignment::Leading);
             static_cast<void>(AddItem(Anchor::Center, {-120, -25, 240, 50}, TextAlignment::Center));

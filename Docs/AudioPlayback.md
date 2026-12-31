@@ -140,7 +140,7 @@ auto voice = clip->Play(playback, hitSoundBus.get()); // std::unique_ptr<AudioVo
 Scene factory에 `std::ref(AudioPlayback())`로 넘긴다. Scene 전환은 재생을 멈추지 않는다.
 
 ```cpp
-auto loaded = services.audio.LoadSound(path, PhantomCore::AudioLoadMode::Stream);
+auto loaded = services.audio->LoadSound(path, PhantomCore::AudioLoadMode::Stream);
 if (auto* const clip = std::get_if<std::unique_ptr<PhantomCore::AudioClip>>(&loaded))
 {
     const auto played = AudioPlayback().Play(std::move(*clip), {}, nullptr);

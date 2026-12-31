@@ -11,6 +11,7 @@
 #include "System/AudioSystem.h"
 #include "System/Borrowed.h"
 #include "Text/TextRendering.h"
+#include "Visual2D/Visual2DRendering.h"
 #include "Window/WindowControl.h"
 
 #include <cstdint>
@@ -108,13 +109,14 @@ struct EngineConfig
 // retain them after Shutdown.
 struct EngineServices
 {
-    MeshRenderSystem& meshRendering;
-    TextRenderSystem& textRendering;
-    Visual2DRenderSystem& visual2DRendering;
-    AudioSystem& audio;
+    // Never empty: whoever makes an EngineServices (Run, a test) lends every one of these and the window.
+    Borrowed<MeshRenderSystem> meshRendering;
+    Borrowed<TextRenderSystem> textRendering;
+    Borrowed<Visual2DRenderSystem> visual2DRendering;
+    Borrowed<AudioSystem> audio;
     // The window's client size now. Read it where the size is needed; a copy taken at Initialize goes stale after a
     // resolution change (OnResize also reports each new size). Run lends its window; tests lend a FixedWindowSize.
-    const IWindowSize& window;
+    Borrowed<const IWindowSize> window;
     IWindowControl *windowControl{}; // Nullable in offscreen/test contexts.
     IRenderRateControl *renderRateControl{}; // Nullable in offscreen/test contexts.
     ITextInputHost *textInput{}; // Nullable in offscreen/test contexts.
@@ -138,8 +140,8 @@ struct UpdateContext
     double deltaSeconds{};
     double totalSeconds{};
     std::uint64_t updateIndex{};
-    const InputState& input;
-    AudioSystem& audio;
+    const InputState& input; // style-allow(reference-member): one Update call
+    AudioSystem& audio;      // style-allow(reference-member): one Update call
     // Empty until the first reporting interval has been measured.
     std::optional<PerformanceStatistics> performance;
     // True for the first Update after the window came back in front of other programs' windows (another program was
@@ -171,6 +173,15 @@ public:
     // it does not touch Scenes, the renderer, audio or the window. The loop goes on afterwards as before, and it may
     // be called again. The default saves nothing.
     virtual void OnSessionEnding() noexcept;
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
+
+private:
+    // In the interface, so every implementation lends itself; checked after the implementation's members are gone.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore
