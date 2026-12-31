@@ -4401,6 +4401,9 @@ public:
     // Whether the focused node composes text with the IME (a text field). Otherwise the router records its keys
     // and characters with the IME off (ITextInputHost::ActivateKeys). False unless a component overrides it.
     [[nodiscard]] virtual bool ComposesText() const noexcept;
+    // Whether Enter, Escape and the arrows of this Update are the Scene's although the node has the focus, asked
+    // after the Update's text events. False unless a component overrides it.
+    [[nodiscard]] virtual bool LeavesScreenKeys() const noexcept;
     virtual void OnKeyboardFocusGained(KeyboardContext& context, std::vector<Action>& actions);
     // commitComposition: keep the composition as text (a click elsewhere, Blur), or drop it (the node was hidden).
     virtual void OnKeyboardFocusLost(bool commitComposition, KeyboardContext& context, std::vector<Action>& actions);
@@ -5785,6 +5788,7 @@ struct TextFieldStyle
 // Reports TextChanged, TextSubmitted (Enter) and TextCanceled (Escape, which also gives up the focus) actions.
 // Clicks place the caret, a drag selects, a double click selects a word. Ctrl+A/C/X/V, Shift+Delete,
 // Ctrl+Insert, Shift+Insert, arrows, Home and End edit as in a Windows edit box; Tab does nothing.
+// A search box (SetSearchBox) differs: see there.
 class TextFieldComponent final : public Visual2DComponent
 {
 public:
@@ -5807,6 +5811,12 @@ public:
     void SelectAll();
     // Whether Enter also gives up the focus after its TextSubmitted, as a form's number box does; off by default.
     void SetSubmitReleasesFocus(bool releases) noexcept;
+    // A box a screen keeps focused to type a search into while its own keys work, off by default. The caret stays at
+    // the end: the arrows, Home and End do not move it and a press neither places it nor selects. Enter and Escape
+    // report nothing and keep the focus, and with the arrows they are the screen's (KeyboardResult::Captures is
+    // false for them) unless the IME composed in that Update. The placeholder shows while empty, focused or not.
+    void SetSearchBox(bool searchBox);
+    [[nodiscard]] bool IsSearchBox() const noexcept;
     // Gives the focus up in the next keyboard turn, as after a drag: for a screen that starts another keyboard edit
     // of its own. Nothing while the field has no focus.
     void ReleaseFocus() noexcept;
@@ -5825,6 +5835,7 @@ public:
     void OnPointerMove(const PointerEvent& event, std::vector<Action>& actions) override;
     [[nodiscard]] bool AcceptsKeyboardFocus() const noexcept override;
     [[nodiscard]] bool ComposesText() const noexcept override;
+    [[nodiscard]] bool LeavesScreenKeys() const noexcept override;
     void OnKeyboardFocusGained(KeyboardContext& context, std::vector<Action>& actions) override;
     void OnKeyboardFocusLost(bool commitComposition, KeyboardContext& context, std::vector<Action>& actions) override;
     void OnKeyboardTurn(KeyboardContext& context, std::vector<Action>& actions) override;
@@ -5914,6 +5925,9 @@ private:
     // ReleaseFocus gives the focus up in the next keyboard turn.
     bool releasePending_{};
     bool submitReleasesFocus_{};
+    bool searchBox_{};
+    // The IME composed in this keyboard turn, so the turn's screen keys are its own.
+    bool imeTurn_{};
 };
 
 } // namespace PhantomCore
@@ -7510,11 +7524,16 @@ struct KeyboardResult
     // A text field had the keyboard focus during this Update (at its start or from a press in it). The Scene
     // then skips its own keyboard shortcuts, so one Escape is not both "leave the field" and "close the panel".
     bool captured{};
+    // The focused field left Enter, Escape and the arrows of this Update to the Scene: a search box, while the IME
+    // did not have them (see TextFieldComponent::SetSearchBox).
+    bool leavesScreenKeys{};
 
     // Whether the text field took key this Update. A field edits with characters and editing keys, never with
-    // the function keys F1-F24, which stay the Scene's even while a field has the focus. The one rule every
-    // Scene asks instead of reading captured.
+    // the function keys F1-F24, which stay the Scene's even while a field has the focus, nor with the screen keys
+    // it leaves. The one rule every Scene asks instead of reading captured.
     [[nodiscard]] bool Captures(std::uint16_t virtualKey) const noexcept;
+    // Enter, Escape and the arrows.
+    [[nodiscard]] static bool IsScreenKey(std::uint16_t virtualKey) noexcept;
 };
 
 // Owns the keyboard focus of a Scene: one node, in one of its canvases, whose components accept it (a text
@@ -7562,6 +7581,8 @@ private:
     // Drops the focus of a node that was removed, hidden or disabled since the last Process.
     void CheckFocusedNode();
     void Deliver(std::span<const TextInputEvent> events);
+    // Whether a component of the focused node leaves this Update's screen keys to the Scene.
+    [[nodiscard]] bool FocusLeavesScreenKeys() const noexcept;
     void MoveFocus(const Focused& next, ITextInputHost* host);
     // Ends the focus; commitComposition as for Visual2DComponent::OnKeyboardFocusLost.
     void Release(bool commitComposition);

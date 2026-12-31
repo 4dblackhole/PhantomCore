@@ -1,6 +1,7 @@
 #include "Visual2D/Visual2DKeyboardRouter.h"
 
 #include <algorithm>
+#include <array>
 #include <utility>
 #include <variant>
 
@@ -26,12 +27,20 @@ namespace
     // Win32 VK_F1..VK_F24.
     constexpr std::uint16_t FirstFunctionKey = 0x70;
     constexpr std::uint16_t LastFunctionKey = 0x87;
+    // Win32 VK_RETURN, VK_ESCAPE, VK_LEFT, VK_UP, VK_RIGHT and VK_DOWN.
+    constexpr std::array<std::uint16_t, 6> ScreenKeys{0x0D, 0x1B, 0x25, 0x26, 0x27, 0x28};
 }
 
 bool KeyboardResult::Captures(const std::uint16_t virtualKey) const noexcept
 {
     const bool functionKey = virtualKey >= FirstFunctionKey && virtualKey <= LastFunctionKey;
-    return captured && !functionKey;
+    const bool left = leavesScreenKeys && IsScreenKey(virtualKey);
+    return captured && !functionKey && !left;
+}
+
+bool KeyboardResult::IsScreenKey(const std::uint16_t virtualKey) noexcept
+{
+    return std::ranges::find(ScreenKeys, virtualKey) != ScreenKeys.end();
 }
 
 Visual2DKeyboardRouter::~Visual2DKeyboardRouter()
@@ -52,9 +61,19 @@ KeyboardResult Visual2DKeyboardRouter::Process(const std::span<const KeyboardCan
     }
     HandlePress(canvases, input.host);
     FocusConfinedContent(canvases, input.host);
-    const KeyboardResult result{focusedAtStart || focus_.has_value()};
+    KeyboardResult result{focusedAtStart || focus_.has_value()};
     Deliver(input.events);
+    // Asked after the events: a composition among them keeps the keys for the IME.
+    result.leavesScreenKeys = FocusLeavesScreenKeys();
     return result;
+}
+
+bool Visual2DKeyboardRouter::FocusLeavesScreenKeys() const noexcept
+{
+    const Visual2DNode* node = focus_.has_value() ? focus_->canvas->FindNode(focus_->node) : nullptr;
+    if (node == nullptr)
+        return false;
+    return std::ranges::any_of(node->components_, [](const auto& component) { return component->LeavesScreenKeys(); });
 }
 
 bool Visual2DKeyboardRouter::Focus(Visual2DCanvas& canvas, const NodeId node, ITextInputHost* host,

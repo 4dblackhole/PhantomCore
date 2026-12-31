@@ -635,6 +635,9 @@ public:
     // Whether the focused node composes text with the IME (a text field). Otherwise the router records its keys
     // and characters with the IME off (ITextInputHost::ActivateKeys). False unless a component overrides it.
     [[nodiscard]] virtual bool ComposesText() const noexcept;
+    // Whether Enter, Escape and the arrows of this Update are the Scene's although the node has the focus, asked
+    // after the Update's text events. False unless a component overrides it.
+    [[nodiscard]] virtual bool LeavesScreenKeys() const noexcept;
     virtual void OnKeyboardFocusGained(KeyboardContext& context, std::vector<Action>& actions);
     // commitComposition: keep the composition as text (a click elsewhere, Blur), or drop it (the node was hidden).
     virtual void OnKeyboardFocusLost(bool commitComposition, KeyboardContext& context, std::vector<Action>& actions);
