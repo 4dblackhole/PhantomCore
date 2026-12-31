@@ -14,6 +14,8 @@
     global-mutable       namespace 범위의 가변 변수, 클래스의 가변 `static` 데이터 멤버
     shared-ptr-reason    `shared_ptr`를 담는 클래스 멤버·namespace 변수인데 그 선언이나 바로 윗줄에 주석이 없음
     raw-pointer-member   클래스의 raw pointer 데이터 멤버(멤버 포인터 `T C::*` 제외)인데 그 선언이나 바로 윗줄에 주석이 없음
+    reference-member     엄격 규칙에 들 때만 셈. 클래스의 참조(`T &`) 데이터 멤버와, 이름이 `_`로 끝나는 `span`·`string_view`·
+                         `reference_wrapper` 데이터 멤버
     raw-new              `new` 식(`operator new` 선언 제외)
     release              `.release()`로 소유를 놓음
     throw                `throw`
@@ -25,7 +27,8 @@
     enum-switch          `switch (` (enum인지는 가리지 않음)
 
 엄격: `style-config.json`의 "strict"에 든 규칙은 주석이 있어도 셉니다(예: raw-pointer-member를 엄격하게 두면 멤버로 남는
-빌림은 `Borrowed<T>`로 두고, 빌림이 아닌 포인터만 style-allow로 이유를 답니다).
+빌림은 `Borrowed<T>`로 두고, 빌림이 아닌 포인터만 style-allow로 이유를 답니다). reference-member는 "strict"에 든 저장소에서만
+셉니다.
 
 허용: 위반 줄이나 바로 윗줄에 `style-allow(규칙): 이유` 주석을 달면 그 자리는 세지 않습니다. 폴더·파일 단위 예외는
 `style-config.json`의 "allow"에 이유와 함께 둡니다. 정확한 문법 분석이 아니라서 못 잡는 것은 Verification.md에 적었습니다.
@@ -40,8 +43,9 @@ REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
 CONFIG_PATH = os.path.join(HERE, 'style-config.json')
 EXTENSIONS = ('.cpp', '.h', '.hpp', '.inl')
 RULES = ('singleton-instance', 'static-local', 'global-mutable', 'shared-ptr-reason', 'raw-pointer-member',
-         'raw-new', 'release', 'throw', 'catch', 'mutable', 'const-cast', 'bool-out-error', 'sentinel-default',
+         'reference-member', 'raw-new', 'release', 'throw', 'catch', 'mutable', 'const-cast', 'bool-out-error', 'sentinel-default',
          'enum-switch')
+OPT_IN_RULES = frozenset({'reference-member'})  # counted only where style-config.json's "strict" names them
 
 
 def strip(code):
@@ -110,6 +114,9 @@ ATTRIBUTE = re.compile(r'\[\[[^\]]*\]\]')
 CONST_SPEC = re.compile(r'\b(constexpr|consteval|constinit)\b|^\s*(\w+\s+)*const\b')
 VARIABLE = re.compile(r'^[\w:<>,\s\*&]+?[\s\*&>]\w+\s*(\[[^\]]*\])?\s*(=.*|\{.*\})?$', re.S)
 POINTER_MEMBER = re.compile(r'\*\s*(const\s+)?\w+\s*(\{[^}]*\}|=[^;]*)?$', re.S)
+REFERENCE_MEMBER = re.compile(r'&\s*\w+\s*(,.*)?$', re.S)
+# Class state only: a struct's own fields, which have no trailing underscore, are mostly static tables and arguments.
+VIEW_MEMBER = re.compile(r'\b(span\s*<|\w*string_view\b|reference_wrapper\s*<).*\w_$', re.S)
 MEMBER_POINTER = re.compile(r'::\s*\*\s*(const\s+)?\w+\s*(\{[^}]*\}|=[^;]*)?$', re.S)  # T C::*name: no object
 SENTINEL = re.compile(r'(\{\s*-\s*1(\.0*)?[fF]?\s*\}|=\s*-\s*1(\.0*)?[fF]?)\s*$')
 FUNCTION_HEADER = re.compile(r'\)\s*((const|noexcept|override|final|mutable|volatile|&|&&)\s*|noexcept\s*\([^)]*\)\s*'
@@ -177,6 +184,13 @@ def inline_policy(rel, config):
     return accepts
 
 
+def is_reference_member(head):
+    """A member that keeps a borrow without a pointer: a reference, or a view that is class state."""
+    if re.search(r'\boperator\b', head):  # `T &operator=(...)` has its parentheses after the text looked at here
+        return False
+    return REFERENCE_MEMBER.search(head) is not None or VIEW_MEMBER.search(head) is not None
+
+
 def statement_hits(code, start, end, scope, original_lines, strict=frozenset()):
     text = code[start:end]
     body = ATTRIBUTE.sub(' ', ACCESS.sub(' ', text)).strip()
@@ -207,6 +221,8 @@ def statement_hits(code, start, end, scope, original_lines, strict=frozenset()):
         pointer = POINTER_MEMBER.search(body) is not None and MEMBER_POINTER.search(body) is None
         if pointer and unexplained('raw-pointer-member'):
             hits.append(('raw-pointer-member', last))
+        if 'reference-member' in strict and is_reference_member(head.strip()):
+            hits.append(('reference-member', last))
         if SENTINEL.search(body):
             hits.append(('sentinel-default', last))
     elif scope == 'ns':
@@ -323,6 +339,7 @@ SELF_TEST = {
     'global-mutable': ('namespace n { int counter = 0; }\nclass B { static int shared; };', 2),
     'shared-ptr-reason': ('std::shared_ptr<int> value;', 1),
     'raw-pointer-member': ('class C { int *borrowed_{}; };', 1),
+    'reference-member': ('class M { int &owner_; std::span<const int> values_; std::wstring_view name_; };', 3),
     'raw-new': ('auto p = std::unique_ptr<int>(new int(1));', 1),
     'release': ('int *Take(std::unique_ptr<int> p) { return p.release(); }', 1),
     'throw': ('void G() { throw 1; }', 1),
@@ -357,7 +374,7 @@ int Throwing() { throw 1; } // style-allow(throw): a real error the test needs.
 def self_test():
     failures = []
     for rule, (snippet, expected) in SELF_TEST.items():
-        found = [h for h in scan(snippet) if h[0] == rule]
+        found = [h for h in scan(snippet, OPT_IN_RULES & {rule}) if h[0] == rule]
         if len(found) != expected:
             failures.append(f'{rule}: 위반 {expected}개를 넣었는데 {len(found)}개를 잡음 ({snippet!r})')
     clean = scan(SELF_TEST_CLEAN)
@@ -370,6 +387,19 @@ def self_test():
     strict_hits = scan(strict_snippet, frozenset({'raw-pointer-member'}))
     if [h[0] for h in strict_hits] != ['raw-pointer-member'] or scan(strict_snippet):
         failures.append(f'strict raw-pointer-member: 엄격 {strict_hits}, 기본 {scan(strict_snippet)}')
+    # reference-member: off unless strict names it, a comment does not explain it, and what is no kept borrow passes.
+    borrow_snippet = ('struct N\n{\n    // The caller\'s.\n    const Rules &rules;\n'
+                      '    int &first_, &second_; // style-allow(reference-member): one call\n'
+                      '    std::string_view name;\n    std::optional<std::span<const int>> shown_{};\n'
+                      '    std::reference_wrapper<const Play> play_;\n'
+                      '    std::optional<ReplaySpan> span_;\n'
+                      '    static constexpr std::string_view Key_ = "k";\n'
+                      '    N &operator=(const N &) = delete;\n    int &Get() noexcept;\n'
+                      '    std::function<void(std::string_view)> tell_;\n};\n'
+                      'void F() { int &local = G(); std::string_view text_ = T(); }\n')
+    borrow_hits = scan(borrow_snippet, OPT_IN_RULES)
+    if borrow_hits != [('reference-member', 4), ('reference-member', 7), ('reference-member', 8)] or scan(borrow_snippet):
+        failures.append(f'strict reference-member: 엄격 {borrow_hits}, 기본 {scan(borrow_snippet)}')
     # Allow conditions: a reason word for enum-switch and mutable, a path for global-mutable.
     policy = {'allow-reasons': {'enum-switch': ['closed'], 'mutable': ['counter', 'lazy']},
               'allow-only': {'global-mutable': ['Watch/*']}}
