@@ -154,8 +154,8 @@ namespace
         }
         void Initialize(const EngineServices &services) override
         {
-            rendering_ = &services.visual2DRendering;
-            textures_ = &services.meshRendering.Textures();
+            rendering_ = services.visual2DRendering.Get();
+            textures_ = &services.meshRendering->Textures();
             TestPng::Write(directory_ / "stripes.png", Source, Source,
                      [](std::uint32_t x, std::uint32_t) { return x % 2 == 0 ? Rgba{0, 0, 0, 255} : Rgba{255, 255, 255, 255}; });
             TestPng::Write(directory_ / "edge.png", Source, Source,

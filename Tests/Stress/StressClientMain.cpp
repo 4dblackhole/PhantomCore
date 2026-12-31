@@ -160,29 +160,29 @@ namespace
             const std::vector<std::uint8_t> white(8 * 8 * 4, 255);
             ImageHandle image;
             if (options_.kind == "image")
-                image = std::get<ImageHandle>(services.visual2DRendering.CreatePixelImage(8, 8, white));
+                image = std::get<ImageHandle>(services.visual2DRendering->CreatePixelImage(8, 8, white));
             // A texture set holds 64 images: the first and the sixty-fifth are in different sets.
             std::vector<ImageHandle> images;
             const std::vector<std::uint8_t> large(static_cast<std::size_t>(options_.imageSize) * options_.imageSize * 4, 200);
             for (std::size_t index = 0; options_.kind == "image2" && index < 65; ++index)
             {
                 const bool drawn = index == 0 || index == 64;
-                images.push_back(drawn ? std::get<ImageHandle>(services.visual2DRendering.CreatePixelImage(options_.imageSize, options_.imageSize, large))
-                                       : std::get<ImageHandle>(services.visual2DRendering.CreatePixelImage(8, 8, white)));
+                images.push_back(drawn ? std::get<ImageHandle>(services.visual2DRendering->CreatePixelImage(options_.imageSize, options_.imageSize, large))
+                                       : std::get<ImageHandle>(services.visual2DRendering->CreatePixelImage(8, 8, white)));
             }
             if (options_.fill != 0)
             {
                 std::vector<std::uint8_t> pixels(1024 * 1024 * 4);
                 for (std::size_t index = 0; index < pixels.size(); ++index)
                     pixels[index] = static_cast<std::uint8_t>((index * 31 + index / 4096) & 0xFF);
-                const ImageHandle background = std::get<ImageHandle>(services.visual2DRendering.CreatePixelImage(1024, 1024, pixels));
+                const ImageHandle background = std::get<ImageHandle>(services.visual2DRendering->CreatePixelImage(1024, 1024, pixels));
                 for (std::size_t index = 0; index < options_.fill; ++index)
                 {
                     auto &layer = CreateSprite(canvas_.Root(), {-width / 2, -height / 2, width, height}, background);
                     layer.GetComponent<SpriteVisualComponent>()->SetTint({1.0F, 1.0F, 1.0F, 0.25F});
                 }
             }
-            rendering_ = &services.visual2DRendering;
+            rendering_ = services.visual2DRendering.Get();
             if (options_.swapMilliseconds > 0.0)
             {
                 swapPixels_.assign(512 * 512 * 4, 200);
@@ -245,20 +245,20 @@ namespace
             }
             if (options_.kind == "mesh")
             {
-                mesh_ = services.meshRendering.CreateMesh<VertexPositionColor>(RectangleShape{});
+                mesh_ = services.meshRendering->CreateMesh<VertexPositionColor>(RectangleShape{});
                 for (std::size_t index = 0; index < options_.draws; ++index)
-                    materials_.push_back(services.meshRendering.CreateMaterial(BuiltInMaterial::UnlitVertexColor));
+                    materials_.push_back(services.meshRendering->CreateMaterial(BuiltInMaterial::UnlitVertexColor));
             }
             if (Textured())
             {
-                mesh_ = services.meshRendering.CreateMesh<VertexPositionUvColor>(RectangleShape{});
+                mesh_ = services.meshRendering->CreateMesh<VertexPositionUvColor>(RectangleShape{});
                 const std::vector<std::uint8_t> light(16 * 16 * 4, 230), dark(16 * 16 * 4, 120);
-                TextureManager &textures = services.meshRendering.Textures();
+                TextureManager &textures = services.meshRendering->Textures();
                 const TextureSetHandle first = std::get<TextureSetHandle>(textures.TryCreateTextureSet(16, 16, light));
                 const TextureSetHandle second = std::get<TextureSetHandle>(textures.TryCreateTextureSet(16, 16, dark));
                 for (std::size_t index = 0; index < options_.draws; ++index)
                 {
-                    auto material = services.meshRendering.CreateMaterial(BuiltInMaterial::UnlitVertexColorTextureArray);
+                    auto material = services.meshRendering->CreateMaterial(BuiltInMaterial::UnlitVertexColorTextureArray);
                     material->SetTextureSet(options_.kind == "meshtex2" && index % 2 == 1 ? second : first);
                     materials_.push_back(std::move(material));
                 }

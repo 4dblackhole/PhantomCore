@@ -427,7 +427,7 @@ namespace
 
     // Runs every script and holds its mix against the one computed from the file (Wanted), and prints how far they are
     // apart. The rules it is computed by are the mixer's own (PhantomAudio's Docs/Mixer.md). They were checked against a
-    // second mixer while the engine still had one: on 2026-12-30 (engine 5e5dcb1) FMOD 2.03.15 gave the same mix for the
+    // second mixer while the engine still had one: on 2026-12-30 (engine f1b7887) FMOD 2.03.15 gave the same mix for the
     // same scripts. Every sound began on its frame, and away from the changes the two were within -84 dBFS of the
     // computed one, FMOD's resampler (linear) within -50. Only FMOD's fades of a pause, a stop and a start at a position
     // ran later than the mixer's.

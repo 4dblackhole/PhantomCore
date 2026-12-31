@@ -309,7 +309,7 @@ void SceneManager::ActivateScene(
     currentSceneId_ = std::move(sceneId);
     currentScene_->BeginScene();
     // The window's size now, also when it changed while another Scene was active.
-    const WindowResolution size = services_->window.ClientSize();
+    const WindowResolution size = services_->window->ClientSize();
     currentScene_->OnResize(size.width, size.height);
 }
 

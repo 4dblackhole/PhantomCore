@@ -83,7 +83,7 @@ namespace D3D12Detail
 
         Microsoft::WRL::ComPtr<ID3D12Resource> resource_;
         // resource_'s mapping, which Unmap clears.
-        std::span<std::byte> data_;
+        std::span<std::byte> data_; // style-allow(reference-member): views resource_, this object's own
     };
 
     // Maps a borrowed buffer for one scope and unmaps it at the end, for a one-time upload or readback.
@@ -115,12 +115,11 @@ namespace D3D12Detail
         [[nodiscard]] std::span<std::byte> Data() const noexcept { return data_; }
 
     private:
-        // Borrowed: the caller's buffer outlives this scope.
-        ID3D12Resource& resource_;
+        ID3D12Resource& resource_; // style-allow(reference-member): the caller's buffer, for this scope
         const bool cpuWrites_;
         HRESULT result_{};
         // The mapping, unmapped by the destructor.
-        std::span<std::byte> data_;
+        std::span<std::byte> data_; // style-allow(reference-member): resource_'s bytes, for this scope
     };
 }
 

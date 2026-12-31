@@ -50,7 +50,7 @@ namespace
         }
 
     private:
-        std::string_view step_;
+        std::string_view step_; // style-allow(reference-member): a string literal
         HRESULT result_{S_OK};
     };
 

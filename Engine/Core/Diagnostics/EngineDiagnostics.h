@@ -1,5 +1,7 @@
 #pragma once
 
+#include "System/Borrowed.h"
+
 #include <cstdint>
 #include <optional>
 #include <stdexcept>
@@ -36,7 +38,7 @@ public:
     }
 
 private:
-    std::string_view operation_; // Static storage, as the constructor requires.
+    std::string_view operation_; // style-allow(reference-member): static storage, as the constructor requires
     std::uint32_t resultCode_;
 };
 
@@ -136,9 +138,18 @@ public:
     virtual void OnMainLoopStalled(const MainLoopStallReport& report) noexcept = 0;
     // From the watch thread, when a reported stall ended after all.
     virtual void OnMainLoopResumed(double stalledSeconds) noexcept = 0;
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
 
 protected:
     ~IEngineDiagnosticSink() = default;
+
+private:
+    // In the interface, so every implementation lends itself; checked after the implementation's members are gone.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 // How closely the graphics backend checks the engine's use of it. Each level

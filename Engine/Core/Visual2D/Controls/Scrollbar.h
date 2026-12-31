@@ -48,8 +48,8 @@ public:
 private:
     struct Parts
     {
-        Visual2DNode& rail;
-        Visual2DNode& thumb;
+        Visual2DNode& rail;  // style-allow(reference-member): found for one call
+        Visual2DNode& thumb; // style-allow(reference-member): found for one call
     };
     // The view of the parent node; null when the bar is not under a scroll view.
     [[nodiscard]] const class ScrollViewComponent* View() const noexcept;

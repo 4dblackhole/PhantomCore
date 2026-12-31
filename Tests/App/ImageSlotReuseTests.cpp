@@ -87,8 +87,8 @@ namespace
         }
         void Initialize(const EngineServices &services) override
         {
-            rendering_ = &services.visual2DRendering;
-            textures_ = &services.meshRendering.Textures();
+            rendering_ = services.visual2DRendering.Get();
+            textures_ = &services.meshRendering->Textures();
             for (int layer = 0; layer < BusyLayers; ++layer)
                 static_cast<void>(CreatePanel(busy_.Root(), {-1024, -1024, 2048, 2048}, "Layer"));
             busyTarget_ = RequireRenderTarget(rendering_->CreateCanvasRenderTarget(BusySide, BusySide));

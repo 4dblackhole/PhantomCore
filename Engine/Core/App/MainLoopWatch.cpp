@@ -59,7 +59,7 @@ void MainLoopWatch::Watch() noexcept
         if (passes != seen)
         {
             if (reported)
-                sink_.OnMainLoopResumed(stillSeconds);
+                sink_->OnMainLoopResumed(stillSeconds);
             seen = passes;
             stillSeconds = 0.0;
             reported = false;
@@ -80,7 +80,7 @@ void MainLoopWatch::Watch() noexcept
         if (windowLoop)
             continue;
         reported = true;
-        sink_.OnMainLoopStalled({stillSeconds, watchedThreadId_, passes});
+        sink_->OnMainLoopStalled({stillSeconds, watchedThreadId_, passes});
     }
 }
 

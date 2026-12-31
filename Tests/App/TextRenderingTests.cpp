@@ -41,7 +41,7 @@ namespace
         }
         void Initialize(const EngineServices &services) override
         {
-            renderer_ = &services.textRendering;
+            renderer_ = services.textRendering.Get();
             font_ = std::get<FontHandle>(renderer_->TryLoadSystemFont(L"Segoe UI"));
             // Fonts that are not there are results, not exceptions.
             Require(std::holds_alternative<std::string>(renderer_->TryLoadFontFile(L"missing-font-file.ttf")),

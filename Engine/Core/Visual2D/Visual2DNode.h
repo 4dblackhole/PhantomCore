@@ -58,10 +58,17 @@ public:
     {
         return removals_.load(std::memory_order_relaxed);
     }
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
 
 private:
     std::atomic<NodeId> next_{1};
     std::atomic<std::uint64_t> removals_{};
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 struct ImageHandle
@@ -822,7 +829,7 @@ private:
         RemovalContext(const RemovalContext&) = delete;
         RemovalContext& operator=(const RemovalContext&) = delete;
 
-        Visual2DNode& root;
+        Visual2DNode& root; // style-allow(reference-member): one Update or Process call
         bool running{true};
         // An Update is running in this context; a second Update of the same tree from a callback is an error.
         bool updating{};
@@ -909,7 +916,7 @@ private:
     void UpdateTransformLayout() noexcept;
 
     // Borrowed from the scope's owner, which outlives the node (see NodeIdSource).
-    NodeIdSource& nodeIds_;
+    Borrowed<NodeIdSource> nodeIds_;
     const NodeId id_;
     std::string name_;
     TransformNode transform_;

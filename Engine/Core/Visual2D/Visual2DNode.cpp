@@ -290,7 +290,7 @@ NodeId Visual2DNode::Id() const noexcept
 
 NodeIdSource& Visual2DNode::NodeIds() noexcept
 {
-    return nodeIds_;
+    return *nodeIds_;
 }
 
 const std::string& Visual2DNode::Name() const noexcept
@@ -513,7 +513,7 @@ Visual2DNode& Visual2DNode::AddChild(
             "A Visual2D child must be non-null and unattached.");
     }
     // Ids are unique only within one source, and Find and RemoveChild look children up by id.
-    if (&child->nodeIds_ != &nodeIds_)
+    if (child->nodeIds_ != nodeIds_)
     {
         FailContract(
             "A Visual2D child must take its id from its parent's NodeIdSource.");
@@ -528,7 +528,7 @@ Visual2DNode& Visual2DNode::AddChild(
 
 Visual2DNode& Visual2DNode::CreateChild(std::string name)
 {
-    return AddChild(std::make_unique<Visual2DNode>(nodeIds_, std::move(name)));
+    return AddChild(std::make_unique<Visual2DNode>(*nodeIds_, std::move(name)));
 }
 
 bool Visual2DNode::RemoveChild(const NodeId id) noexcept
@@ -539,7 +539,7 @@ bool Visual2DNode::RemoveChild(const NodeId id) noexcept
         return false;
 
     auto* context = ActiveRemovals();
-    nodeIds_.NoteRemoval();
+    nodeIds_->NoteRemoval();
     auto removed = std::move(*iterator);
     removed->transform_.SetParent(nullptr);
     removed->parent_.Reset();

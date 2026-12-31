@@ -751,7 +751,7 @@ namespace
             if (fullThisFrame)
                 return nullptr;
 
-            ++statistics.glyphRasterizations;
+            ++statistics->glyphRasterizations;
             // Rasterize exactly one glyph. Its font-face COM identity is part
             // of the cache key, so equal glyph indices from different fonts
             // never share an atlas entry accidentally.
@@ -872,7 +872,7 @@ namespace
                 0,
                 0);
             D3D12Detail::CountDraw(frameDraws);
-            ++statistics.drawCalls;
+            ++statistics->drawCalls;
             D3D12Detail::RecordDraw(frameDraws, {
                 D3D12Detail::RecordedDrawKind::Text,
                 std::nullopt,
@@ -1056,7 +1056,7 @@ namespace
         {
             std::erase_if(glyphCache, [index](const auto &entry)
                           { return entry.second.slot && entry.second.slot->pageIndex == index; });
-            ++statistics.atlasEvictions;
+            ++statistics->atlasEvictions;
         }
 
         void TrimAtlasPages()
@@ -1140,7 +1140,7 @@ namespace
             page.used = bytes;
             offset = 0;
             pages.push_back(std::move(page));
-            ++statistics.uploadAllocations;
+            ++statistics->uploadAllocations;
             return pages.back();
         }
 
@@ -1163,7 +1163,7 @@ namespace
             }
             std::size_t bufferOffset = 0;
             auto &arena = AllocateGlyphUpload(bytes, bufferOffset);
-            statistics.uploadBytes += bytes;
+            statistics->uploadBytes += bytes;
             D3D12Detail::MarkGpuStep(frameDraws, D3D12Detail::GpuCrashMarker::GlyphUpload);
             D3D12Detail::RecordFrameNote(frameDraws, "glyphs uploaded to the atlas (count, bytes)", pendingUploads.size(), bytes);
             std::vector<D3D12_RESOURCE_BARRIER>& barriers = barrierScratch;
@@ -1280,7 +1280,8 @@ namespace
         // Borrowed from the owning Impl's LayoutCache. Shutdown releases that factory just before ResetState
         // clears this pointer, and nothing between the two touches it.
         IDWriteFactory5* directWriteFactory{};
-        TextRenderStatistics& statistics;
+        // The owning Impl's, declared before this atlas.
+        Borrowed<TextRenderStatistics> statistics;
     };
 }
 
@@ -1333,7 +1334,7 @@ struct TextRenderSystem::Impl final
         struct LayoutKeyView
         {
             // Borrowed for one lookup: the caller's FontHandle holds the font. Compared by identity.
-            const Font &font;
+            const Font &font; // style-allow(reference-member): one lookup
             std::wstring_view text;
             std::uint32_t fontSizeBits{}, widthBits{}, heightBits{};
             TextHorizontalAlignment horizontalAlignment{};
@@ -1816,7 +1817,7 @@ public:
 private:
     std::atomic<ULONG> referenceCount_{1};
     // Borrowed for one Draw: CompileLayout owns the layout until after Draw returns and releases this collector.
-    TextLayout::Impl &owner_;
+    TextLayout::Impl &owner_; // style-allow(reference-member): one Draw call
     std::exception_ptr error_;
 };
 

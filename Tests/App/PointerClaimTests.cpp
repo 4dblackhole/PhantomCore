@@ -117,7 +117,7 @@ namespace
                 Feed(input, steps_[index], seen_[index]);
             slot_.current = std::ref(scratch_);
         }
-        void OnClientInitialized(const EngineServices& services) override { audio_ = &services.audio; }
+        void OnClientInitialized(const EngineServices& services) override { audio_ = services.audio.Get(); }
 
     private:
         void Feed(InputState& input, const Step& step, Seen& seen)

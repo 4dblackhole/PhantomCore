@@ -104,7 +104,7 @@ namespace
         }
         void Initialize(const EngineServices &services) override
         {
-            rendering_ = &services.visual2DRendering;
+            rendering_ = services.visual2DRendering.Get();
             screen_.Initialize(*rendering_, {static_cast<float>(Extent), static_cast<float>(Extent)});
             for (std::size_t i = 0; i < PathCount; ++i)
             {

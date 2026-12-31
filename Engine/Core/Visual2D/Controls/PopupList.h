@@ -153,8 +153,8 @@ public:
 private:
     struct Parts
     {
-        Visual2DNode& edge;
-        Visual2DNode& view;
+        Visual2DNode& edge; // style-allow(reference-member): found for one call
+        Visual2DNode& view; // style-allow(reference-member): found for one call
     };
 
     [[nodiscard]] Parts EnsureParts();

@@ -76,7 +76,7 @@ namespace
         }
         void Initialize(const EngineServices &services) override
         {
-            text_ = &services.textRendering;
+            text_ = services.textRendering.Get();
             font_ = std::get<FontHandle>(text_->TryLoadSystemFont(L"Segoe UI"));
             if (refusal_ == "outside-frame")
                 text_->Submit(L"A", Command());
@@ -172,8 +172,8 @@ namespace
         }
         void Initialize(const EngineServices &services) override
         {
-            text_ = &services.textRendering;
-            visuals_ = &services.visual2DRendering;
+            text_ = services.textRendering.Get();
+            visuals_ = services.visual2DRendering.Get();
             font_ = std::get<FontHandle>(text_->TryLoadSystemFont(L"Segoe UI"));
             AddRefusals();
             AddStrings();

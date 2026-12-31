@@ -72,11 +72,11 @@ namespace
             canvas_ = std::make_unique<Visual2DCanvas>(size, CanvasScaleMode::Fixed);
             for (std::size_t index = 0; index < paths_.size(); ++index)
             {
-                const auto image = RequireImage(services.visual2DRendering.LoadImageFile(paths_[index]));
-                const auto extent = services.visual2DRendering.GetImageSize(image).value();
+                const auto image = RequireImage(services.visual2DRendering->LoadImageFile(paths_[index]));
+                const auto extent = services.visual2DRendering->GetImageSize(image).value();
                 Require(image.value != 0 && extent.width > 0 && extent.height > 0,
                     "Every requested asset must have a valid image handle and decoded extent.");
-                Require(RequireImage(services.visual2DRendering.LoadImageFile(paths_[index])).value == image.value,
+                Require(RequireImage(services.visual2DRendering->LoadImageFile(paths_[index])).value == image.value,
                     "Repeated image paths must reuse their registered handle.");
                 auto& node = CreateSprite(canvas_->Root(),
                     {-size.width * .5F + static_cast<float>(index % columns) * cell,
@@ -86,7 +86,7 @@ namespace
                 ++report_.loaded;
             }
             // Every asset is drawn in the few frames of this run.
-            services.visual2DRendering.FinishImageLoads();
+            services.visual2DRendering->FinishImageLoads();
         }
         bool Update(const UpdateContext& context) override
         {

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "System/Borrowed.h"
+
 #include <condition_variable>
 #include <memory>
 #include <mutex>
@@ -29,6 +31,11 @@ public:
     {
         Add(std::make_unique<Held<Value>>(std::move(value)));
     }
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
 
 private:
     struct IHeld
@@ -50,8 +57,10 @@ private:
     std::vector<std::unique_ptr<IHeld>> waiting_;
     // The thread is destroying values it took (no longer in waiting_).
     bool releasing_{};
-    // Declared last: it uses everything above, so it stops first.
+    // Declared after everything it uses, so it stops before they go.
     std::jthread worker_;
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore

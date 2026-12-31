@@ -98,8 +98,8 @@ namespace
         }
         void Initialize(const EngineServices &services) override
         {
-            rendering_ = &services.visual2DRendering;
-            textures_ = &services.meshRendering.Textures();
+            rendering_ = services.visual2DRendering.Get();
+            textures_ = &services.meshRendering->Textures();
             screen_.Initialize(*rendering_, {static_cast<float>(Extent), static_cast<float>(Extent)});
             sprite_ = &CreateSprite(canvas_.Root(), {-32, -32, 64, 64}, {});
             // Made without an image it has a panel's colour, which would tint the images shown later.

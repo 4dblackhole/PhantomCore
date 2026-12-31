@@ -292,10 +292,10 @@ namespace
 
     private:
         // Borrowed from RecordCanvasTexture, whose open frame and arguments outlive this scope.
-        TextureManager& textures_;
-        ID3D12GraphicsCommandList& commands_;
-        const RenderTargetTextureHandle& target_;
-        const RenderFrameContext& frame_;
+        TextureManager& textures_;                  // style-allow(reference-member): one RecordCanvasTexture call
+        ID3D12GraphicsCommandList& commands_;       // style-allow(reference-member): one RecordCanvasTexture call
+        const RenderTargetTextureHandle& target_;   // style-allow(reference-member): one RecordCanvasTexture call
+        const RenderFrameContext& frame_;           // style-allow(reference-member): one RecordCanvasTexture call
         bool ended_{};
     };
 }
@@ -503,7 +503,7 @@ struct D3D12Visual2DRenderer::Impl
         RecordedPackets& operator=(const RecordedPackets&) = delete;
 
         // A slot of the Impl that runs the pass; it outlives this guard on the stack.
-        std::vector<DrawPacket>& packets;
+        std::vector<DrawPacket>& packets; // style-allow(reference-member): one recorded pass
     };
 
     struct CanvasTarget;
@@ -517,7 +517,9 @@ struct D3D12Visual2DRenderer::Impl
         // depth 0. Each recorded draw reports it too.
         bool screen;
         // Members of the Impl that holds this policy, which outlives it.
+        // style-allow(reference-member): a sibling in Impl; a ComPtr has no anchor
         const ComPtr<ID3D12PipelineState>& rectanglePipeline;
+        // style-allow(reference-member): a sibling in Impl; a ComPtr has no anchor
         const ComPtr<ID3D12PipelineState>& imagePipeline;
         TextLayoutHandle (Impl::*resolveText)(
             const TextContentHandle& source, TextDrawCommand& command, std::uint64_t renderIndex);
@@ -527,12 +529,12 @@ struct D3D12Visual2DRenderer::Impl
     struct CanvasTarget
     {
         // The frame's command list and what it has bound; every batch binds through it.
-        D3D12Detail::GraphicsBindings& bindings;
+        D3D12Detail::GraphicsBindings& bindings; // style-allow(reference-member): one recorded pass
         std::uint32_t frameIndex;
         std::uint32_t width;
         std::uint32_t height;
         std::uint64_t renderIndex;
-        const TargetPolicy& policy;
+        const TargetPolicy& policy; // style-allow(reference-member): one recorded pass
         bool flattenDepth{};
     };
 
@@ -1069,7 +1071,7 @@ struct D3D12Visual2DRenderer::Impl
         if (planeWithoutTargetReported)
             return;
         planeWithoutTargetReported = true;
-        diagnostics.OnEngineRecord("Visual2D plane has no render target, its Canvas is not drawn: " + reason);
+        diagnostics->OnEngineRecord("Visual2D plane has no render target, its Canvas is not drawn: " + reason);
     }
 
     // A new frame: the planes are counted again, and the state the record line stands for is over when the last
@@ -1092,7 +1094,7 @@ struct D3D12Visual2DRenderer::Impl
             {
                 line += AsciiText(live->second.fileKey->path) + ": ";
             }
-        diagnostics.OnEngineRecord(line + unread.failure);
+        diagnostics->OnEngineRecord(line + unread.failure);
     }
 
     // How far the image is (Visual2DRenderSystem::ImageStatus).
@@ -2030,13 +2032,13 @@ struct D3D12Visual2DRenderer::Impl
     [[nodiscard]] TextLayoutHandle ResolveScreenText(const TextContentHandle& source, TextDrawCommand& command,
                                                      const std::uint64_t renderIndex)
     {
-        return ResolveLayout(*screenTextRendering, screenText, source, command, renderIndex, diagnostics);
+        return ResolveLayout(*screenTextRendering, screenText, source, command, renderIndex, *diagnostics);
     }
 
     [[nodiscard]] TextLayoutHandle ResolveTextureText(const TextContentHandle& source, TextDrawCommand& command,
                                                       const std::uint64_t renderIndex)
     {
-        return ResolveLayout(textureTextRendering, textureText, source, command, renderIndex, diagnostics);
+        return ResolveLayout(textureTextRendering, textureText, source, command, renderIndex, *diagnostics);
     }
 
     void DrawScreenText(const CanvasTarget& target)
@@ -2059,7 +2061,7 @@ struct D3D12Visual2DRenderer::Impl
     // Borrowed siblings and device: D3D12Renderer owns them and declares this system after them, so it is
     // destroyed (and shut down) first.
     // Borrowed: the run's diagnostic sink (EngineConfig) or D3D12Renderer's null sink, both of which outlive this.
-    IEngineDiagnosticSink& diagnostics;
+    Borrowed<IEngineDiagnosticSink> diagnostics;
     Borrowed<MeshRenderSystem> meshRendering;
     Borrowed<TextRenderSystem> screenTextRendering;
     ID3D12Device* device{}; // Borrowed (a COM object), as above.

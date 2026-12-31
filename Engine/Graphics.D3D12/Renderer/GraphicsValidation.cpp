@@ -220,7 +220,7 @@ void ValidationMessageRelay::Record(const D3D12_MESSAGE& message) noexcept
 
 void ValidationMessageRelay::Send(const std::string& line) noexcept
 {
-    sink_.OnEngineRecord(line);
+    sink_->OnEngineRecord(line);
 }
 
 } // namespace D3D12Detail

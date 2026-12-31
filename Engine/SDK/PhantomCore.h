@@ -584,6 +584,7 @@ private:
 
 // ===== BEGIN Engine\Audio\Decode\BackgroundRelease.h =====
 
+
 #include <condition_variable>
 #include <memory>
 #include <mutex>
@@ -613,6 +614,11 @@ public:
     {
         Add(std::make_unique<Held<Value>>(std::move(value)));
     }
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
 
 private:
     struct IHeld
@@ -634,8 +640,10 @@ private:
     std::vector<std::unique_ptr<IHeld>> waiting_;
     // The thread is destroying values it took (no longer in waiting_).
     bool releasing_{};
-    // Declared last: it uses everything above, so it stops first.
+    // Declared after everything it uses, so it stops before they go.
     std::jthread worker_;
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore
@@ -2076,7 +2084,8 @@ public:
     [[nodiscard]] static std::size_t Running(std::span<RunningBackgroundWork> running) noexcept;
 
 private:
-    const std::string_view name_; // Static storage, as the constructor requires.
+    // style-allow(reference-member): static storage, as the constructor requires
+    const std::string_view name_;
     const std::int64_t startTicks_;
     // The table row it shows in; empty when the table was full.
     const std::optional<std::size_t> slot_;
@@ -3824,10 +3833,17 @@ public:
     {
         return removals_.load(std::memory_order_relaxed);
     }
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
 
 private:
     std::atomic<NodeId> next_{1};
     std::atomic<std::uint64_t> removals_{};
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 struct ImageHandle
@@ -4588,7 +4604,7 @@ private:
         RemovalContext(const RemovalContext&) = delete;
         RemovalContext& operator=(const RemovalContext&) = delete;
 
-        Visual2DNode& root;
+        Visual2DNode& root; // style-allow(reference-member): one Update or Process call
         bool running{true};
         // An Update is running in this context; a second Update of the same tree from a callback is an error.
         bool updating{};
@@ -4675,7 +4691,7 @@ private:
     void UpdateTransformLayout() noexcept;
 
     // Borrowed from the scope's owner, which outlives the node (see NodeIdSource).
-    NodeIdSource& nodeIds_;
+    Borrowed<NodeIdSource> nodeIds_;
     const NodeId id_;
     std::string name_;
     TransformNode transform_;
@@ -4846,7 +4862,8 @@ private:
 
     // The Canvas root, borrowed from the Canvas that owns this layer and declares the root before it.
     Borrowed<Visual2DNode> root_;
-    std::vector<Action>& actions_; // The Canvas's actions, borrowed the same way.
+    // The Canvas's actions, borrowed the same way.
+    std::vector<Action>& actions_; // style-allow(reference-member): the owning Canvas's; a vector has no anchor
     std::optional<NodeId> layer_;
     std::vector<Entry> entries_;
     OverlayId nextId_{1};
@@ -5845,13 +5862,13 @@ private:
     // The child nodes that draw the field, found again by id (a game may remove them; they are then rebuilt).
     struct Parts
     {
-        Visual2DNode& content;
-        Visual2DNode& selection;
-        TextVisualComponent& text;
-        TextVisualComponent& placeholder;
-        Visual2DNode& compositionLine;
-        Visual2DNode& targetLine;
-        Visual2DNode& caret;
+        Visual2DNode& content;            // style-allow(reference-member): found for one call
+        Visual2DNode& selection;          // style-allow(reference-member): found for one call
+        TextVisualComponent& text;        // style-allow(reference-member): found for one call
+        TextVisualComponent& placeholder; // style-allow(reference-member): found for one call
+        Visual2DNode& compositionLine;    // style-allow(reference-member): found for one call
+        Visual2DNode& targetLine;         // style-allow(reference-member): found for one call
+        Visual2DNode& caret;              // style-allow(reference-member): found for one call
     };
     struct PartIds
     {
@@ -6075,8 +6092,8 @@ public:
 private:
     struct Parts
     {
-        Visual2DNode& rail;
-        Visual2DNode& thumb;
+        Visual2DNode& rail;  // style-allow(reference-member): found for one call
+        Visual2DNode& thumb; // style-allow(reference-member): found for one call
     };
     // The view of the parent node; null when the bar is not under a scroll view.
     [[nodiscard]] const class ScrollViewComponent* View() const noexcept;
@@ -6270,8 +6287,8 @@ public:
 private:
     struct Parts
     {
-        Visual2DNode& edge;
-        Visual2DNode& view;
+        Visual2DNode& edge; // style-allow(reference-member): found for one call
+        Visual2DNode& view; // style-allow(reference-member): found for one call
     };
 
     [[nodiscard]] Parts EnsureParts();
@@ -6415,9 +6432,9 @@ public:
 private:
     struct Parts
     {
-        Visual2DNode& value;
-        Visual2DNode& arrowLeft;
-        Visual2DNode& arrowRight;
+        Visual2DNode& value;      // style-allow(reference-member): found for one call
+        Visual2DNode& arrowLeft;  // style-allow(reference-member): found for one call
+        Visual2DNode& arrowRight; // style-allow(reference-member): found for one call
     };
 
     [[nodiscard]] Parts EnsureParts();
@@ -7438,9 +7455,9 @@ private:
     // calls, and the pointer snapshot. It lives on the stack of Process.
     struct Pass
     {
-        Visual2DCanvas& canvas;
-        Visual2DNode::RemovalContext& removals;
-        const PointerInput& input;
+        Visual2DCanvas& canvas;                  // style-allow(reference-member): one Process call
+        Visual2DNode::RemovalContext& removals;  // style-allow(reference-member): one Process call
+        const PointerInput& input;               // style-allow(reference-member): one Process call
     };
     static void Dispatch(
         const Pass& pass,
@@ -7906,6 +7923,15 @@ struct TextRenderStatistics
     std::size_t atlasEvictions{};
     // Draw calls recorded for text, one for each batch.
     std::size_t drawCalls{};
+    // Lends this object to Borrowed (see BorrowAnchor): the glyph atlas counts into the text system's one.
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
+
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it. Public only so
+    // that TextRenderStatistics stays an aggregate; use Borrows(). A copy starts with no borrows.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 struct TextStyle
@@ -8533,8 +8559,7 @@ private:
     std::uint32_t width_{};
     std::uint32_t height_{};
     std::uint32_t rowBytes_{};
-    // Views memory_.
-    std::span<const std::uint8_t> pixels_;
+    std::span<const std::uint8_t> pixels_; // style-allow(reference-member): views memory_, this object's own
     std::unique_ptr<Memory> memory_;
 };
 
@@ -9216,6 +9241,7 @@ class WindowFrontWatch final
 
 // ===== BEGIN Engine\Core\Diagnostics\EngineDiagnostics.h =====
 
+
 #include <cstdint>
 #include <optional>
 #include <stdexcept>
@@ -9252,7 +9278,7 @@ public:
     }
 
 private:
-    std::string_view operation_; // Static storage, as the constructor requires.
+    std::string_view operation_; // style-allow(reference-member): static storage, as the constructor requires
     std::uint32_t resultCode_;
 };
 
@@ -9352,9 +9378,18 @@ public:
     virtual void OnMainLoopStalled(const MainLoopStallReport& report) noexcept = 0;
     // From the watch thread, when a reported stall ended after all.
     virtual void OnMainLoopResumed(double stalledSeconds) noexcept = 0;
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
 
 protected:
     ~IEngineDiagnosticSink() = default;
+
+private:
+    // In the interface, so every implementation lends itself; checked after the implementation's members are gone.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 // How closely the graphics backend checks the engine's use of it. Each level
@@ -9554,13 +9589,14 @@ struct EngineConfig
 // retain them after Shutdown.
 struct EngineServices
 {
-    MeshRenderSystem& meshRendering;
-    TextRenderSystem& textRendering;
-    Visual2DRenderSystem& visual2DRendering;
-    AudioSystem& audio;
+    // Never empty: whoever makes an EngineServices (Run, a test) lends every one of these and the window.
+    Borrowed<MeshRenderSystem> meshRendering;
+    Borrowed<TextRenderSystem> textRendering;
+    Borrowed<Visual2DRenderSystem> visual2DRendering;
+    Borrowed<AudioSystem> audio;
     // The window's client size now. Read it where the size is needed; a copy taken at Initialize goes stale after a
     // resolution change (OnResize also reports each new size). Run lends its window; tests lend a FixedWindowSize.
-    const IWindowSize& window;
+    Borrowed<const IWindowSize> window;
     IWindowControl *windowControl{}; // Nullable in offscreen/test contexts.
     IRenderRateControl *renderRateControl{}; // Nullable in offscreen/test contexts.
     ITextInputHost *textInput{}; // Nullable in offscreen/test contexts.
@@ -9584,8 +9620,8 @@ struct UpdateContext
     double deltaSeconds{};
     double totalSeconds{};
     std::uint64_t updateIndex{};
-    const InputState& input;
-    AudioSystem& audio;
+    const InputState& input; // style-allow(reference-member): one Update call
+    AudioSystem& audio;      // style-allow(reference-member): one Update call
     // Empty until the first reporting interval has been measured.
     std::optional<PerformanceStatistics> performance;
     // True for the first Update after the window came back in front of other programs' windows (another program was
@@ -9617,6 +9653,15 @@ public:
     // it does not touch Scenes, the renderer, audio or the window. The loop goes on afterwards as before, and it may
     // be called again. The default saves nothing.
     virtual void OnSessionEnding() noexcept;
+    // Lends this object to Borrowed (see BorrowAnchor).
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
+
+private:
+    // In the interface, so every implementation lends itself; checked after the implementation's members are gone.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 } // namespace PhantomCore

@@ -20,9 +20,9 @@ Direct2D와 D3D11-on-12는 쓰지 않는다. DirectWrite 타입은 공개 API에
 ## 글꼴 로드
 
 ```cpp
-PhantomCore::FontHandle fileFont = services.textRendering.LoadFontFile(L"assets/fonts/MyFont-Regular.ttf");
-std::variant<PhantomCore::FontHandle, std::string> systemFont = services.textRendering.TryLoadSystemFont(L"Segoe UI");
-std::variant<PhantomCore::FontHandle, std::string> memoryFont = services.textRendering.TryLoadFontMemory(fontBytes);
+PhantomCore::FontHandle fileFont = services.textRendering->LoadFontFile(L"assets/fonts/MyFont-Regular.ttf");
+std::variant<PhantomCore::FontHandle, std::string> systemFont = services.textRendering->TryLoadSystemFont(L"Segoe UI");
+std::variant<PhantomCore::FontHandle, std::string> memoryFont = services.textRendering->TryLoadFontMemory(fontBytes);
 ```
 
 - 없는 파일, 글꼴이 아닌 파일·bytes, 설치되지 않은 family는 예상할 수 있는 실패다. `TryLoadFontFile`/`TryLoadSystemFont`/
@@ -66,7 +66,7 @@ renderContext.textRendering->Submit(L"Hello, rhythm!", command);
 ## 배치 유지와 Visual2D 계약
 
 ```cpp
-auto layout = services.textRendering.CreateLayout(L"Hello, rhythm!", command); // 글꼴·문자열·크기·영역·정렬이 바뀔 때
+auto layout = services.textRendering->CreateLayout(L"Hello, rhythm!", command); // 글꼴·문자열·크기·영역·정렬이 바뀔 때
 renderContext.textRendering->Submit(layout, command);                          // 위치·transform·색·depth·clip만 적용
 ```
 

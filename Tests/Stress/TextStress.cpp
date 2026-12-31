@@ -88,7 +88,7 @@ namespace
         explicit PagesLoad(const std::size_t peak) : peak_((std::min)(peak, SyllableCount)) {}
         void Initialize(const EngineServices &services, FontHandle font) override
         {
-            text_ = &services.textRendering;
+            text_ = services.textRendering.Get();
             font_ = std::move(font);
         }
         void Render(const RenderContext &context, const double seconds) override
@@ -171,7 +171,7 @@ namespace
             std::wstring line;
             for (std::size_t index = 0; index < MassLineGlyphs; ++index)
                 line.push_back(static_cast<wchar_t>(L'A' + index % 26));
-            layout_ = services.textRendering.CreateLayout(line, Command(font_, 8.0F));
+            layout_ = services.textRendering->CreateLayout(line, Command(font_, 8.0F));
         }
         void Render(const RenderContext &context, const double seconds) override
         {
@@ -344,7 +344,7 @@ namespace
         }
         void Initialize(const EngineServices &services) override
         {
-            font_ = std::get<FontHandle>(services.textRendering.TryLoadSystemFont(L"Segoe UI"));
+            font_ = std::get<FontHandle>(services.textRendering->TryLoadSystemFont(L"Segoe UI"));
             load_->Initialize(services, font_);
         }
         bool Update(const UpdateContext &context) override

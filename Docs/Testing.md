@@ -170,10 +170,11 @@ Client 저장소와 같은 스크립트다. 규칙 이름과 뜻은 스크립트
 - 위반이 하나라도 있으면 실패한다. 기준치는 없다.
 - 위반은 고친다. 고칠 수 없는 자리만 그 줄이나 바로 윗줄에 `// style-allow(규칙): 이유`를 단다.
   새 규칙을 넣는 PR은 기존 위반을 그 PR에서 고친다(Client `Docs/Contributing/Verification.md`의 "스타일 검사").
-- `style-config.json`의 `strict`에 든 규칙은 이유 주석이 있어도 센다. 엔진은 비워 둔다(raw pointer 멤버는 이유 주석으로 둔다).
+- `style-config.json`의 `strict`에 든 규칙은 이유 주석이 있어도 센다. 엔진은 `reference-member`만 넣는다(raw pointer 멤버는 이유 주석으로 둔다).
   멤버 포인터(`T C::*`)는 raw pointer 멤버로 세지 않는다.
 - `reference-member`(참조 멤버와, 이름이 `_`로 끝나는 `span`·`string_view`·`reference_wrapper` 멤버)는 `strict`에 든 저장소에서만 센다.
-  엔진은 세지 않는다.
+  호출보다 오래 남는 빌림은 [`Borrowed<T>`](BorrowedPointers.md)로 두고, 호출 하나나 스택의 guard, `BorrowAnchor`를 달 수 없는 타입(COM, 표준 타입),
+  고정 글자, 자기 메모리를 보는 view만 `style-allow(reference-member)`에 실제 수명을 적는다.
 - 허용 조건(Client `Docs/Contributing/Verification.md`의 "스타일 검사"와 같다): `enum-switch`는 이유가 `small`·`simple`·`closed`로,
   `mutable`은 `counter`(감시 카운터)나 `lazy`(dirty 플래그로 무효화하고 const get에서 다시 계산하는 캐시)로 시작하는
   `style-allow`만 받는다(`allow-reasons`). `global-mutable`은 감시 모듈 `CrashDump.cpp`·

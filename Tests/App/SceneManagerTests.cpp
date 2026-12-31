@@ -92,7 +92,7 @@ namespace
         trace.Expect({{'A', Initialize}, {'A', Begin}, {'A', Resize}}, "Initial activation order.");
 
         const InputState input;
-        const UpdateContext context{0, 0, 0, input, services.audio, {}};
+        const UpdateContext context{0, 0, 0, input, *services.audio, {}};
         for (int visit = 0; visit < 2; ++visit)
         {
             Require(scenes.Update(context) && scenes.CurrentSceneId() == "B", "Enter transient Scene.");
@@ -112,7 +112,7 @@ namespace
     {
     public:
         explicit SizeScene(WindowResolution& made, WindowResolution& entered) : made_(made), entered_(entered) {}
-        void Initialize(const EngineServices& services) override { made_ = services.window.ClientSize(); }
+        void Initialize(const EngineServices& services) override { made_ = services.window->ClientSize(); }
         void OnResize(std::uint32_t width, std::uint32_t height) override { entered_ = {width, height}; }
         void Update(const UpdateContext&, SceneManager&) override {}
         void Render(const RenderContext&) override {}
@@ -142,7 +142,7 @@ namespace
         Require(made[0] == WindowResolution{1280, 720} && entered[0] == WindowResolution{1280, 720},
                 "The first Scene sees the start size.");
         const InputState input;
-        const UpdateContext context{0, 0, 0, input, services.audio, {}};
+        const UpdateContext context{0, 0, 0, input, *services.audio, {}};
         size.SetClientSize({1920, 1080});
         scenes.OnResize(1920, 1080);
         Require(scenes.ChangeScene("B") && scenes.Update(context), "Enter the transient Scene.");

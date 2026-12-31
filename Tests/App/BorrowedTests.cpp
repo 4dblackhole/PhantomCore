@@ -78,6 +78,14 @@ namespace
     static_assert(std::is_convertible_v<Borrowed<Lender>, Borrowed<const Lender>>);
     static_assert(!std::is_convertible_v<Borrowed<const Lender>, Borrowed<Lender>>);
 
+    // Engine types that lend themselves; the values take no more space without checks.
+    static_assert(Lendable<NodeIdSource> && Lendable<BackgroundRelease> && Lendable<TextRenderStatistics>);
+    static_assert(Lendable<IGameClient> && Lendable<IEngineDiagnosticSink>);
+    static_assert(ChecksBorrows || sizeof(NodeIdSource) == sizeof(NodeId) + sizeof(std::uint64_t));
+    static_assert(ChecksBorrows || sizeof(TextRenderStatistics) == 9 * sizeof(std::size_t));
+    static_assert(ChecksBorrows || sizeof(EngineServices) == 9 * sizeof(void*));
+    static_assert(std::is_aggregate_v<EngineServices> && std::is_aggregate_v<TextRenderStatistics>);
+
     // Count is the live borrows in checked builds and always 0 without checks.
     void CheckCount(const Lender& lender, const std::size_t borrows, const std::string_view description)
     {
@@ -263,6 +271,36 @@ namespace
         Check(canvas.FindNode(updating.Id()) == nullptr, "The node removed in its Update is gone after it.");
     }
 
+    // Every node borrows the source of its id from its making to its end, however it ends.
+    void TestNodeIdSource()
+    {
+        NodeIdSource ids;
+        const auto lent = [&ids] { return ids.Borrows().Count(); };
+        const auto expected = [](const std::size_t nodes) { return ChecksBorrows ? nodes : 0U; };
+        {
+            Visual2DCanvas canvas(ids, {100.0F, 100.0F}, CanvasScaleMode::Fixed);
+            const std::size_t own = lent();
+            Visual2DNode& parent = canvas.Root().CreateChild("parent");
+            Check(lent() == own + expected(1), "A node borrows the source of its id.");
+            static_cast<void>(parent.CreateChild("leaf"));
+            Check(lent() == own + expected(2), "Its child borrows it too.");
+            Check(canvas.RemoveNode(parent.Id()) && lent() == own, "Removing a subtree ends the borrows of its nodes.");
+            Visual2DNode& updating = canvas.Root().CreateChild("updating");
+            bool heldInside = false;
+            updating.AddComponent<OnUpdate>([&](Visual2DNode& owner) {
+                static_cast<void>(canvas.RemoveNode(owner.Id()));
+                heldInside = lent() == own + expected(1);
+            });
+            canvas.Update(0.01);
+            Check(heldInside && lent() == own, "A removal that waits for the end of the Update borrows until then.");
+            constexpr int Rounds = 1'000;
+            for (int round = 0; round < Rounds; ++round)
+                static_cast<void>(canvas.RemoveNode(canvas.Root().CreateChild("again").Id()));
+            Check(lent() == own, "Making and removing a node again and again leaves no borrow behind.");
+        }
+        Check(lent() == 0, "The last node ends the last borrow, before the source goes.");
+    }
+
     // Many nodes borrowed and let go, timed; the Canvas then destroys them, each checked with no borrow left.
     double TimeNodeBorrows(const std::size_t count)
     {
@@ -319,6 +357,7 @@ namespace
             {"node-removed", "\"row\" was destroyed while borrowed 1 time(s)", "BorrowedTests.cpp(", true},
             {"parent-removed", "\"leaf\" was destroyed while borrowed 1 time(s)", "BorrowedTests.cpp(", true},
             {"node-deferred", "\"deferred\" was destroyed while borrowed 1 time(s)", "BorrowedTests.cpp(", true},
+            {"id-source-destroyed", "NodeIdSource was destroyed while borrowed 2 time(s)", "Visual2DNode.cpp(", true},
             {"canvas-destroyed", "Visual2DCanvas was destroyed while borrowed 1 time(s)", "BorrowedTests.cpp(",
              true},
         };
@@ -420,6 +459,14 @@ int RunBorrowViolation(const std::string_view kind)
         canvas.Update(0.01);
         return 0;
     }
+    if (kind == "id-source-destroyed")
+    {
+        auto ids = std::make_unique<NodeIdSource>();
+        Visual2DNode node(*ids, "orphan");
+        static_cast<void>(node.CreateChild("child"));
+        ids.reset();
+        return 0;
+    }
     if (kind == "canvas-destroyed")
     {
         auto canvas = std::make_unique<Visual2DCanvas>();
@@ -439,6 +486,7 @@ int TestBorrowed()
     TestThreads();
     TestManyTargets();
     TestEngineTargets();
+    TestNodeIdSource();
     TestManyNodes();
     TestViolations();
     if (failureCount == 0)

@@ -112,6 +112,15 @@ struct TextRenderStatistics
     std::size_t atlasEvictions{};
     // Draw calls recorded for text, one for each batch.
     std::size_t drawCalls{};
+    // Lends this object to Borrowed (see BorrowAnchor): the glyph atlas counts into the text system's one.
+    [[nodiscard]] const BorrowAnchor& Borrows() const noexcept
+    {
+        return borrows_;
+    }
+
+    // Last member, so it is checked first when this object goes: no Borrowed may still point at it. Public only so
+    // that TextRenderStatistics stays an aggregate; use Borrows(). A copy starts with no borrows.
+    [[msvc::no_unique_address]] BorrowAnchor borrows_;
 };
 
 struct TextStyle

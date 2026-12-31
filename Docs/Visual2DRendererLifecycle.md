@@ -54,7 +54,7 @@ void MyScene::EndScene() noexcept { canvasHandle_.SetVisible(false); }
 직접 `IGameClient`를 구현하거나 월드·곡면 UI를 만들 때만 쓴다.
 
 ```cpp
-auto made = services.visual2DRendering.CreateCanvasRenderTarget(960, 630);    // Initialize
+auto made = services.visual2DRendering->CreateCanvasRenderTarget(960, 630);    // Initialize
 if (auto* target = std::get_if<RenderTargetTextureHandle>(&made)) panelTarget_ = std::move(*target);
 
 context.visual2DRendering->SubmitScreen(canvas_, context);                    // Render

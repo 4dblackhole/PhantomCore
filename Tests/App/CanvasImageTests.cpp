@@ -63,7 +63,7 @@ namespace
         EngineConfig GetEngineConfig() const override { return HiddenConfig(9); }
         void Initialize(const EngineServices &services) override
         {
-            auto &rendering = services.visual2DRendering;
+            auto &rendering = *services.visual2DRendering;
             // The Canvas that is drawn into the image is gone before the first frame.
             Visual2DCanvas parts{{Extent, Extent}};
             parts.SetViewportSize({Extent, Extent});
@@ -146,8 +146,8 @@ namespace
         EngineConfig GetEngineConfig() const override { return HiddenConfig(Rounds + AfterRelease * 2); }
         void Initialize(const EngineServices &services) override
         {
-            rendering_ = &services.visual2DRendering;
-            textures_ = &services.meshRendering.Textures();
+            rendering_ = services.visual2DRendering.Get();
+            textures_ = &services.meshRendering->Textures();
             before_ = textures_->DescriptorUsage();
             sprite_ = CreateSprite(canvas_.CreateNode(Anchor::BottomLeft, "Image"), {0, 0, Extent, Extent}, {})
                           .GetComponent<SpriteVisualComponent>();

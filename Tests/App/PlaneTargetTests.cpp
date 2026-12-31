@@ -121,8 +121,8 @@ namespace
         }
         void Initialize(const EngineServices &services) override
         {
-            rendering_ = &services.visual2DRendering;
-            textures_ = &services.meshRendering.Textures();
+            rendering_ = services.visual2DRendering.Get();
+            textures_ = &services.meshRendering->Textures();
             const TextureDescriptorUsage start = textures_->DescriptorUsage();
             std::cout << "Plane targets: " << start.blocksInUse << " blocks and " << start.renderTargetDescriptorsInUse
                       << " render-target descriptors in use at start\n";

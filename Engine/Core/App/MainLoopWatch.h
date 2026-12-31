@@ -5,6 +5,7 @@
 // second and tells the diagnostic sink when it stands still for too long.
 
 #include "Diagnostics/EngineDiagnostics.h"
+#include "System/Borrowed.h"
 
 #include <Windows.h>
 
@@ -55,7 +56,7 @@ private:
     // Read only by the watch thread, which runs only for a positive limit.
     const double stallSeconds_;
     // Not owned: the sink outlives Run, as said above.
-    IEngineDiagnosticSink& sink_;
+    Borrowed<IEngineDiagnosticSink> sink_;
     const DWORD watchedThreadId_;
     // Declared before thread_, so it is closed only after the destructor has joined the thread.
     std::unique_ptr<std::remove_pointer_t<HANDLE>, HandleCloser> stopEvent_;

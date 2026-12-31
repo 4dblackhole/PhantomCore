@@ -52,7 +52,7 @@ namespace
         void Initialize(const EngineServices &services) override
         {
             window_ = services.windowControl;
-            size_ = &services.window;
+            size_ = services.window.Get();
             if (window_ == nullptr)
                 throw std::runtime_error("Run provides window control.");
             const auto initial = window_->ClientSize();
